@@ -549,12 +549,14 @@ def facts_from_config(ref: ModelRef, meta: dict, config: dict, weights: dict[str
         if bits is None and method == "fp8":
             bits = 8
         fp4 = False
-        if bits is None and method == "compressed-tensors":
+        if bits is None and method in ("compressed-tensors", "modelopt"):  # both describe groups the same way
             groups = [g.get("weights") or {} for g in (qc.get("config_groups") or {}).values()]
             widths = [int(w["num_bits"]) for w in groups if w.get("num_bits")]
             bits = min(widths) if widths else None  # a mixed recipe (fp8 + NVFP4 groups): its narrowest
             fp4 = any(w.get("num_bits") == 4 and w.get("type") == "float" and w.get("group_size") == 16
-                      for w in groups)
+                      for w in groups) or "NVFP4" in str(qc.get("quant_algo") or "").upper()
+            if bits is None and fp4:
+                bits = 4
         quant = {"method": method, "bits": int(bits) if bits else None, **({"format": "nvfp4"} if fp4 else {})}
     dtype = str(merged.get("torch_dtype") or merged.get("dtype") or "bfloat16")
     native = int(merged.get("max_position_embeddings") or merged.get("max_sequence_length")

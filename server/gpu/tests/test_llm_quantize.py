@@ -213,3 +213,28 @@ def test_block_fp8_and_grouped_scales_are_expanded():
     blocks = torch.tensor([[1.0, 2.0], [3.0, 4.0]])  # 2×4 blocks
     want = w.float() * blocks.repeat_interleave(2, 0).repeat_interleave(4, 1)
     assert torch.equal(quantize.dequant_block_fp8(w, blocks, (2, 4)), want.to(torch.bfloat16))
+
+
+def test_weights_only_swaps_the_scheme_and_marks_the_mixed_recipe():
+    dense = quantize.recipe({"architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3"})
+    assert quantize.weights_only(dense)["scheme"] == "NVFP4A16" and dense["scheme"] == "NVFP4"
+    mixed = quantize.weights_only(quantize.recipe(QWEN35))
+    assert mixed["weightsOnly"] and "scheme" not in mixed
+
+
+def test_facts_name_a_weights_only_nvfp4_checkpoint():
+    nv = {"weights": {"num_bits": 4, "type": "float", "group_size": 16}, "input_activations": None}
+    f = facts.facts_from_config(facts.ModelRef("x/y", "main"), {}, _nvfp4_config({"g": nv}), {"m": 1}, "")
+    assert f.quant["format"] == "nvfp4"
+
+
+def test_a_modelopt_mixed_nvfp4_checkpoint_is_4_bit_and_needs_a_b200():
+    from aistudio_gpu.llm import sizing
+
+    config = {"architectures": ["Qwen4ExpForConditionalGeneration"], "model_type": "qwen4_exp",
+              "quantization_config": {"quant_method": "modelopt", "quant_algo": "MIXED_PRECISION", "config_groups": {
+                  "group_0": {"weights": {"num_bits": 4, "type": "float", "group_size": 16}},
+                  "group_1": {"weights": {"num_bits": 8, "type": "float"}}}}}
+    f = facts.facts_from_config(facts.ModelRef("nvidia/x", "main"), {}, config, {"m": 1}, "")
+    assert f.quant == {"method": "modelopt", "bits": 4, "format": "nvfp4"}
+    assert sizing.unsupported(f, "H100") == "NVFP4 needs B200" and sizing.unsupported(f, "B200") is None
