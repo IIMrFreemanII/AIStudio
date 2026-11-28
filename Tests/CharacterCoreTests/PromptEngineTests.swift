@@ -88,27 +88,21 @@ import Testing
 }
 
 @Suite struct PromptEngineLLMTests {
-    let both = ["modal/qwen3-vl-8b-instruct", "modal/qwen3.8-27b-abliterated", "modal/qwen3.8-27b-abliterated-nvfp4"]
+    let installed = ["modal/qwen3-vl-8b-instruct", "modal/qwen3.8-27b-abliterated-nvfp4"]
 
-    @Test func theNVFP4CopyIsTheDefault() {
-        #expect(PromptEngineLLM.pick(installed: both, saved: nil, upgraded: false) ==
-                ("modal/qwen3.8-27b-abliterated-nvfp4", nil))
+    @Test func theNVFP4ModelIsTheDefault() {
+        #expect(PromptEngineLLM.pick(installed: installed, saved: nil) == "modal/qwen3.8-27b-abliterated-nvfp4")
+        // the deleted bf16 original is no fallback any more: the first vision model is
         #expect(PromptEngineLLM.pick(installed: ["modal/qwen3-vl-8b-instruct", "modal/qwen3.8-27b-abliterated"],
-                                     saved: nil, upgraded: false) == ("modal/qwen3.8-27b-abliterated", nil))
-        #expect(PromptEngineLLM.pick(installed: ["modal/qwen3-vl-8b-instruct"], saved: nil, upgraded: false) ==
-                ("modal/qwen3-vl-8b-instruct", nil))
+                                     saved: nil) == "modal/qwen3-vl-8b-instruct")
+        #expect(PromptEngineLLM.pick(installed: [], saved: nil) == nil)
     }
 
-    @Test func aSavedBF16PickMovesToTheCopyOnce() {
-        #expect(PromptEngineLLM.pick(installed: both, saved: "modal/qwen3.8-27b-abliterated", upgraded: false) ==
-                ("modal/qwen3.8-27b-abliterated-nvfp4", "modal/qwen3.8-27b-abliterated-nvfp4"))
-        // picked again after the move: it stays
-        #expect(PromptEngineLLM.pick(installed: both, saved: "modal/qwen3.8-27b-abliterated", upgraded: true) ==
-                ("modal/qwen3.8-27b-abliterated", nil))
-        // no copy on that server: unchanged
-        #expect(PromptEngineLLM.pick(installed: ["modal/qwen3.8-27b-abliterated"], saved: "modal/qwen3.8-27b-abliterated",
-                                     upgraded: false) == ("modal/qwen3.8-27b-abliterated", nil))
-        #expect(PromptEngineLLM.pick(installed: both, saved: "modal/qwen3-vl-8b-instruct", upgraded: false) ==
-                ("modal/qwen3-vl-8b-instruct", nil))
+    @Test func aSavedPickWinsWhileInstalled() {
+        #expect(PromptEngineLLM.pick(installed: installed, saved: "modal/qwen3-vl-8b-instruct") ==
+                "modal/qwen3-vl-8b-instruct")
+        // a saved pick of the deleted bf16 model falls back to the NVFP4 one
+        #expect(PromptEngineLLM.pick(installed: installed, saved: "modal/qwen3.8-27b-abliterated") ==
+                "modal/qwen3.8-27b-abliterated-nvfp4")
     }
 }
