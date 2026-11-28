@@ -1561,7 +1561,7 @@ def quantize_llm_plan(model: str) -> dict:
 
 @app.function(image=quant_image, gpu="H100", cpu=8, memory=(131072, 524288), volumes=LLM_VOLUMES,
               timeout=10 * 60 * 60, secrets=QUANT_SECRETS, single_use_containers=True)  # a fresh Volume view each
-def quantize_llm(model: str, samples: int = 0, seq_len: int = 0) -> dict:
+def quantize_llm(model: str, samples: int = 0, seq_len: int = 0, weights_only: bool = False) -> dict:
     """Makes ``<model>-nvfp4`` on the Volume (llm/quantize.py); the GPU and host memory come from ``with_options``
     (the model in bf16 must fit in host memory; layers are calibrated one at a time on the GPU)."""
     from aistudio_gpu.llm import quantize
@@ -1569,7 +1569,7 @@ def quantize_llm(model: str, samples: int = 0, seq_len: int = 0) -> dict:
     llm_volume.reload()
     try:
         return quantize.run(LLM_ROOT, model, samples=samples or None, seq_len=seq_len or None,
-                            log=lambda s: print(s, flush=True))
+                            weights_only_fp4=weights_only, log=lambda s: print(s, flush=True))
     finally:
         llm_volume.commit()
 

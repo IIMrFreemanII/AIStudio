@@ -15,9 +15,10 @@ Recipes (``recipe``), by family:
 MTP layers are left out of llm-compressor's model classes, so they're copied from the original checkpoint as they
 are (dequantized to bf16 when stored in fp8) and kept out of the quantization, so drafting still works.
 
-Not working yet (llm-compressor 0.15, 2026-11-28): Qwen4-Exp (Flash-Next) keeps its experts fused, so no expert
-layer is found to quantize; DeepSeek V4.1 has no transformers class; Mistral3 (Dolphin) fails in calibration (an
-activation observer's statistics change shape with the sample's length).
+Not working (llm-compressor 0.15, 2026-11-28): Qwen4-Exp (Flash-Next) keeps its experts fused, so no expert layer
+is found to quantize (install a published NVFP4 instead: ``modal_install_llm.py``); DeepSeek V4.1 has no transformers
+class. Mistral3 (Dolphin) fails in activation calibration (an observer's statistics change shape with the sample's
+length), so it's made weights-only (``--weights-only``, NVFP4A16), which is what an L40S runs anyway.
 
 This module's top level imports nothing heavy: ``run`` imports torch, transformers and llm-compressor itself."""
 
@@ -396,10 +397,10 @@ def _modifiers(r: dict):
     from llmcompressor.modifiers.transform.awq import AWQModifier
 
     if r["kind"] == "awq_gptq_mixed":
-        from compressed_tensors.quantization.quant_scheme import FP8_DYNAMIC, NVFP4, QuantizationScheme
+        from compressed_tensors.quantization.quant_scheme import FP8_DYNAMIC, NVFP4, NVFP4A16, QuantizationScheme
 
         groups = {"attention": QuantizationScheme(targets=r["fp8"], **FP8_DYNAMIC),
-                  "mlp": QuantizationScheme(targets=r["nvfp4"], **NVFP4)}
+                  "mlp": QuantizationScheme(targets=r["nvfp4"], **(NVFP4A16 if r.get("weightsOnly") else NVFP4))}
         return [AWQModifier(duo_scaling="both"),
                 GPTQModifier(config_groups=groups, ignore=r["ignore"], kv_cache_scheme=kv)]
     return [AWQModifier(duo_scaling="both", **({"mappings": awq_mappings(r["awq_scope"])} if r.get("awq_scope") else {})),
@@ -421,7 +422,15 @@ def awq_mappings(scope: str):
             for m in default_mappings]
 
 
-def run(models_root: Path, mid: str, log=print, samples: int | None = None, seq_len: int | None = None) -> dict:
+def weights_only(r: dict) -> dict:
+    """The recipe with fp4 weights only (NVFP4A16: no activation scales to calibrate). Below a B200 vLLM runs NVFP4
+    weight-only anyway, so this loses nothing there; it also skips llm-compressor's activation observers, which
+    failed on Mistral3 (Dolphin)."""
+    return {**r, "weightsOnly": True, **({"scheme": "NVFP4A16"} if "scheme" in r else {})}
+
+
+def run(models_root: Path, mid: str, log=print, samples: int | None = None, seq_len: int | None = None,
+        weights_only_fp4: bool = False) -> dict:
     """Quantizes ``mid`` into ``<id>-nvfp4`` on the Volume (weights, then the manifest; ``.complete`` last)."""
     from llmcompressor import oneshot
 
@@ -432,10 +441,11 @@ def run(models_root: Path, mid: str, log=print, samples: int | None = None, seq_
     source = store.read(models_root, mid)
     src = store.weights_dir(models_root, mid)
     config = json.loads((src / "config.json").read_text())
-    r = info["recipe"]
+    r = weights_only(info["recipe"]) if weights_only_fp4 else info["recipe"]
     n = int(samples or r["samples"])
     seq = int(seq_len or r["seq_len"])
-    log(f"quantize: {mid} → {new_id}: {r['kind']}, {n} samples × {seq} tokens")
+    log(f"quantize: {mid} → {new_id}: {r['kind']}{' (weights only)' if r.get('weightsOnly') else ''}, "
+        f"{n} samples × {seq} tokens")
     start = time.monotonic()
     model, processor = _load(src, config)
     log(f"quantize: loaded in {time.monotonic() - start:.0f} s")

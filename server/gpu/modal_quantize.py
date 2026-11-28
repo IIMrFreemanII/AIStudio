@@ -3,7 +3,7 @@ installs ``<id>-nvfp4`` next to the original. ``--plan`` only checks it on CPUs 
 layers go to NVFP4, fp8 or stay 16-bit.
 
     python server/gpu/modal_quantize.py qwen3.8-27b-abliterated --plan
-    python server/gpu/modal_quantize.py qwen3.8-27b-abliterated [--gpu H100] [--samples 256 --seq-len 2048]
+    python server/gpu/modal_quantize.py qwen3.8-27b-abliterated [--gpu H100] [--samples 256 --seq-len 2048] [--weights-only]
 
 The model in bf16 has to fit in the container's host memory (asked for from the plan's parameter count); llm-compressor
 moves one layer at a time to the GPU.
@@ -35,6 +35,8 @@ def main() -> int:
     p.add_argument("--gpu", default="H100")
     p.add_argument("--samples", type=int, default=0, help="calibration samples (default: the recipe's)")
     p.add_argument("--seq-len", type=int, default=0, help="tokens per calibration sample (default: the recipe's)")
+    p.add_argument("--weights-only", action="store_true",
+                   help="fp4 weights, 16-bit activations (NVFP4A16); what GPUs below a B200 run anyway")
     a = p.parse_args()
     plan = modal.Function.from_name(APP, "quantize_llm_plan").remote(a.model)
     print(json.dumps(plan, indent=1))
@@ -44,7 +46,7 @@ def main() -> int:
     print(f"quantize: {a.model} on {a.gpu}, host memory {memory[0] // 1024}–{memory[1] // 1024} GiB", flush=True)
     start = time.monotonic()
     fn = modal.Function.from_name(APP, "quantize_llm").with_options(gpu=a.gpu, memory=memory)
-    result = fn.remote(a.model, a.samples, a.seq_len)
+    result = fn.remote(a.model, a.samples, a.seq_len, a.weights_only)
     print(json.dumps(result, indent=1))
     print(f"quantize: done in {time.monotonic() - start:.0f} s")
     return 0
