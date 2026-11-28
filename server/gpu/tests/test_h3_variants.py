@@ -343,3 +343,20 @@ def test_an_uninstalled_fine_tune_is_refused_and_a_failed_rebuild_is_retried(h3,
         h3._use_h3_variant("eros", Sink())
     assert h3.variant is None and h3.layout is None  # nothing loaded: the next job rebuilds
     monkeypatch.undo()
+
+
+def test_back_to_base_rebuilds_from_the_fp8_copy_once_the_bf16_weights_are_gone(h3, tmp_path, monkeypatch):
+    from aistudio_gpu.tasks import fp8
+
+    src = tmp_path / "minimax-h3" / "transformer"
+    src.mkdir(parents=True)
+    monkeypatch.setattr(fp8, "copy_ready", lambda s, text_encoder=False, kind="fp8": True)
+    fp8.copy_dir(src).mkdir()
+    (fp8.copy_dir(src) / fp8.COPY_MARKER).write_text("{}")
+    copies = []
+    monkeypatch.setattr(fp8, "load_copy", lambda s, device, **kw: copies.append((s, device)) or torch.nn.Linear(1, 1))
+    h3._use_h3_variant("eros", Sink())
+    h3._use_h3_variant("base", Sink())
+    assert copies == [(src, "cuda")] and h3.loaded[h3.components[0]] == fp8.copy_dir(src)
+    assert h3.loaded_models[-1][0] == "MiniMaxH3PrunedTransformer3DModel"  # only the fine-tune came from_pretrained
+    assert (h3.variant, h3.layout) == ("base", "full")

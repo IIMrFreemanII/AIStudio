@@ -170,7 +170,7 @@ class H3ImageWorker(AdapterSlots):
 
         root = models_root / "minimax-h3-image"
         text_root = models_root / "minimax-h3"  # its text_encoder/ is the same model
-        if not (text_root / "text_encoder").is_dir():
+        if not (fp8.has_weights(text_root / "text_encoder") or fp8.copy_ready(text_root / "text_encoder", True)):
             raise RuntimeError("MiniMax H3 Image reads MiniMax H3's text encoder: download minimax-h3 too")
         status("Loading MiniMax H3 Image")
         manager = ComponentsManager()

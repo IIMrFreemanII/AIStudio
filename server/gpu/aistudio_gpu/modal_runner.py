@@ -248,6 +248,16 @@ def _profiled(job, label: str):
     return out
 
 
+def _commit_copies(state: WorkerState, models: tuple | None) -> None:
+    """fp8 copies a worker stored (tasks/fp8.py) made visible to the next containers."""
+    if getattr(state.worker, "fp8_written", False) and models:
+        state.worker.fp8_written = False
+        try:
+            models[0].commit()
+        except Exception as e:  # noqa: BLE001 — the copies are a speed-up; the job runs either way
+            print(f"fp8: volume commit failed ({e})", flush=True)
+
+
 def run_job(state: WorkerState, events, cancels, job_id: str, task_id: str, params: dict,
             inputs: dict[str, tuple[str, bytes | None]], uploads: tuple | None = None,
             models: tuple | None = None) -> dict:
@@ -261,13 +271,7 @@ def run_job(state: WorkerState, events, cancels, job_id: str, task_id: str, para
     load = state.load_seconds if state.first_job else 0.0
     profile = not state.first_job and os.environ.get("AISTUDIO_PROFILE") == "1"
     state.first_job = False
-    if getattr(state.worker, "fp8_written", False) and models:
-        # The cold start stored fp8 copies of its models (tasks/fp8.py): make them visible to the next containers.
-        state.worker.fp8_written = False
-        try:
-            models[0].commit()
-        except Exception as e:  # noqa: BLE001 — the copies are a speed-up; the job runs either way
-            print(f"fp8: volume commit failed ({e})", flush=True)
+    _commit_copies(state, models)  # stored by the cold start
     with tempfile.TemporaryDirectory() as tmp:
         paths = {}
         try:
@@ -296,6 +300,7 @@ def run_job(state: WorkerState, events, cancels, job_id: str, task_id: str, para
             return {"error": describe_error(e)}
         finally:
             sink.close()
+            _commit_copies(state, models)  # stored during the job (LTX's full transformer, ltx23.py)
         return {"data": out.path.read_bytes(), "suffix": out.path.suffix, "kind": out.kind,
                 "contentType": out.content_type, "gpuSeconds": time.monotonic() - start, "loadSeconds": load,
                 "extra": out.extra}

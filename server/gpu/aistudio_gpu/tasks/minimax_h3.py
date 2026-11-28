@@ -300,7 +300,11 @@ class H3Worker(AdapterSlots):
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-        model = model_class.from_pretrained(str(folder), torch_dtype=self.dtype)
+        source = fp8.copy_source(folder)
+        if source is not None:  # the base's bf16 weights were deleted: its fp8 copy, straight onto the GPU
+            model = fp8.load_copy(source, "cuda", mode=fp8.precision("AISTUDIO_PRECISION_H3"))
+        else:
+            model = model_class.from_pretrained(str(folder), torch_dtype=self.dtype)
         self.pipe.update_components(**{component: model})
         del model
         if self.resident:

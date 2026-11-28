@@ -2,6 +2,7 @@
 weights, the real Gemma tokenizer; nothing else is downloaded): text and image to video, fast and full, the distilled
 pseudo-variant, a fine-tune, a LoRA, progress and cancel."""
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -418,3 +419,49 @@ def test_dequantizing_keeps_the_scale_weight_rule_and_adds_weight_scale(tmp_path
     assert torch.equal(a.float(), (base * 2).to(torch.bfloat16).float())
     assert torch.equal(b.float(), (base * 4).to(torch.bfloat16).float())
     assert torch.equal(c.float(), base.to(torch.bfloat16).float())  # no scale: as stored
+
+
+def test_the_full_transformer_stores_its_fp8_copy_the_first_time_it_is_loaded(tmp_path, monkeypatch):
+    """A cold start loads the distilled transformer's copy, so the base's copy is stored when a full job brings its
+    weights in (then its bf16 folder can go)."""
+    from types import SimpleNamespace
+
+    from aistudio_gpu.tasks import fp8
+
+    monkeypatch.setattr(fp8, "MATMUL", "dequant")
+    src = tmp_path / "ltx23" / "transformer"
+    model = tiny_transformer(0)
+    model.save_pretrained(src)
+    fp8.convert(model, device="cpu")
+    w = LTX23Worker()
+    w.models_root, w.resident, w.pipe = tmp_path, True, SimpleNamespace(transformer=model)
+
+    w.variant = DISTILLED
+    w._store_base_copy()
+    assert not fp8.copy_ready(src)  # the distilled weights are loaded: nothing to store
+    w.variant = "base"
+    monkeypatch.setenv("AISTUDIO_PRECISION_LTX", "bf16")
+    w._store_base_copy()
+    assert not fp8.copy_ready(src)
+    monkeypatch.setenv("AISTUDIO_PRECISION_LTX", "fp8")
+    w._store_base_copy()
+    assert fp8.copy_ready(src) and w.fp8_written
+    loaded = fp8.load_copy(src, device="cpu")
+    assert all(torch.equal(a.view(torch.uint8), b.view(torch.uint8))
+               for a, b in zip(model.state_dict().values(), loaded.state_dict().values()))
+    w.fp8_written = False
+    w._store_base_copy()
+    assert not w.fp8_written  # current: kept
+
+
+def test_the_distilled_transformer_is_read_from_its_copy_once_its_bf16_weights_are_gone(tmp_path):
+    from aistudio_gpu.tasks import fp8
+
+    w = LTX23Worker()
+    w.models_root = tmp_path
+    src = tmp_path / DISTILLED_DIR / "transformer"
+    assert w._variant_dir(DISTILLED, "transformer") == src
+    fp8.copy_dir(src).mkdir(parents=True)
+    (fp8.copy_dir(src) / fp8.COPY_MARKER).write_text(json.dumps(fp8._copy_meta(False)))
+    assert w._variant_dir(DISTILLED, "transformer") == fp8.copy_dir(src)
+    assert variants.transformer_dir(tmp_path, "ltx-2.3", "base") == tmp_path / "ltx23" / "transformer"
