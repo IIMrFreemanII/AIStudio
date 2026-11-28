@@ -250,3 +250,32 @@ def test_inputs_by_reference_come_from_the_uploads_volume(tmp_path):
     res = run_job(S, FakeQueue(), FakeDict(), "j2", "test-image", {}, {"lora1": ("b" * 64, None)},
                   uploads=(volume, root))
     assert "isn't on the server any more" in res["error"] and volume.reloads == 1
+
+
+def test_fp8_copies_stored_at_load_or_during_a_job_are_committed(tmp_path):
+    """A cold start's copies are committed before the first job, and one a job stores (LTX's full transformer)
+    right after it, so the next container sees them even if this one stops."""
+
+    class Models:
+        def __init__(self): self.commits = 0
+        def commit(self): self.commits += 1
+
+    class Storing:
+        fp8_written = True  # the cold start stored one
+
+        def run(self, task, params, inputs, sink, out_dir):
+            self.fp8_written = params.get("store", False)
+            path = out_dir / "result.png"
+            write_png(np.zeros((4, 4, 3), np.uint8), path)
+            return Output(path, "image", "image/png")
+
+    class S:
+        worker, load_seconds, first_job = Storing(), 0.0, True
+
+    models = Models()
+    assert "data" in run_job(S, FakeQueue(), FakeDict(), "j1", "test-image", {}, {}, models=(models,))
+    assert models.commits == 1  # the cold start's; the job stored nothing
+    S.worker.run = lambda task, params, inputs, sink, out_dir, _run=S.worker.run: _run(
+        task, {**params, "store": True}, inputs, sink, out_dir)
+    assert "data" in run_job(S, FakeQueue(), FakeDict(), "j2", "test-image", {}, {}, models=(models,))
+    assert models.commits == 2 and not S.worker.fp8_written

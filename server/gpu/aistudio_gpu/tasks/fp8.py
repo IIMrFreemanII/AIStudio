@@ -7,6 +7,11 @@ load time (on the GPU: a moment), so nothing new is downloaded. Layers that stee
 modulation, timestep and embedding projections, norms, output heads, and (in text encoders) the vision tower and LM
 head. ``AISTUDIO_PRECISION_<FAMILY>=bf16`` keeps a family in bf16 (``wanted``).
 
+Converted parts are stored as copies beside their bf16 folders (``save_copy``). For MiniMax H3, H3 Image and LTX-2.3
+the bf16 folders were then deleted from the Volume (2026-11-29, the user's call): their copies are all there is
+(``weights_dir``, ``copies_usable``), so those families run in fp8 only and their copies can't be made again without
+downloading the bf16 weights.
+
 Two ways to multiply (``AISTUDIO_FP8_MATMUL``):
 - ``scaled`` (the default): fp8 tensor-core matmuls (``torch._scaled_mm``) with each activation row scaled to fp8 on
   the fly; needs an H100 or newer and torch 2.7 or newer (``_scaled_ok``). Falls back to ``dequant`` otherwise.
@@ -448,21 +453,76 @@ def load_copy(src, device: str = "cuda", init_kwargs: dict | None = None, thread
     return model
 
 
+def has_weights(folder) -> bool:
+    """Whether a folder holds safetensors weights (a bf16 folder whose weights were deleted holds none)."""
+    from pathlib import Path
+
+    return any(Path(folder).glob("*.safetensors"))
+
+
+def _has_copy(src) -> bool:
+    return any((copy_dir(src, kind) / COPY_MARKER).exists() for kind in ("fp8", "fp4"))
+
+
+def copy_only(src) -> bool:
+    """Whether a part's bf16 weights are gone and only its copy is left (H3, H3 Image, LTX since 2026-11-29)."""
+    return not has_weights(src) and _has_copy(src)
+
+
+def weights_dir(src, text_encoder: bool = False):
+    """The folder to read a part's weights from in place (``adapters._copy_weights``, ``WeightPark``): ``src`` while it
+    holds its bf16 weights, else its current fp8 copy, which those loaders take as stored (weights with their
+    scales). Unchanged when neither is there: the caller reports the missing weights."""
+    from pathlib import Path
+
+    src = Path(src)
+    if has_weights(src) or not copy_ready(src, text_encoder):
+        return src
+    return copy_dir(src)
+
+
+def copy_source(folder):
+    """The bf16 folder whose copy ``folder`` is, or None when ``folder`` isn't a copy."""
+    from pathlib import Path
+
+    folder = Path(folder)
+    if not (folder / COPY_MARKER).exists():
+        return None
+    for kind in ("fp8", "fp4"):
+        if folder.name.endswith(f"-{kind}"):
+            return folder.with_name(folder.name[: -len(kind) - 1])
+    return None
+
+
 def copies_usable(sources: dict, env_name: str, margin_gib: float = 40) -> bool:
     """Whether a worker loads its parts (name → bf16 folder) from their copies: fp8 or fp4 wanted, every copy that
     mode reads current (``copy_kind``), and a CUDA GPU with room for them beside ``margin_gib`` (else the bf16 path
-    with its own offload fallback)."""
+    with its own offload fallback). When a part has only its copy left (``copy_only``) there is no bf16 path, so
+    instead of False this raises, saying why the copies can't be used."""
     import torch
 
     mode = precision(env_name)
-    if mode == "bf16" or not torch.cuda.is_available():
+    only = [name for name, src in sources.items() if copy_only(src)]
+
+    def no(reason: str) -> bool:
+        if only:
+            raise RuntimeError(f"{', '.join(only)}: only the fp8 copy is on the Volume (the bf16 weights were deleted), "
+                               f"and {reason}")
         return False
+
+    if mode == "bf16":
+        return no(f"{env_name}=bf16 needs the bf16 weights")
+    if not torch.cuda.is_available():
+        return no("the copies load on a CUDA GPU only")
     kinds = {name: copy_kind(name, mode) for name in sources}
-    if not all(copy_ready(src, is_text_encoder(name), kinds[name]) for name, src in sources.items()):
-        return False
+    stale = [name for name, src in sources.items() if not copy_ready(src, is_text_encoder(name), kinds[name])]
+    if stale:
+        return no(f"the {mode} copy of {', '.join(stale)} is missing or out of date")
     size = sum(f.stat().st_size for name, src in sources.items()
                for f in copy_dir(src, kinds[name]).glob("*.safetensors"))
-    return torch.cuda.get_device_properties(0).total_memory - size >= margin_gib * 2**30
+    if torch.cuda.get_device_properties(0).total_memory - size < margin_gib * 2**30:
+        return no("this GPU is too small for them (the offload fallback loads the bf16 weights)")
+    return True
 
 
 def load_copies(sources: dict, init_kwargs: dict | None = None, mode: str = "fp8") -> dict:

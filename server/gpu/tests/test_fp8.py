@@ -377,3 +377,80 @@ def test_input_quantizer_off_switch(monkeypatch):
     monkeypatch.setattr(torch, "compile", lambda *a, **k: pytest.fail("compiled"))
     cls.quantize(torch.randn(3, 16, dtype=torch.bfloat16))
     assert fp8._quantize is cls.quantize_rows
+
+
+# MARK: copies without their bf16 weights (H3, H3 Image and LTX keep only their fp8 copies, 2026-11-29)
+
+def _copy_only(tmp_path, model):
+    """``model`` (converted) stored as the copy of a bf16 folder that holds no weights any more."""
+    src = tmp_path / "transformer"
+    src.mkdir()
+    (src / "config.json").write_text("{}")  # what's left of a deleted bf16 folder, if anything
+    assert fp8.save_copy(model, src)
+    return src
+
+
+def test_weights_dir_is_the_bf16_folder_while_it_has_weights_else_its_copy(tmp_path, monkeypatch):
+    monkeypatch.setattr(fp8, "MATMUL", "dequant")
+    model = _tiny_wan()
+    fp8.convert(model, device="cpu")
+    src = _copy_only(tmp_path, model)
+    assert fp8.copy_only(src) and fp8.weights_dir(src) == fp8.copy_dir(src)
+    assert fp8.copy_source(fp8.copy_dir(src)) == src and fp8.copy_source(src) is None
+    safetensors_torch.save_file({"x": torch.zeros(1)}, str(src / "diffusion_pytorch_model.safetensors"))
+    assert not fp8.copy_only(src) and fp8.weights_dir(src) == src
+    nothing = tmp_path / "missing" / "transformer"
+    assert fp8.weights_dir(nothing) == nothing and not fp8.copy_only(nothing)  # the caller reports it
+
+
+def test_copies_usable_says_why_when_a_copy_is_all_there_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(fp8, "MATMUL", "dequant")
+    model = _tiny_wan()
+    fp8.convert(model, device="cpu")
+    src = _copy_only(tmp_path, model)
+    with_bf16 = tmp_path / "other" / "transformer"
+    _save({"x": torch.zeros(1)}, with_bf16)
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert not fp8.copies_usable({"transformer": with_bf16}, "AISTUDIO_PRECISION_TEST")  # the bf16 path is there
+    with pytest.raises(RuntimeError, match="transformer: only the fp8 copy .* CUDA GPU only"):
+        fp8.copies_usable({"transformer": src}, "AISTUDIO_PRECISION_TEST")
+    monkeypatch.setenv("AISTUDIO_PRECISION_TEST", "bf16")
+    with pytest.raises(RuntimeError, match="AISTUDIO_PRECISION_TEST=bf16 needs the bf16 weights"):
+        fp8.copies_usable({"transformer": src}, "AISTUDIO_PRECISION_TEST")
+
+    monkeypatch.setenv("AISTUDIO_PRECISION_TEST", "fp8")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda i: type("P", (), {"total_memory": 200 * 2**30}))
+    assert fp8.copies_usable({"transformer": src}, "AISTUDIO_PRECISION_TEST")
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda i: type("P", (), {"total_memory": 20 * 2**30}))
+    with pytest.raises(RuntimeError, match="too small"):
+        fp8.copies_usable({"transformer": src}, "AISTUDIO_PRECISION_TEST")
+    monkeypatch.setattr(fp8, "COPY_FORMAT", fp8.COPY_FORMAT + 1)
+    with pytest.raises(RuntimeError, match="copy of transformer is missing or out of date"):
+        fp8.copies_usable({"transformer": src}, "AISTUDIO_PRECISION_TEST")
+
+
+def test_a_mode_parks_and_a_fine_tune_swaps_back_from_a_copy(tmp_path, monkeypatch):
+    """The in-place loaders read a copy as stored: the same tensors as quantizing the bf16 weights again."""
+    monkeypatch.setattr(adapters, "_room_for", lambda params: True)
+    monkeypatch.setattr(fp8, "MATMUL", "dequant")
+    base = _tiny_wan()
+    fp8.convert(base, device="cpu")
+    src = _copy_only(tmp_path, base)
+    folder = fp8.weights_dir(src)
+
+    model = _tiny_wan()
+    torch.manual_seed(5)
+    for p in model.parameters():
+        p.data = torch.randn_like(p.float()).to(torch.bfloat16)
+    fp8.convert(model, device="cpu")
+    adapters._copy_weights(model, folder, "base")
+    _same(base, model)
+
+    other = _tiny_wan()
+    for p in other.parameters():
+        p.data = torch.randn_like(p.float()).to(torch.bfloat16)
+    fp8.convert(other, device="cpu")
+    assert adapters.WeightPark().switch(other, "@fast", "base", folder, Sink())
+    _same(base, other)

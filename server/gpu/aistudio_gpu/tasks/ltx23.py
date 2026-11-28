@@ -125,7 +125,7 @@ class LTX23Worker(AdapterSlots):
         }
         if self.has_fast:
             self.variant = DISTILLED
-            self.loaded["transformer"] = distilled / "transformer"
+            self.loaded["transformer"] = self._variant_dir(DISTILLED, "transformer")
 
     def _variant_installed(self, vid: str) -> bool:
         if vid == DISTILLED:
@@ -134,8 +134,23 @@ class LTX23Worker(AdapterSlots):
 
     def _variant_dir(self, vid: str, component: str) -> Path:
         if vid == DISTILLED:
-            return self.models_root / DISTILLED_DIR / component
+            return fp8.weights_dir(self.models_root / DISTILLED_DIR / component)
         return super()._variant_dir(vid, component)
+
+    def _use_variant(self, vid: str, sink) -> None:
+        super()._use_variant(vid, sink)
+        self._store_base_copy()
+
+    def _store_base_copy(self) -> None:
+        """The full (non-distilled) transformer's fp8 copy, stored the first time its weights are in the loaded
+        transformer: a cold start loads the distilled one's copy, so the base's would otherwise never be made (and
+        with it stored, the bf16 folder could go, 2026-11-29). Same config as the distilled one, so the module's own
+        is right for it."""
+        if not (self.resident and self.variant == "base" and fp8.precision("AISTUDIO_PRECISION_LTX") == "fp8"):
+            return
+        src = self.models_root / "ltx23" / "transformer"
+        if fp8.has_weights(src) and not fp8.copy_ready(src):
+            self.fp8_written = fp8.save_copy(self.pipe.transformer, src) or getattr(self, "fp8_written", False)
 
     def _load_lora(self, name: str, parts: list[tuple[Path, str]], slot: int) -> None:
         """Loads a community LoRA, then checks it took (diffusers only warns when no key fits)."""

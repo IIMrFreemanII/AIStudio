@@ -35,7 +35,8 @@ L40S their weights are stored in fp8), ``AISTUDIO_GPU_SD`` (SDXL, default L40S),
 ``AISTUDIO_UPLOADS_GB`` (default 50), ``AISTUDIO_LLM_IDLE`` (default 180),
 ``AISTUDIO_VLLM`` (the vLLM version, default 0.33.0), ``AISTUDIO_LLAMA_IMAGE`` (llama.cpp's server image),
 ``AISTUDIO_PRECISION_H3`` / ``_H3_IMAGE`` / ``_LTX`` / ``_LONGCAT`` (``fp8``, the default, or ``bf16``: those models' weights, see
-``tasks/fp8.py``), ``HF_ENABLE_PARALLEL_LOADING`` (default yes), ``AISTUDIO_LLM_MAX_GPUS`` (default 8), ``AISTUDIO_LLM_VOLUME`` (a separate v2 Volume for language models; unset,
+``tasks/fp8.py``; H3, H3 Image and LTX keep only their fp8 copies on the Volume since 2026-11-29, so for them ``bf16``
+fails with a message), ``HF_ENABLE_PARALLEL_LOADING`` (default yes), ``AISTUDIO_LLM_MAX_GPUS`` (default 8), ``AISTUDIO_LLM_VOLUME`` (a separate v2 Volume for language models; unset,
 they live on the models Volume).
 """
 

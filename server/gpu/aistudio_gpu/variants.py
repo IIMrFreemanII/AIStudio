@@ -75,8 +75,11 @@ def variant_dir(models_root: Path, family: str, vid: str) -> Path:
 
 def transformer_dir(models_root: Path, family: str, vid: str | None, component: str = "transformer") -> Path:
     """The weights to load for one transformer: the base model's for ``base`` (or nothing), else the variant's — or
-    the base's, when the variant doesn't replace that one (a Wan fine-tune of one expert)."""
-    base = models_root / FAMILIES[family] / component
+    the base's, when the variant doesn't replace that one (a Wan fine-tune of one expert). The base's is its fp8 copy
+    once its bf16 weights were deleted (``fp8.weights_dir``)."""
+    from .tasks import fp8
+
+    base = fp8.weights_dir(models_root / FAMILIES[family] / component, fp8.is_text_encoder(component))
     if not vid or vid == "base":
         return base
     d = variant_dir(models_root, family, vid)
