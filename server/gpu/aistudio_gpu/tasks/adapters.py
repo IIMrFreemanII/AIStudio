@@ -34,6 +34,7 @@ class AdapterSlots:
     # The built-in modes (base and a fast transformer such as Chroma's "@flash"): once loaded, their weights stay on
     # the GPU and a mode change swaps tensors instead of reading the other's from disk (``WeightPark``).
     parked_variants: tuple[str, ...] = ()
+    precision_env = ""  # the family's AISTUDIO_PRECISION_* (fp8.precision), when its weights may be quantized
 
     def _init_slots(self) -> None:
         self.variant = "base"  # the fine-tune whose transformer weights are loaded
@@ -85,7 +86,13 @@ class AdapterSlots:
         """Where a variant's weights for ``component`` are; a worker may add its own (Chroma's Flash transformer)."""
         from .. import variants
 
-        return variants.transformer_dir(self.models_root, self.family, vid, component)
+        return variants.transformer_dir(self.models_root, self.family, vid, component, self._copy_kind(component))
+
+    def _copy_kind(self, component: str) -> str:
+        """The copy (fp8 / fp4) matching what ``component``'s loaded layers are, for a base whose bf16 is gone."""
+        from . import fp8
+
+        return fp8.copy_kind(component, fp8.precision(self.precision_env)) if self.precision_env else "fp8"
 
     # MARK: LoRAs
 
@@ -235,14 +242,14 @@ def _read_weights(module, params: dict, src: Path, vid: str) -> dict:
 
     from . import fp4
 
-    if fp4.has_fp4(module):
-        raise NotImplementedError(f"{vid}: modes and fine-tunes can't be swapped into fp4 layers yet (fp4 is "
-                                  "experimental; AISTUDIO_PRECISION_* fp8 or bf16 can)")
-
     files = sorted(src.glob("*.safetensors"))
     if not files:
         raise ValueError(f"{vid}: no weights in {src.name}")
     buffers = {_plain(n) for n, _ in module.named_buffers()}
+    if fp4.has_fp4(module):
+        out = {}
+        _fp4_tensors(params, buffers, files, vid, lambda name, t: out.__setitem__(name, t))
+        return out
     file_keys = _keys_of(files)
     out = {}
     for f in files:
@@ -276,13 +283,25 @@ def _copy_weights(module, src: Path, vid: str) -> None:
 
     from . import fp4
 
-    if fp4.has_fp4(module):
-        raise NotImplementedError(f"{vid}: modes and fine-tunes can't be swapped into fp4 layers yet (fp4 is "
-                                  "experimental; AISTUDIO_PRECISION_* fp8 or bf16 can)")
-
     files = sorted(src.glob("*.safetensors"))
     if not files:
         raise ValueError(f"{vid}: no weights in {src.name}")
+    if fp4.has_fp4(module):
+        import torch
+
+        params = _base_params(module)
+        buffers = {_plain(n): b for n, b in module.named_buffers()}
+
+        def put(name, t):
+            target = params.get(name)
+            target = target if target is not None else buffers[name]
+            if target.dtype == getattr(torch, "float4_e2m1fn_x2", None):
+                target.data.view(torch.uint8).copy_(t.view(torch.uint8))
+            else:
+                target.data.copy_(t.to(device=target.device, dtype=target.dtype))
+
+        _fp4_tensors(params, set(buffers), files, vid, put, buffers_too=True)
+        return
     params = dict(module.named_parameters())
     params.update(dict(module.named_buffers()))
     wanted = {_plain(k) for k, _ in module.named_parameters() if ".lora_" not in k}
@@ -313,6 +332,63 @@ def _copy_weights(module, src: Path, vid: str) -> None:
     missing = wanted - seen
     if missing:
         raise ValueError(f"{vid}: {len(missing)} weights missing, e.g. {sorted(missing)[0]}")
+
+
+def _fp4_tensors(params: dict, buffers: set, files, vid: str, put, buffers_too: bool = False) -> None:
+    """A weights folder's tensors for a module with fp4 layers (``params`` by plain name), each handed to
+    ``put(name, tensor)`` on its parameter's device: an fp4 layer's from ``fp4.layer_tensors`` (an fp4 copy as stored,
+    anything else quantized), an fp8 layer's quantized as at load unless the file has its scale, the rest as stored
+    in the parameter's dtype. Every key is matched and every parameter covered before anything is put, so a file
+    that doesn't fit changes nothing. Saved buffers are skipped (modes share them) unless ``buffers_too``."""
+    from contextlib import ExitStack
+
+    import torch
+    from safetensors import safe_open
+
+    from . import fp4, fp8
+
+    f4 = {n[: -len(".weight")] for n, p in params.items()
+          if n.endswith(".weight") and p.dtype == getattr(torch, "float4_e2m1fn_x2", None)}
+    with ExitStack() as stack:
+        handles = [stack.enter_context(safe_open(str(f), "pt", device="cpu")) for f in files]
+        where = {k: h for h in handles for k in h.keys()}
+        keys = set(where)
+
+        def get(key):
+            return where[key].get_tensor(key)
+
+        plain, layer_keys = {}, set()
+        for key in where:
+            layer, _, leaf = key.rpartition(".")
+            if layer in f4 and leaf in fp4.FILE_LEAVES:
+                layer_keys.add(key)
+                continue
+            name = _name_for(params, key) or (key if key in buffers else None)
+            if name is None:
+                raise ValueError(f"{vid}: unexpected weight {key}")
+            if name in params or buffers_too:
+                plain[key] = _plain(name)
+        missing = [layer for layer in f4 if f"{layer}.weight" not in keys]
+        covered = set(plain.values()) | {f"{layer}.{leaf}" for layer in f4 for leaf in fp4.FP4_LEAVES}
+        scales = {fp8.scale_name(n) for n in plain.values() if _fp8_scale_of(params, n) is not None}
+        missing += sorted(set(params) - covered - scales)
+        if missing:
+            raise ValueError(f"{vid}: {len(missing)} weights missing, e.g. {sorted(missing)[0]}")
+        for layer in sorted(f4):
+            device = params[f"{layer}.weight"].device
+            for leaf, t in fp4.layer_tensors(layer, get, keys, device).items():
+                put(f"{layer}.{leaf}", t)
+        for key, name in plain.items():
+            p = params.get(name)
+            scale = _fp8_scale_of(params, name) if p is not None else None
+            if scale is not None and _scale_key(key) not in keys:
+                q, sc = fp8.quantize_weight(get(key).to(p.device))
+                put(name, q)
+                put(fp8.scale_name(name), sc.to(scale.dtype))
+            elif p is not None:
+                put(name, get(key).to(device=p.device, dtype=p.dtype))
+            else:
+                put(name, get(key))
 
 
 def _keys_of(files) -> set:

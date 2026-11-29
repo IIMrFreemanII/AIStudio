@@ -156,6 +156,7 @@ def offload_margin(total_bytes: int) -> int:
 class H3Worker(AdapterSlots):
     family = "minimax-h3"
     title = "MiniMax H3"
+    precision_env = "AISTUDIO_PRECISION_H3"
 
     def __init__(self, workflow: str):
         self.workflow = workflow  # "t2va" (serves fl2va too) or "ref2va": which transformer partition it loads
@@ -301,8 +302,9 @@ class H3Worker(AdapterSlots):
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
         source = fp8.copy_source(folder)
-        if source is not None:  # the base's bf16 weights were deleted: its fp8 copy, straight onto the GPU
-            model = fp8.load_copy(source, "cuda", mode=fp8.precision("AISTUDIO_PRECISION_H3"))
+        if source is not None:  # the base's bf16 weights were deleted: its copy, straight onto the GPU (fp8 → fp4 below)
+            model = fp8.load_copy(source, "cuda", kind=folder.name.rpartition("-")[2],
+                                  mode=fp8.precision("AISTUDIO_PRECISION_H3"))
         else:
             model = model_class.from_pretrained(str(folder), torch_dtype=self.dtype)
         self.pipe.update_components(**{component: model})

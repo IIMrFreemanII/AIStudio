@@ -7,6 +7,13 @@ pytest.importorskip("safetensors.torch")
 
 from aistudio_gpu.tasks import adapters, fp4, fp8  # noqa: E402
 
+safetensors_torch = pytest.importorskip("safetensors.torch")
+
+
+class Sink:
+    def status(self, s):
+        pass
+
 
 class Block(torch.nn.Module):
     def __init__(self):
@@ -72,9 +79,17 @@ def test_convert_parts_puts_transformers_in_fp4_and_text_encoders_in_fp8():
 def test_precision_setting(monkeypatch):
     for value, want, quantized in [("fp8", "fp8", True), ("bf16", "bf16", False), ("FP4", "fp4", True),
                                    ("fp4w", "fp4w", True), ("nonsense", "fp8", True)]:
-        monkeypatch.setenv("AISTUDIO_PRECISION_LTX", value)
-        assert fp8.precision("AISTUDIO_PRECISION_LTX") == want
-        assert fp8.wanted("AISTUDIO_PRECISION_LTX") is quantized
+        monkeypatch.setenv("AISTUDIO_PRECISION_LONGCAT", value)
+        assert fp8.precision("AISTUDIO_PRECISION_LONGCAT") == want
+        assert fp8.wanted("AISTUDIO_PRECISION_LONGCAT") is quantized
+
+
+def test_fp4_is_the_default_for_h3_h3_image_and_ltx(monkeypatch):
+    for family, want in (("H3", "fp4"), ("H3_IMAGE", "fp4"), ("LTX", "fp4"), ("LONGCAT", "fp8")):
+        monkeypatch.delenv(f"AISTUDIO_PRECISION_{family}", raising=False)
+        assert fp8.precision(f"AISTUDIO_PRECISION_{family}") == want
+        monkeypatch.setenv(f"AISTUDIO_PRECISION_{family}", "nonsense")
+        assert fp8.precision(f"AISTUDIO_PRECISION_{family}") == want
 
 
 def _tiny_wan():
@@ -123,6 +138,9 @@ def test_fp4_modes_read_the_fp4_transformer_copy_and_the_fp8_text_encoder_copy(t
     t = _block()
     fp8.convert(t, fp8.TEXT_KEEP, "cpu")
     fp8.save_copy(t, text, text_encoder=True)
+    for folder in (transformer, text):  # their bf16 weights are still there: the copies aren't all there is
+        folder.mkdir()
+        safetensors_torch.save_file({"x": torch.zeros(1)}, str(folder / "model.safetensors"))
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "get_device_properties",
                         lambda i: type("P", (), {"total_memory": 180 * 2**30})())
@@ -143,11 +161,140 @@ def test_a_stale_fp4_copy_is_made_again(tmp_path, monkeypatch):
     assert fp8.save_copy(m, src) and fp8.copy_ready(src, kind="fp4")
 
 
-def test_modes_cannot_be_swapped_into_fp4_layers(tmp_path):
+def _random_block(seed):
+    torch.manual_seed(seed)
     m = _block()
+    for p in m.parameters():
+        p.data = torch.randn_like(p.float()).to(torch.bfloat16)
+    return m
+
+
+def _fp4_of(m):
     fp4.convert(m, fp8.TRANSFORMER_KEEP, "cpu", "fp4w")
-    with pytest.raises(NotImplementedError, match="fp4"):
-        adapters._copy_weights(m, tmp_path, "full")
+    return m
+
+
+def _same_bytes(a, b):
+    sa, sb = a.state_dict(), b.state_dict()
+    assert sa.keys() == sb.keys()
+    for k in sa:
+        assert sa[k].dtype == sb[k].dtype and torch.equal(_bytes(sa[k]), _bytes(sb[k])), k
+
+
+def _folder(state, folder):
+    folder.mkdir(parents=True)
+    safetensors_torch.save_file({k: v.contiguous() for k, v in state.items()},
+                                str(folder / "diffusion_pytorch_model.safetensors"))
+    return folder
+
+
+def test_a_fine_tune_swaps_into_fp4_layers_from_bf16_an_fp8_copy_or_an_fp4_copy(tmp_path):
+    tuned = _random_block(1)
+    want = _fp4_of(_random_block(1))  # what loading the fine-tune in fp4 gives
+    bf16_dir = _folder(tuned.state_dict(), tmp_path / "bf16")
+
+    m = _fp4_of(_random_block(2))
+    adapters._copy_weights(m, bf16_dir, "tune")
+    _same_bytes(want, m)
+
+    src = tmp_path / "tune" / "transformer"
+    src.mkdir(parents=True)
+    fp8.save_copy(want, src)  # an fp4 copy: taken as stored
+    m = _fp4_of(_random_block(3))
+    adapters._copy_weights(m, fp8.copy_dir(src, "fp4"), "tune")
+    _same_bytes(want, m)
+
+    as_fp8 = _random_block(1)
+    fp8.convert(as_fp8, device="cpu")
+    fp8.save_copy(as_fp8, src)  # an fp8 copy: dequantized, then quantized to fp4 as convert does
+    from_fp8 = _random_block(1)
+    fp8.convert(from_fp8, device="cpu")
+    fp4.convert(from_fp8, fp8.TRANSFORMER_KEEP, "cpu", "fp4w")
+    m = _fp4_of(_random_block(4))
+    adapters._copy_weights(m, fp8.copy_dir(src), "tune")
+    _same_bytes(from_fp8, m)
+    assert not hasattr(m.ff, "w_scale") and m.ff.weight.dtype == torch.float4_e2m1fn_x2
+
+
+def test_a_file_that_does_not_fit_leaves_fp4_layers_alone(tmp_path):
+    m = _fp4_of(_random_block(2))
+    before = {k: _bytes(v).clone() for k, v in m.state_dict().items()}
+    state = _random_block(1).state_dict()
+    del state["out.weight"]
+    with pytest.raises(ValueError, match="missing"):
+        adapters._copy_weights(m, _folder(state, tmp_path / "short"), "short")
+    with pytest.raises(ValueError, match="unexpected"):
+        adapters._copy_weights(m, _folder({**_random_block(1).state_dict(), "nope.weight": torch.zeros(2)},
+                                          tmp_path / "extra"), "extra")
+    assert all(torch.equal(before[k], _bytes(v)) for k, v in m.state_dict().items())
+
+
+def test_a_mode_parks_into_fp4_layers_and_swaps_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(adapters, "_room_for", lambda params: True)
+    m = _fp4_of(_random_block(2))
+    base = {k: _bytes(v).clone() for k, v in m.state_dict().items()}
+    fast = _fp4_of(_random_block(1))
+    src = tmp_path / "fast" / "transformer"
+    src.mkdir(parents=True)
+    fp8.save_copy(fast, src)
+    park = adapters.WeightPark()
+    assert park.switch(m, "base", "@fast", fp8.copy_dir(src, "fp4"), Sink())
+    _same_bytes(fast, m)
+    x = torch.randn(2, 512, dtype=torch.bfloat16)
+    assert torch.equal(m(x), fast(x))
+    assert park.switch(m, "@fast", "base", tmp_path / "unused", Sink())
+    assert all(torch.equal(base[k], _bytes(v)) for k, v in m.state_dict().items())
+
+
+def test_fp8_layers_convert_to_fp4_from_their_dequantized_weight():
+    m = _random_block(1)
+    fp8.convert(m, device="cpu")
+    w = m.ff.weight.float() * m.ff.w_scale.float()[:, None]
+    q, bs, ts = fp4.quantize(w)
+    assert fp4.convert(m, fp8.TRANSFORMER_KEEP, "cpu", "fp4")["layers"] > 0
+    assert type(m.ff).__name__ == "FP4Linear" and not hasattr(m.ff, "w_scale")
+    assert torch.equal(_bytes(m.ff.weight), _bytes(q)) and torch.equal(_bytes(m.ff.w_bs), _bytes(bs))
+    assert torch.equal(m.ff.w_blocked, fp4.blocked(bs)) and torch.equal(m.ff.w_ts, ts.reshape(1))
+    assert type(m.x_embedder).__name__ == "Linear" and m.x_embedder.weight.dtype == torch.bfloat16  # kept
+
+
+def test_with_only_an_fp8_copy_left_fp4_loads_it_and_converts(tmp_path, monkeypatch):
+    """bf16 deleted, no fp4 copy yet: the fp8 copy is loaded (the worker turns it into fp4 and stores that copy)."""
+    t = _random_block(1)
+    fp8.convert(t, device="cpu")
+    src = tmp_path / "transformer"
+    src.mkdir()
+    fp8.save_copy(t, src)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda i: type("P", (), {"total_memory": 180 * 2**30})())
+    assert fp8.load_kind(src, "transformer", "fp4") == "fp8"
+    monkeypatch.setenv("AISTUDIO_PRECISION_LTX", "fp4")
+    assert fp8.copies_usable({"transformer": src}, "AISTUDIO_PRECISION_LTX")
+    assert fp8.weights_dir(src, kind="fp4") == fp8.copy_dir(src)  # no fp4 copy: the fp8 one
+    fp4.convert(t, fp8.TRANSFORMER_KEEP, "cpu", "fp4")
+    assert fp8.save_copy(t, src) and fp8.copy_ready(src, kind="fp4")
+    assert fp8.load_kind(src, "transformer", "fp4") == "fp4" and fp8.weights_dir(src, kind="fp4") == fp8.copy_dir(src, "fp4")
+    safetensors_torch.save_file({"x": torch.zeros(1)}, str(src / "model.safetensors"))
+    assert fp8.weights_dir(src, kind="fp4") == src  # bf16 there: always first
+
+
+def test_with_bf16_there_a_missing_fp4_copy_is_not_made_from_fp8(tmp_path):
+    t = _random_block(1)
+    fp8.convert(t, device="cpu")
+    src = tmp_path / "transformer"
+    src.mkdir()
+    safetensors_torch.save_file({"x": torch.zeros(1)}, str(src / "model.safetensors"))
+    fp8.save_copy(t, src)
+    assert fp8.load_kind(src, "transformer", "fp4") is None  # the bf16 path converts from bf16 instead
+
+
+def test_gradients_flow_through_quantized_layers_for_lora_training():
+    for convert in (lambda m: fp8.convert(m, device="cpu"), lambda m: fp4.convert(m, fp8.TRANSFORMER_KEEP, "cpu", "fp4")):
+        m = _random_block(1)
+        convert(m)
+        x = torch.randn(2, 512, dtype=torch.bfloat16, requires_grad=True)
+        m(x).float().sum().backward()
+        assert x.grad is not None and torch.isfinite(x.grad.float()).all()
 
 
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="the Triton kernel and fp4 matmuls need a CUDA GPU")

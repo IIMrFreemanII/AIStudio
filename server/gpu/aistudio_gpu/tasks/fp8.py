@@ -39,11 +39,17 @@ _capability_ok = None
 _quantize = None  # the row quantizer FP8Linear uses: compiled (fused) on first use, else the plain one
 
 
+# Each family's precision when its ``AISTUDIO_PRECISION_*`` isn't set: fp4 for MiniMax H3, H3 Image and LTX-2.3 since
+# 2026-11-29 (the user's call), fp8 for the rest (LongCat).
+DEFAULT_PRECISION = {"AISTUDIO_PRECISION_H3": "fp4", "AISTUDIO_PRECISION_H3_IMAGE": "fp4", "AISTUDIO_PRECISION_LTX": "fp4"}
+
+
 def precision(env_name: str) -> str:
-    """A family's ``AISTUDIO_PRECISION_*`` (H3, H3_IMAGE, LTX, LONGCAT): ``fp8`` (the default), ``bf16``, or the
-    experimental ``fp4`` / ``fp4w`` (``tasks/fp4.py``: transformers in fp4, text encoders in fp8)."""
-    value = os.environ.get(env_name, "fp8").strip().lower()
-    return value if value in ("fp8", "bf16", "fp4", "fp4w") else "fp8"
+    """A family's ``AISTUDIO_PRECISION_*`` (H3, H3_IMAGE, LTX, LONGCAT): ``fp8``, ``bf16``, ``fp4`` / ``fp4w``
+    (``tasks/fp4.py``: transformers in fp4, text encoders in fp8); unset, ``DEFAULT_PRECISION``."""
+    default = DEFAULT_PRECISION.get(env_name, "fp8")
+    value = os.environ.get(env_name, default).strip().lower()
+    return value if value in ("fp8", "bf16", "fp4", "fp4w") else default
 
 
 def wanted(env_name: str) -> bool:
@@ -157,7 +163,8 @@ def linear_class():
             global MATMUL
             if x.dtype in (torch.float8_e4m3fn, torch.float8_e5m2):  # a caller cast its input to our weight's dtype
                 x = x.to(getattr(self, "compute_dtype", torch.bfloat16))
-            if MATMUL == "scaled" and x.is_cuda and x.dtype == torch.bfloat16 and _scaled_ok():
+            grads = torch.is_grad_enabled() and x.requires_grad  # LoRA training: the scaled matmul has no backward
+            if MATMUL == "scaled" and x.is_cuda and x.dtype == torch.bfloat16 and _scaled_ok() and not grads:
                 try:
                     return self._scaled(x)
                 except RuntimeError as e:  # an unsupported shape or GPU: multiply the slow way from now on
@@ -469,16 +476,33 @@ def copy_only(src) -> bool:
     return not has_weights(src) and _has_copy(src)
 
 
-def weights_dir(src, text_encoder: bool = False):
+def weights_dir(src, text_encoder: bool = False, kind: str = "fp8"):
     """The folder to read a part's weights from in place (``adapters._copy_weights``, ``WeightPark``): ``src`` while it
-    holds its bf16 weights, else its current fp8 copy, which those loaders take as stored (weights with their
-    scales). Unchanged when neither is there: the caller reports the missing weights."""
+    holds its bf16 weights, else its current copy of ``kind`` (what the loaded layers are: ``copy_kind``), else its
+    fp8 copy; those loaders take a copy of the loaded kind as stored and convert another. Unchanged when none is
+    there: the caller reports the missing weights."""
     from pathlib import Path
 
     src = Path(src)
-    if has_weights(src) or not copy_ready(src, text_encoder):
+    if has_weights(src):
         return src
-    return copy_dir(src)
+    for k in dict.fromkeys((kind, "fp8")):
+        if copy_ready(src, text_encoder, k):
+            return copy_dir(src, k)
+    return src
+
+
+def load_kind(src, name: str, mode: str):
+    """The copy a part loads from under ``mode``: the one ``copy_kind`` names when current; for a part whose bf16
+    weights are gone (``copy_only``) and that has no fp4 copy yet, its fp8 one (the worker converts it to fp4 and
+    stores that copy); else None."""
+    want = copy_kind(name, mode)
+    te = is_text_encoder(name)
+    if copy_ready(src, te, want):
+        return want
+    if want == "fp4" and copy_only(src) and copy_ready(src, te, "fp8"):
+        return "fp8"
+    return None
 
 
 def copy_source(folder):
@@ -514,8 +538,8 @@ def copies_usable(sources: dict, env_name: str, margin_gib: float = 40) -> bool:
         return no(f"{env_name}=bf16 needs the bf16 weights")
     if not torch.cuda.is_available():
         return no("the copies load on a CUDA GPU only")
-    kinds = {name: copy_kind(name, mode) for name in sources}
-    stale = [name for name, src in sources.items() if not copy_ready(src, is_text_encoder(name), kinds[name])]
+    kinds = {name: load_kind(src, name, mode) for name, src in sources.items()}
+    stale = [name for name, kind in kinds.items() if kind is None]
     if stale:
         return no(f"the {mode} copy of {', '.join(stale)} is missing or out of date")
     size = sum(f.stat().st_size for name, src in sources.items()
@@ -526,8 +550,9 @@ def copies_usable(sources: dict, env_name: str, margin_gib: float = 40) -> bool:
 
 
 def load_copies(sources: dict, init_kwargs: dict | None = None, mode: str = "fp8") -> dict:
-    """Every part (name → bf16 folder) from its copy for ``mode`` (``precision``), on the GPU."""
-    return {name: load_copy(src, "cuda", (init_kwargs or {}).get(name), kind=copy_kind(name, mode), mode=mode)
+    """Every part (name → bf16 folder) from its copy for ``mode`` (``precision``, ``load_kind``), on the GPU."""
+    return {name: load_copy(src, "cuda", (init_kwargs or {}).get(name), kind=load_kind(src, name, mode) or
+                            copy_kind(name, mode), mode=mode)
             for name, src in sources.items()}
 
 

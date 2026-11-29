@@ -145,6 +145,7 @@ class LoRAPipe:
 class H3ImageWorker(AdapterSlots):
     family = "minimax-h3-image"
     title = "MiniMax H3 Image"
+    precision_env = "AISTUDIO_PRECISION_H3_IMAGE"
     components = ("transformer",)
 
     def __init__(self):

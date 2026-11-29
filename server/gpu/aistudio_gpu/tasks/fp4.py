@@ -9,8 +9,13 @@ change, text encoders stay fp8. Two ways to multiply:
 - ``fp4w``: the weight turned back into bf16 for each multiply (weight memory a quarter of bf16, bf16 inputs).
 
 Converted transformers are stored as fp4 copies (``<folder>-fp4``, ``fp8.save_copy``) for the next cold start, which
-reads them instead of the bf16 files. Not yet: LoRA mode switches or fine-tunes swapped into fp4 layers (``adapters``
-refuses them). PEFT LoRAs on top of an fp4 layer work as on fp8."""
+reads them instead of the bf16 files. Fine-tunes and built-in modes swap into fp4 layers (``layer_tensors``): an fp4
+copy as stored, anything else quantized as ``convert`` does. PEFT LoRAs on top of an fp4 layer work as on fp8; with
+gradients on (LoRA training) a layer multiplies the dequantized way, which autograd can go through.
+
+The default for MiniMax H3, H3 Image and LTX-2.3 since 2026-11-29 (the user's call; ``fp8.DEFAULT_PRECISION``). Their
+bf16 weights were deleted, so the parts that had no fp4 copy (H3's ``transformer_ref``, LTX's full transformer) get one
+made from their fp8 copy (``convert`` takes ``FP8Linear`` layers too): one extra rounding over bf16 → fp4."""
 
 from __future__ import annotations
 
@@ -197,7 +202,8 @@ def linear_class():
             if x.dtype in (torch.float8_e4m3fn, torch.float8_e5m2):
                 x = x.to(self.compute_dtype)
             global _tensor_cores
-            if self.fp4_mode == "fp4" and _tensor_cores and x.is_cuda and x.dtype == torch.bfloat16:
+            grads = torch.is_grad_enabled() and x.requires_grad  # LoRA training: the scaled matmul has no backward
+            if self.fp4_mode == "fp4" and _tensor_cores and x.is_cuda and x.dtype == torch.bfloat16 and not grads:
                 try:
                     return self._fp4(x)
                 except RuntimeError as e:
@@ -242,7 +248,8 @@ def linear_class():
 
 
 def convert(model, keep: tuple[str, ...], device: str = "cuda", mode: str = "fp4") -> dict:
-    """Turns ``model``'s bf16 ``nn.Linear`` layers into fp4 in place (``fp8.convert``'s rules for which stay)."""
+    """Turns ``model``'s bf16 ``nn.Linear`` layers into fp4 in place (``fp8.convert``'s rules for which stay), and
+    its ``FP8Linear`` ones (a model loaded from an fp8 copy whose bf16 weights are gone) from their dequantized weight."""
     import torch
     from torch import nn
 
@@ -251,14 +258,19 @@ def convert(model, keep: tuple[str, ...], device: str = "cuda", mode: str = "fp4
     cls = linear_class()
     done = kept = before = after = 0
     for name, m in list(model.named_modules()):
-        if type(m) is not nn.Linear:
+        from_fp8 = type(m).__name__ == "FP8Linear"
+        if type(m) is not nn.Linear and not from_fp8:
             continue
         nbytes = m.weight.numel() * m.weight.element_size()
         small = min(m.in_features, m.out_features) < fp8.MIN_FEATURES or m.in_features % 32 or m.out_features % 16
-        if m.weight.dtype != torch.bfloat16 or small or any(k in name.lower() for k in keep):
+        if (m.weight.dtype != torch.bfloat16 and not from_fp8) or small or any(k in name.lower() for k in keep):
             kept += nbytes
             continue
-        q, bs, ts = quantize(m.weight.data.to(device))
+        w = m.weight.data.to(device)
+        if from_fp8:
+            w = w.float() * m.w_scale.data.to(device).float()[:, None]
+            del m.w_scale
+        q, bs, ts = quantize(w)
         m.weight = nn.Parameter(q, requires_grad=False)
         m.w_bs = nn.Parameter(bs, requires_grad=False)
         m.w_blocked = nn.Parameter(blocked(bs), requires_grad=False)
@@ -283,3 +295,25 @@ def convert(model, keep: tuple[str, ...], device: str = "cuda", mode: str = "fp4
 
 def has_fp4(module) -> bool:
     return any(type(m).__name__ == "FP4Linear" for m in module.modules())
+
+
+FP4_LEAVES = ("weight", "w_bs", "w_blocked", "w_ts")
+FILE_LEAVES = ("weight", "w_bs", "w_ts", "w_scale", "w_blocked")  # what a weights file may hold for one layer
+
+
+def layer_tensors(layer: str, get, keys: set, device) -> dict:
+    """An fp4 layer's tensors (``FP4_LEAVES``) from a weights folder's tensors (``get(key)``, ``keys`` all of them):
+    as stored when it is an fp4 copy (``<layer>.w_ts`` there, the weight as bytes), else the layer's bf16 / fp32
+    weight, or an fp8 copy's weight times its ``w_scale``, quantized as ``convert`` does."""
+    import torch
+
+    if f"{layer}.w_ts" in keys:
+        w = get(f"{layer}.weight").to(device).view(torch.uint8).view(torch.float4_e2m1fn_x2)
+        bs, ts = get(f"{layer}.w_bs").to(device), get(f"{layer}.w_ts").to(device).reshape(1)
+    else:
+        w = get(f"{layer}.weight").to(device).float()
+        if f"{layer}.w_scale" in keys:
+            w = w * get(f"{layer}.w_scale").to(device).float()[:, None]
+        w, bs, ts = quantize(w)
+        ts = ts.reshape(1)
+    return {"weight": w, "w_bs": bs, "w_blocked": blocked(bs), "w_ts": ts}
