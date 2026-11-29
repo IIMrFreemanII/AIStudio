@@ -38,7 +38,7 @@ struct MovieClipsPage: View {
                 .disabled(doc.isBusy)
                 .mgHelp("Wan 2.2: silent clips; the lines, effects and lip-sync come from the other stages. MiniMax "
                         + "H3: each clip with its own sound (its lines in the characters' voices, effects, ambience), "
-                        + "on an H200; its licence excludes the US, EU, UK and Korea without MiniMax's own licence.")
+                        + "on a B200; its licence excludes the US, EU, UK and Korea without MiniMax's own licence.")
                 .mgTestAnchor("movie-video-engine")
                 .onChange(of: doc.movie.videoEngine) { doc.movie.reopen(.video) }
             if doc.movie.videoEngine == .wan22 {
