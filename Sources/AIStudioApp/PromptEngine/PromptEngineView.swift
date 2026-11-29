@@ -250,7 +250,7 @@ struct PromptEngineTryCard: View {
             .frame(width: 120, height: 170)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: attempt.file)) }
-            .mgHelp("Open the picture")
+            .mgHelp(attempt.model.isVideo ? "Open the clip" : "Open the picture")
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text("Try \(attempt.n)").font(.mgHeadline)
@@ -299,7 +299,9 @@ struct PromptEngineTryCard: View {
     }
 
     private static func thumbnail(_ path: String) async -> CGImage? {
-        await Task.detached(priority: .utility) {
+        let url = URL(fileURLWithPath: path)
+        if MediaFrames.isVideo(url) { return await MediaFrames.video(url, at: [0.1]).first }
+        return await Task.detached(priority: .utility) {
             guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
             return CGImageSourceCreateThumbnailAtIndex(src, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 480,
@@ -311,6 +313,18 @@ struct PromptEngineTryCard: View {
 extension AppModel {
     /// A try as a new workflow tab: its model's Cloud node with the prompt, negative, seed, size, fine-tune and LoRAs.
     func openEngineTry(_ t: EngineTry) {
+        if t.model.isVideo {
+            let start = t.start.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+            guard let template = PromptPreview.videoTemplate(t.model, start: start != nil, loras: t.loras.count) else { return }
+            var values = PromptPreview.videoValues(WrittenPrompt(prompt: t.prompt, negative: t.negative), model: t.model, seed: t.seed,
+                                                   aspect: t.aspect, seconds: PromptPreview.videoSeconds(t.model, asked: nil),
+                                                   server: connections.gpuServers.first?.id ?? "",
+                                                   fineTune: t.variant.isEmpty ? nil : t.variant, start: start)
+            values.merge(PromptPreview.loraValues(t.loras.map { (id: $0.id, strength: $0.strength) })) { $1 }
+            guard let graph = try? template.bind(values, optional: Set(values.keys), remove: []) else { return }
+            openTab(graph, name: "Prompt Engine try \(t.n)")
+            return
+        }
         guard let template = PromptPreview.template(t.model, negative: !t.negative.isEmpty, fast: t.fast, loras: t.loras.count)
         else { return }
         var values = PromptPreview.values(WrittenPrompt(prompt: t.prompt, negative: t.negative), model: t.model, seed: t.seed,

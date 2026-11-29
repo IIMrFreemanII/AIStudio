@@ -218,7 +218,9 @@ public enum PromptEngine {
         """
         if let character { s += "\n- Drafts draw \(character), with their face reference and LoRAs: don't describe a different face." }
         if video {
-            s += "\n\nVideo: draft the first frame as a still first (it's cheap), and render the clip only once the still passes."
+            s += "\n\nVideo: draft the first frame as a still on a picture model first (it's cheap). Once the still passes, "
+                + "write the motion prompt for the video model with write_prompt and draft it with `start` set to the still's "
+                + "try number: you get 4 frames of the clip to judge. Finish with the clip's try."
         }
         s += "\n\nThe basics of prompting, from docs/prompting.md:\n\n" + basics()
         return s
@@ -228,7 +230,9 @@ public enum PromptEngine {
     public static let studioNote = """
     Prompt tools: before writing a prompt for an image or video node, call model_rules for its model and write the \
     prompt with write_prompt, which follows the model's rules and checks the age guard and the token limit. To get a \
-    picture right, set_checklist, draft (with its own cost sheet), look at it, verdict, and draft again with one change.
+    picture right, set_checklist, draft (with its own cost sheet), look at it, verdict, and draft again with one change. \
+    To draw a saved character, pass their name as `character` to draft. To check a clip, draft its first frame on a \
+    picture model, then draft the video model with `start` set to that try: you see 4 of its frames.
     """
 }
 
@@ -272,11 +276,13 @@ public struct EngineTry: Codable, Equatable, Identifiable, Sendable {
     public var file: String
     public var costUSD: Double?
     public var seconds: Double?
+    /// A video try's first frame: the picture try it animated (an absolute path), nil for none.
+    public var start: String?
     public var id: Int { n }
 
     public init(n: Int, model: PromptModel, prompt: String, negative: String, loras: [EngineLoRA] = [], seed: Int,
                 aspect: PromptPreview.Aspect = .portrait, fast: Bool = false, variant: String = "", file: String,
-                costUSD: Double? = nil, seconds: Double? = nil) {
+                costUSD: Double? = nil, seconds: Double? = nil, start: String? = nil) {
         self.n = n
         self.model = model
         self.prompt = prompt
@@ -289,6 +295,7 @@ public struct EngineTry: Codable, Equatable, Identifiable, Sendable {
         self.file = file
         self.costUSD = costUSD
         self.seconds = seconds
+        self.start = start
     }
 }
 
