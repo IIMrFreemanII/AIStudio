@@ -145,7 +145,8 @@ struct PromptEngineView: View {
     @ViewBuilder
     private var run: some View {
         if let s = session {
-            PromptEngineRunView(session: s, record: s.record, useTitle: useTitle, onUse: onUse, copied: $copied)
+            PromptEngineRunView(running: s.running, error: s.error, record: s.record, useTitle: useTitle, onUse: onUse,
+                                copied: $copied)
         } else {
             MGEmptyState(symbol: "wand.and.stars", title: "Nothing run yet",
                          message: "Type an idea and press Start. You'll see the checklist, each draft with what the engine thought of it, and what it changed for the next one.")
@@ -154,10 +155,12 @@ struct PromptEngineView: View {
     }
 }
 
-/// One run: status, checklist, the tries with their verdicts, and the result.
+/// One run: status, checklist, the tries with their verdicts, and the result. Shown by the Builder's Engine pane
+/// (a `PromptEngineSession`) and the Studio panel's prompt card (an actor's record).
 struct PromptEngineRunView: View {
     @Environment(AppModel.self) private var app
-    let session: PromptEngineSession
+    let running: Bool
+    let error: String?
     let record: PromptEngineRecord
     var useTitle: String
     var onUse: ((EngineTry) -> Void)?
@@ -166,14 +169,14 @@ struct PromptEngineRunView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                if session.running { ProgressView().controlSize(.small) }
+                if running { ProgressView().controlSize(.small) }
                 Text(record.status.isEmpty ? "Waiting" : record.status).font(.mgCallout).lineLimit(2)
                 Spacer()
                 Text("Spent \(CostEstimate.format(record.gpuUSD + record.llmUSD))")
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
                     .mgHelp("GPU \(CostEstimate.format(record.gpuUSD)) for drafts, \(CostEstimate.format(record.llmUSD)) for the language model.")
             }
-            if let e = session.error { Text(e).font(.mgCallout).foregroundStyle(MG.destructive) }
+            if let e = error { Text(e).font(.mgCallout).foregroundStyle(MG.destructive) }
             if !record.checklist.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Checklist").font(.mgCallout).foregroundStyle(MG.secondaryLabel)

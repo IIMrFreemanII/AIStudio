@@ -308,7 +308,7 @@ enum Snapshot {
                 r.status = "Done"
                 r.finish(best: 2, notes: "Weighting the full-body framing at the front of the prompt brought the feet into frame with the same seed.")
             }
-            await render(PromptEngineRunView(session: s, record: r, useTitle: "Use in Node", onUse: { _ in }, copied: .constant(false))
+            await render(PromptEngineRunView(running: false, error: nil, record: r, useTitle: "Use in Node", onUse: { _ in }, copied: .constant(false))
                 .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(MG.windowBackground).environment(m),
                          to: dir.appendingPathComponent("\(78 + i)-prompt-engine-\(finished ? "finished" : "running").png"),

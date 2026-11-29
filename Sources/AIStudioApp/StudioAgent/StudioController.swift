@@ -104,6 +104,10 @@ final class StudioController {
     var plan: StudioPlan?
     /// Each task's worker steps (live), for its row in the plan checklist.
     var workerSteps: [String: [StudioWorkerStep]] = [:]
+    /// The prompt tools' records of the latest reply that used them, one per actor (the panel's prompt card).
+    var promptRuns: [StudioPromptRun] = []
+    /// Which reply `promptRuns` belong to (its prompt host).
+    var promptReply: ObjectIdentifier?
     /// The plan card waiting on the user, and the note they typed for Change….
     var pendingPlan: (plan: StudioPlan, callID: String, answer: (StudioPlanAnswer) -> Void)?
     /// The icons wander around the screen while the app is idle (Studio menu › Wander when idle).
