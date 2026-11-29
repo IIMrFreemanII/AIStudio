@@ -390,8 +390,8 @@ extension SmokeTest {
         await waitForGate(doc)
         if let gate = doc.pendingGate {
             let counts = gate.estimate.lines.map(\.count)
-            check(counts == [2, 2] && gate.estimate.lines.allSatisfy { $0.gpu == "H200" },
-                  "the H3 gate counts two clips and two talking clips on an H200: \(counts)")
+            check(counts == [2, 2] && gate.estimate.lines.allSatisfy { $0.gpu == "B200" },
+                  "the H3 gate counts two clips and two talking clips on a B200: \(counts)")
             check(gate.estimate.notes.contains { $0.contains("MiniMax H3") && $0.contains("US, EU, UK and Korea") },
                   "it names H3 and its licence")
             doc.pendingGate = nil
