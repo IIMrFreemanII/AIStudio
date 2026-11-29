@@ -11,7 +11,8 @@ change, text encoders stay fp8. Two ways to multiply:
 Converted transformers are stored as fp4 copies (``<folder>-fp4``, ``fp8.save_copy``) for the next cold start, which
 reads them instead of the bf16 files. Fine-tunes and built-in modes swap into fp4 layers (``layer_tensors``): an fp4
 copy as stored, anything else quantized as ``convert`` does. PEFT LoRAs on top of an fp4 layer work as on fp8; with
-gradients on (LoRA training) a layer multiplies the dequantized way, which autograd can go through.
+gradients on (LoRA training) a layer multiplies the dequantized way, which autograd can go through; a training run
+unpacks every layer once beforehand (``fp8.training_weights``), so steps run as fast as fp8's.
 
 The default for MiniMax H3, H3 Image and LTX-2.3 since 2026-11-29 (the user's call; ``fp8.DEFAULT_PRECISION``). Their
 bf16 weights were deleted, so the parts that had no fp4 copy (H3's ``transformer_ref``, LTX's full transformer) get one
@@ -209,7 +210,11 @@ def linear_class():
                 except RuntimeError as e:
                     print(f"fp4: fp4 matmul unavailable ({e}); dequantizing weights instead", flush=True)
                     _tensor_cores = False
-            w = dequantize(self.weight, self.w_bs, self.w_ts, x.dtype)
+            w = getattr(self, "w_train", None)  # unpacked once for a training run (fp8.training_weights)
+            if w is None:
+                w = dequantize(self.weight, self.w_bs, self.w_ts, x.dtype)
+            elif w.dtype != x.dtype and not torch.is_autocast_enabled(x.device.type):
+                w = w.to(x.dtype)
             return F.linear(x, w, self.bias)
 
         def _fp4(self, x):

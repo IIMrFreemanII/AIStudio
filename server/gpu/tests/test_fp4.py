@@ -297,6 +297,59 @@ def test_gradients_flow_through_quantized_layers_for_lora_training():
         assert x.grad is not None and torch.isfinite(x.grad.float()).all()
 
 
+@pytest.mark.parametrize("kind", ["fp8", "fp4"])
+def test_training_weights_unpack_once_and_match_the_per_forward_path(kind, monkeypatch):
+    m = _random_block(2)
+    if kind == "fp8":
+        fp8.convert(m, device="cpu")
+    else:
+        fp4.convert(m, fp8.TRANSFORMER_KEEP, "cpu", "fp4")
+    layers = [x for x in m.modules() if type(x).__name__ in ("FP8Linear", "FP4Linear")]
+    assert layers
+    x0 = torch.randn(2, 512, dtype=torch.bfloat16)
+
+    def step():
+        x = x0.clone().requires_grad_(True)
+        y = m(x)
+        y.float().sum().backward()
+        return y.detach(), x.grad
+
+    y_ref, g_ref = step()
+    calls = []
+    real = fp4.dequantize
+    monkeypatch.setattr(fp4, "dequantize", lambda *a: calls.append(1) or real(*a))
+    with fp8.training_weights(m) as kept:
+        assert kept == len(layers) and all(x.w_train.dtype == torch.bfloat16 for x in layers)
+        unpacked = len(calls)
+        y, g = step()
+        y2, _ = step()
+        assert len(calls) == unpacked  # no unpacking per forward
+        state = m.state_dict()
+        assert not any("w_train" in k for k in state)  # never saved with the model
+    assert not any(hasattr(x, "w_train") for x in layers)
+    # fp4: the same bf16 weight as the per-forward unpack. fp8: the fp32 product rounded once, where the per-forward
+    # path rounds the scale and the product to bf16 (1–2 bf16 steps on some weights).
+    if kind == "fp4":
+        assert torch.equal(y, y_ref) and torch.equal(g, g_ref)
+    else:
+        for a, b in ((y, y_ref), (g, g_ref)):
+            assert ((a.float() - b.float()).norm() / b.float().norm()).item() < 1e-2
+    assert torch.equal(y2, y)
+
+
+def test_training_weights_leave_room_on_the_gpu(monkeypatch):
+    m = _random_block(3)
+    fp4.convert(m, fp8.TRANSFORMER_KEEP, "cpu", "fp4")
+    monkeypatch.setattr(type(next(m.parameters())), "is_cuda", property(lambda self: True))
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device=None: (fp8.TRAIN_RESERVE_GB * 2**30, 0))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    with fp8.training_weights(m) as kept:  # nothing fits beside the reserve: every layer unpacks per forward
+        assert kept == 0
+        x = torch.randn(2, 512, dtype=torch.bfloat16, requires_grad=True)
+        m(x).float().sum().backward()
+        assert torch.isfinite(x.grad.float()).all()
+
+
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="the Triton kernel and fp4 matmuls need a CUDA GPU")
 
 

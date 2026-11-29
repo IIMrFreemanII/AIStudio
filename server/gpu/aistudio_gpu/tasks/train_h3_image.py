@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import Output, TaskSpec
+from . import Output, TaskSpec, fp8
 from .minimax_h3_image import H3ImageWorker
 from .training import fit, read_dataset, total_steps
 
@@ -144,26 +144,27 @@ class H3ImageTrainWorker(H3ImageWorker):
         sink.status("Training")
         t0, losses = time.monotonic(), []
         try:
-            for step in range(steps):
-                sink.check()
-                p = rng.choice(prepared)
-                k = rng.randrange(len(p.plan))
-                noise = torch.randn_like(p.clean, dtype=torch.float32)
-                x, target = noisy_and_target(p.clean.float(), noise, p.sigmas[k])
-                unique, indices = p.plan[k]
-                fields = {n: v for n, v in p.fields.items() if n in args}
-                with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-                    pred = transformer(hidden_states=x.to(torch.bfloat16)[None], encoder_hidden_states=p.embeds,
-                                       timestep=unique, timestep_indices=indices, pdd_step_index=k,
-                                       return_dict=False, **fields)[0]
-                loss = torch.nn.functional.mse_loss(pred[0].float(), target)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                optimizer.step()
-                optimizer.zero_grad(set_to_none=True)
-                losses.append(loss.item())
-                if (step + 1) % PROGRESS_EVERY == 0 or step + 1 == steps:
-                    sink.progress(step + 1, steps)
+            with fp8.training_weights(transformer):  # fp8 / fp4 layers unpacked once, not on every forward
+                for step in range(steps):
+                    sink.check()
+                    p = rng.choice(prepared)
+                    k = rng.randrange(len(p.plan))
+                    noise = torch.randn_like(p.clean, dtype=torch.float32)
+                    x, target = noisy_and_target(p.clean.float(), noise, p.sigmas[k])
+                    unique, indices = p.plan[k]
+                    fields = {n: v for n, v in p.fields.items() if n in args}
+                    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                        pred = transformer(hidden_states=x.to(torch.bfloat16)[None], encoder_hidden_states=p.embeds,
+                                           timestep=unique, timestep_indices=indices, pdd_step_index=k,
+                                           return_dict=False, **fields)[0]
+                    loss = torch.nn.functional.mse_loss(pred[0].float(), target)
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                    optimizer.step()
+                    optimizer.zero_grad(set_to_none=True)
+                    losses.append(loss.item())
+                    if (step + 1) % PROGRESS_EVERY == 0 or step + 1 == steps:
+                        sink.progress(step + 1, steps)
             sink.status("Saving the LoRA")
             state = get_peft_model_state_dict(transformer, adapter_name=ADAPTER)
             path = out_dir / "character_lora.safetensors"
