@@ -110,6 +110,7 @@ struct StudioPanelView: View {
                         }
                         MGDivider()
                         StudioPlanCard(studio: studio)
+                        StudioPromptCard(studio: studio)
                         if chat.transcript.turns.isEmpty {
                             StudioEmptyState(chat: chat)
                         } else {

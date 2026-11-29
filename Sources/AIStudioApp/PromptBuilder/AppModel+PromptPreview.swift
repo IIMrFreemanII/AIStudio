@@ -52,12 +52,21 @@ extension AppModel {
     /// family writes for).
     func previewCharacter(_ draft: PromptBuilderDraft) -> Companion? {
         guard let id = draft.characterID, let c = character(id) else { return nil }
-        let own: Set<PromptModel> = switch c.artModel.family {
+        return Self.characterModels(c.artModel.family).contains(draft.model) ? c : nil
+    }
+
+    /// The models a character of an art family is drawn on with their face, LoRAs and fine-tune.
+    static func characterModels(_ family: CharacterCore.ArtModel.Family) -> Set<PromptModel> {
+        switch family {
         case .sdxl: [.sdxl, .sdxlPony, .sdxlIllustrious]
         case .chroma: [.chroma]
         case .minimax: [.minimaxImage]
         }
-        return own.contains(draft.model) ? c : nil
+    }
+
+    /// The saved characters (the list loaded at start, or the store's when it isn't loaded yet).
+    func savedCharacters() -> [Companion] {
+        characters.isEmpty ? characterStore.list() : characters
     }
 
     /// The server task a preview runs (for its price); nil for video models.

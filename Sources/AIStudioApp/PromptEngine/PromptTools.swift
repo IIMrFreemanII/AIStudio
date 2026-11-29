@@ -17,6 +17,9 @@ final class PromptEngineRecord {
     var status = ""
     var gpuUSD = 0.0
     var llmUSD = 0.0
+    /// The model of the last `write_prompt` and the last `draft` (Studio's `set_prompt` checks them against its node).
+    var lastWritten: PromptModel?
+    var lastDrafted: PromptModel?
 
     func verdict(_ n: Int) -> EngineVerdict? { verdicts.last { $0.attempt == n } }
 
@@ -105,6 +108,7 @@ enum PromptTools {
                        run: { args in
                            let m = try model(args)
                            try await MainActor.run { try checkFixed(host, m) }
+                           await MainActor.run { host.record.lastWritten = m }
                            let words = await MainActor.run { triggerWords(host, loraArgs(args)) }
                            let written = try write(args, model: m, triggerWords: words)
                            let warnings = PromptEngine.warnings(prompt: written.prompt, negative: written.negative, model: m,
@@ -123,7 +127,8 @@ enum PromptTools {
                                         "aspect": .object(["type": .string("string"), "enum": .array(PromptPreview.Aspect.allCases.map { .string($0.rawValue) })]),
                                         "seed": .object(["type": .string("integer"), "description": .string("Keep it to see what a prompt change does; change it to see variety.")]),
                                         "fast": .object(["type": .string("boolean"), "description": .string("Chroma, SD 3.5, Qwen-Image: the fast mode (ignores the negative).")]),
-                                        "variant": str("A library fine-tune id from draft_models (\"\" = the base model).")],
+                                        "variant": str("A library fine-tune id from draft_models (\"\" = the base model)."),
+                                        "character": str("A saved character's name (draft_models lists them): the draft draws them with their face reference, LoRAs and fine-tune, on a model of their art family.")],
                                        ["model", "prompt"]),
                        preview: { a in ToolPreview(kind: .run, title: "Drafting on \(a.string("model") ?? "a model")") },
                        run: { args in try await draft(host, args) }),
@@ -141,6 +146,7 @@ enum PromptTools {
                            try await MainActor.run {
                                guard host.record.tries.contains(where: { $0.n == n }) else { throw ToolError("there's no try \(n)") }
                                host.record.verdicts.append(v)
+                               host.record.status = v.pass ? "Try \(n) passed" : "Try \(n) needs work"
                            }
                            return ToolOutput(v.pass ? "Try \(n) passes." : "Try \(n) noted: \(issues.count) issues.")
                        }),
@@ -248,6 +254,15 @@ enum PromptTools {
         if out.isEmpty { return "No \(video ? "video" : "picture") models are installed on the GPU server." }
         if let c = host.characterID.flatMap({ app.character($0) }) {
             out.append("\nDrafts draw \(c.name) with their face reference and LoRAs on \(c.artModel.family) models.")
+        } else if !video {
+            let saved = app.savedCharacters()
+            if !saved.isEmpty {
+                out.append("\nSaved characters (pass `character` to draft to draw one with their face, LoRAs and fine-tune):")
+                for c in saved {
+                    let models = AppModel.characterModels(c.artModel.family).map(\.rawValue).sorted().joined(separator: ", ")
+                    out.append("- \(c.name): draws on \(models)" + (c.loras.isEmpty ? "" : "; \(c.loras.count) own LoRAs"))
+                }
+            }
         }
         return "Installed \(video ? "video" : "picture") models (pick by `model`):\n" + out.joined(separator: "\n")
     }
@@ -259,6 +274,23 @@ enum PromptTools {
         case .narrative: "Reads one detailed paragraph"
         case .motion: "Reads a paragraph of what moves"
         }
+    }
+
+    /// The saved character a draft names (nil: none named), checked against the draft's model.
+    @MainActor
+    static func character(_ app: AppModel, _ name: String?, model m: PromptModel) throws -> AppModel.Companion? {
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        let saved = app.savedCharacters()
+        guard let c = saved.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            let names = saved.map(\.name)
+            throw ToolError("there's no saved character called \(name)"
+                            + (names.isEmpty ? " (none are saved)" : "; saved: \(names.joined(separator: ", "))"))
+        }
+        let fits = AppModel.characterModels(c.artModel.family)
+        guard fits.contains(m) else {
+            throw ToolError("\(c.name) draws on \(fits.map(\.rawValue).sorted().joined(separator: ", ")): draft on one of those")
+        }
+        return c
     }
 
     /// Video models' server tasks (their clips come in a later step; listed for picking).
@@ -287,7 +319,7 @@ enum PromptTools {
         var d = PromptBuilderDraft()
         d.model = m
         d.isPerson = false
-        d.characterID = host.characterID
+        d.characterID = try host.characterID ?? character(app, args.string("character"), model: m)?.id
         d.loras = loraArgs(args).prefix(PromptPreview.maxLoRAs).map {
             PromptBuilderLoRA(id: $0.id, strength: $0.strength, triggerWords: app.store?.library.item($0.id)?.triggerWords ?? [])
         }
@@ -329,6 +361,7 @@ enum PromptTools {
                           seed: d.seed, aspect: d.aspect, fast: d.fast, variant: d.variant, file: url.path,
                           costUSD: shot.costUSD, seconds: Date().timeIntervalSince(started))
         record.tries.append(t)
+        record.lastDrafted = m
         record.gpuUSD += shot.costUSD ?? 0
         record.status = "Try \(n): looking"
         guard let image = MediaFrames.image(url), let data = GraphHelper.dataURL(image, maxSide: 1024) else {

@@ -3,6 +3,7 @@ import AVFoundation
 import Agent
 import AppKit
 import Foundation
+import GraphRuntime
 import ImageIO
 import LLMClient
 import MovieCore
@@ -927,10 +928,23 @@ final class StudioSession {
         let h = try helper()
         let wf = try appModel().active
         let target = node ?? wf.graph.nodes.first { AppModel.promptFields[$0.type] != nil }?.id
-        return try await studio.act(StudioStep(doing: "Writing the prompt", done: "Wrote the prompt", target: target.map { "graph-node:\($0)" }),
-                                    at: .workflow(wf.id), callID: id) {
+        let out = try await studio.act(StudioStep(doing: "Writing the prompt", done: "Wrote the prompt", target: target.map { "graph-node:\($0)" }),
+                                       at: .workflow(wf.id), callID: id) {
             try h.setPrompt(text, node: node)
         }
+        guard let target, let warning = promptMismatch(wf.graph, node: target) else { return out }
+        return out + "\n" + warning
+    }
+
+    /// A warning when this actor's last `write_prompt` was for another model than the node runs (nil: they match,
+    /// or nothing was written with it).
+    func promptMismatch(_ graph: Graph, node id: String) -> String? {
+        guard let written = prompts.peek()?.lastWritten, let n = graph[id] else { return nil }
+        var base: String?
+        if case .value(.string(let m))? = n.inputs["model"], !m.isEmpty { base = app?.store?.library.item(m)?.baseModel }
+        guard let runs = PromptBuilderDraft.promptModel(nodeType: n.type, baseModel: base), runs != written else { return nil }
+        return "Warning: the last prompt you wrote with write_prompt was for \(written.rawValue), but \(id) runs \(runs.rawValue). "
+            + "If this is that prompt, write it again with write_prompt for \(runs.rawValue) and set it again."
     }
 
     /// Runs the workflow in front: Cloud GPU nodes first show a cost sheet and wait for the user's Run.

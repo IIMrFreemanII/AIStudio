@@ -218,3 +218,77 @@ final class ScriptedEngineModel: ChatStreaming, @unchecked Sendable {
         }
     }
 }
+
+/// The prompt tools' host for `--smoke-prompt-draft`: prints each cost sheet and presses Run only with
+/// `--engine-auto-run` (after the user approved the spend).
+@MainActor
+final class HarnessPromptHost: PromptToolHost {
+    weak var app: AppModel?
+    let record = PromptEngineRecord()
+    let fixedModel: PromptModel? = nil
+    let characterID: UUID? = nil
+    let autoRun: Bool
+    init(app: AppModel, autoRun: Bool) { self.app = app; self.autoRun = autoRun }
+    func approve(_ estimate: CostEstimate) async throws -> Bool {
+        print("[smoke-prompt-draft] cost sheet: \(estimate.title) ≈ \(CostEstimate.format(estimate.usd))"
+              + estimate.lines.map { " | \($0.label) on \($0.gpu)" }.joined()
+              + (autoRun ? "" : "; stopping (no --engine-auto-run)"))
+        fflush(stdout)
+        return autoRun
+    }
+}
+
+extension SmokeTest {
+    /// `--smoke-prompt-draft '<JSON array of draft arguments>' [--engine-auto-run] [--smoke-real-out <dir>]`: the
+    /// prompt tools' `draft`, call after call on one record, on the first saved GPU server, in this run's throwaway
+    /// library. A call naming a `character` gets a saved character of that name first, on the call's model family.
+    static func runPromptDraftReal(_ model: AppModel, calls json: String) async -> Bool {
+        func say(_ s: String) { print("[smoke-prompt-draft] \(s)"); fflush(stdout) }
+        guard let calls = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]], !calls.isEmpty else {
+            say("give a JSON array of draft arguments"); return false
+        }
+        guard await savedGPUServer(model) != nil else { say("no saved GPU server with a token"); return false }
+        for call in calls {
+            guard let name = call["character"] as? String, model.savedCharacters().allSatisfy({ $0.name != name }) else { continue }
+            let family: ArtModel.Family = switch call["model"] as? String {
+            case "chroma": .chroma
+            case "minimax-image": .minimax
+            default: .sdxl
+            }
+            var c = AppModel.Companion(name: name, age: 29, gender: "woman", look: "shoulder-length auburn hair, green eyes, freckles")
+            c.artModel = ArtModel(family: family)
+            guard model.saveCharacter(c).isEmpty else { say("couldn't save \(name)"); return false }
+            model.reloadCharacters()
+            say("saved character \(name) on \(family.rawValue)")
+        }
+        let host = HarnessPromptHost(app: model, autoRun: CommandLine.arguments.contains("--engine-auto-run"))
+        let tools = Dictionary(uniqueKeysWithValues: PromptTools.tools(host, finish: false).map { ($0.name, $0) })
+        let ctx = ToolContext(root: model.library.root)
+        let out = argument("--smoke-real-out").map { URL(fileURLWithPath: $0) }
+        if let out { try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true) }
+        var ok = true
+        for (i, call) in calls.enumerated() {
+            ctx.callID = "draft_\(i + 1)"
+            let started = Date()
+            do {
+                let args = try ToolArgs(json: String(data: try JSONSerialization.data(withJSONObject: call), encoding: .utf8) ?? "{}")
+                let r = try await tools["draft"]!.run(args, ctx)
+                say("call \(i + 1) (\(String(format: "%.1f", Date().timeIntervalSince(started))) s): \(r.text.prefix(300))")
+                say("  images back: \(r.images.count)")
+                if r.isError { ok = false }
+            } catch {
+                say("call \(i + 1) failed: \(error.localizedDescription)")
+                ok = false
+            }
+        }
+        for t in host.record.tries {
+            say("try \(t.n) [\(t.model.rawValue), seed \(t.seed), \(CostEstimate.format(t.costUSD ?? 0)), \(String(format: "%.0f", t.seconds ?? 0)) s]: \(t.file)")
+            if let out {
+                try? FileManager.default.copyItem(at: URL(fileURLWithPath: t.file),
+                                                  to: out.appendingPathComponent("try-\(t.n)." + (t.file as NSString).pathExtension))
+            }
+        }
+        if let p = model.promptPreviews().first { say("newest preview drew a character: \(model.previewCharacter(p.draft)?.name ?? "no")") }
+        return ok
+    }
+}

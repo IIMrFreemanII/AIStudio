@@ -4,19 +4,34 @@ import Foundation
 import MovieCore
 
 /// The prompt tools in the Studio agent: drafts wait on Studio's run sheet (`studioRunGate`), with its pointer and
-/// caption, like `run_workflow`. One record per reply.
+/// caption, like `run_workflow`. One host per reply, one record per actor in it (the architect and each worker keep
+/// their own checklist and tries), shown on the panel's prompt card.
 @MainActor
 final class StudioPromptHost: PromptToolHost {
     weak var app: AppModel?
     let studio: StudioController
-    let record = PromptEngineRecord()
     let fixedModel: PromptModel? = nil
+    /// Nil: a draft names its character (`character`), if any.
     let characterID: UUID? = nil
+    private var records: [StudioActor: PromptEngineRecord] = [:]
 
     init(app: AppModel, studio: StudioController) {
         self.app = app
         self.studio = studio
     }
+
+    /// The calling actor's record (`StudioActorScope`), made on its first prompt tool call and put on the card.
+    var record: PromptEngineRecord {
+        let actor = StudioActorScope.actor
+        if let r = records[actor] { return r }
+        let r = PromptEngineRecord()
+        records[actor] = r
+        studio.addPromptRecord(r, actor: actor, reply: ObjectIdentifier(self))
+        return r
+    }
+
+    /// The calling actor's record when it has one (doesn't make one).
+    func peek() -> PromptEngineRecord? { records[StudioActorScope.actor] }
 
     func approve(_ estimate: CostEstimate) async throws -> Bool {
         guard let app else { return false }
@@ -36,5 +51,24 @@ final class StudioPromptHost: PromptToolHost {
             throw error
         }
         return pressed.run
+    }
+}
+
+/// One actor's prompt record on the Studio panel's card.
+struct StudioPromptRun: Identifiable {
+    let actor: StudioActor
+    let record: PromptEngineRecord
+    var id: Int { actor.number }
+}
+
+extension StudioController {
+    /// Puts a record on the card. The first record of a new reply replaces the last reply's.
+    func addPromptRecord(_ r: PromptEngineRecord, actor: StudioActor, reply: ObjectIdentifier) {
+        if promptReply != reply {
+            promptRuns = []
+            promptReply = reply
+        }
+        promptRuns.append(StudioPromptRun(actor: actor, record: r))
+        promptRuns.sort { $0.actor < $1.actor }
     }
 }

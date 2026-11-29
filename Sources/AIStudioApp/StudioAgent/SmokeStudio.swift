@@ -1,5 +1,6 @@
 import Agent
 import AppKit
+import CharacterCore
 import Foundation
 import SwiftUI
 import GraphRuntime
@@ -290,6 +291,74 @@ extension SmokeTest {
         check(await runner.value, "the workflow's cost sheet came up before the run")
         check(out.text.hasPrefix("Finished"), "run_workflow waited for the run (\(out.text.prefix(80)))")
 
+        /// With AISTUDIO_SMOKE_SNAPSHOTS=<folder>, a picture of the overlay and the panel (to look at the icons).
+        func snapshot(_ w: NSWindow, _ name: String) {
+            guard let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"], let v = w.contentView,
+                  let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+        }
+
+        // The prompt tools: a saved character's draft (their art path, a family check), one record per actor, the
+        // model check in set_prompt, and the panel's prompt card.
+        for t in PromptTools.tools(session.prompts, finish: false) { tools[t.name] = t }
+        var mia = AppModel.Companion(name: "Smoke Mia", age: 30, gender: "woman")
+        mia.artModel = ArtModel(family: .sdxl)
+        check(model.saveCharacter(mia).isEmpty, "a saved character to draw")
+        model.reloadCharacters()
+        out = await call("draft_models", ["kind": "image"])
+        check(out.text.contains("Saved characters") && out.text.contains("Smoke Mia: draws on sdxl"),
+              "draft_models lists the saved characters and their models")
+        out = await call("set_checklist", ["items": ["one woman", "a sunlit kitchen"]])
+        out = await call("draft", ["model": "flux", "prompt": "a woman in a sunlit kitchen", "character": "Smoke Mia"])
+        check(out.isError && out.text.contains("Smoke Mia draws on sdxl"), "a character's draft on another family's model is refused (\(out.text.prefix(80)))")
+        out = await call("draft", ["model": "sdxl", "prompt": "a woman in a sunlit kitchen", "character": "Nobody"])
+        check(out.isError && out.text.contains("no saved character called Nobody"), "an unknown character is refused")
+        runner = pressRunWhenAsked()
+        out = await call("draft", ["model": "sdxl", "prompt": "a woman in a sunlit kitchen", "negative": "blurry",
+                                   "character": "smoke mia", "seed": 3])
+        check(await runner.value && !out.isError && out.images.count == 1, "the draft waited on the cost sheet and came back to look at (\(out.text.prefix(80)))")
+        let kept = model.promptPreviews().first
+        check(kept?.draft.characterID == mia.id && kept.flatMap { model.previewCharacter($0.draft) } != nil,
+              "it drew through the character's own art path")
+        let workerOut = await StudioActorScope.$actor.withValue(.worker(1)) {
+            await call("set_checklist", ["items": ["a lighthouse at dawn"]])
+        }
+        let runs = studio.promptRuns
+        check(!workerOut.isError && runs.map(\.actor) == [.architect, .worker(1)], "each actor has its own record on the card")
+        check(runs.first?.record.checklist == ["one woman", "a sunlit kitchen"] && runs.first?.record.tries.count == 1
+              && runs.last?.record.checklist == ["a lighthouse at dawn"] && runs.last?.record.tries.isEmpty == true,
+              "a worker's checklist doesn't touch the architect's")
+        if let pn = model.active.graph.nodes.first(where: { AppModel.promptFields[$0.type] != nil }),
+           let runs = PromptBuilderDraft.promptModel(nodeType: pn.type, baseModel: nil) {
+            let other: PromptModel = runs == .flux ? .chroma : .flux
+            _ = await call("write_prompt", ["model": other.rawValue, "prompt": "A lighthouse at dawn"])
+            out = await call("set_prompt", ["text": "A lighthouse at dawn", "node": pn.id])
+            check(!out.isError && out.text.contains("Warning: the last prompt you wrote with write_prompt was for \(other.rawValue)"),
+                  "set_prompt warns when the prompt was written for another model (\(out.text.suffix(90)))")
+            _ = await call("write_prompt", ["model": runs.rawValue, "prompt": "A lighthouse at dawn"])
+            out = await call("set_prompt", ["text": "A lighthouse at dawn", "node": pn.id])
+            check(!out.isError && !out.text.contains("Warning"), "and not when it matches")
+        } else {
+            check(false, "the cloud preset's prompt node runs a model the prompt tools write for")
+        }
+        await settle(0.5)
+        check(MGTestAnchors.frame("studio-prompt-card") != nil, "the panel shows the prompt card")
+        if let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"] {
+            for (name, scheme) in [("dark", NSAppearance.Name.darkAqua), ("light", NSAppearance.Name.aqua)] {
+                let host = NSHostingView(rootView: StudioPromptCard(studio: studio, folded: false)
+                    .frame(width: 380, height: 560, alignment: .top).background(MG.windowBackground).environment(model))
+                let w = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 380, height: 560), styleMask: [.borderless],
+                                 backing: .buffered, defer: false)
+                w.appearance = NSAppearance(named: scheme)
+                w.contentView = host
+                w.orderFront(nil)
+                await settle(1.2)  // the try thumbnails load
+                snapshot(w, "studio-prompt-card-\(name)")
+                w.orderOut(nil)
+            }
+        }
+
         // The architect: a plan the user approves, then workers side by side, each with its own pointer.
         let title = doc.movie.title
         let planTasks: [[String: Any]] = [
@@ -325,13 +394,6 @@ extension SmokeTest {
         // Two workers at once: two pointers, the second waits for the movie, cost sheets one at a time with the worker's name.
         final class Watch { var pointers = 0; var captions: [String] = []; var waited = false; var sheets = 0 }
         let watch = Watch()
-        /// With AISTUDIO_SMOKE_SNAPSHOTS=<folder>, a picture of the overlay and the panel (to look at the icons).
-        func snapshot(_ w: NSWindow, _ name: String) {
-            guard let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"], let v = w.contentView,
-                  let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
-            v.cacheDisplay(in: v.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
-        }
         // The faces: every actor in every mood at three sizes, on dark and on light (to look at, with snapshots on).
         if let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"] {
             for (name, scheme, bg) in [("dark", ColorScheme.dark, Color(white: 0.06)), ("light", ColorScheme.light, Color(white: 0.97))] {
