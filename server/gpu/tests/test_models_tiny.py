@@ -1243,7 +1243,7 @@ def test_sdxl_lora_training_makes_a_lora_the_sdxl_task_loads(models, tmp_path):
     params = {**spec.normalize({}), "steps": 3, "resolution": 64, "rank": 4}
     out = worker.run(spec, params, {"dataset": _dataset_zip(tmp_path / ("d" * 64 + ".zip"))}, sink, out_dir)
     assert out.kind == "file" and out.path.exists() and out.extra["steps"] == 3 and out.extra["pictures"] == 4
-    assert "Training" in sink.statuses and sink.steps[-1] == (3, 3)
+    assert "Training" in sink.statuses and sink.steps[-1] == (3, 3) and out.extra["checkpointing"] is True  # CPU: on from the start
     assert not any(".lora_" in n for n, _ in worker.pipe.unet.named_parameters())  # the next job starts clean
     from safetensors.torch import load_file
     keys = list(load_file(str(out.path)))
@@ -1255,6 +1255,38 @@ def test_sdxl_lora_training_makes_a_lora_the_sdxl_task_loads(models, tmp_path):
     plain, _, _ = jobs()
     with_lora, _, info = jobs({"lora1": lora})
     assert info.extra["loras"] == 1 and np.abs(with_lora - plain).max() > 0
+
+
+def test_sdxl_training_without_checkpointing_turns_it_on_when_out_of_memory(models, tmp_path, monkeypatch):
+    """On CUDA a run starts without gradient checkpointing; a step that runs out of memory turns it on and is redone.
+    Here the first forward without checkpointing raises OutOfMemoryError: all steps still train, the result says
+    checkpointing was on, and the UNet is left with it off for the next job."""
+    import torch
+
+    from aistudio_gpu.tasks import train_sdxl
+
+    monkeypatch.setattr(train_sdxl, "_checkpoint_from_start", lambda device: False)
+    spec = TASKS["train-sdxl-lora"]
+    worker = make_worker(spec.family)
+    worker.load(models, lambda s: None)
+    unet = worker.pipe.unet
+    forward, calls = unet.forward, []
+
+    def flaky(*a, **k):
+        calls.append(unet.is_gradient_checkpointing)
+        if len(calls) == 2:  # the second step, so one step trained without checkpointing first
+            raise torch.OutOfMemoryError("CUDA out of memory (test)")
+        return forward(*a, **k)
+
+    monkeypatch.setattr(unet, "forward", flaky)
+    out_dir = tmp_path / "train"
+    out_dir.mkdir()
+    params = {**spec.normalize({}), "steps": 3, "resolution": 64, "rank": 4}
+    out = worker.run(spec, params, {"dataset": _dataset_zip(tmp_path / ("d" * 64 + ".zip"))}, Sink(), out_dir)
+    assert calls == [False, False, True, True]  # step 2 redone with checkpointing, step 3 keeps it
+    assert out.extra["checkpointing"] is True and out.extra["steps"] == 3 and out.path.exists()
+    assert out.extra["loss"] > 0
+    assert not unet.is_gradient_checkpointing and not any(".lora_" in n for n, _ in unet.named_parameters())
 
 
 def test_training_refuses_a_bad_dataset(tmp_path):
