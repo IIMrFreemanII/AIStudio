@@ -26,6 +26,45 @@ import Testing
         }
     }
 
+    @Test func videoDraftsBindForEachVideoModel() throws {
+        let written = WrittenPrompt(prompt: "she turns to the window", negative: "blurry")
+        for m in PromptModel.allCases where m.isVideo {
+            for start in [true, false] {
+                let t = try #require(PromptPreview.videoTemplate(m, start: start, loras: 1), "\(m) has a video draft")
+                let seconds = PromptPreview.videoSeconds(m, asked: nil)
+                let values = PromptPreview.videoValues(written, model: m, seed: 5, aspect: .landscape, seconds: seconds,
+                                                       server: "s", fineTune: nil, start: start ? "/tmp/start.png" : nil)
+                    .merging(PromptPreview.loraValues([("motion", 0.7)])) { $1 }
+                let g = try t.bind(values)
+                let node = try #require(g["video"])
+                #expect(node.type == PromptPreview.videoNodeType(m, start: start))
+                #expect(node.inputs["prompt"] == .value(.string(written.prompt)) && node.inputs["seed"] == .value(.int(5)))
+                #expect((node.inputs["negative"] != nil) == m.takesNegative, "\(m) negative")
+                #expect(node.inputs["loras"] == .link(node: "lora1", output: "loras"))
+                #expect(g["out"]?.type == "PreviewVideo")
+                if start {
+                    #expect(node.inputs["image"] == .link(node: "start", output: "image"))
+                    #expect(g["start"]?.inputs["path"] == .value(.string("/tmp/start.png")))
+                } else {
+                    #expect(node.inputs["image"] == nil && g["start"] == nil)
+                }
+            }
+        }
+        // Wan: from a picture or from text; 3 s at 16 fps is 49 frames, 832×480.
+        #expect(PromptPreview.videoNodeType(.wan, start: false) == "RemoteWanTextToVideo")
+        #expect(PromptPreview.videoTask(.wan, start: true) == "wan22-i2v" && PromptPreview.videoTask(.ltx23, start: false) == "ltx23-video")
+        let wan = try PromptPreview.videoTemplate(.wan, start: true)!.bind(
+            PromptPreview.videoValues(written, model: .wan, seed: 1, aspect: .landscape, seconds: 3, server: "s", fineTune: nil, start: "/a.png"))
+        #expect(wan["video"]?.inputs["length"] == .value(.int(49)) && wan["video"]?.inputs["width"] == .value(.int(832)))
+        // LTX takes seconds and a size; H3 is 5 s at the least, 544p, its aspect as a ratio.
+        #expect(PromptPreview.videoFrames(.ltx23, seconds: 3) == 73)
+        #expect(PromptPreview.videoSeconds(.ltx23, asked: 9) == 5 && PromptPreview.videoSeconds(.minimaxVideo, asked: 2) == 5)
+        let h3 = PromptPreview.videoValues(written, model: .minimaxVideo, seed: 1, aspect: .portrait, seconds: 5, server: "s",
+                                           fineTune: nil, start: nil)
+        #expect(h3["size"] == .string("544p") && h3["aspect"] == .string("9:16") && h3["negative"] == nil)
+        #expect(PromptPreview.videoTemplate(.sdxl, start: false) == nil)
+    }
+
     @Test func loRAsChainIntoTheNode() throws {
         let t = try #require(PromptPreview.template(.sdxlIllustrious, negative: true, loras: 2))
         #expect(t.graph["lora1"]?.type == "RemoteLoRA" && t.graph["lora1"]?.inputs["loras"] == nil)

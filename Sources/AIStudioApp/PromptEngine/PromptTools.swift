@@ -121,14 +121,16 @@ enum PromptTools {
                            return ToolOutput(text)
                        }),
             HelperTool(name: "draft", effect: .studio,
-                       description: "Draws one picture of a written prompt on the GPU server, so you can look at it. The user sees a cost sheet first and may decline. Returns the picture. Pass the prompt and negative as write_prompt returned them.",
+                       description: "Draws one picture of a written prompt on the GPU server, so you can look at it; on a video model (wan, ltx-2.3, minimax-video) makes a short clip and returns 4 of its frames. The user sees a cost sheet first and may decline. Pass the prompt and negative as write_prompt returned them. For a clip, draft its first frame on a picture model first, check it, then pass that try's number as `start`.",
                        parameters: obj(["model": models, "prompt": str("The prompt."), "negative": str("The negative (\"\" for none)."),
                                         "loras": loras,
                                         "aspect": .object(["type": .string("string"), "enum": .array(PromptPreview.Aspect.allCases.map { .string($0.rawValue) })]),
                                         "seed": .object(["type": .string("integer"), "description": .string("Keep it to see what a prompt change does; change it to see variety.")]),
                                         "fast": .object(["type": .string("boolean"), "description": .string("Chroma, SD 3.5, Qwen-Image: the fast mode (ignores the negative).")]),
                                         "variant": str("A library fine-tune id from draft_models (\"\" = the base model)."),
-                                        "character": str("A saved character's name (draft_models lists them): the draft draws them with their face reference, LoRAs and fine-tune, on a model of their art family.")],
+                                        "character": str("A saved character's name (draft_models lists them): the draft draws them with their face reference, LoRAs and fine-tune, on a model of their art family."),
+                                        "start": .object(["type": .string("integer"), "description": .string("Video models: the picture try to animate (its first frame). Wan without one makes the clip from text alone.")]),
+                                        "seconds": .object(["type": .string("number"), "description": .string("Video models: the clip's length, \(Int(PromptPreview.videoDraftSeconds)) s by default, at most \(Int(PromptPreview.videoDraftMaxSeconds)) (MiniMax H3: always 5).")])],
                                        ["model", "prompt"]),
                        preview: { a in ToolPreview(kind: .run, title: "Drafting on \(a.string("model") ?? "a model")") },
                        run: { args in try await draft(host, args) }),
@@ -229,15 +231,19 @@ enum PromptTools {
         var out: [String] = []
         let candidates = PromptModel.allCases.filter { $0.isVideo == video && (host.fixedModel == nil || host.fixedModel == $0) }
         for m in candidates {
-            guard let task = PromptPreview.task(m) ?? (video ? videoTask(m) : nil), let t = info.task(task), t.installed else { continue }
+            guard let task = PromptPreview.task(m) ?? (video ? PromptPreview.videoTask(m, start: true) : nil), let t = info.task(task),
+                  t.installed else { continue }
             let price = t.pricePerSecond ?? MovieCost.price(gpu: t.gpu) ?? 0
-            let secs = timings.seconds(task: task, megapixels: 1)
+            let secs = video ? timings.seconds(task: task, megapixels: videoWork(m, aspect: .landscape, seconds: nil))
+                : timings.seconds(task: task, megapixels: 1)
             let warm = timings.isWarm(task: task, idleSeconds: Double(info.idleSeconds ?? 120))
-            var line = "- \(m.rawValue): \(m.title). \(dialect(m)). ≈ \(CostEstimate.format(secs * price)) and \(Int(secs)) s a draft on \(t.gpu)"
+            var line = "- \(m.rawValue): \(m.title). \(dialect(m)). ≈ \(CostEstimate.format(secs * price)) and \(Int(secs)) s a "
+                + (video ? "\(Int(PromptPreview.videoSeconds(m, asked: nil))) s clip draft" : "draft") + " on \(t.gpu)"
             line += warm ? " (loaded now)" : " (+ ≈ \(Int(timings.loadSeconds(task: task))) s to load)"
             line += m.takesNegative ? "; reads a negative" : "; no negative"
             if m.takesWeights { line += "; (word:1.3) weights work" }
             if m.drawsText { line += "; draws legible text" }
+            if m == .ltx23 || m == .minimaxVideo { line += "; makes its own sound" }
             out.append(line)
             if let type = PromptPreview.nodeType(m), let family = RemoteNodes.libraryFamilies[type], let lib {
                 let tunes = PromptPreview.takesFineTune(m) ? lib.models(for: family) : []
@@ -293,15 +299,107 @@ enum PromptTools {
         return c
     }
 
-    /// Video models' server tasks (their clips come in a later step; listed for picking).
-    static func videoTask(_ m: PromptModel) -> String? {
-        switch m {
-        case .wan: "wan22-i2v"
-        case .ltx23: "ltx23"
-        case .minimaxVideo: "h3-video"
-        default: nil
-        }
+    /// A video draft's GPU work for the learned timings (megapixels × frames).
+    static func videoWork(_ m: PromptModel, aspect: PromptPreview.Aspect, seconds: Double?) -> Double {
+        let (w, h) = PromptPreview.videoSize(m, aspect: aspect)
+        return MovieShots.work(width: w, height: h,
+                               frames: PromptPreview.videoFrames(m, seconds: PromptPreview.videoSeconds(m, asked: seconds)))
     }
+
+    /// A video draft: a short clip of the prompt (from a picture try when `start` names one), behind its cost sheet,
+    /// kept in the previews folder (not the Builder's picture list); the model gets 4 of its frames.
+    @MainActor
+    static func videoDraft(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel) async throws -> ToolOutput {
+        guard let app = host.app else { throw ToolError("the app isn't available") }
+        guard let prompt = args.string("prompt"), !prompt.isEmpty else { throw ToolError("missing \"prompt\"") }
+        if let why = PromptEngine.refusal([prompt]) { throw ToolError("Refused: \(why).") }
+        let written = WrittenPrompt(prompt: prompt, negative: m.takesNegative
+                                    ? PromptEngine.guardedNegative(args.string("negative") ?? "", model: m) : "")
+        guard let server = app.connections.gpuServers.first?.id else { throw ToolError("no GPU server") }
+        let record = host.record
+        var startTry: EngineTry?
+        if let k = args.int("start"), k > 0 {
+            guard let t = record.tries.first(where: { $0.n == k }), !t.model.isVideo else {
+                throw ToolError("there's no picture try \(k) to start from"
+                                + (record.tries.isEmpty ? " (draft the first frame on a picture model first)" : ""))
+            }
+            startTry = t
+        }
+        let start = startTry != nil
+        guard let task = PromptPreview.videoTask(m, start: start) else { throw ToolError("\(m.title) isn't a video model") }
+        let picked = Array(loraArgs(args).prefix(PromptPreview.maxLoRAs))
+        for l in picked where app.store?.library.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
+        let aspect = args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? startTry?.aspect ?? .landscape
+        let seconds = PromptPreview.videoSeconds(m, asked: (args.raw["seconds"] as? Double) ?? (args.raw["seconds"] as? Int).map(Double.init))
+        let seed = args.int("seed") ?? Int.random(in: 0..<Int(Int32.max))
+        let variant = args.string("variant") ?? ""
+        guard let template = PromptPreview.videoTemplate(m, start: start, loras: picked.count) else {
+            throw ToolError("\(m.title) can't be drafted")
+        }
+        var values = PromptPreview.videoValues(written, model: m, seed: seed, aspect: aspect, seconds: seconds, server: server,
+                                               fineTune: variant.isEmpty ? nil : variant, start: startTry?.file)
+        values.merge(PromptPreview.loraValues(picked)) { $1 }
+
+        // The cost sheet: the learned timings for this size and length, plus the load when the model isn't up.
+        await app.connections.test(server)
+        guard case .gpuOnline(let info)? = app.connections.status[server] else { throw ToolError("the GPU server isn't online") }
+        guard let t = info.task(task), t.installed else { throw ToolError("\(m.title) (\(task)) isn't installed on the GPU server") }
+        let price = t.pricePerSecond ?? MovieCost.price(gpu: t.gpu) ?? 0
+        let timings = GPUTimings.load(app.gpuTimingsURL)
+        let work = videoWork(m, aspect: aspect, seconds: seconds)
+        let timing = GPUTimings.timingTask(task, fast: false)
+        let warm = timings.isWarm(task: task, idleSeconds: Double(info.idleSeconds ?? 120))
+        var gpuSeconds = timings.seconds(task: timing, megapixels: work)
+        if !warm { gpuSeconds += timings.loadSeconds(task: timing) }
+        let n = (record.tries.map(\.n).max() ?? 0) + 1
+        let (w, h) = PromptPreview.videoSize(m, aspect: aspect)
+        var notes = ["The prompt engine's try \(n): a \(Self.secondsText(seconds)) draft at about \(w)×\(h)"
+                     + (startTry.map { ", animating try \($0.n)" } ?? ", from the prompt alone") + ".",
+                     "Billing is per GPU second; the GPU stays up a little after the job."]
+        if !warm { notes.append("\(m.title) isn't loaded: the first clip includes about \(Int(timings.loadSeconds(task: timing))) s of loading.") }
+        if record.llmUSD > 0 { notes.append("The engine's language model has used \(CostEstimate.format(record.llmUSD)) so far.") }
+        let estimate = CostEstimate(title: "Draft try \(n) on \(m.title)",
+                                    lines: [CostEstimate.Line(label: "\(m.title) clip, \(Self.secondsText(seconds))" + (warm ? "" : " (cold start)"),
+                                                              count: 1, gpu: t.gpu, seconds: gpuSeconds, usd: gpuSeconds * price)],
+                                    notes: notes)
+        record.status = "Try \(n): waiting for the cost sheet"
+        guard try await host.approve(estimate) else {
+            record.status = "Try \(n) declined"
+            return ToolOutput("The user declined the cost sheet for try \(n): nothing ran. Stop drafting and say what you have so far.")
+        }
+        record.status = "Drafting try \(n)…"
+        let started = Date()
+        let (outputs, jobs) = try await app.runHeadlessGraph(template: template, render: MovieArt.Render(values: values, unusedPictures: []),
+                                                             title: "Prompt engine try \(n)", progress: { record.status = "Try \(n): \($0)" })
+        let cost = app.recordGPUJobs(jobs, work: work)
+        guard let made = outputs.first(where: { $0.kind == .video })?.url else { throw ToolError("the job made no clip") }
+        try FileManager.default.createDirectory(at: app.promptPreviewFolder, withIntermediateDirectories: true)
+        let url = app.promptPreviewFolder.appendingPathComponent("prompt-clip-\(UUID().uuidString.prefix(8).lowercased())."
+                                                                  + (made.pathExtension.isEmpty ? "mp4" : made.pathExtension))
+        try FileManager.default.copyItem(at: made, to: url)
+        record.tries.append(EngineTry(n: n, model: m, prompt: written.prompt, negative: written.negative,
+                                      loras: picked.map { l in EngineLoRA(id: l.id, strength: l.strength,
+                                                                          triggerWords: app.store?.library.item(l.id)?.triggerWords ?? []) },
+                                      seed: seed, aspect: aspect, fast: true, variant: variant, file: url.path, costUSD: cost,
+                                      seconds: Date().timeIntervalSince(started), start: startTry?.file))
+        record.lastDrafted = m
+        record.gpuUSD += cost ?? 0
+        record.status = "Try \(n): looking"
+        let frames = await MediaFrames.video(url, at: [0.1, 0.35, 0.65, 0.9]).compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
+        guard !frames.isEmpty else {
+            return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its frames couldn't be read.", isError: true)
+        }
+        let length = await MovieComposer.duration(of: url).map { String(format: "%.1f s", $0) } ?? Self.secondsText(seconds)
+        var text = "Try \(n): a \(length) clip, seed \(seed), \(CostEstimate.format(cost ?? 0)). 4 frames follow (at 10, 35, 65 "
+            + "and 90 %): check the motion between them, the people staying the same, and anything broken."
+        if m == .ltx23 || m == .minimaxVideo {
+            text += " The clip has sound you can't hear: if the sound matters, ask the user to listen to it."
+        }
+        if !record.checklist.isEmpty { text += "\nCheck it against the checklist:\n" + record.checklist.map { "- \($0)" }.joined(separator: "\n") }
+        return ToolOutput(text, images: frames)
+    }
+
+    static func secondsText(_ s: Double) -> String { s == s.rounded() ? "\(Int(s)) s" : String(format: "%.1f s", s) }
 
     /// One draft: the cost sheet, then the picture through the Prompt Builder's preview path (character face and
     /// LoRAs included), kept with the builder's previews.
@@ -310,7 +408,8 @@ enum PromptTools {
         guard let app = host.app else { throw ToolError("the app isn't available") }
         let m = try model(args)
         try checkFixed(host, m)
-        guard PromptPreview.nodeType(m) != nil else { throw ToolError("\(m.title) makes video: draft its first frame on a picture model") }
+        if m.isVideo { return try await videoDraft(host, args, model: m) }
+        guard PromptPreview.nodeType(m) != nil else { throw ToolError("\(m.title) can't be drafted") }
         guard let prompt = args.string("prompt"), !prompt.isEmpty else { throw ToolError("missing \"prompt\"") }
         if let why = PromptEngine.refusal([prompt]) { throw ToolError("Refused: \(why).") }
         let written = WrittenPrompt(prompt: prompt, negative: PromptEngine.guardedNegative(args.string("negative") ?? "", model: m))

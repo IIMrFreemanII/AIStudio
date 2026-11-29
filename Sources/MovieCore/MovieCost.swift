@@ -188,6 +188,10 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         // A clip's "megapixels" are megapixels × frames (`MovieShots.work`): 832×480 × 81 frames ≈ 32.3. Measured
         // on Modal's H100 on 2026-11-10: 24 s a clip with fast on, about 90 s to load.
         "wan22-i2v": (24, 32.3, 90),
+        // Text to video: the same size of model and steps; a guess until learned.
+        "wan22-t2v": (24, 32.3, 90),
+        // LTX-2.3, fast (8 steps) with its sound, fp4 on a B200: a guess (5 s at 768×512 ≈ 47) until learned.
+        "ltx23-video": (40, 47, 60),
         // S2V as measured on Modal's H100 on 2026-11-15 with flash-attn (832×448, one 80-frame pass): 28 s of text,
         // audio and VAE encoding, 9.8 s a step (both guidance passes), so ≈ 430 s for the default 40 steps; a 77 s
         // cold load. The rest are guesses until measured; the audio models' work is seconds of audio
@@ -200,10 +204,10 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         "wan-animate2": (145, 58.1, 75),
         "qwen3-tts": (6, 4, 60),
         "breeze-tts": (6, 4, 60),
-        // MiniMax H3, fast (8 steps) on an H200: a 5 s 1344×768 clip is 124 frames ≈ 128; loading ≈ 140 GB. Guesses
-        // until the first runs are learned.
-        "h3-video": (120, 128, 420),
-        "h3-references": (150, 128, 420),
+        // MiniMax H3, fast (8 steps), fp4 on a B200: a 5 s 1344×768 clip is 124 frames ≈ 128. Measured on Modal on
+        // 2026-11-29: 31–56 s to sample a clip (67–73 s with reference pictures), a 27–38 s cold load.
+        "h3-video": (45, 128, 35),
+        "h3-references": (70, 128, 35),
         "stable-audio-3": (4, 5, 40),
         "ace-step-xl": (25, 30, 90),
     ]

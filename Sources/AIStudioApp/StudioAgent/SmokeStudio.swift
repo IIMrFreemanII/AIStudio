@@ -321,12 +321,37 @@ extension SmokeTest {
         let kept = model.promptPreviews().first
         check(kept?.draft.characterID == mia.id && kept.flatMap { model.previewCharacter($0.draft) } != nil,
               "it drew through the character's own art path")
+        // A video draft: Wan animating try 1, its 4 frames back; LTX from text alone says it has sound.
+        final class Sheet { var estimate: CostEstimate? }
+        let sheet = Sheet()
+        let peeker = Task { @MainActor in
+            for _ in 0..<300 { if let g = model.studioRunGate { sheet.estimate = g.estimate; return }; try? await Task.sleep(for: .milliseconds(50)) }
+        }
+        runner = pressRunWhenAsked()
+        out = await call("draft", ["model": "wan", "prompt": "she turns to the window, the camera pushes in slowly",
+                                   "negative": "blurry", "start": 1, "seed": 4])
+        await peeker.value
+        check(await runner.value && !out.isError && out.images.count == 4 && out.text.contains("4 frames"),
+              "a Wan clip from try 1 came back as 4 frames (\(out.text.prefix(90)))")
+        check(sheet.estimate?.title.hasPrefix("Draft try 2 on Wan 2.2") == true && sheet.estimate?.lines.first?.label.contains("clip, 3 s") == true,
+              "its cost sheet names the clip (\(sheet.estimate?.lines.first?.label ?? "none"))")
+        let clip = session.prompts.peek()?.tries.last
+        check(clip?.model == .wan && clip?.start == session.prompts.peek()?.tries.first?.file
+              && clip.map { $0.file.hasSuffix(".mp4") && FileManager.default.fileExists(atPath: $0.file) } == true,
+              "the clip is kept with the try it animated")
+        check(!model.promptPreviews().contains { $0.file.hasSuffix(".mp4") }, "it isn't in the Builder's picture list")
+        out = await call("draft", ["model": "minimaxVideo", "prompt": "she waves", "start": 9])
+        check(out.isError && out.text.contains("no picture try 9"), "a start that isn't a picture try is refused")
+        runner = pressRunWhenAsked()
+        out = await call("draft", ["model": "ltx23", "prompt": "waves roll onto dark rocks at dusk", "seconds": 2])
+        check(await runner.value && !out.isError && out.images.count == 4 && out.text.contains("sound you can't hear"),
+              "an LTX clip from text alone, with a note about its sound (\(out.text.prefix(60)))")
         let workerOut = await StudioActorScope.$actor.withValue(.worker(1)) {
             await call("set_checklist", ["items": ["a lighthouse at dawn"]])
         }
         let runs = studio.promptRuns
         check(!workerOut.isError && runs.map(\.actor) == [.architect, .worker(1)], "each actor has its own record on the card")
-        check(runs.first?.record.checklist == ["one woman", "a sunlit kitchen"] && runs.first?.record.tries.count == 1
+        check(runs.first?.record.checklist == ["one woman", "a sunlit kitchen"] && runs.first?.record.tries.count == 3
               && runs.last?.record.checklist == ["a lighthouse at dawn"] && runs.last?.record.tries.isEmpty == true,
               "a worker's checklist doesn't touch the architect's")
         if let pn = model.active.graph.nodes.first(where: { AppModel.promptFields[$0.type] != nil }),

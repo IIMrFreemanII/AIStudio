@@ -252,7 +252,7 @@ extension SmokeTest {
             guard let name = call["character"] as? String, model.savedCharacters().allSatisfy({ $0.name != name }) else { continue }
             let family: ArtModel.Family = switch call["model"] as? String {
             case "chroma": .chroma
-            case "minimax-image": .minimax
+            case "minimaxImage": .minimax
             default: .sdxl
             }
             var c = AppModel.Companion(name: name, age: 29, gender: "woman", look: "shoulder-length auburn hair, green eyes, freckles")
