@@ -465,3 +465,26 @@ def test_the_distilled_transformer_is_read_from_its_copy_once_its_bf16_weights_a
     (fp8.copy_dir(src) / fp8.COPY_MARKER).write_text(json.dumps(fp8._copy_meta(False)))
     assert w._variant_dir(DISTILLED, "transformer") == fp8.copy_dir(src)
     assert variants.transformer_dir(tmp_path, "ltx-2.3", "base") == tmp_path / "ltx23" / "transformer"
+
+
+def test_in_fp4_the_full_transformer_stores_its_fp4_copy_even_with_only_the_fp8_copy_left(tmp_path, monkeypatch):
+    """bf16 deleted: the base came in from its fp8 copy (converted to fp4 by the weight park), and its fp4 copy is
+    stored from that, so the next container reads it as stored."""
+    from types import SimpleNamespace
+
+    from aistudio_gpu.tasks import fp4, fp8
+
+    src = tmp_path / "ltx23" / "transformer"
+    src.mkdir(parents=True)
+    torch.manual_seed(0)
+    as_fp8 = torch.nn.Sequential(torch.nn.Linear(512, 512), torch.nn.Linear(512, 512)).to(torch.bfloat16)  # big enough
+    fp8.convert(as_fp8, device="cpu")
+    fp8.save_copy(as_fp8, src)
+    fp4.convert(as_fp8, fp8.TRANSFORMER_KEEP, "cpu", "fp4")  # what the loaded transformer holds after the swap
+    w = LTX23Worker()
+    w.models_root, w.resident, w.variant, w.pipe = tmp_path, True, "base", SimpleNamespace(transformer=as_fp8)
+    monkeypatch.delenv("AISTUDIO_PRECISION_LTX", raising=False)  # fp4: the default
+    assert w._copy_kind("transformer") == "fp4"
+    w._store_base_copy()
+    assert fp8.copy_ready(src, kind="fp4") and w.fp8_written
+    assert variants.transformer_dir(tmp_path, "ltx-2.3", "base", kind="fp4") == fp8.copy_dir(src, "fp4")

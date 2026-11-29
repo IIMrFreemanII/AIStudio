@@ -53,6 +53,7 @@ class LTX23Worker(AdapterSlots):
     title = "LTX-2.3"
     components = ("transformer",)
     parked_variants = ("base", DISTILLED)  # both transformers stay on the GPU (a B200): a mode change swaps nothing
+    precision_env = "AISTUDIO_PRECISION_LTX"
 
     def __init__(self):
         self.pipe = None  # text to video; owns the offload hooks (fallback only)
@@ -134,7 +135,7 @@ class LTX23Worker(AdapterSlots):
 
     def _variant_dir(self, vid: str, component: str) -> Path:
         if vid == DISTILLED:
-            return fp8.weights_dir(self.models_root / DISTILLED_DIR / component)
+            return fp8.weights_dir(self.models_root / DISTILLED_DIR / component, kind=self._copy_kind(component))
         return super()._variant_dir(vid, component)
 
     def _use_variant(self, vid: str, sink) -> None:
@@ -142,14 +143,16 @@ class LTX23Worker(AdapterSlots):
         self._store_base_copy()
 
     def _store_base_copy(self) -> None:
-        """The full (non-distilled) transformer's fp8 copy, stored the first time its weights are in the loaded
-        transformer: a cold start loads the distilled one's copy, so the base's would otherwise never be made (and
-        with it stored, the bf16 folder could go, 2026-11-29). Same config as the distilled one, so the module's own
-        is right for it."""
-        if not (self.resident and self.variant == "base" and fp8.precision("AISTUDIO_PRECISION_LTX") == "fp8"):
+        """The full (non-distilled) transformer's copy of the loaded kind (fp8 or fp4), stored the first time its
+        weights are in the loaded transformer: a cold start loads the distilled one's copy, so the base's would
+        otherwise never be made (its bf16 folder was deleted 2026-11-29: the fp4 one is then made from the fp8
+        copy). Same config as the distilled one, so the module's own is right for it."""
+        mode = fp8.precision(self.precision_env)
+        if not (self.resident and self.variant == "base" and mode in ("fp8", "fp4", "fp4w")):
             return
         src = self.models_root / "ltx23" / "transformer"
-        if fp8.has_weights(src) and not fp8.copy_ready(src):
+        if not fp8.copy_ready(src, kind=fp8.copy_kind("transformer", mode)) and (
+                fp8.has_weights(src) or fp8.copy_ready(src)):
             self.fp8_written = fp8.save_copy(self.pipe.transformer, src) or getattr(self, "fp8_written", False)
 
     def _load_lora(self, name: str, parts: list[tuple[Path, str]], slot: int) -> None:
