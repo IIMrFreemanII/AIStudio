@@ -11,8 +11,11 @@ pipeline's own inputs for it:
   latent rows (its reference rows), at the same canvas: a short edge of 1024 (``reference_size``), the size at
   which the edit path keeps a reference as it is.
 * **Training.** A PEFT LoRA on the transformer blocks' attention and feed-forward layers (``alpha = rank``: the file
-  loads at scale 1, as alpha-less H3 LoRAs do), AdamW, bf16 autocast, gradient checkpointing; each step a random
-  picture and a random one of the six steps.
+  loads at scale 1, as alpha-less H3 LoRAs do), AdamW, bf16 autocast; each step a random picture and a random one
+  of the six steps.
+* **Speed.** fp8 / fp4 layers are unpacked to bf16 once for the run (``fp8.training_weights``), and on CUDA the run
+  starts without gradient checkpointing (``training.Checkpointing``); a step that runs out of memory turns it on and
+  is redone. Losses stay on the GPU until the end.
 
 Every part stays on the GPU, as in ``minimax_h3_image.py`` (a B200). The result is the LoRA in diffusers layout
 (``transformer.``-prefixed), which the H3 Image task's LoRA slots load; the adapter is removed after the job.
@@ -28,7 +31,7 @@ from pathlib import Path
 
 from . import Output, TaskSpec, fp8
 from .minimax_h3_image import H3ImageWorker
-from .training import fit, read_dataset, total_steps
+from .training import Checkpointing, fit, read_dataset, total_steps
 
 ADAPTER = "character"
 TARGETS = r".*transformer_blocks\.\d+\.(attn\.(to_q|to_k|to_v|to_out\.0)|ff\.net\.(0\.proj|2))"
@@ -136,9 +139,10 @@ class H3ImageTrainWorker(H3ImageWorker):
             raise RuntimeError("the LoRA found no layers to train in MiniMax H3 Image")
         for p in trainable:
             p.data = p.data.float()
-        optimizer = torch.optim.AdamW(trainable, lr=params["learning_rate"], weight_decay=1e-2)
-        if getattr(transformer, "_supports_gradient_checkpointing", False):
-            transformer.enable_gradient_checkpointing()
+        device = next(transformer.parameters()).device.type
+        optimizer = torch.optim.AdamW(trainable, lr=params["learning_rate"], weight_decay=1e-2,
+                                      fused=device == "cuda")
+        checkpointing = Checkpointing(transformer, device)
         transformer.train()
         args = set(inspect.signature(transformer.forward).parameters)
         sink.status("Training")
@@ -153,16 +157,22 @@ class H3ImageTrainWorker(H3ImageWorker):
                     x, target = noisy_and_target(p.clean.float(), noise, p.sigmas[k])
                     unique, indices = p.plan[k]
                     fields = {n: v for n, v in p.fields.items() if n in args}
-                    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-                        pred = transformer(hidden_states=x.to(torch.bfloat16)[None], encoder_hidden_states=p.embeds,
-                                           timestep=unique, timestep_indices=indices, pdd_step_index=k,
-                                           return_dict=False, **fields)[0]
-                    loss = torch.nn.functional.mse_loss(pred[0].float(), target)
-                    loss.backward()
+
+                    def backward():
+                        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                            pred = transformer(hidden_states=x.to(torch.bfloat16)[None],
+                                               encoder_hidden_states=p.embeds, timestep=unique,
+                                               timestep_indices=indices, pdd_step_index=k, return_dict=False,
+                                               **fields)[0]
+                        loss = torch.nn.functional.mse_loss(pred[0].float(), target)
+                        loss.backward()
+                        return loss.detach()
+
+                    loss = checkpointing.step(backward, optimizer, step)
                     torch.nn.utils.clip_grad_norm_(trainable, 1.0)
                     optimizer.step()
                     optimizer.zero_grad(set_to_none=True)
-                    losses.append(loss.item())
+                    losses.append(loss)
                     if (step + 1) % PROGRESS_EVERY == 0 or step + 1 == steps:
                         sink.progress(step + 1, steps)
             sink.status("Saving the LoRA")
@@ -171,12 +181,12 @@ class H3ImageTrainWorker(H3ImageWorker):
             save_file({k: v.to(torch.bfloat16).contiguous() for k, v in lora_file_keys(state).items()}, str(path))
         finally:
             transformer.eval()
-            if getattr(transformer, "_supports_gradient_checkpointing", False):
-                transformer.disable_gradient_checkpointing()
+            checkpointing.close()
             transformer.delete_adapters(ADAPTER)
             for p in transformer.parameters():
                 p.requires_grad_(False)
-        tail = losses[-50:] or [0.0]
+        tail = torch.stack(losses[-50:]).float().mean().item() if losses else 0.0
         return Output(path, "file", "application/octet-stream",
                       extra={"pictures": len(samples), "steps": steps, "rank": params["rank"],
-                             "trainSeconds": round(time.monotonic() - t0, 1), "loss": round(sum(tail) / len(tail), 5)})
+                             "trainSeconds": round(time.monotonic() - t0, 1), "loss": round(tail, 5),
+                             "checkpointing": checkpointing.used})

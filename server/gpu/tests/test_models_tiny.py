@@ -1263,9 +1263,9 @@ def test_sdxl_training_without_checkpointing_turns_it_on_when_out_of_memory(mode
     checkpointing was on, and the UNet is left with it off for the next job."""
     import torch
 
-    from aistudio_gpu.tasks import train_sdxl
+    from aistudio_gpu.tasks import training
 
-    monkeypatch.setattr(train_sdxl, "_checkpoint_from_start", lambda device: False)
+    monkeypatch.setattr(training, "checkpoint_from_start", lambda device: False)
     spec = TASKS["train-sdxl-lora"]
     worker = make_worker(spec.family)
     worker.load(models, lambda s: None)
@@ -1287,6 +1287,56 @@ def test_sdxl_training_without_checkpointing_turns_it_on_when_out_of_memory(mode
     assert out.extra["checkpointing"] is True and out.extra["steps"] == 3 and out.path.exists()
     assert out.extra["loss"] > 0
     assert not unet.is_gradient_checkpointing and not any(".lora_" in n for n, _ in unet.named_parameters())
+
+
+def test_checkpointing_turns_on_once_and_only_when_memory_runs_out(monkeypatch):
+    """The shared switch both trainers use: off on CUDA, on elsewhere; an out-of-memory step is redone once with
+    checkpointing on; a second one (already on), or one in a model without checkpointing, is raised."""
+    import torch
+
+    from aistudio_gpu.tasks import training
+
+    class Model:
+        def __init__(self, supported=True):
+            self._supports_gradient_checkpointing, self.calls = supported, []
+
+        def enable_gradient_checkpointing(self):
+            self.calls.append("on")
+
+        def disable_gradient_checkpointing(self):
+            self.calls.append("off")
+
+    class Optimizer:
+        zeroed = 0
+
+        def zero_grad(self, set_to_none=True):
+            Optimizer.zeroed += 1
+
+    def oom():
+        raise torch.OutOfMemoryError("test")
+
+    assert Model().calls == [] and training.Checkpointing(Model(), "cpu").on  # on from the start off CUDA
+    model = Model()
+    c = training.Checkpointing(model, "cuda")
+    assert not c.on and c.step(lambda: 1.5, Optimizer(), 0) == 1.5 and not c.used
+    tries = []
+
+    def flaky():
+        tries.append(c.on)
+        if len(tries) == 1:
+            oom()
+        return 2.5
+
+    assert c.step(flaky, Optimizer(), 3) == 2.5 and tries == [False, True] and c.used and Optimizer.zeroed == 1
+    with pytest.raises(torch.OutOfMemoryError):
+        c.step(oom, Optimizer(), 4)
+    c.close()
+    assert model.calls == ["on", "off"] and not c.on and c.used
+    plain = training.Checkpointing(Model(supported=False), "cuda")
+    with pytest.raises(torch.OutOfMemoryError):
+        plain.step(oom, Optimizer(), 0)
+    plain.close()
+    assert not plain.used
 
 
 def test_training_refuses_a_bad_dataset(tmp_path):

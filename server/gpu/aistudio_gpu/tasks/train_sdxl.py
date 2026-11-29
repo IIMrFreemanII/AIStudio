@@ -6,10 +6,9 @@ embeddings are computed once (at an aspect bucket near 1 MP, plus an empty capti
 the UNet's attention layers trains with AdamW, bf16 autocast and min-SNR loss weighting (defaults: rank 16, 5e-5, 40
 steps a picture within 600–1200).
 
-Speed: on CUDA the run starts without gradient checkpointing (a 1 MP step fits the L40S's 48 GB with room to spare,
-and checkpointing runs every forward twice). A step that runs out of memory turns checkpointing on and is redone, so a
-big ``resolution`` or a smaller GPU still trains. Elsewhere (MPS, CPU) checkpointing stays on from the start. Losses
-stay on the GPU until the end, so no step waits for the GPU just to log one.
+Speed: on CUDA the run starts without gradient checkpointing (``training.Checkpointing``: a 1 MP step fits the L40S's
+48 GB with room to spare); a step that runs out of memory turns it on and is redone, so a big ``resolution`` or a
+smaller GPU still trains. Losses stay on the GPU until the end, so no step waits for the GPU just to log one.
 
 The result is a diffusers-format ``.safetensors`` (``StableDiffusionXLPipeline.save_lora_weights``), which the SDXL
 worker's LoRA slots load like any other. The adapter is removed after the job, so the container's next job starts
@@ -25,7 +24,7 @@ from pathlib import Path
 from . import Output, TaskSpec
 from .adapters import AdapterSlots
 from .device import pick_device
-from .training import bucket, fit, read_dataset, total_steps
+from .training import Checkpointing, bucket, fit, read_dataset, total_steps
 
 ADAPTER = "character"
 TARGETS = ["to_k", "to_q", "to_v", "to_out.0"]
@@ -95,9 +94,7 @@ class SDXLTrainWorker(AdapterSlots):
             p.data = p.data.float()
         optimizer = torch.optim.AdamW(trainable, lr=params["learning_rate"], weight_decay=1e-2,
                                       fused=device == "cuda")
-        checkpointing = _checkpoint_from_start(device)
-        if checkpointing:
-            unet.enable_gradient_checkpointing()
+        checkpointing = Checkpointing(unet, device)
         unet.train()
         alphas = self.noise.alphas_cumprod.to(device)
         v_prediction = self.noise.config.prediction_type == "v_prediction"
@@ -126,20 +123,7 @@ class SDXLTrainWorker(AdapterSlots):
                     loss.backward()
                     return loss.detach()
 
-                out_of_memory = False
-                try:
-                    loss = backward()
-                except torch.OutOfMemoryError:
-                    if checkpointing:
-                        raise
-                    out_of_memory = True
-                if out_of_memory:  # outside the except, so the failed step's tensors are already freed
-                    optimizer.zero_grad(set_to_none=True)
-                    torch.cuda.empty_cache()
-                    unet.enable_gradient_checkpointing()
-                    checkpointing = True
-                    print(f"training: out of GPU memory at step {step + 1}; gradient checkpointing on", flush=True)
-                    loss = backward()
+                loss = checkpointing.step(backward, optimizer, step)
                 torch.nn.utils.clip_grad_norm_(trainable, 1.0)
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
@@ -155,8 +139,7 @@ class SDXLTrainWorker(AdapterSlots):
             StableDiffusionXLPipeline.save_lora_weights(out_dir, unet_lora_layers=layers, safe_serialization=True)
         finally:
             unet.eval()
-            if checkpointing:
-                unet.disable_gradient_checkpointing()
+            checkpointing.close()
             unet.delete_adapters(ADAPTER)
         path = out_dir / "pytorch_lora_weights.safetensors"
         seconds = time.monotonic() - t0
@@ -164,19 +147,13 @@ class SDXLTrainWorker(AdapterSlots):
         return Output(path, "file", "application/octet-stream",
                       extra={"pictures": len(samples), "steps": steps, "rank": params["rank"],
                              "trainSeconds": round(seconds, 1), "loss": round(tail, 5),
-                             "checkpointing": checkpointing, "model": params.get("model") or "base"})
+                             "checkpointing": checkpointing.used, "model": params.get("model") or "base"})
 
     def _encode(self, caption: str):
         """(prompt embeddings, pooled embedding) for one caption, as SDXL's pipeline makes them."""
         embeds, _, pooled, _ = self.pipe.encode_prompt(caption, device=self.device, num_images_per_prompt=1,
                                                        do_classifier_free_guidance=False)
         return embeds.to(self.dtype), pooled.to(self.dtype)
-
-
-def _checkpoint_from_start(device: str) -> bool:
-    """Whether a run turns gradient checkpointing on before its first step: off on CUDA, where an out-of-memory step
-    turns it on, and on elsewhere (unified memory would swap instead of failing)."""
-    return device != "cuda"
 
 
 def _to_array(image):
