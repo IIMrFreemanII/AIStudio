@@ -48,7 +48,8 @@ CLASSES = {"wan22-t2v": "WanT2V", "wan22-i2v": "WanI2V", "wan22-s2v": "WanS2V", 
            "stable-audio-3": "Sound", "qwen3-tts": "Speech",
            "breeze-tts": "Breeze", "h3-video": "H3Video", "h3-references": "H3References",
            "ltx23-video": "LTX23", "h3-image": "H3Image", "wan-animate2": "WanAnimate2",
-           "wan-animate-replace": "WanAnimateReplace"}
+           "wan-animate-replace": "WanAnimateReplace", "train-sdxl-lora": "SDXLTrain",
+           "train-h3-image-lora": "H3ImageTrain"}
 
 
 def main() -> int:
@@ -70,8 +71,8 @@ def main() -> int:
     a = p.parse_args()
 
     spec = TASKS[a.task]
-    text = next((k for k in ("prompt", "tags", "text") if k in spec.params), "prompt")
-    params = {text: a.prompt, "seed": a.seed}
+    text = next((k for k in ("prompt", "tags", "text") if k in spec.params), None)  # trainers take none
+    params = {"seed": a.seed} | ({text: a.prompt} if text else {})
     for k in ("width", "height", "length", "steps"):
         if getattr(a, k) is not None and k in spec.params:
             params[k] = getattr(a, k)
