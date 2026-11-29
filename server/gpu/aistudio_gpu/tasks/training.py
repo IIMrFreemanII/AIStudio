@@ -1,4 +1,5 @@
-"""What the LoRA trainers share: the dataset (one zip of pictures and captions), aspect buckets and the step count.
+"""What the LoRA trainers share: the dataset (one zip of pictures and captions), aspect buckets, the step count and
+gradient checkpointing only when memory runs out (``Checkpointing``).
 
 A dataset is a zip of up to ``MAX_PICTURES`` pictures (``.png``/``.jpg``/``.jpeg``/``.webp``), each with an optional
 caption in a ``.txt`` of the same name (``01.png`` + ``01.txt``). The app writes the captions so they describe what
@@ -90,3 +91,50 @@ def fit(image, size: tuple[int, int]):
 def total_steps(pictures: int, asked: int, per_picture: int, low: int, high: int) -> int:
     """``asked`` when set (> 0), else ``per_picture`` × pictures within [low, high]."""
     return asked if asked > 0 else min(max(per_picture * pictures, low), high)
+
+
+def checkpoint_from_start(device: str) -> bool:
+    """Whether a run turns gradient checkpointing on before its first step: off on CUDA, where an out-of-memory step
+    turns it on, and on elsewhere (MPS's unified memory would swap instead of failing)."""
+    return device != "cuda"
+
+
+class Checkpointing:
+    """Gradient checkpointing for a training run, only when needed. Checkpointing runs every forward twice, so on CUDA
+    a run starts without it; a step that runs out of memory turns it on for the rest of the run and is redone. A
+    model without checkpointing support just trains. ``used`` says whether it was on at any point; ``close`` turns it
+    off again, so the worker's next job runs as before."""
+
+    def __init__(self, module, device: str):
+        self.module = module
+        self.supported = bool(getattr(module, "_supports_gradient_checkpointing", False))
+        self.on = self.used = False
+        if self.supported and checkpoint_from_start(device):
+            self._turn_on()
+
+    def _turn_on(self) -> None:
+        self.module.enable_gradient_checkpointing()
+        self.on = self.used = True
+
+    def step(self, backward, optimizer, index: int):
+        """``backward()`` (forward, loss and backward; it returns the loss); after an out-of-memory error without
+        checkpointing, once more with it."""
+        import torch
+
+        try:
+            return backward()
+        except torch.OutOfMemoryError:
+            if self.on or not self.supported:
+                raise
+        # Here, outside the except, the failed step's tensors are already freed.
+        optimizer.zero_grad(set_to_none=True)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        self._turn_on()
+        print(f"training: out of GPU memory at step {index + 1}; gradient checkpointing on", flush=True)
+        return backward()
+
+    def close(self) -> None:
+        if self.on:
+            self.module.disable_gradient_checkpointing()
+            self.on = False
