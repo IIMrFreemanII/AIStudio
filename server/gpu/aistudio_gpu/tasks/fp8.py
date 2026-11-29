@@ -24,6 +24,7 @@ Fine-tune weights read from disk are quantized the same way (``quantize_into``).
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 
 FP8_MAX = 448.0  # the largest e4m3 value
 MATMUL = os.environ.get("AISTUDIO_FP8_MATMUL", "scaled").lower()
@@ -50,6 +51,49 @@ def precision(env_name: str) -> str:
     default = DEFAULT_PRECISION.get(env_name, "fp8")
     value = os.environ.get(env_name, default).strip().lower()
     return value if value in ("fp8", "bf16", "fp4", "fp4w") else default
+
+
+TRAIN_RESERVE_GB = 24.0  # GPU memory left free for activations and the optimizer when unpacking for training
+
+
+@contextmanager
+def training_weights(module, reserve_gb: float = TRAIN_RESERVE_GB):
+    """For a LoRA training run: each fp8 / fp4 layer's weight unpacked to bf16 once (``w_train``), kept until the
+    run ends. With gradients on, a quantized layer multiplies its unpacked weight; without this it unpacks again on
+    every forward, twice per step under gradient checkpointing, which made fp4 training ≈ 1.5× slower than fp8
+    (2026-11-29: fp4's unpack is a lookup over every value). Costs the layers' bf16 size while training; stops
+    unpacking when fewer than ``reserve_gb`` would stay free (the rest unpack per forward, as before)."""
+    import torch
+
+    from . import fp4
+
+    layers = [m for m in module.modules() if type(m).__name__ in ("FP8Linear", "FP4Linear")]
+    kept = size = 0
+    try:
+        for m in layers:
+            out_f, in_f = m.out_features, m.in_features
+            need = out_f * in_f * 2
+            if m.weight.is_cuda:
+                free, _ = torch.cuda.mem_get_info(m.weight.device)
+                if free - need < reserve_gb * 2**30:
+                    break
+            with torch.no_grad():
+                if type(m).__name__ == "FP4Linear":
+                    w = fp4.dequantize(m.weight, m.w_bs, m.w_ts, torch.float32)
+                else:
+                    w = m.weight.float() * m.w_scale.float()[:, None]
+                m.w_train = w.to(getattr(m, "compute_dtype", torch.bfloat16))
+                del w
+            kept, size = kept + 1, size + need
+        if layers:
+            print(f"training: {kept} of {len(layers)} quantized layers unpacked to bf16 ({size / 2**30:.1f} GB)",
+                  flush=True)
+        yield kept
+    finally:
+        for m in layers:
+            m.__dict__.pop("w_train", None)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 
 def wanted(env_name: str) -> bool:
@@ -170,7 +214,11 @@ def linear_class():
                 except RuntimeError as e:  # an unsupported shape or GPU: multiply the slow way from now on
                     print(f"fp8: fast matmul unavailable ({e}); dequantizing weights instead", flush=True)
                     MATMUL = "dequant"
-            w = self.weight.to(x.dtype) * self.w_scale.to(x.dtype)[:, None]
+            w = getattr(self, "w_train", None)  # unpacked once for a training run (training_weights)
+            if w is None:
+                w = self.weight.to(x.dtype) * self.w_scale.to(x.dtype)[:, None]
+            elif w.dtype != x.dtype and not torch.is_autocast_enabled(x.device.type):
+                w = w.to(x.dtype)
             return F.linear(x, w, self.bias)
 
         def _scaled(self, x):
