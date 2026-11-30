@@ -137,6 +137,9 @@ final class AppModel {
     var promptEngineGate: CostGate?
     /// The harness answers prompt chats' cost cards itself (true: Run, false: Cancel); nil: the user does.
     var promptChatAutoRun: Bool?
+    /// The prompt chat docked beside the graph for one node (a node's builder sheet › Engine Chat…); also in
+    /// `helperChats`, so its status and saving work like a helper's.
+    var promptDock: ChatDocument?
     /// A scripted model for prompt chats' replies (the fake-server smoke test).
     @ObservationIgnored var promptChatClient: (any ChatStreaming)?
     /// The Prompt Engine node's run in progress (its cost sheets go to `promptEngineGate`).
@@ -149,6 +152,8 @@ final class AppModel {
     var showHelper = UserDefaults.standard.bool(forKey: "showHelper") {
         didSet {
             if persistSettings && !Self.isAutomatedRun { UserDefaults.standard.set(showHelper, forKey: "showHelper") }
+            // The helper and the engine chat share the spot beside the graph.
+            if showHelper, promptDock != nil { closePromptDock() }
             markFrontViewed()
         }
     }

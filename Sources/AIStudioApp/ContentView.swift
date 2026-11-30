@@ -96,7 +96,15 @@ struct ContentView: View {
                             .allowsHitTesting(false)
                     }
                 }
-                if model.showHelper && model.workflowInFront {
+                if let dock = model.promptDock, model.workflowInFront, dock.workflowID == model.activeTabID {
+                    MGDivider(vertical: true, gap: true)
+                    PromptDockPanel(doc: dock)
+                        .frame(width: helperWidth)
+                        .frame(maxHeight: .infinity)
+                        .overlay(alignment: .leading) {
+                            MGResizeHandle(width: $helperWidth, range: 320...600).offset(x: -3)
+                        }
+                } else if model.showHelper && model.workflowInFront {
                     MGDivider(vertical: true, gap: true)
                     HelperPanel(doc: model.active)
                         .id(model.activeTabID)
