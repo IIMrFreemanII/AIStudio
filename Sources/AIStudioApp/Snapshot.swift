@@ -46,6 +46,7 @@ enum Snapshot {
         if SmokeTest.argument("--only") == "prompt-builder" { await renderPromptBuilder(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-engine" { await renderPromptEngine(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-engine-node" { await renderPromptEngineNode(to: dir); return }
+        if SmokeTest.argument("--only") == "chat" { await renderChat(to: dir); return }
         let projectOutputs = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs")
         let defaults = UserDefaults.standard
         let saved = ["sidebarPanel", "sidebarOpen", "historyGrid", "assetsTab", "wireStyle", "showModelWires", "showMinimap",

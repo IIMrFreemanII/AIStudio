@@ -1142,7 +1142,8 @@ struct AttachmentStrip: View {
     }
 }
 
-/// "Thought for 12 s", collapsed once the answer starts; open while the model is still thinking.
+/// "Thinking…" / "Thought for 12 s": folded by default, also while the model is still thinking (a spinner shows it's
+/// working); a click opens it, and the open state is kept per reply.
 struct ThinkingDisclosure: View {
     let doc: ChatDocument
     /// The reply it belongs to (its open state is kept in the chat as `think:<id>`).
@@ -1150,22 +1151,19 @@ struct ThinkingDisclosure: View {
     let text: String
     let seconds: Double?
     let live: Bool
-    /// In a live run's box: while thinking, the label only (the box is too small for the text).
-    var compact = false
 
     var key: String { "think:\(turnID.uuidString)" }
 
     var body: some View {
         let open = doc.openRuns.contains(key)
-        let showsLive = live && !compact
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 withAnimation(.easeOut(duration: 0.15)) { doc.toggleOpen(key) }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(open || showsLive ? 90 : 0))
-                    if live && compact { MGSpinner().controlSize(.mini) } else { Image(systemName: "brain") }
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    if live { MGSpinner().controlSize(.mini) } else { Image(systemName: "brain") }
                     Text(live ? "Thinking…" : seconds.map { "Thought for \(Self.duration($0))" } ?? "Thoughts")
                 }
                 .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
@@ -1173,7 +1171,7 @@ struct ThinkingDisclosure: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if open || showsLive {
+            if open {
                 Text(live ? String(text.suffix(1200)) : text)
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
                     .textSelection(.enabled)

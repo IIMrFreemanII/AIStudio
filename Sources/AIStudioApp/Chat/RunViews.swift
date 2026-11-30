@@ -178,7 +178,7 @@ struct LiveRunBox: View {
         switch e {
         case .thinking(let t):
             ThinkingDisclosure(doc: doc, turnID: t.id, text: t.reasoning ?? "", seconds: t.thinkingSeconds,
-                               live: doc.liveTurnID == t.id && t.text.isEmpty && t.toolCalls.isEmpty, compact: true)
+                               live: doc.liveTurnID == t.id && t.text.isEmpty && t.toolCalls.isEmpty)
                 .padding(.horizontal, 2)
         case .prose(let t):
             Text(inlineMarkdown(String(t.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600)),
