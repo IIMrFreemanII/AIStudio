@@ -1,3 +1,4 @@
+import AVFoundation
 import Agent
 import CharacterCore
 import Foundation
@@ -143,6 +144,25 @@ extension SmokeTest {
             let poster = await VideoPoster.load(folder.appendingPathComponent(name))
             check(poster.image != nil && (poster.aspect ?? 0) > 0 && (poster.seconds ?? 0) > 0,
                   "the clip's card has its first frame, shape and length (aspect \(poster.aspect ?? 0), \(poster.seconds ?? 0) s)")
+            // Space in the full-window viewer plays and pauses it, from the start once it has ended.
+            let playback = ViewerPlayback()
+            check(!playback.toggle(), "Space does nothing without a video")
+            let player = AVPlayer(url: folder.appendingPathComponent(name))
+            playback.player = player
+            let playing = playback.toggle() && player.rate != 0
+            let paused = playback.toggle() && player.rate == 0
+            for _ in 0..<40 where player.currentItem?.duration.isNumeric != true { try? await Task.sleep(for: .milliseconds(50)) }
+            if let d = player.currentItem?.duration, d.isNumeric {
+                await player.seek(to: d, toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            let ended = player.currentTime().seconds
+            let toggled = playback.toggle()
+            try? await Task.sleep(for: .milliseconds(400))
+            let replay = toggled && player.rate != 0
+            let restarted = player.currentTime().seconds < ended - 1
+            player.pause()
+            check(playing && paused && replay && restarted,
+                  "Space plays, pauses, and replays an ended clip from the start (\(playing) \(paused) \(replay) \(restarted), ended at \(ended) s, now \(player.currentTime().seconds) s, item \(player.currentItem?.duration.seconds ?? -1) s)")
         }
 
         // 4. Stop while a card waits: the card goes, the reply ends, nothing is drawn.
