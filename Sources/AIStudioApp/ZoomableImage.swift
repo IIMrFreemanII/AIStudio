@@ -37,6 +37,14 @@ struct ImageZoom: Equatable {
         set(next, anchor: anchor)
     }
 
+    /// Moves the image by `d` at any zoom (fitted too), keeping at least `keep` points of it inside `box`.
+    mutating func pan(by d: CGSize, box: CGSize, fitted: CGSize, keep: CGFloat = 60) {
+        let lx = max(0, (box.width + fitted.width * zoom) / 2 - keep)
+        let ly = max(0, (box.height + fitted.height * zoom) / 2 - keep)
+        offset = CGSize(width: min(max(offset.width + d.width, -lx), lx),
+                        height: min(max(offset.height + d.height, -ly), ly))
+    }
+
     mutating func fitToBox() { zoom = 1; offset = .zero }
     mutating func actualSize(anchor: CGPoint = .zero) { set(1 / fit, anchor: anchor) }
 }
@@ -61,6 +69,9 @@ struct ZoomableImage: View {
     @State private var pinchStart: ImageZoom?
     @State private var dragStart: CGSize?
     @State private var monitor: Any?
+    /// The view's size and the fitted image's, for the scroll monitor's pan limits.
+    @State private var box: CGSize = .zero
+    @State private var fittedSize: CGSize = .zero
 
     var body: some View {
         GeometryReader { geo in
@@ -92,10 +103,9 @@ struct ZoomableImage: View {
                 .onEnded { _ in pinchStart = nil })
             .simultaneousGesture(DragGesture(minimumDistance: 3)
                 .onChanged { v in
-                    guard state.zoom > 1 else { return }
                     if dragStart == nil { dragStart = state.offset }
-                    state.offset = CGSize(width: dragStart!.width + v.translation.width,
-                                          height: dragStart!.height + v.translation.height)
+                    state.offset = dragStart!
+                    state.pan(by: v.translation, box: size, fitted: fitted)
                 }
                 .onEnded { _ in dragStart = nil })
             .onTapGesture(count: 2) { p in
@@ -110,6 +120,8 @@ struct ZoomableImage: View {
                 if !shown.contains(fromCentre(p)) { onBackgroundTap() }
             }
             .onChange(of: fit, initial: true) { _, f in state.fit = f }
+            .onChange(of: size, initial: true) { _, s in box = s }
+            .onChange(of: fitted, initial: true) { _, f in fittedSize = f }
         }
         .onAppear(perform: installScrollMonitor)
         .onDisappear(perform: removeScrollMonitor)
@@ -118,7 +130,7 @@ struct ZoomableImage: View {
     // MARK: scroll wheel
 
     /// SwiftUI has no scroll-wheel gesture on macOS. A mouse's wheel (or ⌘ with any scroll) zooms around the pointer,
-    /// like the graph's ⌘-scroll; a trackpad's two-finger scroll pans a magnified image.
+    /// like the graph's ⌘-scroll; a trackpad's two-finger scroll moves the image, fitted or magnified.
     func installScrollMonitor() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
@@ -126,9 +138,8 @@ struct ZoomableImage: View {
             if !event.hasPreciseScrollingDeltas || event.modifierFlags.contains(.command) {
                 let k: CGFloat = event.hasPreciseScrollingDeltas ? 0.01 : 0.1
                 state.set(state.zoom * exp(event.scrollingDeltaY * k), anchor: at)
-            } else if state.zoom > 1 {
-                state.offset = CGSize(width: state.offset.width + event.scrollingDeltaX,
-                                      height: state.offset.height + event.scrollingDeltaY)
+            } else {
+                state.pan(by: CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY), box: box, fitted: fittedSize)
             }
             return nil
         }
