@@ -375,6 +375,10 @@ extension AppModel {
             studioReply(doc, key: key, client: client, add: add)
             return
         }
+        if doc.isPrompt {
+            promptReply(doc, key: key, client: client, add: add)
+            return
+        }
         if doc.isGraphHelper {
             guard let workflow = document(id: doc.workflowID) ?? (doc.workflowID == nil ? active : nil) else {
                 var t = ChatTurn(role: .assistant, text: "")
@@ -519,6 +523,7 @@ extension AppModel {
             }
         }
         doc.task?.cancel()
+        doc.costGate = nil  // a prompt chat's draft waiting on its cost card: declined
         if doc.permission != nil { doc.answer(.deny) }
         if doc.question != nil { doc.answerQuestion(nil) }
         if doc.plan != nil { doc.answerPlan(.keepPlanning(nil)) }
@@ -667,7 +672,7 @@ extension AppModel {
                     history = [.user(ChatTurn.summaryPrefix + t.text)]
                 }
                 let outcome = try await AgentLoop.run(
-                    client: client.chat, messages: [.system(system)] + history, config: config, context: ctx,
+                    client: setup.chatOverride ?? client.chat, messages: [.system(system)] + history, config: config, context: ctx,
                     ask: { [weak self, weak doc] request in
                         // The "controlling" panel waits for the user's answer: nothing is being controlled yet.
                         let ui = Self.uiControlTools.contains(request.call.name)
@@ -782,6 +787,7 @@ extension AppModel {
                                     }
                                 }
                                 if setup.uiTools { self?.uiToolFinished(doc, callID: id, output: output) }
+                                setup.toolFinished(id)
                                 if doc.transcript.turns.contains(where: { $0.toolCalls.contains { $0.id == id && $0.name == "todo_write" } }) {
                                     let list = ctx.todos
                                     doc.liveTodos = list
@@ -938,6 +944,10 @@ struct AgentSetup {
     var root: URL
     var system: @MainActor () async -> String
     var finished: @MainActor () -> Void = {}
+    /// A scripted model in place of the server's (smoke tests).
+    var chatOverride: (any ChatStreaming)?
+    /// After each tool call (its call id), while the reply runs.
+    var toolFinished: @MainActor (String) -> Void = { _ in }
     /// Folders (skills') the tools may read besides the project.
     var readRoots: [URL] = []
     /// A coding chat: its file changes are checkpointed and its background commands tracked.

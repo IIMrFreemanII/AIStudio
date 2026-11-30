@@ -234,11 +234,20 @@ struct PromptEngineRunView: View {
     }
 }
 
+/// A button under a try (a prompt chat's Copy Prompt, Open as Workflow, Animate).
+struct PromptTryAction: Identifiable {
+    var id: String { title }
+    let title: String
+    var disabled = false
+    let run: () -> Void
+}
+
 /// One draft: its picture, settings, and what the engine thought of it.
 struct PromptEngineTryCard: View {
     let attempt: EngineTry
     let verdict: EngineVerdict?
     let best: Bool
+    var actions: [PromptTryAction] = []
     @State private var image: CGImage?
     @State private var showPrompt = false
 
@@ -251,7 +260,7 @@ struct PromptEngineTryCard: View {
                     RoundedRectangle(cornerRadius: 6).fill(MG.fill)
                 }
             }
-            .frame(width: 120, height: 170)
+            .frame(width: thumbSize.width, height: thumbSize.height)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: attempt.file)) }
             .mgHelp(attempt.model.isVideo ? "Open the clip" : "Open the picture")
@@ -283,6 +292,14 @@ struct PromptEngineTryCard: View {
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                if !actions.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(actions) { a in
+                            Button(a.title, action: a.run).controlSize(.small).fixedSize().disabled(a.disabled)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -290,6 +307,15 @@ struct PromptEngineTryCard: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(MG.card))
         .mgHairline(RoundedRectangle(cornerRadius: 8), color: best ? MG.accent : MG.border)
         .task(id: attempt.file) { image = await Self.thumbnail(attempt.file) }
+    }
+
+    /// The picture's box, in the try's shape.
+    private var thumbSize: CGSize {
+        switch attempt.aspect {
+        case .landscape: CGSize(width: 200, height: 125)
+        case .square: CGSize(width: 150, height: 150)
+        default: CGSize(width: 120, height: 170)
+        }
     }
 
     @ViewBuilder

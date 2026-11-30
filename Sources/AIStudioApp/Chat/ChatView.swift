@@ -38,6 +38,7 @@ struct ChatView: View {
                         .background(MG.warning.opacity(0.12))
                 }
                 if doc.isGraphHelper { HelperUndoBar(doc: doc) }
+                if doc.isPrompt { PromptChatBar(doc: doc) }
                 if doc.isCoding && doc.editorExpanded && doc.openFiles.list.active != nil {
                     FileEditorArea(doc: doc, expanded: true)
                 } else if doc.transcript.turns.isEmpty {
@@ -46,6 +47,7 @@ struct ChatView: View {
                     ChatTranscriptView(doc: doc)
                 }
                 if let kind = doc.uiAccessNeeded { UIAccessCard(doc: doc, kind: kind) }
+                if let gate = doc.costGate { CostGateCard(doc: doc, gate: gate).id(gate.id) }
                 if doc.isCharacter { CharacterMediaBar(doc: doc) }
                 ChatComposer(doc: doc, inFront: inFront)
             }
@@ -142,9 +144,10 @@ struct ChatHeader: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     modelMenu
-                    if doc.isCoding || doc.isCharacter { Rectangle().fill(MG.separator).frame(width: 1, height: 16) }
+                    if doc.isCoding || doc.isCharacter || doc.isPrompt { Rectangle().fill(MG.separator).frame(width: 1, height: 16) }
                     CodingHeaderItems(doc: doc)
                     if doc.isCharacter { CharacterHeaderItems(doc: doc) }
+                    if doc.isPrompt { PromptHeaderItems(doc: doc) }
                     Spacer(minLength: 8)
                     cost
                 }
@@ -164,6 +167,7 @@ struct ChatHeader: View {
             HStack(spacing: 8) {
                 CodingHeaderItems(doc: doc)
                 if doc.isCharacter { CharacterHeaderItems(doc: doc) }
+                if doc.isPrompt { PromptHeaderItems(doc: doc) }
                 Spacer(minLength: 4)
                 cost
             }
@@ -1404,6 +1408,16 @@ struct ChatEmptyState: View {
                         Button(s) { doc.draft = s }.buttonStyle(.mg(.bordered))
                     }
                 }
+            } else if doc.isPrompt {
+                MGEmptyState(symbol: "wand.and.stars", title: "Prompt Chat",
+                             message: "Describe a picture or a clip. The engine writes the prompt the way the model reads it, drafts it (each draft shows its cost first), looks at it and fixes what's wrong. Then ask for changes.")
+                VStack(spacing: 6) {
+                    ForEach(["A red fox in a snowy forest at dawn, whole body in frame",
+                             "A lighthouse keeper on a stormy night, cinematic",
+                             "A cozy reading nook with rain on the window, then animate it"], id: \.self) { s in
+                        Button(s) { doc.draft = s }.buttonStyle(.mg(.bordered))
+                    }
+                }
             } else {
                 MGEmptyState(symbol: "bubble.left.and.text.bubble.right", title: doc.transcript.modelID ?? "New Chat",
                              message: "Ask anything. The GPU starts with your first message and stops a few minutes after the last one.")
@@ -1516,7 +1530,8 @@ struct ChatComposer: View {
                 }
             }
             HStack(spacing: 8) {
-                PermissionModeMenu(doc: doc)
+                // A prompt chat asks before each draft with its cost card instead.
+                if !doc.isPrompt { PermissionModeMenu(doc: doc) }
                 ComposerEffortMenu(doc: doc)
                 ContextMeter(doc: doc)
                 ColdModelHint(doc: doc)

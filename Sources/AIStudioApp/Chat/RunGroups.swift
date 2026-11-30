@@ -16,8 +16,9 @@ struct RunFolding {
     var asking: String?
 
     /// Cards that stay outside the fold: questions, plans, widgets, session proposals, flows (they run in the
-    /// background with their own card), and the call waiting for your permission.
-    static let pinnedTools: Set<String> = ["ask_user", "exit_plan", "show_widget", "propose_session", "flow"]
+    /// background with their own card), prompt drafts (their pictures are the point), and the call waiting for your
+    /// permission.
+    static let pinnedTools: Set<String> = ["ask_user", "exit_plan", "show_widget", "propose_session", "flow", "draft"]
 
     func pinned(_ call: ToolCall) -> Bool { Self.pinnedTools.contains(call.name) || call.id == asking }
 
@@ -69,6 +70,7 @@ struct RunSummary: Equatable {
 
     static func of(_ steps: [ChatTurn], results: [String: ChatTurn], live: Bool) -> RunSummary {
         var reads = 0, searches = 0, ran = 0, tasks = 0, web = 0, sessions = 0, flows = 0, skills = 0, other = 0
+        var drafts = 0, prompts = 0, judged = 0
         var edited: Set<String> = []
         var added = 0, removed = 0, failed = 0, actions = 0
         var end = steps.first?.date ?? Date()
@@ -98,6 +100,9 @@ struct RunSummary: Equatable {
                 case "start_session", "send_to_session", "hand_off", "list_sessions", "propose_session": sessions += 1
                 case "flow": flows += 1
                 case "use_skill": skills += 1
+                case "draft": drafts += 1
+                case "write_prompt": prompts += 1
+                case "set_checklist", "verdict", "model_rules", "draft_models": judged += 1
                 default: other += 1
                 }
             }
@@ -115,6 +120,9 @@ struct RunSummary: Equatable {
             n(sessions, "session", "sessions"),
             n(flows, "flow", "flows"),
             n(skills, "skill", "skills"),
+            n(prompts, "prompt", "prompts"),
+            n(drafts, "draft", "drafts"),
+            judged > 0 ? "checked \(judged)" : nil,
             n(other, "other", "other"),
         ].compactMap { $0 }
         let last = steps.last

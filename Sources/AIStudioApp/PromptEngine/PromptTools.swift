@@ -44,10 +44,13 @@ protocol PromptToolHost: AnyObject {
     func approve(_ estimate: CostEstimate) async throws -> Bool
     /// Every draft's shape when the host fixes it (a node's aspect), nil: the agent picks.
     var aspect: PromptPreview.Aspect? { get }
+    /// The run ends with `finish` (the headless engine); false: the agent ends its reply instead (chats, Studio).
+    var usesFinish: Bool { get }
 }
 
 extension PromptToolHost {
     var aspect: PromptPreview.Aspect? { nil }
+    var usesFinish: Bool { true }
 }
 
 /// The prompt tools: the rule book, writing and checking a prompt, drafting it on the GPU behind a cost sheet, and
@@ -407,7 +410,7 @@ enum PromptTools {
             text += " The clip has sound you can't hear: if the sound matters, ask the user to listen to it."
         }
         if !record.checklist.isEmpty { text += "\nCheck it against the checklist:\n" + record.checklist.map { "- \($0)" }.joined(separator: "\n") }
-        return ToolOutput(text, images: frames)
+        return ToolOutput(text, images: frames, attachments: [url])
     }
 
     static func secondsText(_ s: Double) -> String { s == s.rounded() ? "\(Int(s)) s" : String(format: "%.1f s", s) }
@@ -456,6 +459,9 @@ enum PromptTools {
         record.status = "Try \(n): waiting for the cost sheet"
         guard try await host.approve(estimate) else {
             record.status = "Try \(n) declined"
+            guard host.usesFinish else {
+                return ToolOutput("The user declined the cost sheet for try \(n): nothing ran. Stop drafting and say what you have so far.")
+            }
             return ToolOutput("The user declined the cost sheet for try \(n): nothing ran. Call finish now with the best try so far"
                               + (record.tries.isEmpty ? " (there is none: finish with best 0)." : "."))
         }

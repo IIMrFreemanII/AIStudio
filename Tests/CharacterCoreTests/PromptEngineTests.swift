@@ -105,4 +105,33 @@ import Testing
         #expect(PromptEngineLLM.pick(installed: installed, saved: "modal/qwen3.8-27b-abliterated") ==
                 "modal/qwen3.8-27b-abliterated-nvfp4")
     }
+
+    @Test func chatStateRoundTripsAndSummarizesTries() throws {
+        let still = EngineTry(n: 1, model: .sdxl, prompt: "a red fox, snow", negative: "blurry", seed: 7, file: "/tmp/a.png")
+        let clip = EngineTry(n: 2, model: .wan, prompt: "the fox turns its head", negative: "", seed: 8, aspect: .landscape,
+                             file: "/tmp/b.mp4", start: "/tmp/a.png")
+        let s = PromptChatState(checklist: ["one fox", "snow"], tries: [still, clip],
+                                verdicts: [EngineVerdict(attempt: 1, pass: false, issues: ["legs hidden"], change: "full body"),
+                                           EngineVerdict(attempt: 2, pass: true)], gpuUSD: 0.07)
+        let back = try JSONDecoder().decode(PromptChatState.self, from: JSONEncoder().encode(s))
+        #expect(back == s)
+        let summary = s.summary()
+        #expect(summary.contains("Try 1: sdxl, seed 7, portrait; failed (legs hidden)"))
+        #expect(summary.contains("Try 2: wan clip from try 1, seed 8, landscape; passed"))
+    }
+
+    @Test func chatPromptStatesTheSettingsAndTries() {
+        let s = PromptChatState(checklist: ["one fox"],
+                                tries: [EngineTry(n: 3, model: .flux, prompt: "a fox", negative: "", seed: 1, file: "/tmp/c.png")])
+        let p = PromptEngine.chatPrompt(fixed: .flux, character: "Mia", aspect: "square", state: s)
+        #expect(p.contains("The model is fixed: flux"))
+        #expect(p.contains("Drafts draw Mia"))
+        #expect(p.contains("Every draft is square"))
+        #expect(p.contains("- Try 3: flux"))
+        #expect(p.contains("The current checklist:\n- one fox"))
+        #expect(p.contains("Animate try N"))
+        let empty = PromptEngine.chatPrompt(fixed: nil, character: nil, aspect: nil, state: nil)
+        #expect(empty.contains("Call draft_models"))
+        #expect(!empty.contains("tries made so far"))
+    }
 }

@@ -1,0 +1,189 @@
+import Agent
+import CharacterCore
+import Foundation
+import LLMClient
+import MovieCore
+
+extension SmokeTest {
+    /// `--smoke-prompt-chat <url>`: a prompt chat against the fake GPU server (`AISTUDIO_FAKE_LLM=1
+    /// AISTUDIO_FAKE_MODELS=1`), its replies played by a scripted model. The test plays the user: it sends messages,
+    /// presses Run or Cancel on the cost cards, stops a reply, and reopens the chat from disk.
+    static func runPromptChat(_ model: AppModel, url: String) async -> Bool {
+        func say(_ s: String) { print("[smoke-prompt-chat] \(s)"); fflush(stdout) }
+        var ok = true
+        func check(_ cond: Bool, _ what: String) {
+            say((cond ? "ok   " : "FAIL ") + what)
+            if !cond { ok = false }
+        }
+
+        // The GPU server and its fake LLM (the chat needs a model to talk to; the script stands in for its words).
+        let conn = ServerConnection(name: "Smoke GPU", kind: .gpu, baseURL: url)
+        model.connections.save(conn, token: "smoke")
+        await model.connections.test(conn.id)
+        guard case .gpuOnline? = model.connections.status[conn.id] else { say("server not reachable"); return false }
+        let llm = model.llm
+        guard let client = llm.client(conn.id) else { say("no client"); return false }
+        await llm.refresh(conn.id)
+        var mid = llm.listings[conn.id]?.models.first { $0.repo == "fake/tiny" || $0.id == "fake/tiny" }?.id
+        if mid == nil {
+            guard let st = try? await client.install(LLMInstallRequest(url: "fake/tiny")) else { say("install failed"); return false }
+            mid = st.id
+            for _ in 0..<150 {
+                await llm.refresh(conn.id)
+                if llm.listings[conn.id]?.models.contains(where: { $0.id == mid && $0.installed == true }) == true { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        guard let mid else { say("no model"); return false }
+        let key = LLMKey(serverID: conn.id, modelID: mid)
+        model.lastChatModel = key
+        let script = ScriptedPromptChat()
+        model.promptChatClient = script
+        defer { model.promptChatClient = nil }
+
+        var mia = AppModel.Companion(name: "Smoke Chat Mia", age: 30, gender: "woman")
+        mia.artModel = ArtModel(family: .sdxl)
+        check(model.saveCharacter(mia).isEmpty, "a saved character to draw")
+        model.reloadCharacters()
+        defer { model.deleteCharacter(mia.id) }
+
+        // A new prompt chat: its own kind, its own section in the sidebar.
+        let doc = model.newPromptChat()
+        model.setModel(key, for: doc)
+        check(doc.isPrompt && doc.isAgent && doc.mode == .acceptEdits && model.activeChatID == doc.id,
+              "New Prompt Chat opens a prompt chat in front")
+        doc.transcript.promptModel = PromptModel.sdxl.rawValue
+        doc.transcript.promptAspect = PromptPreview.Aspect.landscape.rawValue
+        doc.transcript.promptCharacterID = mia.id
+
+        /// Sends a message and waits for the reply, answering each cost card with the next of `answers` (true: Run).
+        final class Seen { var cards: [CostEstimate] = []; var waiting = false; var pending = "" }
+        func send(_ text: String, answers: [Bool], stop: Bool = false) async -> Seen {
+            let seen = Seen()
+            model.sendText(doc, text)
+            var left = answers
+            let deadline = Date().addingTimeInterval(120)
+            while doc.isStreaming, Date() < deadline {
+                if let g = doc.costGate {
+                    seen.cards.append(g.estimate)
+                    seen.waiting = doc.status == .waiting
+                    seen.pending = doc.pendingText ?? ""
+                    if stop {
+                        model.stopReply(doc)
+                    } else {
+                        let run = left.isEmpty ? false : left.removeFirst()
+                        say("cost card: \(g.estimate.title) ≈ \(CostEstimate.format(g.estimate.usd)) → \(run ? "Run" : "Cancel")")
+                        if run { g.run() }
+                        doc.costGate = nil
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return seen
+        }
+        func draftTurns() -> [ChatTurn] {
+            let ids = Set(doc.transcript.turns.flatMap(\.toolCalls).filter { $0.name == "draft" }.map(\.id))
+            return doc.transcript.turns.filter { $0.role == .tool && ids.contains($0.toolCallID ?? "") }
+        }
+        let folder = model.chatStore.filesFolder(doc.id)
+
+        // 1. A request: checklist, one draft behind its card, a verdict, a reply.
+        var seen = await send("a red fox in the snow", answers: [true])
+        var state = doc.promptState
+        check(seen.cards.count == 1 && seen.cards.first?.title == "Draft try 1 on SDXL", "the draft waited on a cost card (\(seen.cards.first?.title ?? "none"))")
+        check(seen.waiting && seen.pending.hasPrefix("Draft try 1"), "while it waits the session is waiting, saying for what (\(seen.pending))")
+        check(state.tries.count == 1 && state.checklist == ["one fox", "snow"] && state.verdict(1)?.pass == true,
+              "the try, checklist and verdict are saved with the chat")
+        check(state.tries.first?.model == .sdxl && state.tries.first?.aspect == .landscape, "with the chat's fixed model and aspect")
+        let kept = model.promptPreviews().first { model.promptPreviewURL($0).path == state.tries.first?.file }
+        check(kept?.draft.characterID == mia.id, "drawn as the chat's character")
+        let shots = draftTurns().first?.images ?? []
+        check(shots.count == 1 && FileManager.default.fileExists(atPath: folder.appendingPathComponent(shots[0]).path),
+              "the draft's picture is kept on its card in the chat")
+        check(script.systemPrompt.contains("The model is fixed: sdxl") && script.systemPrompt.contains("Drafts draw Smoke Chat Mia")
+              && script.systemPrompt.contains("Every draft is landscape"), "the instructions carry the chat's settings")
+        check(doc.transcript.turns.last?.text == "Try 1 passes.", "the reply ends with the agent's words")
+        model.reloadChats()
+        check(model.chatSummaries.first { $0.id == doc.id }?.prompt == true, "the saved chat is listed as a prompt chat")
+
+        // 2. A change whose card is cancelled: nothing drawn, the agent told so.
+        seen = await send("make it dusk", answers: [false])
+        state = doc.promptState
+        check(seen.cards.count == 1 && state.tries.count == 1, "a cancelled card draws nothing")
+        check(draftTurns().last?.text.contains("declined") == true && draftTurns().last?.text.contains("Stop drafting") == true,
+              "the agent hears it was declined and to stop (no finish tool here)")
+        check(script.systemPrompt.contains("- Try 1: sdxl"), "the next reply's instructions list the tries so far")
+
+        // 3. Reopened from disk: the tries come back and the numbers go on; a clip from try 1 plays in the chat.
+        guard let saved = model.chatStore.load(doc.id) else { check(false, "the chat was saved"); return false }
+        let reopened = ChatDocument(transcript: saved)
+        check(reopened.promptState.tries.count == 1 && reopened.promptFixedModel == .sdxl && reopened.promptAspect == .landscape,
+              "reopened, the chat has its try and settings")
+        doc.transcript.promptModel = nil
+        doc.transcript.promptCharacterID = nil
+        seen = await send("animate try 1", answers: [true])
+        state = doc.promptState
+        let clip = state.tries.last
+        check(seen.cards.first?.title.hasPrefix("Draft try 2 on Wan") == true, "the clip is try 2 (\(seen.cards.first?.title ?? "none"))")
+        check(clip?.model == .wan && clip?.start == state.tries.first?.file, "a Wan clip animating try 1")
+        let files = draftTurns().last?.toolFiles ?? []
+        check(files.count == 1 && files[0].hasSuffix(".mp4") && FileManager.default.fileExists(atPath: folder.appendingPathComponent(files[0]).path),
+              "the clip is kept on its card and plays in the chat")
+        check(draftTurns().last?.images.count == 4, "with the 4 frames the agent judged")
+
+        // 4. Stop while a card waits: the card goes, the reply ends, nothing is drawn.
+        seen = await send("one more", answers: [], stop: true)
+        check(seen.cards.count == 1 && doc.costGate == nil && !doc.isStreaming && doc.promptState.tries.count == 2,
+              "Stop takes the waiting card away and draws nothing")
+
+        for t in doc.promptState.tries {
+            if let p = model.promptPreviews().first(where: { model.promptPreviewURL($0).path == t.file }) { model.deletePromptPreview(p) }
+            else { try? FileManager.default.removeItem(atPath: t.file) }
+        }
+        model.deleteChat(doc.id)
+        say(ok ? "PASS" : "FAILED")
+        return ok
+    }
+}
+
+/// Plays a prompt chat's model: for each user message, a few tool calls, then a line of text.
+final class ScriptedPromptChat: ChatStreaming, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _system = ""
+    /// The last request's system prompt.
+    var systemPrompt: String { lock.withLock { _system } }
+
+    func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+        let msgs = request.messages
+        lock.withLock { _system = msgs.first { $0.role == .system }?.text ?? "" }
+        let scripts: [(String, [(String, [String: Any])], String)] = [
+            ("a red fox in the snow", [
+                ("set_checklist", ["items": ["one fox", "snow"]]),
+                ("draft", ["model": "sdxl", "prompt": "a red fox standing in deep snow, whole body", "negative": "blurry", "seed": 1]),
+                ("verdict", ["attempt": 1, "pass": true]),
+            ], "Try 1 passes."),
+            ("make it dusk", [
+                ("draft", ["model": "sdxl", "prompt": "a red fox standing in deep snow at dusk", "negative": "blurry", "seed": 1]),
+            ], "You declined the draft; try 1 is still the best."),
+            ("animate try 1", [
+                ("draft", ["model": "wan", "prompt": "the fox turns its head toward the camera", "negative": "blurry", "start": 1, "seed": 2]),
+            ], "Try 2 animates try 1."),
+            ("one more", [
+                ("draft", ["model": "sdxl", "prompt": "a red fox in snow", "negative": "", "seed": 3]),
+            ], "Stopped."),
+        ]
+        let lastUser = msgs.lastIndex { m in m.role == .user && scripts.contains { m.text.contains($0.0) } }
+        let script = lastUser.flatMap { i in scripts.first { msgs[i].text.contains($0.0) } }
+        let done = lastUser.map { i in msgs[(i + 1)...].filter { $0.role == .tool }.count } ?? 0
+        return AsyncThrowingStream { c in
+            if let script, done < script.1.count {
+                let (name, args) = script.1[done]
+                let json = String(data: (try? JSONSerialization.data(withJSONObject: args)) ?? Data(), encoding: .utf8) ?? "{}"
+                c.yield(.toolCall(index: 0, id: "p\(msgs.count)", name: name, arguments: json))
+            } else {
+                c.yield(.content(script?.2 ?? "OK."))
+            }
+            c.finish()
+        }
+    }
+}
