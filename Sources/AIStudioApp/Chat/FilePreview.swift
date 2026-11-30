@@ -59,6 +59,9 @@ struct FilePreview: View {
     var dark = false
     /// An editable buffer for the file (the Files pane's tabs); without one the preview makes a read-only buffer.
     var buffer: FileBuffer?
+    /// Videos start playing as they open (the chat's full-window viewer), from `videoStart` seconds when given.
+    var autoplay = false
+    var videoStart: Double?
     @State private var source = false
 
     var body: some View {
@@ -72,7 +75,7 @@ struct FilePreview: View {
                 } else {
                     switch kind {
                     case .image: ImagePreview(url: url, revision: revision)
-                    case .video: ChatVideoPlayer(url: url).padding(8)
+                    case .video: ChatVideoPlayer(url: url, autoplay: autoplay, start: videoStart).padding(8)
                     case .audio: AudioResultView(url: url)
                     case .pdf: PDFPreview(url: url, revision: revision)
                     case .markdown:
@@ -213,9 +216,11 @@ struct ImagePreview: View {
     }
 }
 
-/// A video with the system's controls (no autoplay).
+/// A video with the system's controls; it plays as it opens only when `autoplay` (from `start` seconds when given).
 struct ChatVideoPlayer: View {
     let url: URL
+    var autoplay = false
+    var start: Double? = nil
     @State private var player: AVPlayer?
 
     var body: some View {
@@ -224,7 +229,11 @@ struct ChatVideoPlayer: View {
             .task(id: url) {
                 let p = AVPlayer(url: url)
                 p.actionAtItemEnd = .pause
+                if let start, start > 0 {
+                    await p.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                }
                 player = p
+                if autoplay { p.play() }
             }
             .onDisappear { player?.pause() }
     }
