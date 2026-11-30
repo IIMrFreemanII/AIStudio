@@ -13,10 +13,12 @@ struct ChatViewerItem: Equatable {
     var startSeconds: Double? = nil
 }
 
-/// A chat's attachments and media over the window: the file's preview, ← → between a message's files, Esc closes.
+/// A chat's attachments and media over the window: the file's preview, ← → between a message's files, Space plays
+/// and pauses a video, Esc closes.
 struct ChatMediaViewer: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
+    @State private var playback = ViewerPlayback()
 
     var body: some View {
         if let item = model.chatViewer, item.urls.indices.contains(item.index) {
@@ -29,6 +31,7 @@ struct ChatMediaViewer: View {
                     VStack(spacing: 0) {
                         FilePreview(url: url, title: item.titles.flatMap { $0.indices.contains(item.index) ? $0[item.index] : nil },
                                     onClose: { close() }, autoplay: true, videoStart: item.startSeconds)
+                            .environment(\.viewerPlayback, playback)
                         if item.urls.count > 1 {
                             MGDivider()
                             Text("\(item.index + 1) of \(item.urls.count)").font(.mgFootnote.monospacedDigit())
@@ -50,6 +53,7 @@ struct ChatMediaViewer: View {
             .onKeyPress(.escape) { close(); return .handled }
             .onKeyPress(.leftArrow) { step(-1); return .handled }
             .onKeyPress(.rightArrow) { step(1); return .handled }
+            .onKeyPress(.space) { playback.toggle() ? .handled : .ignored }
         }
     }
 
@@ -269,5 +273,41 @@ enum VideoPoster {
     static func clock(_ seconds: Double) -> String {
         let s = Int(seconds.rounded())
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// The video playing in the chat's full-window viewer, so Space can play and pause it (the player registers itself).
+final class ViewerPlayback {
+    weak var player: AVPlayer?
+
+    /// Plays a paused video (from the start when it had ended) or pauses a playing one; false when there's none.
+    @discardableResult
+    func toggle() -> Bool {
+        guard let p = player, p.currentItem != nil else { return false }
+        if p.rate != 0 {
+            p.pause()
+        } else {
+            // An ended clip starts over; play only once the seek has landed (straight after it, it stays at the end).
+            if let d = p.currentItem?.duration, d.isNumeric, p.currentTime().seconds >= d.seconds - 0.05 {
+                p.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak p] _ in
+                    Task { @MainActor in p?.play() }
+                }
+            } else {
+                p.play()
+            }
+        }
+        return true
+    }
+}
+
+private struct ViewerPlaybackKey: EnvironmentKey {
+    static let defaultValue: ViewerPlayback? = nil
+}
+
+extension EnvironmentValues {
+    /// Set inside the chat's full-window viewer: its video player registers there for Space.
+    var viewerPlayback: ViewerPlayback? {
+        get { self[ViewerPlaybackKey.self] }
+        set { self[ViewerPlaybackKey.self] = newValue }
     }
 }

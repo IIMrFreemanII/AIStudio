@@ -222,6 +222,7 @@ struct ChatVideoPlayer: View {
     var autoplay = false
     var start: Double? = nil
     @State private var player: AVPlayer?
+    @Environment(\.viewerPlayback) private var playback
 
     var body: some View {
         VideoPlayer(player: player)
@@ -233,6 +234,7 @@ struct ChatVideoPlayer: View {
                     await p.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
                 }
                 player = p
+                playback?.player = p
                 if autoplay { p.play() }
             }
             .onDisappear { player?.pause() }
