@@ -13,15 +13,43 @@ extension AppModel {
     @discardableResult
     func newPromptChat(idea: String? = nil, characterID: UUID? = nil, fixedModel: PromptModel? = nil,
                        aspect: PromptPreview.Aspect? = nil) -> ChatDocument {
-        let doc = newChat(model: defaultPromptEngineLLM ?? defaultChatModel)
+        let doc = newChat(model: defaultChatModel)
         doc.transcript.promptChat = true
         doc.transcript.title = "Prompt Chat"
         doc.transcript.promptCharacterID = characterID
         doc.transcript.promptModel = fixedModel?.rawValue
         doc.transcript.promptAspect = aspect?.rawValue
         doc.mode = .acceptEdits
-        if let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines), !idea.isEmpty { sendText(doc, idea) }
+        let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        useEngineModel(doc) { [weak self] in if !idea.isEmpty { self?.sendText(doc, idea) } }
         return doc
+    }
+
+    /// Puts the engine's language model on a prompt chat (not the default for other chats). Right after launch the
+    /// servers' model lists aren't loaded yet: they're loaded first.
+    func useEngineModel(_ doc: ChatDocument, then: @escaping @MainActor () -> Void = {}) {
+        func put(_ k: LLMKey?) {
+            guard let k else { return }
+            doc.transcript.serverID = k.serverID
+            doc.transcript.modelID = k.modelID
+        }
+        if let k = defaultPromptEngineLLM {
+            put(k)
+            then()
+            return
+        }
+        Task { @MainActor [weak self] in
+            // The servers themselves may not be loaded yet either: try for a while.
+            for _ in 0..<30 {
+                guard let self else { return }
+                await self.llm.refreshAll()
+                if self.defaultPromptEngineLLM != nil { break }
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard let self else { return }
+            put(self.defaultPromptEngineLLM ?? (doc.transcript.modelID == nil ? self.defaultChatModel : nil))
+            then()
+        }
     }
 
     /// The Prompt Builder's prompt in a new prompt chat (Refine in Chat): the Builder's model, character and shape
@@ -59,6 +87,7 @@ extension AppModel {
         let node = wf.graph[target.id]
         t.title = "Prompt: " + (node.flatMap { registry.schema($0.type)?.displayName } ?? target.model.title)
         let doc = ChatDocument(transcript: t)
+        useEngineModel(doc)
         doc.workflowID = wf.id
         doc.promptTarget = target
         helperChats.append(doc)
@@ -177,6 +206,8 @@ final class ChatPromptHost: PromptToolHost {
         if let auto = app?.promptChatAutoRun { return auto }
         final class Pressed { var run = false }
         let pressed = Pressed()
+        var estimate = estimate
+        if let note = languageModelNote() { estimate.notes.append(note) }
         let gate = CostGate(estimate: estimate, run: { pressed.run = true })
         doc.costGate = gate
         app?.sessionChanged(doc)
@@ -186,5 +217,13 @@ final class ChatPromptHost: PromptToolHost {
         }
         while doc.costGate?.id == gate.id { try await Task.sleep(for: .milliseconds(200)) }
         return pressed.run
+    }
+
+    /// What the chat's language model has cost on its GPU since it started (cold start and the time it waits while
+    /// drafts render included). The chat's own figure counts only its replies, so this is the honest total.
+    private func languageModelNote() -> String? {
+        guard let key = doc?.modelKey, let st = app?.llm.status(key), let usd = st.costUSD, usd > 0 else { return nil }
+        let gpu = [st.count.map { $0 > 1 ? "\($0)× " : "" } ?? "", st.gpu ?? "its GPU"].joined()
+        return "The language model has cost \(CostEstimate.format(usd)) on \(gpu) since it started, and keeps billing while this draft renders."
     }
 }

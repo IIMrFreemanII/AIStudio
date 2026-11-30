@@ -454,7 +454,7 @@ enum PromptTools {
         if price == nil { notes.append("The price isn't known: the server didn't give one for \(task).") }
         let estimate = CostEstimate(title: "Draft try \(n) on \(m.title)",
                                     lines: [CostEstimate.Line(label: "\(m.title) picture" + (price?.warm == false ? " (cold start)" : ""),
-                                                              count: 1, gpu: gpu, seconds: 0, usd: price?.usd ?? 0)],
+                                                              count: 1, gpu: gpu, seconds: price?.seconds ?? 0, usd: price?.usd ?? 0)],
                                     notes: notes)
         record.status = "Try \(n): waiting for the cost sheet"
         guard try await host.approve(estimate) else {

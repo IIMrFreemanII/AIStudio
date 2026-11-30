@@ -90,7 +90,7 @@ extension AppModel {
     /// What one preview would cost on the first GPU server, and whether its model is loaded; nil when the server is
     /// offline or the price isn't known.
     /// `written`: a prompt written elsewhere (the prompt engine's) instead of the draft's.
-    func promptPreviewEstimate(_ draft: PromptBuilderDraft, written: WrittenPrompt? = nil) -> (usd: Double, warm: Bool)? {
+    func promptPreviewEstimate(_ draft: PromptBuilderDraft, written: WrittenPrompt? = nil) -> (usd: Double, warm: Bool, seconds: Double)? {
         guard let server = connections.gpuServers.first?.id, let task = previewTask(draft),
               case .gpuOnline(let info)? = connections.status[server], let price = info.task(task)?.pricePerSecond
         else { return nil }
@@ -104,7 +104,7 @@ extension AppModel {
         let timing = GPUTimings.timingTask(task, fast: fast)
         var seconds = timings.seconds(task: timing, megapixels: Double(w * h) / 1e6)
         if !warm { seconds += timings.loadSeconds(task: timing) }
-        return (seconds * price, warm)
+        return (seconds * price, warm, seconds)
     }
 
     /// Draws one preview of the draft (with its own seed) and keeps it with the newest `maxPromptPreviews`.
