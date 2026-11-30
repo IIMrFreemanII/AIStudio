@@ -34,10 +34,14 @@ final class StudioWorkers {
     let effort: String?
     let inlineThinking: Bool
     let vision: Bool
+    /// Sends a video to the LLM server for the model to watch (clip drafts); nil when it can't.
+    let uploadVideo: (@Sendable (URL) async throws -> String)?
     /// Each task's last brief and report, for a retry with the architect's feedback.
     private var history: [String: [ChatMessage]] = [:]
 
-    init(session: StudioSession, client: any ChatStreaming, model: String, effort: String?, inlineThinking: Bool, vision: Bool) {
+    init(session: StudioSession, client: any ChatStreaming, model: String, effort: String?, inlineThinking: Bool, vision: Bool,
+         uploadVideo: (@Sendable (URL) async throws -> String)? = nil) {
+        self.uploadVideo = uploadVideo
         self.session = session
         self.client = client
         self.model = model
@@ -131,6 +135,7 @@ final class StudioWorkers {
         config.inlineThinking = inlineThinking
         config.vision = vision
         let context = ToolContext(root: session.app?.library.root ?? FileManager.default.temporaryDirectory)
+        context.uploadVideo = uploadVideo
         let report = WorkerReport()
         let prefix = callID + "/"
         let studio = self.studio

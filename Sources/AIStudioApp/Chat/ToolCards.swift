@@ -249,7 +249,8 @@ struct ToolCard: View {
         let folder = model.chatStore.filesFolder(doc.id)
         let images = result?.images ?? []
         let isDraft = call.name == "draft"
-        // A draft's result starts "Try N:"; its pictures are the try (a clip's: 4 of its frames).
+        // A draft's result starts "Try N:"; its pictures are the try (a clip's: 4 of its frames, when the model got those
+        // instead of the clip itself).
         let label = isDraft ? (result?.text.split(separator: ":").first.map(String.init).flatMap { $0.hasPrefix("Try ") ? $0 : nil } ?? "Draft")
             : "Screenshot"
         VStack(alignment: .leading, spacing: 8) {

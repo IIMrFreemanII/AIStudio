@@ -80,8 +80,12 @@ extension AppModel {
         // Workers: the same model and GPU with less thinking ("low", or "off" for on/off thinking).
         let efforts = llm.model(key)?.efforts ?? []
         let effort = efforts.contains("low") ? "low" : efforts.contains("off") ? "off" : nil
+        // Clip drafts go to a model that watches video as the clip itself (llama.cpp models can't).
+        var upload: (@Sendable (URL) async throws -> String)?
+        if vision, llm.model(key)?.engine != "llamacpp" { upload = { url in try await client.uploadMedia(url) } }
         let workers = StudioWorkers(session: session, client: studioWorkerClient ?? client.chat, model: key.modelID, effort: effort,
-                                    inlineThinking: llm.model(key)?.reasoningParser == nil, vision: vision)
+                                    inlineThinking: llm.model(key)?.reasoningParser == nil, vision: vision,
+                                    uploadVideo: upload)
         var setup = AgentSetup(tools: StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false),
                                root: library.root) { [weak self] in
             self.map { StudioTools.systemPrompt($0, vision: vision) } ?? ""

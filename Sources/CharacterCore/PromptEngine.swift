@@ -220,7 +220,7 @@ public enum PromptEngine {
         if video {
             s += "\n\nVideo: draft the first frame as a still on a picture model first (it's cheap). Once the still passes, "
                 + "write the motion prompt for the video model with write_prompt and draft it with `start` set to the still's "
-                + "try number: you get 4 frames of the clip to judge. Finish with the clip's try."
+                + "try number: you get the clip to watch (or 4 of its frames when the clip can't be sent). Finish with the clip's try."
         }
         s += "\n\nThe basics of prompting, from docs/prompting.md:\n\n" + basics()
         return s
@@ -280,7 +280,7 @@ public enum PromptEngine {
     prompt with write_prompt, which follows the model's rules and checks the age guard and the token limit. To get a \
     picture right, set_checklist, draft (with its own cost sheet), look at it, verdict, and draft again with one change. \
     To draw a saved character, pass their name as `character` to draft. To check a clip, draft its first frame on a \
-    picture model, then draft the video model with `start` set to that try: you see 4 of its frames.
+    picture model, then draft the video model with `start` set to that try: you watch the clip (or see 4 of its frames).
     """
 }
 
