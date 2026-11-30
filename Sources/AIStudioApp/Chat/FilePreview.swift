@@ -188,46 +188,18 @@ struct MarkdownFilePreview: View {
 
 // MARK: media
 
-/// An image fitted to the space; pinch or double-click to zoom, drag to move.
+/// An image fitted to the space (small ones stay at actual size), through `ZoomableImage`: pinch, ⌘-scroll or a
+/// mouse wheel zooms at the pointer, two-finger scroll or a drag moves a magnified image, double-click toggles 2×.
 struct ImagePreview: View {
     let url: URL
     var revision = 0
-    @State private var image: NSImage?
-    @State private var zoom: CGFloat = 1
-    @State private var zoomStart: CGFloat?
-    @State private var offset: CGSize = .zero
-    @State private var offsetStart: CGSize?
+    @State private var image: CGImage?
+    @State private var zoom = ImageZoom()
 
     var body: some View {
         ZStack {
             if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(zoom > 2 ? .none : .high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: image.size.width, maxHeight: image.size.height)  // small images aren't blown up
-                    .scaleEffect(zoom)
-                    .offset(offset)
-                    .padding(12)
-                    .gesture(MagnifyGesture()
-                        .onChanged { v in
-                            if zoomStart == nil { zoomStart = zoom }
-                            zoom = min(max(zoomStart! * v.magnification, 0.25), 16)
-                        }
-                        .onEnded { _ in zoomStart = nil })
-                    .simultaneousGesture(DragGesture()
-                        .onChanged { v in
-                            guard zoom != 1 else { return }
-                            if offsetStart == nil { offsetStart = offset }
-                            offset = CGSize(width: offsetStart!.width + v.translation.width,
-                                            height: offsetStart!.height + v.translation.height)
-                        }
-                        .onEnded { _ in offsetStart = nil })
-                    .onTapGesture(count: 2) {
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            if zoom == 1 { zoom = 2 } else { zoom = 1; offset = .zero }
-                        }
-                    }
+                ZoomableImage(image: image, state: $zoom, padding: 12, upscale: false, shadow: false)
             } else {
                 MGSpinner()
             }
@@ -235,9 +207,8 @@ struct ImagePreview: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .task(id: "\(url.path)|\(revision)") {
-            zoom = 1
-            offset = .zero
-            image = NSImage(contentsOf: url)
+            zoom = ImageZoom()
+            image = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         }
     }
 }

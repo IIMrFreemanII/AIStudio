@@ -49,10 +49,15 @@ struct ZoomableImage: View {
     let image: CGImage
     @Binding var state: ImageZoom
     var padding: CGFloat = 24
+    /// Fitted, a small image is blown up to fill the box (false: it stays at its actual size at most).
+    var upscale = true
+    /// A drop shadow under the image (for a dark backdrop).
+    var shadow = true
     var onBackgroundTap: () -> Void = {}
 
-    /// The pointer, from the centre; nil when it's elsewhere.
-    @State private var hover: CGPoint?
+    /// Places scroll events over the image (SwiftUI's hover only knows the pointer once it moves, so a scroll right
+    /// after the viewer opened was ignored).
+    @State private var probe = ScrollProbe()
     @State private var pinchStart: ImageZoom?
     @State private var dragStart: CGSize?
     @State private var monitor: Any?
@@ -60,8 +65,9 @@ struct ZoomableImage: View {
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
-            let fit = min(max(1, size.width - 2 * padding) / CGFloat(image.width),
-                          max(1, size.height - 2 * padding) / CGFloat(image.height))
+            let boxFit = min(max(1, size.width - 2 * padding) / CGFloat(image.width),
+                             max(1, size.height - 2 * padding) / CGFloat(image.height))
+            let fit = upscale ? boxFit : min(boxFit, 1)
             let fitted = CGSize(width: CGFloat(image.width) * fit, height: CGFloat(image.height) * fit)
             let fromCentre = { (p: CGPoint) in CGPoint(x: p.x - size.width / 2, y: p.y - size.height / 2) }
             ZStack {
@@ -69,15 +75,13 @@ struct ZoomableImage: View {
                     .resizable()
                     .interpolation(state.zoom * fit > 2 ? .none : .high)  // crisp pixels when magnified
                     .frame(width: fitted.width, height: fitted.height)
-                    .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+                    .shadow(color: .black.opacity(shadow ? 0.35 : 0), radius: 12, y: 4)
                     .scaleEffect(state.zoom)
                     .offset(state.offset)
             }
             .frame(width: size.width, height: size.height)
+            .background(ScrollProbeView(probe: probe))
             .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                if case .active(let p) = phase { hover = fromCentre(p) } else { hover = nil }
-            }
             .gesture(MagnifyGesture()
                 .onChanged { v in
                     if pinchStart == nil { pinchStart = state }
@@ -118,7 +122,7 @@ struct ZoomableImage: View {
     func installScrollMonitor() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-            guard let at = hover else { return event }
+            guard let at = probe.point(of: event) else { return event }
             if !event.hasPreciseScrollingDeltas || event.modifierFlags.contains(.command) {
                 let k: CGFloat = event.hasPreciseScrollingDeltas ? 0.01 : 0.1
                 state.set(state.zoom * exp(event.scrollingDeltaY * k), anchor: at)
@@ -134,4 +138,36 @@ struct ZoomableImage: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
     }
+}
+
+/// The AppKit view behind a `ZoomableImage`, so its scroll monitor can tell whether an event is over the image and
+/// where, from the event itself.
+final class ScrollProbe {
+    weak var view: NSView?
+
+    /// The event's position from the view's centre (y down, like SwiftUI), or nil when it isn't over the view.
+    func point(of event: NSEvent) -> CGPoint? {
+        guard let view, let window = view.window, event.window === window else { return nil }
+        let p = view.convert(event.locationInWindow, from: nil)
+        guard view.bounds.contains(p) else { return nil }
+        let y = view.isFlipped ? p.y - view.bounds.midY : view.bounds.midY - p.y
+        return CGPoint(x: p.x - view.bounds.midX, y: y)
+    }
+}
+
+private struct ScrollProbeView: NSViewRepresentable {
+    let probe: ScrollProbe
+
+    /// Never takes a click: the image's gestures get them.
+    final class PassThrough: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let v = PassThrough()
+        probe.view = v
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) { probe.view = v }
 }
