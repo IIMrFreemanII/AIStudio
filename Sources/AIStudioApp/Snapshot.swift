@@ -45,6 +45,7 @@ enum Snapshot {
         if SmokeTest.argument("--only") == "characters" { await renderCharacters(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-builder" { await renderPromptBuilder(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-engine" { await renderPromptEngine(to: dir); return }
+        if SmokeTest.argument("--only") == "prompt-engine-node" { await renderPromptEngineNode(to: dir); return }
         let projectOutputs = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs")
         let defaults = UserDefaults.standard
         let saved = ["sidebarPanel", "sidebarOpen", "historyGrid", "assetsTab", "wireStyle", "showModelWires", "showMinimap",
@@ -249,6 +250,36 @@ enum Snapshot {
         await renderCharacters(to: dir)
         await renderPromptBuilder(to: dir)
         await renderPromptEngine(to: dir)
+        await renderPromptEngineNode(to: dir)
+    }
+
+    /// 80: the Prompt Engine node in the graph (the cloud-prompt-engine preset) wired into Cloud SDXL, selected so the
+    /// inspector shows its section and character picker, with a flat dummy picture as the run's result.
+    static func renderPromptEngineNode(to dir: URL) async {
+        let m = makeModel(dir)
+        var mia = AppModel.Companion(name: "Mia", age: 29, gender: "woman")
+        mia.artModel = ArtModel(family: .sdxl)
+        _ = m.saveCharacter(mia)
+        m.reloadCharacters()
+        guard let preset = m.preset(id: "cloud-prompt-engine") else { print("no cloud-prompt-engine preset"); return }
+        let tab = m.openPreset(preset)
+        let url = dir.appendingPathComponent("engine-node-result.png")
+        let img = NSImage(size: NSSize(width: 416, height: 608))
+        img.lockFocus()
+        NSColor(hue: 0.11, saturation: 0.22, brightness: 0.93, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: 416, height: 608).fill()
+        NSColor(hue: 0.11, saturation: 0.45, brightness: 0.5, alpha: 1).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 178, y: 440, width: 60, height: 72)).fill()
+        NSBezierPath(roundedRect: NSRect(x: 163, y: 60, width: 90, height: 370), xRadius: 26, yRadius: 26).fill()
+        img.unlockFocus()
+        if let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: url)
+        }
+        let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        tab.record([EngineOutput(node: "save", kind: .image, image: cg, url: url)])
+        m.selection = ["engine"]
+        panel(nil)
+        await render(m, to: dir.appendingPathComponent("80-prompt-engine-node.png"))
     }
 
     /// 77–79: the Prompt Builder's Engine pane: empty (77), part way with two tries judged (78), finished with the
