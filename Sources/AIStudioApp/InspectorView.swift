@@ -207,7 +207,7 @@ struct NodeInspector: View {
             if let schema {
                 MGSection("Inputs") {
                     ForEach(schema.inputs.filter { !(RemoteNodes.types.contains(node.type) && $0.name == "server")
-                                                       && !hidesPath(node, $0) },
+                                                       && !hidesPath(node, $0) && !hidesCharacter(node, $0) },
                             id: \.name) { spec in
                         if case .link(let src, let out)? = node.inputs[spec.name] {
                             LabeledContent(spec.name, value: "← \(src).\(out)")
@@ -289,6 +289,13 @@ struct NodeInspector: View {
         if case .value(.string(let id))? = node.inputs["lora"], !id.isEmpty { return true }
         if case .value(.string(let p))? = node.inputs["path"], !p.isEmpty { return false }
         return true  // neither: the menu is the way in
+    }
+
+    /// The Prompt Engine node's character is set with the menu in its own section (shown here only when wired).
+    func hidesCharacter(_ node: GraphNode, _ spec: InputSpec) -> Bool {
+        guard node.type == "PromptEngine", spec.name == "character" else { return false }
+        if case .link? = node.inputs["character"] { return false }
+        return true
     }
 
     func describe(_ s: NodeRunState) -> String {

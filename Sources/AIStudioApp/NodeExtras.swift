@@ -106,14 +106,21 @@ struct NodeExtras: View {
 
     @ViewBuilder var promptEngineSection: some View {
         let names = model.savedCharacters().map(\.name).sorted()
+        // The node's own `character` field is hidden in Inputs (unless it's wired): this menu sets it.
+        let linked: Bool = { if case .link? = node.inputs["character"] { return true }; return false }()
+        let current = b.string(node.id, "character").wrappedValue
         MGSection("Prompt Engine") {
-            if !names.isEmpty {
+            if !linked {
                 MGFormRow("Character") {
                     Picker("", selection: b.string(node.id, "character")) {
                         Text("None").tag("")
                         ForEach(names, id: \.self) { Text($0).tag($0) }
+                        if !current.isEmpty, !names.contains(current) { Text("\(current) (not saved)").tag(current) }
                     }
                     .labelsHidden()
+                    .disabled(names.isEmpty && current.isEmpty)
+                    .mgHelp(names.isEmpty ? "Save a character in Characters to draw them with their face and LoRAs"
+                            : "Drafts draw this character with their face reference, LoRAs and fine-tune")
                 }
             }
             Text("An agent turns the idea into a prompt for the target model: it drafts it on the GPU server, looks, fixes "
