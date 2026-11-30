@@ -47,6 +47,7 @@ enum Snapshot {
         if SmokeTest.argument("--only") == "prompt-engine" { await renderPromptEngine(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-engine-node" { await renderPromptEngineNode(to: dir); return }
         if SmokeTest.argument("--only") == "chat" { await renderChat(to: dir); return }
+        if SmokeTest.argument("--only") == "prompt-chat" { await renderPromptChat(to: dir); return }
         let projectOutputs = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs")
         let defaults = UserDefaults.standard
         let saved = ["sidebarPanel", "sidebarOpen", "historyGrid", "assetsTab", "wireStyle", "showModelWires", "showMinimap",
@@ -245,6 +246,7 @@ enum Snapshot {
         await renderGitChanges(to: dir)
         await renderFlowPanel(to: dir)
         await renderGraphHelper(to: dir)
+        await renderPromptChat(to: dir)
         await renderLLMSettings(to: dir)
         await renderLLMContext(to: dir)
         await renderChrome(m, to: dir)
@@ -780,6 +782,103 @@ enum Snapshot {
         panel(nil)
         await render(m, to: dir.appendingPathComponent("57-graph-helper.png"))
         m.showHelper = false
+    }
+
+    /// 81–82: a prompt chat. A request answered with a checklist, a draft (its picture on the folded line) and a
+    /// verdict; the next request's draft waiting on its cost card (81); then the tries bar opened (82).
+    static func renderPromptChat(to dir: URL) async {
+        let m = makeModel(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs"))
+        let key = LLMKey(serverID: "snapshot", modelID: "qwen3.8-27b-abliterated-nvfp4")
+        var t = ChatTranscript(title: "A red fox in the snow", serverID: key.serverID, modelID: key.modelID)
+        t.promptChat = true
+        t.promptAspect = "landscape"
+        t.permissionMode = "acceptEdits"
+        let doc = ChatDocument(transcript: t)
+        let folder = m.chatStore.filesFolder(doc.id)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func picture(_ name: String, hue: Double, dusk: Bool) -> String {
+            let img = NSImage(size: NSSize(width: 480, height: 300))
+            img.lockFocus()
+            NSColor(hue: dusk ? 0.65 : 0.58, saturation: dusk ? 0.35 : 0.12, brightness: dusk ? 0.55 : 0.95, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 480, height: 300).fill()
+            NSColor(white: 0.97, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 480, height: 90).fill()
+            NSColor(hue: hue, saturation: 0.8, brightness: 0.8, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 170, y: 80, width: 150, height: 70)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 290, y: 120, width: 60, height: 50)).fill()
+            NSBezierPath(rect: NSRect(x: 190, y: 50, width: 12, height: 40)).fill()
+            NSBezierPath(rect: NSRect(x: 280, y: 50, width: 12, height: 40)).fill()
+            img.unlockFocus()
+            let url = folder.appendingPathComponent(name)
+            if let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [:]) {
+                try? png.write(to: url)
+            }
+            return url.path
+        }
+        let first = picture("try1.jpg", hue: 0.05, dusk: false)
+        doc.transcript.append(ChatTurn(role: .user, text: "A red fox in the snow at dawn, whole body in frame"))
+        var a1 = ChatTurn(role: .assistant, text: "", model: key.modelID)
+        a1.toolCalls = [ToolCall(id: "p1", name: "set_checklist", arguments: "{}"),
+                        ToolCall(id: "p2", name: "draft", arguments: #"{"model":"sdxl"}"#),
+                        ToolCall(id: "p3", name: "verdict", arguments: #"{"attempt":1}"#)]
+        doc.transcript.append(a1)
+        var r1 = ChatTurn(role: .tool, text: "Checklist set: 4 items.", toolCallID: "p1")
+        r1.toolTitle = "Setting the checklist"; r1.toolStatus = "done"
+        doc.transcript.append(r1)
+        var r2 = ChatTurn(role: .tool, text: "Try 1: seed 1099, $0.01, saved as …", toolCallID: "p2")
+        r2.toolTitle = "Drafting on sdxl"; r2.toolStatus = "done"; r2.images = ["try1.jpg"]
+        doc.transcript.append(r2)
+        var r3 = ChatTurn(role: .tool, text: "Try 1 passes.", toolCallID: "p3")
+        r3.toolTitle = "Judging try 1"; r3.toolStatus = "done"
+        doc.transcript.append(r3)
+        doc.transcript.append(ChatTurn(role: .assistant, text: "Try 1 passes: one fox, whole body on the snow, low dawn light from the left. Want it at dusk, closer, or animated?",
+                                       model: key.modelID))
+        doc.transcript.append(ChatTurn(role: .user, text: "Make it dusk"))
+        var a2 = ChatTurn(role: .assistant, text: "", model: key.modelID)
+        a2.toolCalls = [ToolCall(id: "p4", name: "draft", arguments: #"{"model":"sdxl"}"#)]
+        doc.transcript.append(a2)
+        var r4 = ChatTurn(role: .tool, text: "", toolCallID: "p4")
+        r4.toolTitle = "Drafting on sdxl"; r4.toolStatus = "running"
+        doc.transcript.append(r4)
+        doc.liveTurnID = a2.id
+        let t1 = EngineTry(n: 1, model: .sdxl, prompt: "photo of a red fox standing in deep snow, whole body, dawn light, pine forest behind",
+                           negative: "blurry, cartoon", seed: 1099, aspect: .landscape, file: first, costUSD: 0.012, seconds: 16)
+        var t2 = t1
+        t2.n = 2
+        t2.prompt = "photo of a red fox standing in deep snow at dusk, whole body, blue hour, pine forest behind"
+        t2.file = picture("try2.jpg", hue: 0.05, dusk: true)
+        let state = PromptChatState(checklist: ["one fox", "whole body in frame", "snow on the ground", "dawn light"],
+                                    tries: [t1, t2],
+                                    verdicts: [EngineVerdict(attempt: 1, pass: true), EngineVerdict(attempt: 2, pass: true)], gpuUSD: 0.024)
+        let record = PromptEngineRecord()
+        record.checklist = state.checklist
+        record.tries = [t1]
+        record.verdicts = [state.verdicts[0]]
+        record.gpuUSD = 0.012
+        record.status = "Try 2: waiting for the cost sheet"
+        doc.promptRecord = record
+        doc.costGate = CostGate(estimate: CostEstimate(title: "Draft try 2 on SDXL",
+                                                       lines: [CostEstimate.Line(label: "SDXL picture", count: 1, gpu: "L40S", seconds: 9, usd: 0.012)],
+                                                       notes: ["The prompt engine's try 2. Billing is per GPU second; the GPU stays up a little after the job."]),
+                                run: {})
+        m.chats = [doc]
+        m.activeChatID = doc.id
+        var ready = LLMStatus(state: "ready", phase: "Ready", progress: 1)
+        ready.gpu = "H100"
+        ready.count = 1
+        m.llm.statuses[key] = ready
+        panel(.chats)
+        await render(m, to: dir.appendingPathComponent("81-prompt-chat.png"))
+        // The second draft done: the bar opened on both tries.
+        doc.costGate = nil
+        doc.liveTurnID = nil
+        doc.promptRecord = nil
+        doc.transcript.update(r4.id) { $0.toolStatus = "done"; $0.text = "Try 2: seed 1099, $0.01"; $0.images = ["try2.jpg"] }
+        doc.savePromptRecord({ let r = PromptEngineRecord(); r.checklist = state.checklist; r.tries = state.tries
+                               r.verdicts = state.verdicts; r.gpuUSD = state.gpuUSD; return r }())
+        PromptChatBar.openForSnapshot = true
+        defer { PromptChatBar.openForSnapshot = false }
+        await render(m, to: dir.appendingPathComponent("82-prompt-chat-tries.png"))
     }
 
     /// 58: an installed model's settings sheet: GPUs, context, the start-up options and its last cold start.

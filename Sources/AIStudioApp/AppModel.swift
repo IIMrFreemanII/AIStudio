@@ -135,6 +135,10 @@ final class AppModel {
     var studioRunGate: CostGate?
     /// The prompt engine's cost sheet before a draft (`PromptEngineSession.approve`).
     var promptEngineGate: CostGate?
+    /// The harness answers prompt chats' cost cards itself (true: Run, false: Cancel); nil: the user does.
+    var promptChatAutoRun: Bool?
+    /// A scripted model for prompt chats' replies (the fake-server smoke test).
+    @ObservationIgnored var promptChatClient: (any ChatStreaming)?
     /// The Prompt Engine node's run in progress (its cost sheets go to `promptEngineGate`).
     var promptEngineNodeSession: PromptEngineSession?
     /// A scripted model for the Prompt Engine node's runs (the fake-server smoke test).

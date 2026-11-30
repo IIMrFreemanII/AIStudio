@@ -120,8 +120,8 @@ struct ToolCard: View {
             } else if expanded {
                 MGDivider()
                 details.padding(10)
-            } else if call.name == "ui_screenshot", hasMedia {
-                // A look tool is one line, but its picture stays visible.
+            } else if call.name == "ui_screenshot" || call.name == "draft", hasMedia {
+                // A look tool (a prompt chat's draft) is one line, but its picture stays visible.
                 toolMedia.padding(.horizontal, 10).padding(.bottom, 8)
             }
             if asking, let request = doc.permission {
@@ -248,21 +248,26 @@ struct ToolCard: View {
     var toolMedia: some View {
         let folder = model.chatStore.filesFolder(doc.id)
         let images = result?.images ?? []
+        let isDraft = call.name == "draft"
+        // A draft's result starts "Try N:"; its pictures are the try (a clip's: 4 of its frames).
+        let label = isDraft ? (result?.text.split(separator: ":").first.map(String.init).flatMap { $0.hasPrefix("Try ") ? $0 : nil } ?? "Draft")
+            : "Screenshot"
         VStack(alignment: .leading, spacing: 8) {
             if !images.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(Array(images.enumerated()), id: \.element) { i, name in
                             if let image = NSImage(contentsOf: folder.appendingPathComponent(name)) {
-                                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(height: 120)
+                                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                                    .frame(height: isDraft && images.count == 1 ? 260 : 120)
                                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         model.chatViewer = ChatViewerItem(
                                             urls: images.map { folder.appendingPathComponent($0) }, index: i,
-                                            titles: images.indices.map { "Screenshot" + (images.count > 1 ? " \($0 + 1)" : "") })
+                                            titles: images.indices.map { label + (images.count > 1 ? " \(isDraft ? "frame " : "")\($0 + 1)" : "") })
                                     }
-                                    .mgHelp("Screenshot (click to view)")
+                                    .mgHelp("\(label) (click to view)")
                                     .mgTestAnchor("tool-image:\(name)")
                             }
                         }

@@ -323,6 +323,15 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
     public var characterIDs: [UUID]?
     /// A character chat's scene (a `Scenario` id).
     public var sceneID: String?
+    /// A prompt chat: the prompt engine's tools write, draft and judge pictures and clips, one request a message.
+    public var promptChat: Bool?
+    /// A prompt chat's settings: the saved character its drafts draw, the model every draft must use (a
+    /// `PromptModel` raw value) and the drafts' aspect. Nil: the agent picks.
+    public var promptCharacterID: UUID?
+    public var promptModel: String?
+    public var promptAspect: String?
+    /// A prompt chat's record (CharacterCore's `PromptChatState` as JSON): checklist, tries, verdicts, spend.
+    public var promptState: JSONValue?
     /// "Always allow" for a graph helper's workflow runs.
     public var allowRuns: Bool?
     /// "Always allow" for web domains (`web_fetch`).
@@ -564,6 +573,11 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         copy.studioAgent = studioAgent
         copy.characterIDs = characterIDs
         copy.sceneID = sceneID
+        copy.promptChat = promptChat
+        copy.promptCharacterID = promptCharacterID
+        copy.promptModel = promptModel
+        copy.promptAspect = promptAspect
+        copy.promptState = promptState
         copy.allowRuns = allowRuns
         copy.brief = brief
         copy.parentID = id
@@ -600,6 +614,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         case allowObserveApps, allowControlApps
         case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL
         case openFiles, activeFile
+        case promptChat, promptCharacterID, promptModel, promptAspect, promptState
     }
 
     public init(from decoder: Decoder) throws {
@@ -620,6 +635,11 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         studioAgent = try c.decodeIfPresent(Bool.self, forKey: .studioAgent)
         characterIDs = try c.decodeIfPresent([UUID].self, forKey: .characterIDs)
         sceneID = try c.decodeIfPresent(String.self, forKey: .sceneID)
+        promptChat = try c.decodeIfPresent(Bool.self, forKey: .promptChat)
+        promptCharacterID = try c.decodeIfPresent(UUID.self, forKey: .promptCharacterID)
+        promptModel = try c.decodeIfPresent(String.self, forKey: .promptModel)
+        promptAspect = try c.decodeIfPresent(String.self, forKey: .promptAspect)
+        promptState = try c.decodeIfPresent(JSONValue.self, forKey: .promptState)
         allowRuns = try c.decodeIfPresent(Bool.self, forKey: .allowRuns)
         allowDomains = try c.decodeIfPresent([String].self, forKey: .allowDomains)
         allowObserveApps = try c.decodeIfPresent([String].self, forKey: .allowObserveApps)
@@ -666,6 +686,11 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(studioAgent, forKey: .studioAgent)
         try c.encodeIfPresent(characterIDs, forKey: .characterIDs)
         try c.encodeIfPresent(sceneID, forKey: .sceneID)
+        try c.encodeIfPresent(promptChat, forKey: .promptChat)
+        try c.encodeIfPresent(promptCharacterID, forKey: .promptCharacterID)
+        try c.encodeIfPresent(promptModel, forKey: .promptModel)
+        try c.encodeIfPresent(promptAspect, forKey: .promptAspect)
+        try c.encodeIfPresent(promptState, forKey: .promptState)
         try c.encodeIfPresent(allowRuns, forKey: .allowRuns)
         try c.encodeIfPresent(allowDomains, forKey: .allowDomains)
         try c.encodeIfPresent(allowObserveApps, forKey: .allowObserveApps)

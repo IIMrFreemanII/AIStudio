@@ -115,6 +115,10 @@ final class ChatDocument: Identifiable {
     @ObservationIgnored var uiDriver: UIDriver?
     /// The app being recorded (the "controlling" panel stays up until the recording stops or the reply ends).
     @ObservationIgnored var uiRecordingApp: String?
+    /// A prompt chat's draft waiting on its cost card (above the composer); Run or Cancel answers it.
+    var costGate: CostGate?
+    /// A prompt chat's record while a reply runs (its tools write it; saved to `transcript.promptState`).
+    var promptRecord: PromptEngineRecord?
     /// A macOS permission the `ui_*` tools lacked: the chat shows a setup card for it.
     var uiAccessNeeded: UIAccessKind?
     /// Files the agent read or wrote in this chat (path → modification date then), carried from one reply to the next
@@ -246,9 +250,11 @@ final class ChatDocument: Identifiable {
     /// A graph helper: its tools work on a workflow tab (`workflowID`, else the active one).
     var isGraphHelper: Bool { transcript.graphHelper == true }
     /// Uses tools (and so permission modes).
-    var isAgent: Bool { isCoding || isGraphHelper || isStudio }
+    var isAgent: Bool { isCoding || isGraphHelper || isStudio || isPrompt }
     /// The Studio agent (it drives AIStudio from the floating panel).
     var isStudio: Bool { transcript.studioAgent == true }
+    /// A prompt chat: the prompt engine's tools, one request a message (see `promptReply`).
+    var isPrompt: Bool { transcript.promptChat == true }
     /// A chat with one or more characters (see `characterReply`).
     var isCharacter: Bool { transcript.characterIDs?.isEmpty == false }
     /// The workflow tab a docked helper belongs to.
@@ -356,6 +362,7 @@ struct ChatSummary: Identifiable, Hashable {
     var helper = false
     var studio = false
     var character = false
+    var prompt = false
     var status: SessionStatus = .idle
     var pinned = false
     var archived = false
@@ -405,7 +412,8 @@ struct ChatStore {
             else { return nil }
             let progress = t.todoProgress
             return ChatSummary(id: t.id, title: t.title, updated: t.updated, modelID: t.modelID, coding: t.projectPath != nil,
-                               helper: t.graphHelper == true, studio: t.studioAgent == true, character: t.characterIDs?.isEmpty == false, status: t.savedStatus, pinned: t.pinned == true,
+                               helper: t.graphHelper == true, studio: t.studioAgent == true, character: t.characterIDs?.isEmpty == false,
+                               prompt: t.promptChat == true, status: t.savedStatus, pinned: t.pinned == true,
                                archived: t.archived == true, parentID: t.parentID, branch: t.worktree?.branch,
                                projectName: (t.worktree?.repo ?? t.projectPath).map { ($0 as NSString).lastPathComponent },
                                projectPath: t.worktree?.repo ?? t.projectPath,

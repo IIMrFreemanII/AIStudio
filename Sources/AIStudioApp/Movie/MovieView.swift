@@ -293,6 +293,32 @@ struct CostGateSheet: View {
     var spent: Double = 0
     var budget: Double? = nil
     @Environment(\.mgDismiss) private var dismiss
+
+    var body: some View {
+        CostGateContent(gate: gate, spent: spent, budget: budget, onCancel: { dismiss() }, onRun: { plan in
+            let (run, choose) = (gate.run, gate.choose)
+            dismiss()
+            if let plan { choose(plan) }
+            run()
+        })
+        .padding(20)
+        .frame(width: 520)
+        .mgTestAnchor("movie-cost-gate")
+    }
+}
+
+/// A cost sheet's contents: the title, the plans to pick from, the lines and total, the budget warning, the notes,
+/// and Cancel / Run. The sheet wraps it; a prompt chat shows it as a card above the composer (`CostGateCard`).
+struct CostGateContent: View {
+    let gate: CostGate
+    var spent: Double = 0
+    var budget: Double? = nil
+    let onCancel: () -> Void
+    /// Run, with the chosen plan's `parallel` (nil: the estimate has no plans to pick from).
+    let onRun: (Int?) -> Void
+    /// Return / Esc press Run / Cancel (a sheet); off in a card, where Return sends the message being typed.
+    var keyboard = true
+    var runAnchor = "movie-gate-run"
     /// The chosen plan's `parallel`, when the estimate offers a choice.
     @State private var chosen: Int?
 
@@ -378,27 +404,20 @@ struct CostGateSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel", role: .cancel) { onCancel() }
+                    .keyboardShortcut(keyboard ? .cancelAction : nil)
                 // No amount when the price isn't known (the estimate's notes say so), rather than "≈ $0.00".
-                Button(usd > 0 ? "Run (≈ \(CostEstimate.format(usd)))" : "Run") {
-                    let (run, choose, plan) = (gate.run, gate.choose, chosen)
-                    dismiss()
-                    if let plan { choose(plan) }
-                    run()
-                }
-                .buttonStyle(.mg(.prominent))
-                .keyboardShortcut(.defaultAction)
-                .mgTestAnchor("movie-gate-run")
+                Button(usd > 0 ? "Run (≈ \(CostEstimate.format(usd)))" : "Run") { onRun(chosen) }
+                    .buttonStyle(.mg(.prominent))
+                    .keyboardShortcut(keyboard ? .defaultAction : nil)
+                    .mgTestAnchor(runAnchor)
             }
         }
-        .padding(20)
-        .frame(width: 520)
         .onAppear {
             // The estimate's own pick (one GPU unless several save real waiting).
             if !gate.estimate.plans.isEmpty {
                 chosen = gate.estimate.plans.first { $0.lines == gate.estimate.lines }?.parallel
             }
         }
-        .mgTestAnchor("movie-cost-gate")
     }
 }

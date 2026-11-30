@@ -202,6 +202,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(ok ? 0 : 1)
             }
         }
+        if let url = SmokeTest.argument("--smoke-prompt-chat") {
+            Task { @MainActor in
+                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                let ok = await SmokeTest.runPromptChat(AppDelegate.model!, url: url)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-prompt-engine-fake") {
             Task { @MainActor in
                 while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
@@ -458,6 +465,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .control, .option])
             Button("New Coding Chat…") { model.chooseProjectAndChat() }
                 .keyboardShortcut("n", modifiers: [.command, .option, .shift])
+            Button("New Prompt Chat") { model.newPromptChat() }
+                .keyboardShortcut("p", modifiers: [.command, .control, .option])
             Button("New Movie") { model.newMovie() }
                 .keyboardShortcut("n", modifiers: [.command, .control])
             Button("Open…") { Self.openPanel(model: model) }

@@ -1,0 +1,177 @@
+import AppKit
+import CharacterCore
+import MovieCore
+import SwiftUI
+
+/// A prompt chat's items in the chat header: the character its drafts draw, the model every draft must use, and
+/// the drafts' shape ("Agent picks" leaves each to the agent).
+struct PromptHeaderItems: View {
+    @Environment(AppModel.self) private var model
+    let doc: ChatDocument
+
+    var body: some View {
+        let characters = model.savedCharacters()
+        let character = doc.transcript.promptCharacterID.flatMap { id in characters.first { $0.id == id } }
+        MGMenuButton(kind: .bordered) {
+            MGMenuItem.button("No Character", checked: character == nil) { doc.transcript.promptCharacterID = nil; model.saveChat(doc) }
+            if !characters.isEmpty { MGMenuItem.divider }
+            for c in characters {
+                MGMenuItem.button(c.name, checked: c.id == character?.id) { doc.transcript.promptCharacterID = c.id; model.saveChat(doc) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if let character { CharacterAvatar(character, model: model, size: 18) }
+                else { Image(systemName: "person.crop.circle").foregroundStyle(MG.secondaryLabel) }
+                Text(character?.name ?? "No character").lineLimit(1)
+                chevron
+            }
+        }
+        .mgHelp("A saved character every draft draws, with their face reference and LoRAs")
+        .mgTestAnchor("prompt-chat-character")
+        let fixed = doc.promptFixedModel
+        MGMenuButton(kind: .bordered) {
+            MGMenuItem.button("Agent Picks", checked: fixed == nil) { setModel(nil) }
+            MGMenuItem.header("Pictures")
+            for m in PromptModel.allCases where !m.isVideo && PromptPreview.nodeType(m) != nil {
+                MGMenuItem.button(m.title, checked: m == fixed) { setModel(m) }
+            }
+            MGMenuItem.header("Video")
+            for m in PromptModel.allCases where m.isVideo {
+                MGMenuItem.button(m.title, checked: m == fixed) { setModel(m) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "cube").foregroundStyle(MG.secondaryLabel)
+                Text(fixed?.title ?? "Agent picks the model").lineLimit(1)
+                chevron
+            }
+        }
+        .mgHelp("The model every draft uses (a video model's first frame may still be drafted on a picture model)")
+        .mgTestAnchor("prompt-chat-model")
+        let aspect = doc.promptAspect
+        MGMenuButton(kind: .bordered) {
+            MGMenuItem.button("Agent Picks", checked: aspect == nil) { doc.transcript.promptAspect = nil; model.saveChat(doc) }
+            for a in PromptPreview.Aspect.allCases {
+                MGMenuItem.button(a.title, checked: a == aspect) { doc.transcript.promptAspect = a.rawValue; model.saveChat(doc) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "aspectratio").foregroundStyle(MG.secondaryLabel)
+                Text(aspect?.title ?? "Any shape").lineLimit(1)
+                chevron
+            }
+        }
+        .mgHelp("The shape of every draft")
+        if let key = doc.modelKey, let m = model.llm.model(key), m.vision != true {
+            Label("Can't see its drafts", systemImage: "eye.slash")
+                .font(.mgFootnote).foregroundStyle(MG.warning).lineLimit(1)
+                .mgHelp("This language model has no vision: it can't look at the drafts to judge them. Pick a vision model.")
+        }
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
+    }
+
+    private func setModel(_ m: PromptModel?) {
+        doc.transcript.promptModel = m?.rawValue
+        model.saveChat(doc)
+    }
+}
+
+/// A prompt chat's record at the top of the chat: folded, what's happening, the number of tries and the drafts'
+/// spend; open, the checklist and every try with its verdict and actions.
+struct PromptChatBar: View {
+    @Environment(AppModel.self) private var model
+    let doc: ChatDocument
+    @State private var open = PromptChatBar.openForSnapshot
+    @State private var copied: Int?
+    /// Snapshots render the bar open.
+    nonisolated(unsafe) static var openForSnapshot = false
+
+    var body: some View {
+        let s = doc.promptShown
+        let status = doc.isStreaming ? doc.promptRecord?.status ?? "" : ""
+        if !s.tries.isEmpty || !status.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { open.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(MG.secondaryLabel)
+                        Image(systemName: "wand.and.stars").foregroundStyle(MG.accent)
+                        Text(s.tries.isEmpty ? "No tries yet" : "\(s.tries.count) \(s.tries.count == 1 ? "try" : "tries")")
+                            .font(.mgCallout)
+                        if !status.isEmpty {
+                            Text(status).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        Text("Drafts \(CostEstimate.format(s.gpuUSD))").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+                            .mgHelp("What this chat's drafts cost on the GPU (the language model's cost is in the header)")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 14).frame(height: 32)
+                .mgTestAnchor("prompt-chat-bar")
+                if open {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if !s.checklist.isEmpty {
+                                MGFlowLayout(spacing: 6) {
+                                    ForEach(s.checklist, id: \.self) { item in
+                                        Text(item).font(.mgFootnote).padding(.horizontal, 10).frame(height: 24)
+                                            .background(Capsule().fill(MG.fill))
+                                    }
+                                }
+                            }
+                            ForEach(s.tries.reversed()) { t in
+                                PromptEngineTryCard(attempt: t, verdict: s.verdict(t.n), best: false, actions: actions(t))
+                            }
+                        }
+                        .padding(.horizontal, 14).padding(.bottom, 10)
+                    }
+                    .frame(maxHeight: 380)
+                }
+                MGDivider()
+            }
+            .background(MG.windowBackground)
+        }
+    }
+
+    private func actions(_ t: EngineTry) -> [PromptTryAction] {
+        var out = [
+            PromptTryAction(title: copied == t.n ? "Copied" : "Copy Prompt") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(t.prompt, forType: .string)
+                copied = t.n
+            },
+            PromptTryAction(title: "Open as Workflow") { model.openEngineTry(t) },
+        ]
+        if !t.model.isVideo {
+            out.append(PromptTryAction(title: "Animate", disabled: doc.isStreaming) { model.sendText(doc, "Animate try \(t.n)") })
+        }
+        return out
+    }
+}
+
+/// A prompt chat's cost sheet as a card above the composer: Run starts the draft, Cancel declines it.
+struct CostGateCard: View {
+    let doc: ChatDocument
+    let gate: CostGate
+
+    var body: some View {
+        CostGateContent(gate: gate, onCancel: { doc.costGate = nil }, onRun: { _ in
+            gate.run()
+            doc.costGate = nil
+        }, keyboard: false, runAnchor: "prompt-chat-gate-run")
+        .padding(16)
+        .frame(maxWidth: 620, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(MG.card))
+        .mgHairline(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous), color: MG.accent)
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .mgTestAnchor("prompt-chat-gate")
+    }
+}

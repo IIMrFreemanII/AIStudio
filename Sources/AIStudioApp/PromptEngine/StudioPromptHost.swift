@@ -13,6 +13,8 @@ final class StudioPromptHost: PromptToolHost {
     let fixedModel: PromptModel? = nil
     /// Nil: a draft names its character (`character`), if any.
     let characterID: UUID? = nil
+    /// The agent ends its reply instead of calling `finish`.
+    var usesFinish: Bool { false }
     private var records: [StudioActor: PromptEngineRecord] = [:]
 
     init(app: AppModel, studio: StudioController) {

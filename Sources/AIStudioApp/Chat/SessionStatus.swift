@@ -1,3 +1,4 @@
+import MovieCore
 import AppKit
 import Foundation
 import LLMClient
@@ -21,14 +22,14 @@ extension ChatDocument {
     /// Waiting for the user (a permission, question or plan card), working (a reply or a summary in progress), failed,
     /// unread (changed since it was last in front) or idle.
     var status: SessionStatus {
-        if permission != nil || question != nil || plan != nil { return .waiting }
+        if permission != nil || question != nil || plan != nil || costGate != nil { return .waiting }
         if isStreaming || compacting { return .working }
         return transcript.savedStatus
     }
 
     /// A reply is streaming, the user is asked something, or background commands are running.
     var isBusy: Bool {
-        isStreaming || permission != nil || question != nil || plan != nil || !runningJobs.isEmpty
+        isStreaming || permission != nil || question != nil || plan != nil || costGate != nil || !runningJobs.isEmpty
     }
 
     /// Short text of what the session is waiting for.
@@ -36,6 +37,7 @@ extension ChatDocument {
         if let p = permission { return [p.preview.title, p.preview.detail].compactMap { $0 }.joined(separator: ": ") }
         if let q = question { return q.questions.first?.question ?? "A question" }
         if plan != nil { return "A plan to approve" }
+        if let g = costGate { return "\(g.estimate.title): \(CostEstimate.format(g.estimate.usd))" }
         return nil
     }
 }

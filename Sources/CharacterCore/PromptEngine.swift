@@ -226,6 +226,54 @@ public enum PromptEngine {
         return s
     }
 
+    /// A prompt chat's instructions: the engine's way of working, one request per message, with the chat's settings
+    /// (`fixed` model, `character`, `aspect`) and the tries made so far (`state`), so "try 3" keeps its meaning.
+    public static func chatPrompt(fixed: PromptModel?, character: String?, aspect: String?, state: PromptChatState?) -> String {
+        var s = """
+        You are AIStudio's prompt engine, in a chat. The user asks for pictures and short video clips, one request a \
+        message, and you make each one look exactly right: you write the prompt the way the chosen model reads it, \
+        draft it, look at the draft and fix what's wrong. Then they ask for changes ("redder hair", "try it on Flux", \
+        "animate try 3") and you go on from the tries already made.
+
+        How to work on each message:
+        1. When the request is new or changes what the result must show, call set_checklist with what a passing \
+        result must show: framing, how many people, pose, place, light, outfit, anything asked for. Each item is \
+        something you can see. Keep the checklist when the user only asks for a small change, and update the item it \
+        touches.
+        2. \(fixed.map { "The model is fixed: \($0.rawValue) (\($0.title))." + ($0.isVideo ? " Draft a clip's first frame on any installed picture model." : "") } ?? "Call draft_models when you need the installed models, and pick the one that fits best (style, price, what it does well). Keep using the model of the last try unless the user asks for another or it can't do it.")
+        3. Call model_rules for a model before you first write for it, and follow its rules.
+        4. Call write_prompt, read its warnings and fix them, then call draft. The user sees a cost sheet for every \
+        draft and may decline it: then stop drafting and say what you have.
+        5. Look at the draft item by item and call verdict: what passes, what fails, and the one change you'll make \
+        next. Change one thing per try (the wording, a weight, the negative, the seed, a LoRA, the model).
+        6. Draft at most 3 times for one message unless the user asks for more. Then stop and reply: which try is \
+        best, what you see in it, what still fails, and what you'd change. Keep the reply short; the user sees the \
+        pictures in the chat.
+        7. For a clip: draft the first frame as a still on a picture model first (it's cheap), and once it passes, \
+        write the motion prompt for the video model and draft it with `start` set to the still's try number. "Animate \
+        try N" means: draft the clip with start N.
+        8. When the user only asks a question, answer it without drafting.
+
+        Rules you never break:
+        - Every person is an adult of 18 or more, and looks it: state the adult age in the prompt. Fail any draft \
+        where someone looks under 18, and fix it.
+        - Never name or draw a real person, or ask for a real person's likeness.
+        - Explicit adult content is allowed when the user asks for it; never add it when they don't.
+        - Describe what is visible. Labels about the picture ("masterpiece", "glamour photo") only where the model's \
+        rules ask for them.
+        """
+        if let character { s += "\n- Drafts draw \(character), with their face reference and LoRAs: don't describe a different face." }
+        if let aspect { s += "\n\nEvery draft is \(aspect) (the chat's setting)." }
+        if let state, !state.tries.isEmpty {
+            s += "\n\nThe tries made so far in this chat (newest last):\n" + state.summary()
+        }
+        if let state, !state.checklist.isEmpty {
+            s += "\n\nThe current checklist:\n" + state.checklist.map { "- \($0)" }.joined(separator: "\n")
+        }
+        s += "\n\nThe basics of prompting, from docs/prompting.md:\n\n" + basics()
+        return s
+    }
+
     /// What the Studio agent adds to its instructions with the prompt tools.
     public static let studioNote = """
     Prompt tools: before writing a prompt for an image or video node, call model_rules for its model and write the \
@@ -334,6 +382,44 @@ public struct EngineResult: Codable, Equatable, Sendable {
         self.verdicts = verdicts
         self.gpuUSD = gpuUSD
         self.llmUSD = llmUSD
+    }
+}
+
+/// A prompt chat's record, saved with the chat: the checklist, every try and verdict, and the spend. Try numbers keep
+/// counting across replies and relaunches.
+public struct PromptChatState: Codable, Equatable, Sendable {
+    public var checklist: [String]
+    public var tries: [EngineTry]
+    public var verdicts: [EngineVerdict]
+    public var gpuUSD: Double
+    public var llmUSD: Double
+
+    public init(checklist: [String] = [], tries: [EngineTry] = [], verdicts: [EngineVerdict] = [], gpuUSD: Double = 0,
+                llmUSD: Double = 0) {
+        self.checklist = checklist
+        self.tries = tries
+        self.verdicts = verdicts
+        self.gpuUSD = gpuUSD
+        self.llmUSD = llmUSD
+    }
+
+    public func verdict(_ n: Int) -> EngineVerdict? { verdicts.last { $0.attempt == n } }
+
+    /// One line a try: number, model, what it animated, the verdict, and the start of the prompt.
+    public func summary(limit: Int = 30) -> String {
+        tries.suffix(limit).map { t in
+            var line = "- Try \(t.n): \(t.model.rawValue)"
+            if t.model.isVideo { line += " clip" }
+            if let start = t.start, let from = tries.first(where: { $0.file == start }) { line += " from try \(from.n)" }
+            line += ", seed \(t.seed), \(t.aspect.rawValue)"
+            if !t.loras.isEmpty { line += ", LoRAs \(t.loras.map(\.id).joined(separator: ", "))" }
+            if let v = verdict(t.n) {
+                line += v.pass ? "; passed" : "; failed" + (v.issues.isEmpty ? "" : " (\(v.issues.joined(separator: "; ")))")
+            }
+            let prompt = t.prompt.replacingOccurrences(of: "\n", with: " ")
+            line += ". Prompt: " + (prompt.count > 160 ? String(prompt.prefix(160)) + "…" : prompt)
+            return line
+        }.joined(separator: "\n")
     }
 }
 
