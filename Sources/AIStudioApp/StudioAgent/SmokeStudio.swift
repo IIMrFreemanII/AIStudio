@@ -369,12 +369,19 @@ extension SmokeTest {
         check(await runner.value && !out.isError && out.videos.count == 1 && out.videos[0].hasPrefix("upload:")
               && out.images.isEmpty && out.text.contains("follows as a video"),
               "a vision model gets the clip as a video (\(out.videos), \(out.images.count) frames, \(out.text.suffix(80)))")
+        out = await call("look_at", ["kind": "draft", "file": clip?.file ?? ""])
+        check(!out.isError && out.videos.count == 1 && out.videos[0].hasPrefix("upload:") && out.images.isEmpty
+              && out.text.contains("as a video"),
+              "look_at draft sends the clip itself too (\(out.videos), \(out.images.count) frames, \(out.text.prefix(80)))")
         ctx.uploadVideo = { _ in throw ToolError("upload refused") }
         runner = pressRunWhenAsked()
         out = await call("draft", ["model": "wan", "prompt": "she turns to the window", "negative": "blurry", "start": 1, "seed": 6])
         check(await runner.value && !out.isError && out.videos.isEmpty && out.images.count == 4
               && out.text.contains("couldn't be sent as a video") && out.text.contains("4 frames"),
               "a failed upload falls back to 4 frames (\(out.text.suffix(120)))")
+        out = await call("look_at", ["kind": "draft", "file": clip?.file ?? ""])
+        check(!out.isError && out.videos.isEmpty && out.images.count == 4 && out.text.contains("couldn't be sent as a video"),
+              "and look_at falls back to 4 frames when the upload fails (\(out.text.prefix(100)))")
         ctx.uploadVideo = nil
         ctx.vision = false
         if let pn = model.active.graph.nodes.first(where: { AppModel.promptFields[$0.type] != nil }),

@@ -36,7 +36,7 @@ struct StudioTool: AgentTool {
         // A worker's calls are "<its delegate call>/<call>", so step rows of different workers never share an id.
         let id = StudioActorScope.prefix + ctx.callID
         do {
-            var out = try await body(args, id)
+            var out = try await StudioActorScope.$context.withValue(ctx) { try await body(args, id) }
             if await MainActor.run(body: { () -> Bool in
                 guard let s = AppDelegate.model?.studio, s.reread else { return false }
                 s.reread = false
@@ -880,8 +880,9 @@ final class StudioSession {
         return ToolOutput("Here is \(what). Check it against its prompt: the right people (how many, who), clothes and faces matching the cast, the setting, and anything broken (extra limbs, doubled people, garbled text).", images: images)
     }
 
-    /// A prompt draft again (a picture, or a clip's 4 frames), by the path its `draft` call returned. Only files in
-    /// the library's prompt-previews folder.
+    /// A prompt draft again, by the path its `draft` call returned: a picture, or a clip (the clip itself when the
+    /// model watches video and the upload works, else 4 of its frames). Only files in the library's prompt-previews
+    /// folder.
     private func lookAtDraft(_ app: AppModel, _ path: String?) async throws -> ToolOutput {
         guard let path, !path.isEmpty else { throw ToolError("draft: give file, the path the draft call returned") }
         let folder = app.promptPreviewFolder.standardizedFileURL.resolvingSymlinksInPath()
@@ -890,12 +891,22 @@ final class StudioSession {
             throw ToolError("draft: file must be a draft in \(folder.path) (the path a draft call returned)")
         }
         let video = MediaFrames.isVideo(url)
+        guard vision else { return ToolOutput(Self.blind) }
+        var unsent: String?
+        if video, let ctx = StudioActorScope.context, ctx.vision, let upload = ctx.uploadVideo {
+            do {
+                let sent = try await upload(url)
+                let length = await MovieComposer.duration(of: url).map { String(format: ", %.1f s long", $0) } ?? ""
+                return ToolOutput("Here is \(url.lastPathComponent)\(length), as a video: watch it whole.", videos: [sent])
+            } catch {
+                unsent = String(describing: error)
+            }
+        }
         let frames = video ? await MediaFrames.video(url, at: MediaFrames.judgeFractions) : MediaFrames.image(url).map { [$0] } ?? []
         let images = frames.compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
         guard !images.isEmpty else { return ToolOutput("Couldn't read \(url.lastPathComponent).", isError: true) }
         let what = video ? "4 frames (\(MediaFrames.judgeFractionsText)) of \(url.lastPathComponent)" : url.lastPathComponent
-        guard vision else { return ToolOutput(Self.blind) }
-        return ToolOutput("Here is \(what).", images: images)
+        return ToolOutput((unsent.map { "(The clip couldn't be sent as a video: \($0).) " } ?? "") + "Here is \(what).", images: images)
     }
 
     static let blind = "This model can't see images, so it can't check results itself: ask the user to look, or switch the panel to a model that sees images."

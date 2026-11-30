@@ -214,7 +214,7 @@ enum StudioTools {
                           "sequence": ("string", "Only this sequence: its number or title (default: the whole film)")]),
                        title: { a in a.string("sequence") == nil ? "Exported the film" : "Exported sequence \(a.string("sequence")!)" }) { a, id in ToolOutput(try await s.export(a, id)) },
             StudioTool("look_at", effect: .read,
-                       "Looks at a result, opening it in the viewer while it does: a shot's keyframe or clip (4 frames), a character's sheet, outputs (the workflow's latest results), or draft (a prompt draft again, by the file path its draft call returned). Use it to check work before approving or going on.",
+                       "Looks at a result, opening it in the viewer while it does: a shot's keyframe or clip (4 frames), a character's sheet, outputs (the workflow's latest results), or draft (a prompt draft again, by the file path its draft call returned; a clip draft comes as the video itself when you can watch one). Use it to check work before approving or going on.",
                        p(["movie": movieArg, "kind": ("string", "keyframe | clip | sheet | outputs | draft"), "shot": shotArg,
                           "file": ("string", "draft: the file path a draft call returned"),
                           "character": ("string", "The character"), "take": takeArg, "count": ("integer", "outputs: how many, 1–4")], required: ["kind"]),

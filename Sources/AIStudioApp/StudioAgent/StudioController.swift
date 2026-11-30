@@ -25,6 +25,8 @@ struct StudioSkipped: Error {}
 enum StudioActorScope {
     @TaskLocal static var actor: StudioActor = .architect
     @TaskLocal static var prefix = ""
+    /// The run's context while a Studio tool runs (whether the model sees, the video uploader).
+    @TaskLocal static var context: ToolContext?
 }
 
 /// One actor's marks on screen: its icon (resting spot, the flight it's on), the ring on its control, its caption, and
