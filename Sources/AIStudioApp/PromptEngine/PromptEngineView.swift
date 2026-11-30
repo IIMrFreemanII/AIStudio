@@ -21,6 +21,7 @@ struct PromptEngineView: View {
     @State private var llmChoice = ""
     @State private var session: PromptEngineSession?
     @State private var copied = false
+    @State private var loadingModels = true
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -84,7 +85,9 @@ struct PromptEngineView: View {
             .mgHelp("Drafts draw this character with their face reference and LoRAs, on their own image models.")
             .disabled(running)
             row("Thinks with") {
-                if visionModels.isEmpty {
+                if visionModels.isEmpty && loadingModels {
+                    Text("Loading models…").font(.mgCallout).foregroundStyle(MG.secondaryLabel)
+                } else if visionModels.isEmpty {
                     Text("No vision model installed").font(.mgCallout).foregroundStyle(MG.warning)
                 } else {
                     MGPicker(selection: $llmChoice, options: visionModels, maxWidth: 200)
@@ -123,6 +126,7 @@ struct PromptEngineView: View {
 
     private func loadModels() async {
         for s in app.connections.gpuServers { await app.llm.refresh(s.id) }
+        loadingModels = false
         if llmChoice.isEmpty || !visionModels.contains(where: { $0.value == llmChoice }) {
             if let k = app.defaultPromptEngineLLM { llmChoice = "\(k.serverID)/\(k.modelID)" }
         }

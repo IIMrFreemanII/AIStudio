@@ -75,6 +75,18 @@ extension AppModel {
         return PromptPreview.task(draft.model)
     }
 
+    /// Checks the first GPU server unless it's already known to be online (right after launch nothing has checked it),
+    /// and waits for a check another screen already started.
+    func checkGPUServer() async {
+        guard let id = connections.gpuServers.first?.id else { return }
+        if case .gpuOnline? = connections.status[id] { return }
+        await connections.test(id)
+        for _ in 0..<150 {
+            guard case .checking? = connections.status[id] else { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     /// What one preview would cost on the first GPU server, and whether its model is loaded; nil when the server is
     /// offline or the price isn't known.
     /// `written`: a prompt written elsewhere (the prompt engine's) instead of the draft's.
