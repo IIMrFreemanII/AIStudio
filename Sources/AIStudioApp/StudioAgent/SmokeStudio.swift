@@ -340,6 +340,12 @@ extension SmokeTest {
               && clip.map { $0.file.hasSuffix(".mp4") && FileManager.default.fileExists(atPath: $0.file) } == true,
               "the clip is kept with the try it animated")
         check(!model.promptPreviews().contains { $0.file.hasSuffix(".mp4") }, "it isn't in the Builder's picture list")
+        check(clip.map { out.text.contains($0.file) } == true, "the draft's result names where the clip is saved")
+        out = await call("look_at", ["kind": "draft", "file": clip?.file ?? ""])
+        check(!out.isError && out.images.count == 4 && out.text.contains("the first frame"),
+              "look_at opens the clip again by its path, from its first frame (\(out.text.prefix(80)))")
+        out = await call("look_at", ["kind": "draft", "file": "/etc/hosts"])
+        check(out.isError && out.text.contains("prompt-previews"), "look_at refuses a file outside the drafts folder")
         out = await call("draft", ["model": "minimaxVideo", "prompt": "she waves", "start": 9])
         check(out.isError && out.text.contains("no picture try 9"), "a start that isn't a picture try is refused")
         runner = pressRunWhenAsked()

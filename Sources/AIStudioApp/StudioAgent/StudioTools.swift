@@ -826,6 +826,7 @@ final class StudioSession {
             let out = try h.lastOutputs(count: a.int("count") ?? 1, node: nil)
             return vision ? out : ToolOutput(Self.blind + "\n" + out.text)
         }
+        if kind == "draft" { return try await lookAtDraft(app, a.string("file")) }
         let doc = try movie(a.string("movie"))
         let folder = app.movieStore.folder(doc.id)
         var takes: [Take] = []
@@ -853,7 +854,7 @@ final class StudioSession {
             openViewer = { app.viewShotClips(doc, shot: s.id, take: chosen.id) }
             takes = [chosen]
         default:
-            throw ToolError("kind: keyframe, sheet, clip or outputs (the workflow's latest results)")
+            throw ToolError("kind: keyframe, sheet, clip, outputs (the workflow's latest results) or draft (a prompt draft's file)")
         }
         let t = takes[0]
         let url = folder.appendingPathComponent(t.file)
@@ -866,7 +867,7 @@ final class StudioSession {
                 openViewer()
                 try? await Task.sleep(for: .seconds(studio.pace == .fast ? 0.3 : 1.2))
             }
-            let frames = MediaFrames.isVideo(url) ? await MediaFrames.video(url, at: [0.1, 0.35, 0.65, 0.9]) : MediaFrames.image(url).map { [$0] } ?? []
+            let frames = MediaFrames.isVideo(url) ? await MediaFrames.video(url, at: MediaFrames.judgeFractions) : MediaFrames.image(url).map { [$0] } ?? []
             if shows {
                 app.chatViewer = nil
                 studio.unlock("viewer")
@@ -874,9 +875,27 @@ final class StudioSession {
             return frames.compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
         }
         guard !images.isEmpty else { return ToolOutput("Couldn't read \(t.file).", isError: true) }
-        let what = MediaFrames.isVideo(url) ? "4 frames (at 10, 35, 65 and 90 %) of \(name)\(t.seconds.map { String(format: ", %.1f s long", $0) } ?? "")" : name
+        let what = MediaFrames.isVideo(url) ? "4 frames (\(MediaFrames.judgeFractionsText)) of \(name)\(t.seconds.map { String(format: ", %.1f s long", $0) } ?? "")" : name
         guard vision else { return ToolOutput(Self.blind + " (\(what) is \(t.file).)") }
         return ToolOutput("Here is \(what). Check it against its prompt: the right people (how many, who), clothes and faces matching the cast, the setting, and anything broken (extra limbs, doubled people, garbled text).", images: images)
+    }
+
+    /// A prompt draft again (a picture, or a clip's 4 frames), by the path its `draft` call returned. Only files in
+    /// the library's prompt-previews folder.
+    private func lookAtDraft(_ app: AppModel, _ path: String?) async throws -> ToolOutput {
+        guard let path, !path.isEmpty else { throw ToolError("draft: give file, the path the draft call returned") }
+        let folder = app.promptPreviewFolder.standardizedFileURL.resolvingSymlinksInPath()
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath()
+        guard url.path.hasPrefix(folder.path + "/"), FileManager.default.fileExists(atPath: url.path) else {
+            throw ToolError("draft: file must be a draft in \(folder.path) (the path a draft call returned)")
+        }
+        let video = MediaFrames.isVideo(url)
+        let frames = video ? await MediaFrames.video(url, at: MediaFrames.judgeFractions) : MediaFrames.image(url).map { [$0] } ?? []
+        let images = frames.compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
+        guard !images.isEmpty else { return ToolOutput("Couldn't read \(url.lastPathComponent).", isError: true) }
+        let what = video ? "4 frames (\(MediaFrames.judgeFractionsText)) of \(url.lastPathComponent)" : url.lastPathComponent
+        guard vision else { return ToolOutput(Self.blind) }
+        return ToolOutput("Here is \(what).", images: images)
     }
 
     static let blind = "This model can't see images, so it can't check results itself: ask the user to look, or switch the panel to a model that sees images."
@@ -990,6 +1009,11 @@ enum MediaFrames {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
+
+    /// Where a clip is sampled for a model to judge: the first frame, two in the middle and the last one, so a motion
+    /// that happens early (a head turn in the first few frames) shows as a change instead of four alike frames.
+    static let judgeFractions: [Double] = [0, 0.33, 0.67, 0.98]
+    static let judgeFractionsText = "the first frame, 33 %, 67 % and the end"
 
     static func video(_ url: URL, at fractions: [Double]) async -> [CGImage] {
         let asset = AVURLAsset(url: url)

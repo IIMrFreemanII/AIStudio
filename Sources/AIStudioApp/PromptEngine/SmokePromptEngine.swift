@@ -27,6 +27,8 @@ extension SmokeTest {
               "FLUX's negative is flagged")
 
         for decline in [false, true] {
+            // Right after launch nothing has checked the server yet: draft_models checks it itself.
+            if !decline { model.connections.status[conn.id] = .unknown }
             let s = PromptEngineSession(app: model, idea: "a woman standing in a sunlit kitchen, whole body in frame", llm: key)
             let script = ScriptedEngineModel()
             s.clientOverride = script
@@ -50,6 +52,8 @@ extension SmokeTest {
                 check(r.result != nil && r.result?.best == nil, "the run ends with no try")
             } else {
                 check(r.checklist.count == 3, "the checklist is set")
+                check(script.modelList.contains("SDXL") && !script.modelList.contains("isn't online"),
+                      "draft_models checks a server nothing has checked yet (\(script.modelList.prefix(60)))")
                 check(script.refusedYouth, "write_prompt refuses a youth term")
                 check(script.wrotePrompt.contains("adult") && script.wrotePrompt.contains("full body"),
                       "write_prompt lays out the spec with an adult subject")
@@ -233,8 +237,10 @@ extension SmokeTest {
 /// The fake-server smoke's model: one tool call per turn, in the engine's order, reading the last tool result.
 final class ScriptedEngineModel: ChatStreaming, @unchecked Sendable {
     private let lock = NSLock()
-    private var _refused = false, _wrote = "", _sawImage = false
+    private var _refused = false, _wrote = "", _sawImage = false, _models = ""
     var refusedYouth: Bool { lock.withLock { _refused } }
+    /// draft_models' answer.
+    var modelList: String { lock.withLock { _models } }
     var wrotePrompt: String { lock.withLock { _wrote } }
     var sawImage: Bool { lock.withLock { _sawImage } }
 
@@ -244,6 +250,7 @@ final class ScriptedEngineModel: ChatStreaming, @unchecked Sendable {
         let image = request.messages.last.map { $0.role == .user && $0.parts.contains { if case .image = $0 { true } else { false } } } ?? false
         lock.withLock {
             if image { _sawImage = true }
+            if tools.count == 2 { _models = last }
             if tools.count == 4 { _refused = last.contains("Refused") }
             if tools.count == 5 { _wrote = last }
         }

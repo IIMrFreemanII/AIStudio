@@ -91,6 +91,8 @@ enum PromptTools {
                        preview: { _ in ToolPreview(kind: .read, title: "Listing the models") },
                        run: { args in
                            let video = args.string("kind") == "video"
+                           // The server's status is only checked by some screens; right after launch it's unknown.
+                           if let app = await MainActor.run(body: { host.app }) { await app.checkGPUServer() }
                            return ToolOutput(try await MainActor.run { try modelList(host, video: video) })
                        }),
             HelperTool(name: "model_rules", effect: .read,
@@ -394,13 +396,13 @@ enum PromptTools {
         record.lastDrafted = m
         record.gpuUSD += cost ?? 0
         record.status = "Try \(n): looking"
-        let frames = await MediaFrames.video(url, at: [0.1, 0.35, 0.65, 0.9]).compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
+        let frames = await MediaFrames.video(url, at: MediaFrames.judgeFractions).compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
         guard !frames.isEmpty else {
             return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its frames couldn't be read.", isError: true)
         }
         let length = await MovieComposer.duration(of: url).map { String(format: "%.1f s", $0) } ?? Self.secondsText(seconds)
-        var text = "Try \(n): a \(length) clip, seed \(seed), \(CostEstimate.format(cost ?? 0)). 4 frames follow (at 10, 35, 65 "
-            + "and 90 %): check the motion between them, the people staying the same, and anything broken."
+        var text = "Try \(n): a \(length) clip, seed \(seed), \(CostEstimate.format(cost ?? 0)), saved as \(url.path). 4 frames follow "
+            + "(\(MediaFrames.judgeFractionsText)): check the motion between them, the people staying the same, and anything broken."
         if m == .ltx23 || m == .minimaxVideo {
             text += " The clip has sound you can't hear: if the sound matters, ask the user to listen to it."
         }
@@ -476,7 +478,7 @@ enum PromptTools {
             return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its picture couldn't be read.", isError: true)
         }
         let checklist = record.checklist.isEmpty ? "" : "\nCheck it against the checklist:\n" + record.checklist.map { "- \($0)" }.joined(separator: "\n")
-        return ToolOutput("Try \(n): seed \(d.seed), \(CostEstimate.format(shot.costUSD ?? 0)). The picture follows. Look at it closely, then call verdict." + checklist,
+        return ToolOutput("Try \(n): seed \(d.seed), \(CostEstimate.format(shot.costUSD ?? 0)), saved as \(url.path). The picture follows. Look at it closely, then call verdict." + checklist,
                           images: [data])
     }
 }

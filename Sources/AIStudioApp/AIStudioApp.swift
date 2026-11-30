@@ -363,6 +363,8 @@ struct AIStudioApp: App {
     @State private var store: ModelStore
     @State private var modelsPresenter = MGPresenter()
     @State private var settingsPresenter = MGPresenter()
+    /// The Prompt Builder window's own sheets (the Engine pane's cost sheet); without a host they never show.
+    @State private var builderPresenter = MGPresenter()
 
     init() {
         // The UI test fixture is a standalone window with none of the app's state: it takes over before anything loads.
@@ -415,6 +417,7 @@ struct AIStudioApp: App {
         Window("Prompt Builder", id: "prompt-builder") {
             PromptBuilderWindow()
                 .mgWindow("Prompt Builder")
+                .mgPresentationHost(builderPresenter)
                 .environment(model)
                 .environment(store)
                 .mgRoot()
