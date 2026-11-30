@@ -858,8 +858,11 @@ final class StudioSession {
         }
         let t = takes[0]
         let url = folder.appendingPathComponent(t.file)
-        let images = try await studio.act(StudioStep(doing: "Looking at \(name)", done: "Looked at \(name)", target: target),
-                                          at: .movie(doc.id, page), callID: id) { () -> [String] in
+        // A clip goes to a model that watches video as the clip itself; otherwise (or when the upload fails) 4 frames.
+        let upload = vision && MediaFrames.isVideo(url) ? StudioActorScope.context.flatMap { $0.vision ? $0.uploadVideo : nil } : nil
+        struct Seen { var images: [String] = []; var video: String?; var unsent: String? }
+        let seen = try await studio.act(StudioStep(doing: "Looking at \(name)", done: "Looked at \(name)", target: target),
+                                        at: .movie(doc.id, page), callID: id) { () -> Seen in
             // The viewer opens only on screen, one actor at a time; off screen it just reads the file.
             let shows = !studio.isOffscreen
             if shows {
@@ -867,17 +870,31 @@ final class StudioSession {
                 openViewer()
                 try? await Task.sleep(for: .seconds(studio.pace == .fast ? 0.3 : 1.2))
             }
-            let frames = MediaFrames.isVideo(url) ? await MediaFrames.video(url, at: MediaFrames.judgeFractions) : MediaFrames.image(url).map { [$0] } ?? []
+            var seen = Seen()
+            if let upload {
+                do { seen.video = try await upload(url) } catch { seen.unsent = String(describing: error) }
+            }
+            if seen.video == nil {
+                let frames = MediaFrames.isVideo(url) ? await MediaFrames.video(url, at: MediaFrames.judgeFractions) : MediaFrames.image(url).map { [$0] } ?? []
+                seen.images = frames.compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
+            }
             if shows {
                 app.chatViewer = nil
                 studio.unlock("viewer")
             }
-            return frames.compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
+            return seen
         }
-        guard !images.isEmpty else { return ToolOutput("Couldn't read \(t.file).", isError: true) }
-        let what = MediaFrames.isVideo(url) ? "4 frames (\(MediaFrames.judgeFractionsText)) of \(name)\(t.seconds.map { String(format: ", %.1f s long", $0) } ?? "")" : name
+        let length = t.seconds.map { String(format: ", %.1f s long", $0) } ?? ""
+        let checks = "Check it against its prompt: the right people (how many, who), clothes and faces matching the cast, the setting, and anything broken (extra limbs, doubled people, garbled text)."
+        if let video = seen.video {
+            return ToolOutput("Here is \(name)\(length), as a video: watch it whole. \(checks) Check the motion too: does what its motion prompt asks actually happen, smoothly?",
+                              videos: [video])
+        }
+        guard !seen.images.isEmpty else { return ToolOutput("Couldn't read \(t.file).", isError: true) }
+        let what = MediaFrames.isVideo(url) ? "4 frames (\(MediaFrames.judgeFractionsText)) of \(name)\(length)" : name
         guard vision else { return ToolOutput(Self.blind + " (\(what) is \(t.file).)") }
-        return ToolOutput("Here is \(what). Check it against its prompt: the right people (how many, who), clothes and faces matching the cast, the setting, and anything broken (extra limbs, doubled people, garbled text).", images: images)
+        return ToolOutput((seen.unsent.map { "(The clip couldn't be sent as a video: \($0).) " } ?? "") + "Here is \(what). \(checks)",
+                          images: seen.images)
     }
 
     /// A prompt draft again, by the path its `draft` call returned: a picture, or a clip (the clip itself when the

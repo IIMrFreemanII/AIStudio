@@ -373,6 +373,33 @@ extension SmokeTest {
         check(!out.isError && out.videos.count == 1 && out.videos[0].hasPrefix("upload:") && out.images.isEmpty
               && out.text.contains("as a video"),
               "look_at draft sends the clip itself too (\(out.videos), \(out.images.count) frames, \(out.text.prefix(80)))")
+        // A shot's clip too: the draft clip stands in as a take of shot 1. Looking brings the movie to the front, so
+        // what was there comes back after (set_prompt below needs the workflow).
+        let frontBefore = model.frontItem
+        if let file = clip?.file, !doc.movie.shots.isEmpty {
+            let dir = model.movieStore.folder(doc.id).appendingPathComponent("clips", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent("smoke-look.mp4")
+            try? FileManager.default.removeItem(at: dest)
+            try? FileManager.default.copyItem(at: URL(fileURLWithPath: file), to: dest)
+            doc.movie.shots[0].videos.append(Take(file: "clips/smoke-look.mp4", seconds: 3))
+            let n = doc.movie.shots[0].videos.count
+            out = await call("look_at", ["movie": doc.id.uuidString, "kind": "clip", "shot": 1, "take": n])
+            check(!out.isError && out.videos.count == 1 && out.images.isEmpty && out.text.contains("as a video")
+                  && out.text.contains("motion"),
+                  "look_at sends a shot's clip itself (\(out.videos.count) video, \(out.images.count) frames, \(out.text.prefix(80)))")
+            check(model.chatViewer == nil, "the viewer closed after watching")
+            ctx.uploadVideo = { _ in throw ToolError("upload refused") }
+            out = await call("look_at", ["movie": doc.id.uuidString, "kind": "clip", "shot": 1, "take": n])
+            check(!out.isError && out.videos.isEmpty && out.images.count == 4 && out.text.contains("couldn't be sent as a video"),
+                  "a shot's clip falls back to 4 frames when the upload fails (\(out.text.prefix(100)))")
+            ctx.uploadVideo = { url in try await client.uploadMedia(url) }
+            doc.movie.shots[0].videos.removeLast()
+        } else {
+            check(false, "a draft clip and a shot to look at")
+        }
+        if case .workflow = frontBefore { model.activeMovieID = nil }
+        model.show(frontBefore)
         ctx.uploadVideo = { _ in throw ToolError("upload refused") }
         runner = pressRunWhenAsked()
         out = await call("draft", ["model": "wan", "prompt": "she turns to the window", "negative": "blurry", "start": 1, "seed": 6])
