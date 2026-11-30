@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import AVKit
 import SwiftUI
 
 /// Files shown full-window from a chat (a message's attachments, an image in a reply), and the one in front.
@@ -8,6 +9,8 @@ struct ChatViewerItem: Equatable {
     var index: Int
     /// The names shown, by index (nil: the files' own).
     var titles: [String]? = nil
+    /// Where the video at `index` starts, in seconds (an inline video opened full-window goes on from there).
+    var startSeconds: Double? = nil
 }
 
 /// A chat's attachments and media over the window: the file's preview, ← → between a message's files, Esc closes.
@@ -25,7 +28,7 @@ struct ChatMediaViewer: View {
                     nav("chevron.left", enabled: item.index > 0) { step(-1) }
                     VStack(spacing: 0) {
                         FilePreview(url: url, title: item.titles.flatMap { $0.indices.contains(item.index) ? $0[item.index] : nil },
-                                    onClose: { close() })
+                                    onClose: { close() }, autoplay: true, videoStart: item.startSeconds)
                         if item.urls.count > 1 {
                             MGDivider()
                             Text("\(item.index + 1) of \(item.urls.count)").font(.mgFootnote.monospacedDigit())
@@ -64,6 +67,7 @@ struct ChatMediaViewer: View {
         let i = item.index + d
         guard item.urls.indices.contains(i) else { return }
         item.index = i
+        item.startSeconds = nil
         model.chatViewer = item
     }
 
@@ -77,9 +81,6 @@ struct ChatMediaBlock: View {
     let url: URL?
     let src: String
 
-    /// A video's width / height, once read (portrait clips stay narrow).
-    @State private var aspect: CGFloat = 16 / 9
-
     var isVideo: Bool { url.map { PreviewKind.videoExtensions.contains($0.pathExtension.lowercased()) } ?? false }
     var isAudio: Bool { url.map { $0.isFileURL && PreviewKind.of($0) == .audio } ?? false }
 
@@ -87,8 +88,7 @@ struct ChatMediaBlock: View {
         if let url, !url.isFileURL || FileManager.default.fileExists(atPath: url.path) {
             VStack(alignment: .leading, spacing: 4) {
                 if isVideo {
-                    ChatVideoPlayer(url: url).aspectRatio(aspect, contentMode: .fit).frame(maxWidth: aspect < 1 ? 300 : 560)
-                        .task(id: url) { if let a = await Self.videoAspect(url) { aspect = a } }
+                    ChatVideoCard(url: url, title: alt.isEmpty ? nil : alt)
                 } else if isAudio {
                     ChatAudioPlayer(url: url)
                 } else if url.isFileURL {
@@ -116,14 +116,6 @@ struct ChatMediaBlock: View {
         }
     }
 
-    /// Width / height of the video's picture as shown (its rotation applied).
-    static func videoAspect(_ url: URL) async -> CGFloat? {
-        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
-              let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
-        let r = CGRect(origin: .zero, size: size).applying(transform)
-        return r.height > 0 ? abs(r.width) / abs(r.height) : nil
-    }
-
     func missing(_ text: String) -> some View {
         Label(text, systemImage: "photo.badge.exclamationmark").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
     }
@@ -147,5 +139,135 @@ private struct LocalImage: View {
         .task(id: url) {
             image = await Task.detached { [url] in NSImage(contentsOf: url) }.value
         }
+    }
+}
+
+/// A video made in a chat (a character's video, a clip draft, a video in a reply): its first frame with a play
+/// button and its length, at the clip's own shape. A click plays it here; ⤢ opens it full-window, playing on
+/// from the same moment, with ← → to the other `siblings`.
+struct ChatVideoCard: View {
+    @Environment(AppModel.self) private var model
+    let url: URL
+    /// The name in the full-window viewer (nil: "Video").
+    var title: String? = nil
+    /// The videos the full-window viewer steps through (just this one when nil), and their names.
+    var siblings: [URL]? = nil
+    var siblingTitles: [String]? = nil
+    /// The tallest it gets (tool cards); without one, at most 560 wide (300 for a portrait clip).
+    var height: CGFloat? = nil
+
+    @State private var poster: VideoPoster.Info?
+    @State private var player: AVPlayer?
+    @State private var hovering = false
+
+    var body: some View {
+        let aspect = poster?.aspect ?? 16 / 9
+        ZStack {
+            if let player {
+                VideoPlayer(player: player)
+            } else {
+                still
+                    .contentShape(Rectangle())
+                    .onTapGesture { play() }
+                    .mgHelp("\(title ?? "Video") (click to play)")
+            }
+        }
+        .aspectRatio(aspect, contentMode: .fit)
+        // A width cap (the height follows the shape): a scroll view proposes no height to cap.
+        .frame(maxWidth: height.map { $0 * aspect } ?? (aspect < 1 ? 300 : 560))
+        .clipShape(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            Button { expand() } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white).frame(width: 26, height: 26)
+                    .background(Circle().fill(.black.opacity(0.45)))
+            }
+            .buttonStyle(.plain)
+            .padding(6)
+            // Always there on the picture; over the playing video only while the pointer is on it (0.001 keeps it
+            // in the accessibility tree).
+            .opacity(player == nil || hovering ? 1 : 0.001)
+            .accessibilityLabel("Open Full Window")
+            .mgHelp("Open full-window")
+            .mgTestAnchor("video-expand:\(url.lastPathComponent)")
+        }
+        .onHover { hovering = $0 }
+        .task(id: url) { poster = await VideoPoster.load(url) }
+        .onDisappear { player?.pause() }
+        .mgTestAnchor("video-card:\(url.lastPathComponent)")
+    }
+
+    var still: some View {
+        ZStack {
+            if let image = poster?.image {
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Rectangle().fill(MG.fill)
+            }
+            Image(systemName: "play.circle.fill").font(.system(size: 44)).symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .black.opacity(0.45)).shadow(color: .black.opacity(0.3), radius: 4)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let s = poster?.seconds {
+                Text(VideoPoster.clock(s)).font(.mgFootnote.monospacedDigit()).foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(.black.opacity(0.55)))
+                    .padding(6)
+            }
+        }
+    }
+
+    func play() {
+        let p = AVPlayer(url: url)
+        p.actionAtItemEnd = .pause
+        player = p
+        p.play()
+    }
+
+    func expand() {
+        let at = player.map { $0.currentTime().seconds }.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        player?.pause()
+        let urls = siblings ?? [url]
+        let titles = siblingTitles ?? urls.indices.map { _ in title ?? "Video" }
+        model.chatViewer = ChatViewerItem(urls: urls, index: urls.firstIndex(of: url) ?? 0, titles: titles, startSeconds: at)
+    }
+}
+
+/// A video's first frame, shape and length, read once per file and kept for the next card of it.
+enum VideoPoster {
+    struct Info {
+        var image: CGImage?
+        /// Width / height as shown (its rotation applied).
+        var aspect: CGFloat?
+        var seconds: Double?
+    }
+
+    private final class Box { let info: Info; init(_ i: Info) { info = i } }
+    private static let cache = NSCache<NSString, Box>()
+
+    @MainActor
+    static func load(_ url: URL) async -> Info {
+        let key = url.absoluteString as NSString
+        if let hit = cache.object(forKey: key) { return hit.info }
+        let asset = AVURLAsset(url: url)
+        var info = Info()
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+           let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) {
+            let r = CGRect(origin: .zero, size: size).applying(transform)
+            if r.height > 0 { info.aspect = abs(r.width) / abs(r.height) }
+        }
+        if let d = try? await asset.load(.duration), d.seconds.isFinite, d.seconds > 0 { info.seconds = d.seconds }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1120, height: 1120)
+        info.image = try? await generator.image(at: .zero).image
+        if info.image != nil || info.aspect != nil { cache.setObject(Box(info), forKey: key) }
+        return info
+    }
+
+    /// "0:05", "1:02:03".
+    static func clock(_ seconds: Double) -> String {
+        let s = Int(seconds.rounded())
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 }

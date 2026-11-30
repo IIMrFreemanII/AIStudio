@@ -138,6 +138,12 @@ extension SmokeTest {
         check(files.count == 1 && files[0].hasSuffix(".mp4") && FileManager.default.fileExists(atPath: folder.appendingPathComponent(files[0]).path),
               "the clip is kept on its card and plays in the chat")
         check(draftTurns().last?.images.count == 4, "with the 4 frames the agent judged")
+        if let name = files.first {
+            // Its card in the chat: the first frame, the clip's shape and length (`ChatVideoCard`).
+            let poster = await VideoPoster.load(folder.appendingPathComponent(name))
+            check(poster.image != nil && (poster.aspect ?? 0) > 0 && (poster.seconds ?? 0) > 0,
+                  "the clip's card has its first frame, shape and length (aspect \(poster.aspect ?? 0), \(poster.seconds ?? 0) s)")
+        }
 
         // 4. Stop while a card waits: the card goes, the reply ends, nothing is drawn.
         seen = await send("one more", answers: [], stop: true)

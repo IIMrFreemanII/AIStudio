@@ -274,8 +274,12 @@ struct ToolCard: View {
                     }
                 }
             }
-            ForEach(result?.toolFiles ?? [], id: \.self) { name in
-                ChatVideoPlayer(url: folder.appendingPathComponent(name)).frame(height: 240)
+            let clips = result?.toolFiles ?? []
+            ForEach(clips, id: \.self) { name in
+                ChatVideoCard(url: folder.appendingPathComponent(name), title: isDraft ? label : "Recording",
+                              siblings: clips.map { folder.appendingPathComponent($0) },
+                              siblingTitles: clips.indices.map { (isDraft ? label : "Recording") + (clips.count > 1 ? " \($0 + 1)" : "") },
+                              height: isDraft ? 260 : 240)
                     .mgTestAnchor("tool-video:\(name)")
             }
         }
