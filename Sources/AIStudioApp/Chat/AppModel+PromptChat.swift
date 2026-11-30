@@ -174,6 +174,16 @@ extension ChatDocument {
     var promptAspect: PromptPreview.Aspect? { transcript.promptAspect.flatMap(PromptPreview.Aspect.init(rawValue:)) }
 }
 
+extension AppModel {
+    /// Prompt chats run a draft without a cost card when it's estimated under this many dollars (0: always ask).
+    nonisolated static let promptAskOverKey = "promptChat.askOverUSD"
+    nonisolated static let promptAskOverDefault = 0.05
+    nonisolated static let promptAskOverChoices: [Double] = [0, 0.02, 0.05, 0.25, 1]
+    nonisolated static var promptAskOverUSD: Double {
+        (UserDefaults.standard.object(forKey: promptAskOverKey) as? Double) ?? promptAskOverDefault
+    }
+}
+
 /// A prompt chat's side of the prompt tools: its record (seeded from the saved one, so try numbers go on), its
 /// settings, and the cost card above the composer.
 @MainActor
@@ -204,6 +214,8 @@ final class ChatPromptHost: PromptToolHost {
     func approve(_ estimate: CostEstimate) async throws -> Bool {
         guard let doc else { return false }
         if let auto = app?.promptChatAutoRun { return auto }
+        // Cheap drafts (a picture is about a cent) run without a card; the header's "Ask over" menu sets the line.
+        if estimate.usd < AppModel.promptAskOverUSD { return true }
         final class Pressed { var run = false }
         let pressed = Pressed()
         var estimate = estimate

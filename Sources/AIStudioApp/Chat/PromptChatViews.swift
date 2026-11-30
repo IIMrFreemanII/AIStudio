@@ -8,6 +8,11 @@ import SwiftUI
 struct PromptHeaderItems: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
+    @AppStorage(AppModel.promptAskOverKey) private var askOver = AppModel.promptAskOverDefault
+
+    static func askTitle(_ usd: Double) -> String {
+        usd <= 0 ? "Always ask" : "Ask over \(CostEstimate.format(usd))"
+    }
 
     var body: some View {
         let characters = model.savedCharacters()
@@ -62,6 +67,19 @@ struct PromptHeaderItems: View {
             }
         }
         .mgHelp("The shape of every draft")
+        MGMenuButton(kind: .bordered) {
+            for usd in AppModel.promptAskOverChoices {
+                MGMenuItem.button(Self.askTitle(usd), checked: usd == askOver) { askOver = usd }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "dollarsign.circle").foregroundStyle(MG.secondaryLabel)
+                Text(Self.askTitle(askOver)).lineLimit(1)
+                chevron
+            }
+        }
+        .mgHelp("Drafts estimated under this run without a cost card; dearer ones (clips, cold starts) still ask")
+        .mgTestAnchor("prompt-chat-ask")
         if let key = doc.modelKey, let m = model.llm.model(key), m.vision != true {
             Label("Can't see its drafts", systemImage: "eye.slash")
                 .font(.mgFootnote).foregroundStyle(MG.warning).lineLimit(1)

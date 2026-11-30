@@ -59,6 +59,16 @@ enum PromptTools {
     static let names: Set<String> = ["set_checklist", "draft_models", "model_rules", "write_prompt", "draft", "verdict",
                                      "finish"]
 
+    /// The GPU server's seeds are 32-bit (0…4294967295); it refuses anything larger.
+    static let maxSeed = Int(UInt32.max)
+
+    /// The draft's seed: the one asked for, folded into the server's range (models pick 10-digit seeds past it), or a
+    /// random one.
+    static func seed(_ asked: Int?) -> Int {
+        guard let asked else { return Int.random(in: 0...maxSeed) }
+        return asked & maxSeed
+    }
+
     /// `finish`: only the engine ends with it (the Studio agent ends its reply instead).
     static func tools(_ host: PromptToolHost, finish: Bool = true) -> [any AgentTool] {
         let models: LLMClient.JSONValue = .object(["type": .string("string"),
@@ -136,7 +146,8 @@ enum PromptTools {
                        parameters: obj(["model": models, "prompt": str("The prompt."), "negative": str("The negative (\"\" for none)."),
                                         "loras": loras,
                                         "aspect": .object(["type": .string("string"), "enum": .array(PromptPreview.Aspect.allCases.map { .string($0.rawValue) })]),
-                                        "seed": .object(["type": .string("integer"), "description": .string("Keep it to see what a prompt change does; change it to see variety.")]),
+                                        "seed": .object(["type": .string("integer"), "minimum": .number(0), "maximum": .number(Double(maxSeed)),
+                                                         "description": .string("0 to \(maxSeed). Keep it to see what a prompt change does; change it to see variety.")]),
                                         "fast": .object(["type": .string("boolean"), "description": .string("Chroma, SD 3.5, Qwen-Image: the fast mode (ignores the negative).")]),
                                         "variant": str("A library fine-tune id from draft_models (\"\" = the base model)."),
                                         "character": str("A saved character's name (draft_models lists them): the draft draws them with their face reference, LoRAs and fine-tune, on a model of their art family."),
@@ -345,7 +356,7 @@ enum PromptTools {
         for l in picked where app.store?.library.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
         let aspect = host.aspect ?? args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? startTry?.aspect ?? .landscape
         let seconds = PromptPreview.videoSeconds(m, asked: (args.raw["seconds"] as? Double) ?? (args.raw["seconds"] as? Int).map(Double.init))
-        let seed = args.int("seed") ?? Int.random(in: 0..<Int(Int32.max))
+        let seed = PromptTools.seed(args.int("seed"))
         let variant = args.string("variant") ?? ""
         guard let template = PromptPreview.videoTemplate(m, start: start, loras: picked.count) else {
             throw ToolError("\(m.title) can't be drafted")
@@ -438,7 +449,7 @@ enum PromptTools {
         }
         d.variant = args.string("variant") ?? ""
         d.aspect = host.aspect ?? args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? .portrait
-        d.seed = args.int("seed") ?? Int.random(in: 0..<Int(Int32.max))
+        d.seed = PromptTools.seed(args.int("seed"))
         d.fast = args.bool("fast")
         for l in d.loras where app.store?.library.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
 
