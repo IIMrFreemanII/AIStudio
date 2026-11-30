@@ -2,7 +2,9 @@ import Agent
 import CharacterCore
 import Foundation
 import LLMClient
+import GraphRuntime
 import MovieCore
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-prompt-engine-fake <url>`: against a GPU server run with `AISTUDIO_FAKE_MODELS=1`, a scripted model
@@ -59,6 +61,63 @@ extension SmokeTest {
                 check(script.sawImage, "the model was shown the draft")
                 for t in r.tries { model.deletePromptPreview(model.promptPreviews().first { model.promptPreviewURL($0).path == t.file }!) }
             }
+        }
+        // The Prompt Engine node: inside a headless graph (whose gate it lets go of while the engine's drafts run),
+        // the scripted engine with SDXL fixed, landscape drafts, two cost sheets, its outputs feeding Cloud SDXL; the
+        // same graph again reuses the result.
+        check(PromptEngineNode.targets == PromptModel.allCases.map(\.rawValue), "the node's targets are the engine's models")
+        model.promptEngineNodeClient = ScriptedEngineModel()
+        defer { model.promptEngineNodeClient = nil }
+        let nodeGraph = Graph(nodes: [
+            GraphNode(id: "engine", type: "PromptEngine", inputs: [
+                "idea": .value(.string("a woman standing in a sunlit kitchen, whole body in frame")), "target": .value(.string("sdxl")),
+                "character": .value(.string("")), "aspect": .value(.string("landscape")),
+            ]),
+            GraphNode(id: "sdxl", type: "RemoteSDXL", inputs: [
+                "prompt": .link(node: "engine", output: "prompt"), "negative": .link(node: "engine", output: "negative"),
+                "loras": .link(node: "engine", output: "loras"), "seed": .link(node: "engine", output: "seed"),
+                "model": .link(node: "engine", output: "model"), "server": .value(.string("")),
+            ]),
+            GraphNode(id: "out", type: "PreviewImage", inputs: ["image": .link(node: "sdxl", output: "image")]),
+        ])
+        check(model.validationError(of: nodeGraph) == nil, "the node's graph is valid (\(model.validationError(of: nodeGraph) ?? ""))")
+        for pass in 1...2 {
+            final class Seen { var session: PromptEngineSession?; var sheets = 0 }
+            let seen = Seen()
+            let presser = Task { @MainActor in
+                while !Task.isCancelled {
+                    if seen.session == nil { seen.session = model.promptEngineNodeSession }
+                    if let g = model.promptEngineGate { model.promptEngineGate = nil; seen.sheets += 1; g.run() }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+            let template = MovieTemplate(name: "engine node", graph: nodeGraph, slots: [:])
+            do {
+                let (outputs, jobs) = try await model.runHeadlessGraph(template: template, render: MovieArt.Render(values: [:], unusedPictures: []),
+                                                                       title: "Prompt Engine node smoke")
+                presser.cancel()
+                if pass == 1 {
+                    check(seen.sheets == 2 && seen.session?.record.tries.count == 2, "the node's run drafted twice, each behind a sheet")
+                    check(seen.session?.fixedModel == .sdxl && seen.session?.record.tries.allSatisfy { $0.aspect == .landscape } == true,
+                          "with the node's model and aspect")
+                    check(outputs.contains { $0.kind == .image } && jobs.count == 1, "Cloud SDXL rendered the engine's prompt (\(jobs.count) jobs)")
+                    check(model.promptEngineNodeSession == nil, "the run is over")
+                    for t in seen.session?.record.tries ?? [] {
+                        if let p = model.promptPreviews().first(where: { model.promptPreviewURL($0).path == t.file }) { model.deletePromptPreview(p) }
+                    }
+                } else {
+                    check(seen.sheets == 0 && jobs.isEmpty && outputs.contains { $0.kind == .image }, "the same graph again reuses the result")
+                }
+            } catch {
+                presser.cancel()
+                check(false, "the node's graph ran (\(error.localizedDescription))")
+            }
+        }
+        if let preset = model.presets.first(where: { $0.id == "cloud-prompt-engine" }) {
+            check(model.validationError(of: preset.graph) == nil && preset.graph.nodes.contains { $0.type == "PromptEngine" },
+                  "the cloud-prompt-engine preset loads and is valid")
+        } else {
+            check(false, "the cloud-prompt-engine preset is bundled")
         }
         say(ok ? "PASS" : "FAILED")
         return ok
@@ -290,5 +349,72 @@ extension SmokeTest {
         }
         if let p = model.promptPreviews().first { say("newest preview drew a character: \(model.previewCharacter(p.draft)?.name ?? "no")") }
         return ok
+    }
+}
+
+extension SmokeTest {
+    /// `--smoke-prompt-engine-node "<idea>" [--engine-model <target>] [--engine-auto-run] [--smoke-real-out <dir>]`:
+    /// the Prompt Engine node into Cloud SDXL (or the target's own picture node) on the first saved GPU server, run
+    /// headless with the real engine. Without `--engine-auto-run` the first cost sheet is printed and declined.
+    static func runPromptEngineNodeReal(_ model: AppModel, idea: String) async -> Bool {
+        func say(_ s: String) { print("[smoke-engine-node] \(s)"); fflush(stdout) }
+        guard await savedGPUServer(model) != nil else { say("no saved GPU server with a token"); return false }
+        let target = argument("--engine-model").flatMap(PromptModel.init(rawValue:)) ?? .sdxl
+        guard let type = PromptPreview.nodeType(target) else { say("pick a picture model as the target"); return false }
+        let autoRun = CommandLine.arguments.contains("--engine-auto-run")
+        var cloud: [String: NodeInput] = ["prompt": .link(node: "engine", output: "prompt"), "seed": .link(node: "engine", output: "seed"),
+                                          "loras": .link(node: "engine", output: "loras"), "server": .value(.string("")),
+                                          "width": .value(.int(832)), "height": .value(.int(1216))]
+        if target.takesNegative { cloud["negative"] = .link(node: "engine", output: "negative") }
+        if PromptPreview.takesFineTune(target) { cloud["model"] = .link(node: "engine", output: "model") }
+        let graph = Graph(nodes: [
+            GraphNode(id: "engine", type: "PromptEngine", inputs: ["idea": .value(.string(idea)), "target": .value(.string(target.rawValue)),
+                                                                    "character": .value(.string("")), "aspect": .value(.string("portrait"))]),
+            GraphNode(id: "cloud", type: type, inputs: cloud),
+            GraphNode(id: "out", type: "PreviewImage", inputs: ["image": .link(node: "cloud", output: "image")]),
+        ])
+        if let e = model.validationError(of: graph) { say("invalid graph: \(e)"); return false }
+        final class Seen { var session: PromptEngineSession?; var last = "" }
+        let seen = Seen()
+        let watcher = Task { @MainActor in
+            while !Task.isCancelled {
+                if seen.session == nil { seen.session = model.promptEngineNodeSession }
+                if let s = seen.session, s.record.status != seen.last { seen.last = s.record.status; say("status: \(seen.last)") }
+                if let g = model.promptEngineGate {
+                    model.promptEngineGate = nil
+                    say("cost sheet: \(g.estimate.title) ≈ \(CostEstimate.format(g.estimate.usd))" + (autoRun ? "" : "; declining (no --engine-auto-run)"))
+                    if autoRun { g.run() }
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        defer { watcher.cancel() }
+        let started = Date()
+        do {
+            let (outputs, jobs) = try await model.runHeadlessGraph(template: MovieTemplate(name: "engine node", graph: graph, slots: [:]),
+                                                                   render: MovieArt.Render(values: [:], unusedPictures: []),
+                                                                   title: "Prompt Engine node", progress: { say("graph: \($0)") })
+            let r = seen.session?.record
+            say("checklist: \(r?.checklist.joined(separator: " | ") ?? "")")
+            for t in r?.tries ?? [] {
+                let v = r?.verdict(t.n)
+                say("try \(t.n) [\(t.model.rawValue), seed \(t.seed), \(CostEstimate.format(t.costUSD ?? 0))]: "
+                    + (v.map { $0.pass ? "PASS" : "fail: \($0.issues.joined(separator: "; "))" } ?? "no verdict"))
+                say("  prompt: \(t.prompt)")
+            }
+            say("engine GPU \(CostEstimate.format(r?.gpuUSD ?? 0)), LLM \(CostEstimate.format(r?.llmUSD ?? 0)); \(target.title) render: "
+                + "\(jobs.count) job(s), \(CostEstimate.format(model.recordGPUJobs(jobs) ?? 0)); \(Int(Date().timeIntervalSince(started))) s in all")
+            if let out = argument("--smoke-real-out").map({ URL(fileURLWithPath: $0) }), let img = outputs.first(where: { $0.kind == .image })?.image {
+                try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+                try? MovieComposer.writePNG(img, to: out.appendingPathComponent("node-render.png"))
+                for t in r?.tries ?? [] {
+                    try? FileManager.default.copyItem(at: URL(fileURLWithPath: t.file), to: out.appendingPathComponent("try-\(t.n).png"))
+                }
+            }
+            return outputs.contains { $0.kind == .image }
+        } catch {
+            say("the graph failed: \(error.localizedDescription)")
+            return false
+        }
     }
 }

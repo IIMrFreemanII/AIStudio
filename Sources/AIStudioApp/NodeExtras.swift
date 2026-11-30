@@ -31,6 +31,8 @@ struct NodeExtras: View {
             case let t where RemoteNodes.types.contains(t):
                 promptBuilderButton
                 gpuServerSection
+            case "PromptEngine":
+                promptEngineSection
             case "RemoteLoRA":
                 loraLinkPreview
                 Text("A LoRA for a Cloud GPU image or video node (FLUX.1 dev, Qwen-Image, SD 3.5 Large, SDXL, Anima, Chroma, Wan 2.2, MiniMax H3, LTX-2.3), picked from the library (Models window). One "
@@ -69,18 +71,58 @@ struct NodeExtras: View {
         if let pm = PromptBuilderDraft.promptModel(nodeType: node.type, baseModel: base) {
             let linked: Bool = { if case .link? = node.inputs["prompt"] { return true }; return false }()
             MGSection("Prompt") {
-                Button {
-                    let schema = model.schema(for: node)
-                    model.promptBuilderTarget = PromptBuilderTarget(
-                        id: node.id, model: pm, takesNegative: schema?.input("negative") != nil,
-                        loraFamily: schema?.input("loras") != nil ? RemoteNodes.libraryFamilies[node.type] : nil)
-                } label: {
-                    Label("Prompt Builder…", systemImage: "square.grid.3x3.square")
+                HStack(spacing: 8) {
+                    Button {
+                        openPromptBuilder(pm, mode: .builder)
+                    } label: {
+                        Label("Prompt Builder…", systemImage: "square.grid.3x3.square")
+                    }
+                    .mgHelp(linked ? "The prompt comes from another node"
+                            : "Build the prompt from choices, written the way \(pm.title) reads best")
+                    Button {
+                        openPromptBuilder(pm, mode: .engine)
+                    } label: {
+                        Label("Prompt Engine…", systemImage: "wand.and.stars")
+                    }
+                    .mgHelp(linked ? "The prompt comes from another node"
+                            : "Describe the picture: an agent writes the prompt for \(pm.title), drafts it, checks it and fixes it (a cost sheet before each draft)")
                 }
                 .controlSize(.small)
                 .disabled(linked)
-                .mgHelp(linked ? "The prompt comes from another node"
-                        : "Build the prompt from choices, written the way \(pm.title) reads best")
+            }
+        }
+    }
+
+    /// The Prompt Builder sheet for this node, on its Builder or Engine pane.
+    func openPromptBuilder(_ pm: PromptModel, mode: PromptBuilderMode) {
+        UserDefaults.standard.set(mode.rawValue, forKey: PromptBuilderMode.storageKey)
+        let schema = model.schema(for: node)
+        model.promptBuilderTarget = PromptBuilderTarget(
+            id: node.id, model: pm, takesNegative: schema?.input("negative") != nil,
+            loraFamily: schema?.input("loras") != nil ? RemoteNodes.libraryFamilies[node.type] : nil)
+    }
+
+    // MARK: Prompt Engine node
+
+    @ViewBuilder var promptEngineSection: some View {
+        let names = model.savedCharacters().map(\.name).sorted()
+        MGSection("Prompt Engine") {
+            if !names.isEmpty {
+                MGFormRow("Character") {
+                    Picker("", selection: b.string(node.id, "character")) {
+                        Text("None").tag("")
+                        ForEach(names, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                }
+            }
+            Text("An agent turns the idea into a prompt for the target model: it drafts it on the GPU server, looks, fixes "
+                 + "what's wrong and passes the best prompt, negative, LoRAs, seed and picture on. Each draft waits on a cost "
+                 + "sheet; the engine's language model is billed per GPU second too. The same idea and settings reuse the "
+                 + "last result.")
+                .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
+            if let s = model.promptEngineNodeSession {
+                Text(s.record.status.isEmpty ? "Starting…" : s.record.status).font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
             }
         }
     }

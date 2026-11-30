@@ -197,7 +197,7 @@ public enum PromptEngine {
         How to work:
         1. Call set_checklist with what a passing result must show: framing, how many people, pose, place, light, \
         outfit, anything the idea insists on. Each item is something you can see in a picture.
-        2. \(fixed.map { "The model is fixed: \($0.rawValue) (\($0.title))." } ?? "Call draft_models, and pick the installed model that fits the idea best (style, price, what it does well). You may try a second model when the first one can't do it.")
+        2. \(fixed.map { "The model is fixed: \($0.rawValue) (\($0.title))." + ($0.isVideo ? " Draft its first frame on any installed picture model (draft_models with kind image)." : "") } ?? "Call draft_models, and pick the installed model that fits the idea best (style, price, what it does well). You may try a second model when the first one can't do it.")
         3. Call model_rules for the model, and follow its rules.
         4. Call write_prompt (a spec, or a raw prompt when the rules call for wording the spec can't express). Read \
         its warnings and fix them before drafting.

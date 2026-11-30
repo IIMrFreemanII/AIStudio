@@ -223,6 +223,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(ok ? 0 : 1)
             }
         }
+        if let idea = SmokeTest.argument("--smoke-prompt-engine-node") {
+            Task { @MainActor in
+                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                let ok = await SmokeTest.runPromptEngineNodeReal(AppDelegate.model!, idea: idea)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let idea = SmokeTest.argument("--smoke-prompt-engine") {
             Task { @MainActor in
                 while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }

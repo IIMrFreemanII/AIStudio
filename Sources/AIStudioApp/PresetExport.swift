@@ -279,6 +279,23 @@ enum PresetExport {
                         "negative": .string("blurry, low quality, watermark"),
                      ], output: "image", outputDirectory: out)
                  }),
+            Spec(id: "cloud-prompt-engine", name: "Prompt Engine → SDXL · Cloud GPU", category: .image, models: [],
+                 modelName: "The prompt engine's language model and SDXL on a GPU server",
+                 summary: "Describe the picture: the Prompt Engine writes the SDXL prompt, drafts it, checks it against what you asked for and fixes it (a cost sheet before each draft), then SDXL renders the passing prompt with its negative, LoRAs and seed. Change the target (and the image node) for another model.",
+                 symbol: "cloud", needsServer: "gpu", build: { _ in
+                     var g = cloudGraph(node: "RemoteSDXL", literals: [:], output: "image", outputDirectory: out)
+                     for i in g.nodes.indices { g.nodes[i].position?.x += 360 }
+                     g.nodes.insert(GraphNode(id: "engine", type: "PromptEngine", inputs: [
+                         "idea": .value(.string("A 30-year-old woman standing in a sunlit kitchen, whole body in frame, morning light")),
+                         "target": .value(.string("sdxl")), "character": .value(.string("")), "aspect": .value(.string("portrait")),
+                     ], position: GraphPoint(x: 40, y: 60)), at: 0)
+                     if let i = g.nodes.firstIndex(where: { $0.id == "cloud" }) {
+                         for k in ["prompt", "negative", "loras", "seed", "model"] { g.nodes[i].inputs[k] = .link(node: "engine", output: k) }
+                         g.nodes[i].inputs["width"] = .value(.int(832))
+                         g.nodes[i].inputs["height"] = .value(.int(1216))
+                     }
+                     return g
+                 }),
             Spec(id: "cloud-qwen-edit", name: "Qwen-Image-Edit · Cloud GPU", category: .image, models: [],
                  modelName: "Qwen-Image-Edit 2511 on a GPU server",
                  summary: "Change a picture by telling it what to do, on an NVIDIA GPU: keeps faces, clothes and places. Up to three pictures (wire Load Image into image2 and image3: \"the woman from picture 1 sits in the room from picture 2\"). Fast mode takes 8 steps.",

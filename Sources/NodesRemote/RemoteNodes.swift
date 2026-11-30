@@ -19,7 +19,7 @@ public enum RemoteNodes {
     ]
 
     /// Nodes that only prepare inputs for the job nodes above (no server, no job of their own).
-    public static let helpers: [NodeImplementation.Type] = [RemoteLoRANode.self]
+    public static let helpers: [NodeImplementation.Type] = [RemoteLoRANode.self, PromptEngineNode.self]
 
     /// The node types that need a GPU server (the app's server picker and presets look for these).
     public static var types: Set<String> { Set(all.map { $0.schema.type }) }
@@ -735,16 +735,8 @@ public struct RemoteLoRANode: NodeImplementation {
         guard strength != 0 else { return ["loras": .object(loras)] }
         let id = (try? inputs.string("lora")) ?? ""
         if !id.isEmpty {
-            guard let item = Library.item(id) else { throw LibraryError.missing(id) }
-            if let source = item.source {
-                loras.append(CloudLoRA(source: .link(source), strength: strength, baseModel: item.baseModel,
-                                       expert: source.companion == nil ? source.expert : nil))
-            } else if let url = Library.localURL(item) {
-                loras.append(CloudLoRA(source: .file(url), strength: strength, baseModel: item.baseModel))
-            } else {
-                throw LibraryError.notOnThisMac(item.title)
-            }
-            context.status(StandardNodes.loraSummary(item))
+            loras.append(try Self.library(id, strength: strength))
+            if let item = Library.item(id) { context.status(StandardNodes.loraSummary(item)) }
         } else {
             let path = try inputs.string("path")
             guard !path.isEmpty else { throw RemoteNodeError.noLoRAFile }
@@ -753,6 +745,19 @@ public struct RemoteLoRANode: NodeImplementation {
             loras.append(CloudLoRA(source: .file(url), strength: strength))
         }
         return ["loras": .object(loras)]
+    }
+}
+
+extension RemoteLoRANode {
+    /// A library LoRA as the job nodes take it: its link (downloaded by the server) or its file on this Mac.
+    public static func library(_ id: String, strength: Double) throws -> CloudLoRA {
+        guard let item = Library.item(id) else { throw LibraryError.missing(id) }
+        if let source = item.source {
+            return CloudLoRA(source: .link(source), strength: strength, baseModel: item.baseModel,
+                             expert: source.companion == nil ? source.expert : nil)
+        }
+        if let url = Library.localURL(item) { return CloudLoRA(source: .file(url), strength: strength, baseModel: item.baseModel) }
+        throw LibraryError.notOnThisMac(item.title)
     }
 }
 
