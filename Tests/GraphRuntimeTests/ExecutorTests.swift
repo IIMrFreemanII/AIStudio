@@ -307,3 +307,8 @@ actor CreationCounter {
     let v: Int = try await cache.get("m") { 3 }
     #expect(v == 3)
 }
+
+@Test func graphErrorsSayWhatWentWrong() {
+    let e: Error = GraphError.nodeFailed(node: "cloud", message: "seed must be at most 4.29497e+09")
+    #expect(e.localizedDescription == "node cloud failed: seed must be at most 4.29497e+09")
+}

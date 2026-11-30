@@ -40,6 +40,14 @@ extension SmokeTest {
         let script = ScriptedPromptChat()
         model.promptChatClient = script
         defer { model.promptChatClient = nil }
+        // Every draft asks first while the cards are tested (step 4b puts the cheap-draft line back).
+        let defaults = UserDefaults.standard
+        let savedAskOver = defaults.object(forKey: AppModel.promptAskOverKey)
+        defaults.set(0.0, forKey: AppModel.promptAskOverKey)
+        defer {
+            if let savedAskOver { defaults.set(savedAskOver, forKey: AppModel.promptAskOverKey) }
+            else { defaults.removeObject(forKey: AppModel.promptAskOverKey) }
+        }
 
         var mia = AppModel.Companion(name: "Smoke Chat Mia", age: 30, gender: "woman")
         mia.artModel = ArtModel(family: .sdxl)
@@ -136,6 +144,16 @@ extension SmokeTest {
         check(seen.cards.count == 1 && doc.costGate == nil && !doc.isStreaming && doc.promptState.tries.count == 2,
               "Stop takes the waiting card away and draws nothing")
 
+        // 4b. A cheap draft runs with no card, and a 10-digit seed (past the server's 32 bits) is folded into range.
+        defaults.set(AppModel.promptAskOverDefault, forKey: AppModel.promptAskOverKey)
+        seen = await send("a cheap one", answers: [])
+        let cheap = doc.promptState.tries.last
+        check(seen.cards.isEmpty && doc.promptState.tries.count == 3,
+              "a draft under \(CostEstimate.format(AppModel.promptAskOverDefault)) runs without a card (\(seen.cards.map(\.usd)))")
+        check(cheap?.seed == 5_512_098_734 & PromptTools.maxSeed && draftTurns().last?.text.contains("draft failed") == false,
+              "a seed past 32 bits is folded into the server's range and draws (\(cheap.map { String($0.seed) } ?? "no try"))")
+        defaults.set(0.0, forKey: AppModel.promptAskOverKey)
+
         // 5. The Builder's Refine in Chat: a new prompt chat with the Builder's settings, its prompt in the composer.
         var bd = PromptBuilderDraft()
         bd.model = .flux
@@ -210,6 +228,9 @@ final class ScriptedPromptChat: ChatStreaming, @unchecked Sendable {
             ("one more", [
                 ("draft", ["model": "sdxl", "prompt": "a red fox in snow", "negative": "", "seed": 3]),
             ], "Stopped."),
+            ("a cheap one", [
+                ("draft", ["model": "sdxl", "prompt": "a red fox in snow, close up", "negative": "", "seed": 5_512_098_734]),
+            ], "Try 3 drew."),
         ]
         let lastUser = msgs.lastIndex { m in m.role == .user && scripts.contains { m.text.contains($0.0) } }
         let script = lastUser.flatMap { i in scripts.first { msgs[i].text.contains($0.0) } }

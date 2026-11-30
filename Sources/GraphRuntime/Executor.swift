@@ -31,6 +31,11 @@ public enum GraphError: Error, CustomStringConvertible, Equatable {
     }
 }
 
+/// So `localizedDescription` says what went wrong, not "The operation couldn't be completed (… error 9.)".
+extension GraphError: LocalizedError {
+    public var errorDescription: String? { description }
+}
+
 public enum ExecutionEvent {
     case started(nodes: [String])
     case nodeStarted(node: String)
