@@ -569,12 +569,13 @@ extension AppModel {
         let toolTokens = ((try? JSONEncoder().encode(config.tools.map(\.spec)))?.count ?? 0) / 4
         let ctx = ToolContext(root: setup.root)
         ctx.readRoots = setup.readRoots
+        // Videos a tool sends the model (a recording, a clip draft) go up first; llama.cpp models can't watch them.
+        if vision, llm.model(key)?.engine != "llamacpp" {
+            ctx.uploadVideo = { url in try await client.uploadMedia(url) }
+        }
         if setup.uiTools {
             if doc.uiDriver == nil { doc.uiDriver = UIDriver(filesFolder: chatStore.filesFolder(doc.id)) }
             ctx.ui = doc.uiDriver
-            if vision, llm.model(key)?.engine != "llamacpp" {
-                ctx.uploadVideo = { url in try await client.uploadMedia(url) }
-            }
         }
         if setup.coding {
             ctx.checkpoints = checkpoints(for: doc)

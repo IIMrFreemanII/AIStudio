@@ -360,6 +360,23 @@ extension SmokeTest {
         check(runs.first?.record.checklist == ["one woman", "a sunlit kitchen"] && runs.first?.record.tries.count == 3
               && runs.last?.record.checklist == ["a lighthouse at dawn"] && runs.last?.record.tries.isEmpty == true,
               "a worker's checklist doesn't touch the architect's")
+        // A model that watches video gets the clip itself (uploaded to the LLM server), not 4 frames; a failed upload
+        // falls back to the frames and says why.
+        ctx.vision = true
+        ctx.uploadVideo = { url in try await client.uploadMedia(url) }
+        runner = pressRunWhenAsked()
+        out = await call("draft", ["model": "wan", "prompt": "she turns to the window", "negative": "blurry", "start": 1, "seed": 5])
+        check(await runner.value && !out.isError && out.videos.count == 1 && out.videos[0].hasPrefix("upload:")
+              && out.images.isEmpty && out.text.contains("follows as a video"),
+              "a vision model gets the clip as a video (\(out.videos), \(out.images.count) frames, \(out.text.suffix(80)))")
+        ctx.uploadVideo = { _ in throw ToolError("upload refused") }
+        runner = pressRunWhenAsked()
+        out = await call("draft", ["model": "wan", "prompt": "she turns to the window", "negative": "blurry", "start": 1, "seed": 6])
+        check(await runner.value && !out.isError && out.videos.isEmpty && out.images.count == 4
+              && out.text.contains("couldn't be sent as a video") && out.text.contains("4 frames"),
+              "a failed upload falls back to 4 frames (\(out.text.suffix(120)))")
+        ctx.uploadVideo = nil
+        ctx.vision = false
         if let pn = model.active.graph.nodes.first(where: { AppModel.promptFields[$0.type] != nil }),
            let runs = PromptBuilderDraft.promptModel(nodeType: pn.type, baseModel: nil) {
             let other: PromptModel = runs == .flux ? .chroma : .flux

@@ -142,7 +142,7 @@ enum PromptTools {
                            return ToolOutput(text)
                        }),
             HelperTool(name: "draft", effect: .studio,
-                       description: "Draws one picture of a written prompt on the GPU server, so you can look at it; on a video model (wan, ltx-2.3, minimax-video) makes a short clip and returns 4 of its frames. The user sees a cost sheet first and may decline. Pass the prompt and negative as write_prompt returned them. For a clip, draft its first frame on a picture model first, check it, then pass that try's number as `start`.",
+                       description: "Draws one picture of a written prompt on the GPU server, so you can look at it; on a video model (wan, ltx-2.3, minimax-video) makes a short clip and shows it to you (the clip itself when you can watch video, else 4 of its frames). The user sees a cost sheet first and may decline. Pass the prompt and negative as write_prompt returned them. For a clip, draft its first frame on a picture model first, check it, then pass that try's number as `start`.",
                        parameters: obj(["model": models, "prompt": str("The prompt."), "negative": str("The negative (\"\" for none)."),
                                         "loras": loras,
                                         "aspect": .object(["type": .string("string"), "enum": .array(PromptPreview.Aspect.allCases.map { .string($0.rawValue) })]),
@@ -155,7 +155,10 @@ enum PromptTools {
                                         "seconds": .object(["type": .string("number"), "description": .string("Video models: the clip's length, \(Int(PromptPreview.videoDraftSeconds)) s by default, at most \(Int(PromptPreview.videoDraftMaxSeconds)) (MiniMax H3: always 5).")])],
                                        ["model", "prompt"]),
                        preview: { a in ToolPreview(kind: .run, title: "Drafting on \(a.string("model") ?? "a model")") },
-                       run: { args in try await draft(host, args) }),
+                       runIn: { args, ctx in
+                           // A model that sees and whose server takes uploads watches the clip itself.
+                           try await draft(host, args, uploadVideo: ctx.vision ? ctx.uploadVideo : nil)
+                       }),
             HelperTool(name: "verdict", effect: .read,
                        description: "Records your judgement of a draft against the checklist: pass or not, the items that fail, and the one change you'll make next.",
                        parameters: obj(["attempt": .object(["type": .string("integer")]), "pass": .object(["type": .string("boolean")]),
@@ -332,9 +335,11 @@ enum PromptTools {
     }
 
     /// A video draft: a short clip of the prompt (from a picture try when `start` names one), behind its cost sheet,
-    /// kept in the previews folder (not the Builder's picture list); the model gets 4 of its frames.
+    /// kept in the previews folder (not the Builder's picture list). The model watches the clip itself when
+    /// `uploadVideo` can send it to the LLM server; otherwise (or when the upload fails) it gets 4 of its frames.
     @MainActor
-    static func videoDraft(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel) async throws -> ToolOutput {
+    static func videoDraft(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel,
+                           uploadVideo: (@Sendable (URL) async throws -> String)? = nil) async throws -> ToolOutput {
         guard let app = host.app else { throw ToolError("the app isn't available") }
         guard let prompt = args.string("prompt"), !prompt.isEmpty else { throw ToolError("missing \"prompt\"") }
         if let why = PromptEngine.refusal([prompt]) { throw ToolError("Refused: \(why).") }
@@ -410,18 +415,31 @@ enum PromptTools {
         record.lastDrafted = m
         record.gpuUSD += cost ?? 0
         record.status = "Try \(n): looking"
-        let frames = await MediaFrames.video(url, at: MediaFrames.judgeFractions).compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
-        guard !frames.isEmpty else {
-            return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its frames couldn't be read.", isError: true)
-        }
         let length = await MovieComposer.duration(of: url).map { String(format: "%.1f s", $0) } ?? Self.secondsText(seconds)
-        var text = "Try \(n): a \(length) clip, seed \(seed), \(CostEstimate.format(cost ?? 0)), saved as \(url.path). 4 frames follow "
-            + "(\(MediaFrames.judgeFractionsText)): check the motion between them, the people staying the same, and anything broken."
+        var text = "Try \(n): a \(length) clip, seed \(seed), \(CostEstimate.format(cost ?? 0)), saved as \(url.path)."
+        var videos: [String] = []
+        var frames: [String] = []
+        var unsent: String?
+        if let uploadVideo {
+            do { videos = [try await uploadVideo(url)] } catch { unsent = String(describing: error) }
+        }
+        if !videos.isEmpty {
+            text += " The clip follows as a video: watch it whole and check the motion (does what the prompt asks actually "
+                + "happen, smoothly?), the people staying the same, and anything broken."
+        } else {
+            frames = await MediaFrames.video(url, at: MediaFrames.judgeFractions).compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
+            guard !frames.isEmpty else {
+                return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its frames couldn't be read.", isError: true)
+            }
+            if let unsent { text += " (The clip couldn't be sent as a video: \(unsent).)" }
+            text += " 4 frames follow (\(MediaFrames.judgeFractionsText)): check the motion between them, the people staying the "
+                + "same, and anything broken."
+        }
         if m == .ltx23 || m == .minimaxVideo {
             text += " The clip has sound you can't hear: if the sound matters, ask the user to listen to it."
         }
         if !record.checklist.isEmpty { text += "\nCheck it against the checklist:\n" + record.checklist.map { "- \($0)" }.joined(separator: "\n") }
-        return ToolOutput(text, images: frames, attachments: [url])
+        return ToolOutput(text, images: frames, videos: videos, attachments: [url])
     }
 
     static func secondsText(_ s: Double) -> String { s == s.rounded() ? "\(Int(s)) s" : String(format: "%.1f s", s) }
@@ -429,11 +447,12 @@ enum PromptTools {
     /// One draft: the cost sheet, then the picture through the Prompt Builder's preview path (character face and
     /// LoRAs included), kept with the builder's previews.
     @MainActor
-    static func draft(_ host: PromptToolHost, _ args: ToolArgs) async throws -> ToolOutput {
+    static func draft(_ host: PromptToolHost, _ args: ToolArgs,
+                      uploadVideo: (@Sendable (URL) async throws -> String)? = nil) async throws -> ToolOutput {
         guard let app = host.app else { throw ToolError("the app isn't available") }
         let m = try model(args)
         try checkFixed(host, m)
-        if m.isVideo { return try await videoDraft(host, args, model: m) }
+        if m.isVideo { return try await videoDraft(host, args, model: m, uploadVideo: uploadVideo) }
         guard PromptPreview.nodeType(m) != nil else { throw ToolError("\(m.title) can't be drafted") }
         guard let prompt = args.string("prompt"), !prompt.isEmpty else { throw ToolError("missing \"prompt\"") }
         if let why = PromptEngine.refusal([prompt]) { throw ToolError("Refused: \(why).") }

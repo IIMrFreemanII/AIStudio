@@ -84,6 +84,7 @@ final class PromptEngineSession: PromptToolHost {
         var config = AgentConfig(model: llm.modelID, tools: PromptTools.tools(self), mode: .acceptEdits)
         config.maxSteps = 40
         let chat: any ChatStreaming
+        var upload: (@Sendable (URL) async throws -> String)?
         if let scripted = clientOverride {
             chat = scripted
             config.vision = true
@@ -95,6 +96,7 @@ final class PromptEngineSession: PromptToolHost {
             }
             chat = client.chat
             config.vision = m.vision == true
+            if config.vision, m.engine != "llamacpp" { upload = { url in try await client.uploadMedia(url) } }
             config.inlineThinking = m.reasoningParser == nil
             config.contextLimit = m.context
             if (m.efforts ?? []).contains("on") { config.reasoningEffort = "on" }
@@ -108,6 +110,7 @@ final class PromptEngineSession: PromptToolHost {
         ]
         record.status = "Starting the language model…"
         let ctx = ToolContext(root: app.library.root)
+        ctx.uploadVideo = upload  // clip drafts are watched whole
         let record = self.record
         do {
             let outcome = try await AgentLoop.run(client: chat, messages: messages, config: config, context: ctx,
