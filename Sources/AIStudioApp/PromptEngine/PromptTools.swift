@@ -42,6 +42,12 @@ protocol PromptToolHost: AnyObject {
     var characterID: UUID? { get }
     /// Shows the cost sheet and waits: true when the user pressed Run.
     func approve(_ estimate: CostEstimate) async throws -> Bool
+    /// Every draft's shape when the host fixes it (a node's aspect), nil: the agent picks.
+    var aspect: PromptPreview.Aspect? { get }
+}
+
+extension PromptToolHost {
+    var aspect: PromptPreview.Aspect? { nil }
 }
 
 /// The prompt tools: the rule book, writing and checking a prompt, drafting it on the GPU behind a cost sheet, and
@@ -178,7 +184,10 @@ enum PromptTools {
 
     @MainActor
     static func checkFixed(_ host: PromptToolHost, _ m: PromptModel) throws {
-        if let f = host.fixedModel, f != m { throw ToolError("the model is fixed to \(f.rawValue) for this run") }
+        // A clip's first frame may be drafted on any picture model.
+        if let f = host.fixedModel, f != m, !(f.isVideo && !m.isVideo) {
+            throw ToolError("the model is fixed to \(f.rawValue) for this run")
+        }
     }
 
     static func loraArgs(_ args: ToolArgs) -> [(id: String, strength: Double)] {
@@ -329,7 +338,7 @@ enum PromptTools {
         guard let task = PromptPreview.videoTask(m, start: start) else { throw ToolError("\(m.title) isn't a video model") }
         let picked = Array(loraArgs(args).prefix(PromptPreview.maxLoRAs))
         for l in picked where app.store?.library.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
-        let aspect = args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? startTry?.aspect ?? .landscape
+        let aspect = host.aspect ?? args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? startTry?.aspect ?? .landscape
         let seconds = PromptPreview.videoSeconds(m, asked: (args.raw["seconds"] as? Double) ?? (args.raw["seconds"] as? Int).map(Double.init))
         let seed = args.int("seed") ?? Int.random(in: 0..<Int(Int32.max))
         let variant = args.string("variant") ?? ""
@@ -423,7 +432,7 @@ enum PromptTools {
             PromptBuilderLoRA(id: $0.id, strength: $0.strength, triggerWords: app.store?.library.item($0.id)?.triggerWords ?? [])
         }
         d.variant = args.string("variant") ?? ""
-        d.aspect = args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? .portrait
+        d.aspect = host.aspect ?? args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? .portrait
         d.seed = args.int("seed") ?? Int.random(in: 0..<Int(Int32.max))
         d.fast = args.bool("fast")
         for l in d.loras where app.store?.library.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }

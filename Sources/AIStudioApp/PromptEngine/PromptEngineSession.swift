@@ -15,6 +15,8 @@ final class PromptEngineSession: PromptToolHost {
     let fixedModel: PromptModel?
     let characterID: UUID?
     let llm: LLMKey
+    /// Every draft's shape (a node's aspect), nil: the agent picks.
+    var aspect: PromptPreview.Aspect?
     /// Presses Run on every cost sheet (the harness, after the user approved the run).
     var autoRun = false
     /// A scripted model instead of the LLM (the fake-server smoke test).
@@ -100,6 +102,7 @@ final class PromptEngineSession: PromptToolHost {
         var user = "The idea: \(idea)"
         if let fixedModel { user += "\nThe model is fixed: \(fixedModel.rawValue)." }
         if let character { user += "\nDraw \(character) (their face reference and LoRAs come with every draft)." }
+        if let aspect { user += "\nEvery draft is \(aspect.rawValue)." }
         let messages: [ChatMessage] = [
             .system(PromptEngine.systemPrompt(video: video, fixed: fixedModel, character: character)), .user(user),
         ]

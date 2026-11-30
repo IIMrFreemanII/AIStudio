@@ -135,6 +135,10 @@ final class AppModel {
     var studioRunGate: CostGate?
     /// The prompt engine's cost sheet before a draft (`PromptEngineSession.approve`).
     var promptEngineGate: CostGate?
+    /// The Prompt Engine node's run in progress (its cost sheets go to `promptEngineGate`).
+    var promptEngineNodeSession: PromptEngineSession?
+    /// A scripted model for the Prompt Engine node's runs (the fake-server smoke test).
+    @ObservationIgnored var promptEngineNodeClient: (any ChatStreaming)?
     /// The smoke test's scripted model for the Studio agent's workers (nil: the chat's own client).
     @ObservationIgnored var studioWorkerClient: (any ChatStreaming)?
     /// The graph helper panel next to the graph.
@@ -361,6 +365,7 @@ final class AppModel {
         }
         reloadPresets()
         reloadAssets()
+        installPromptEngineHook()
         if restoreSession ?? (persistSettings && !Self.isAutomatedRun) { restoreTabs() }
         restoreOpenChats()
         restoreOpenMovies()
