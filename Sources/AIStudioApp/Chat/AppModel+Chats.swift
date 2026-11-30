@@ -99,6 +99,12 @@ extension AppModel {
             activeChatID = id
             return
         }
+        // The docked prompt chat shows beside its workflow.
+        if let dock = promptDock, dock.id == id, let wf = dock.workflowID {
+            activate(wf)
+            activeChatID = nil
+            return
+        }
         // A tab's graph helper opens docked on that tab.
         if let wf = tabs.first(where: { $0.helperChatID == id }) {
             activate(wf.id)

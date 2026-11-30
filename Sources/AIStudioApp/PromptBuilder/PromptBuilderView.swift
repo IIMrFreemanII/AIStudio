@@ -18,6 +18,8 @@ struct PromptBuilderView: View {
     var nodeLoRAFamily: String? = nil
     var useTitle = "Use in Node"
     var onUse: ((WrittenPrompt) -> Void)? = nil
+    /// The window's Refine in Chat: the prompt goes to a new prompt chat.
+    var onRefine: ((WrittenPrompt) -> Void)? = nil
 
     @State private var copied: String?
     @AppStorage(AppModel.adultOptionsKey) private var adult = false
@@ -266,6 +268,20 @@ struct PromptBuilderView: View {
                     Button(useTitle) { onUse(w) }.buttonStyle(.mg(.prominent)).disabled(w.prompt.isEmpty).fixedSize()
                 }
             }
+            if let onRefine, let w = written {
+                HStack {
+                    Spacer()
+                    Button {
+                        onRefine(w)
+                    } label: {
+                        Label("Refine in Chat", systemImage: "wand.and.stars")
+                    }
+                    .disabled(w.prompt.isEmpty)
+                    .fixedSize()
+                    .mgHelp("A prompt chat with this prompt, model, character and shape: tell the engine what to change, and it drafts, checks and fixes it (a cost card before each draft)")
+                    .mgTestAnchor("prompt-builder-refine")
+                }
+            }
             Divider().padding(.vertical, 4)
             PromptPreviewPanel(draft: $draft, allowsModelChange: !lockedModel)
         }
@@ -369,24 +385,15 @@ struct ChoiceChip: View {
 /// The Prompt Builder window (Generate ▸ Prompt Builder…): pick the model, copy the result. The draft is kept between
 /// launches.
 struct PromptBuilderWindow: View {
+    @Environment(AppModel.self) private var model
     @AppStorage(PromptBuilderDraft.storageKey) private var stored = ""
-    @AppStorage(PromptBuilderMode.storageKey) private var mode = PromptBuilderMode.builder
     @State private var draft = PromptBuilderDraft()
     @State private var loaded = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                PromptBuilderModePicker(mode: $mode)
-                Spacer()
-            }
-            .padding(.top, 30).padding(.bottom, 10)
+        PromptBuilderView(draft: $draft, onRefine: { w in model.refineInChat(draft, written: w) })
+            .padding(.top, 28)
             .background(MG.windowBackground)
-            Divider()
-            if mode == .engine { PromptEngineView() } else { PromptBuilderView(draft: $draft) }
-        }
-        .background(MG.windowBackground)
             .frame(minWidth: 880, minHeight: 600)
             .onAppear {
                 guard !loaded else { return }
@@ -400,13 +407,13 @@ struct PromptBuilderWindow: View {
 }
 
 /// The builder as a sheet for one node: the model comes from the node, and Use in Node writes the prompt (and the
-/// negative, when the node has one) as one undo step.
+/// negative, when the node has one) as one undo step. Engine Chat… opens a prompt chat docked beside the graph for
+/// the same node instead.
 struct PromptBuilderSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.mgDismiss) private var dismiss
     @AppStorage(PromptBuilderDraft.storageKey) private var stored = ""
     let target: PromptBuilderTarget
-    @AppStorage(PromptBuilderMode.storageKey) private var mode = PromptBuilderMode.builder
     @State private var draft = PromptBuilderDraft()
 
     var body: some View {
@@ -414,30 +421,20 @@ struct PromptBuilderSheet: View {
             HStack {
                 Text("Prompt Builder").font(.mgHeadline)
                 Spacer()
-                PromptBuilderModePicker(mode: $mode)
-                Spacer()
+                Button {
+                    let (t, wf) = (target, model.active)
+                    dismiss()
+                    model.openPromptDock(t, in: wf)
+                } label: {
+                    Label("Engine Chat…", systemImage: "wand.and.stars")
+                }
+                .mgHelp("A prompt chat beside the graph: an agent writes, drafts and checks the prompt for this node")
+                .mgTestAnchor("prompt-builder-engine-chat")
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
             Divider()
-            if mode == .engine {
-                PromptEngineView(fixedModel: target.model) { t in
-                    model.mutate("Prompt Engine", undoManager: model.activeUndoManager) { g in
-                        try? g.setValue(.string(t.prompt), node: target.id, input: "prompt")
-                        if target.takesNegative { try? g.setValue(.string(t.negative), node: target.id, input: "negative") }
-                        if g[target.id]?.inputs["seed"] != nil { try? g.setValue(.int(t.seed), node: target.id, input: "seed") }
-                        if !t.variant.isEmpty, g[target.id]?.inputs["model"] != nil {
-                            try? g.setValue(.string(t.variant), node: target.id, input: "model")
-                        }
-                        if target.loraFamily != nil {
-                            let loras = t.loras.map { PromptBuilderLoRA(id: $0.id, strength: $0.strength, triggerWords: $0.triggerWords) }
-                            PromptBuilderDraft.wireLoRAs(loras, into: target.id, graph: &g)
-                        }
-                    }
-                    dismiss()
-                }
-            } else {
-            PromptBuilderView(draft: $draft, lockedModel: true, nodeLoRAFamily: target.loraFamily) { w in
+            PromptBuilderView(draft: $draft, lockedModel: true, nodeLoRAFamily: target.loraFamily, onUse: { w in
                 model.mutate("Prompt Builder", undoManager: model.activeUndoManager) { g in
                     try? g.setValue(.string(w.prompt), node: target.id, input: "prompt")
                     if target.takesNegative { try? g.setValue(.string(w.negative), node: target.id, input: "negative") }
@@ -445,8 +442,7 @@ struct PromptBuilderSheet: View {
                     if target.loraFamily != nil { PromptBuilderDraft.wireLoRAs(draft.loras, into: target.id, graph: &g) }
                 }
                 dismiss()
-            }
-            }
+            })
         }
         .frame(width: 960, height: 760)
         .onAppear {
@@ -459,20 +455,3 @@ struct PromptBuilderSheet: View {
     }
 }
 
-/// The Prompt Builder's two ways to work: pick the parts yourself (Builder), or let the prompt engine write, draft and
-/// check it (Engine). Remembered for the window and the node sheet alike.
-enum PromptBuilderMode: String, CaseIterable {
-    case builder, engine
-    static let storageKey = "promptBuilder.mode"
-}
-
-struct PromptBuilderModePicker: View {
-    @Binding var mode: PromptBuilderMode
-
-    var body: some View {
-        MGSegmentedPicker(selection: $mode, options: [(.builder, "Builder"), (.engine, "Engine")])
-            .frame(width: 200)
-            .mgHelp("Builder: pick the parts yourself. Engine: describe the picture, and an agent writes, drafts and checks the prompt.")
-            .mgTestAnchor("prompt-builder-mode")
-    }
-}

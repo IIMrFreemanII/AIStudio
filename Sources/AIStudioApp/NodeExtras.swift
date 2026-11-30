@@ -73,19 +73,20 @@ struct NodeExtras: View {
             MGSection("Prompt") {
                 HStack(spacing: 8) {
                     Button {
-                        openPromptBuilder(pm, mode: .builder)
+                        openPromptBuilder(pm)
                     } label: {
                         Label("Prompt Builder…", systemImage: "square.grid.3x3.square")
                     }
                     .mgHelp(linked ? "The prompt comes from another node"
                             : "Build the prompt from choices, written the way \(pm.title) reads best")
                     Button {
-                        openPromptBuilder(pm, mode: .engine)
+                        model.openPromptDock(promptTarget(pm), in: model.active)
                     } label: {
-                        Label("Prompt Engine…", systemImage: "wand.and.stars")
+                        Label("Engine Chat…", systemImage: "wand.and.stars")
                     }
                     .mgHelp(linked ? "The prompt comes from another node"
-                            : "Describe the picture: an agent writes the prompt for \(pm.title), drafts it, checks it and fixes it (a cost sheet before each draft)")
+                            : "A prompt chat beside the graph: describe the picture, and an agent writes the prompt for \(pm.title), drafts it, checks it and fixes it (a cost card before each draft); Use in Node puts a try here")
+                    .mgTestAnchor("engine-chat-button")
                 }
                 .controlSize(.small)
                 .disabled(linked)
@@ -93,13 +94,13 @@ struct NodeExtras: View {
         }
     }
 
-    /// The Prompt Builder sheet for this node, on its Builder or Engine pane.
-    func openPromptBuilder(_ pm: PromptModel, mode: PromptBuilderMode) {
-        UserDefaults.standard.set(mode.rawValue, forKey: PromptBuilderMode.storageKey)
+    /// The Prompt Builder sheet for this node.
+    func openPromptBuilder(_ pm: PromptModel) { model.promptBuilderTarget = promptTarget(pm) }
+
+    func promptTarget(_ pm: PromptModel) -> PromptBuilderTarget {
         let schema = model.schema(for: node)
-        model.promptBuilderTarget = PromptBuilderTarget(
-            id: node.id, model: pm, takesNegative: schema?.input("negative") != nil,
-            loraFamily: schema?.input("loras") != nil ? RemoteNodes.libraryFamilies[node.type] : nil)
+        return PromptBuilderTarget(id: node.id, model: pm, takesNegative: schema?.input("negative") != nil,
+                                   loraFamily: schema?.input("loras") != nil ? RemoteNodes.libraryFamilies[node.type] : nil)
     }
 
     // MARK: Prompt Engine node

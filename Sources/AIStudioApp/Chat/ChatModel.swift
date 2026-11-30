@@ -117,6 +117,8 @@ final class ChatDocument: Identifiable {
     @ObservationIgnored var uiRecordingApp: String?
     /// A prompt chat's draft waiting on its cost card (above the composer); Run or Cancel answers it.
     var costGate: CostGate?
+    /// A docked prompt chat's node (its workflow is `workflowID`): Use in Node writes a try into it. Not saved.
+    var promptTarget: PromptBuilderTarget?
     /// A prompt chat's record while a reply runs (its tools write it; saved to `transcript.promptState`).
     var promptRecord: PromptEngineRecord?
     /// A macOS permission the `ui_*` tools lacked: the chat shows a setup card for it.

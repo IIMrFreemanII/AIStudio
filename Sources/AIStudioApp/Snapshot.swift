@@ -285,22 +285,10 @@ enum Snapshot {
         await render(m, to: dir.appendingPathComponent("80-prompt-engine-node.png"))
     }
 
-    /// 77–79: the Prompt Builder's Engine pane: empty (77), part way with two tries judged (78), finished with the
-    /// second try chosen (79). The tries are flat dummy pictures; nothing runs.
+    /// 78–79: a prompt engine run's card (the Studio panel's Prompt drafts card shows it), part way with two tries
+    /// judged (78), finished with the second try chosen (79). The tries are flat dummy pictures; nothing runs.
     static func renderPromptEngine(to dir: URL) async {
         let m = makeModel(dir)
-        let defaults = UserDefaults.standard
-        let savedIdea = defaults.object(forKey: "promptEngine.idea")
-        defer { if let savedIdea { defaults.set(savedIdea, forKey: "promptEngine.idea") } else { defaults.removeObject(forKey: "promptEngine.idea") } }
-        defaults.set("A woman standing in a sunlit kitchen, her whole body in frame, morning light on the floor", forKey: "promptEngine.idea")
-        await render(VStack(spacing: 0) {
-            HStack { Spacer(); PromptBuilderModePicker(mode: .constant(.engine)); Spacer() }.padding(.vertical, 10)
-                .background(MG.windowBackground)
-            Divider()
-            PromptEngineView()
-        }.background(MG.windowBackground).mgWindow("Prompt Builder").environment(m),
-                     to: dir.appendingPathComponent("77-prompt-engine-empty.png"), size: CGSize(width: 1000, height: 720))
-
         func dummy(_ name: String, hue: Double, cropped: Bool) -> String {
             let url = dir.appendingPathComponent("engine-\(name).png")
             let img = NSImage(size: NSSize(width: 240, height: 340))
@@ -879,6 +867,22 @@ enum Snapshot {
         PromptChatBar.openForSnapshot = true
         defer { PromptChatBar.openForSnapshot = false }
         await render(m, to: dir.appendingPathComponent("82-prompt-chat-tries.png"))
+
+        // 83: an engine chat docked beside Cloud SDXL (Engine Chat… in its inspector): Use in Node on its tries.
+        guard let preset = m.preset(id: "cloud-sdxl") else { print("no cloud-sdxl preset"); return }
+        let tab = m.openPreset(preset)
+        m.chats = []
+        m.activeChatID = nil
+        doc.transcript.promptModel = PromptModel.sdxl.rawValue
+        doc.transcript.title = "Prompt: Cloud SDXL"
+        doc.workflowID = tab.id
+        doc.promptTarget = PromptBuilderTarget(id: "cloud", model: .sdxl, takesNegative: true, loraFamily: "sdxl")
+        m.helperChats = [doc]
+        m.promptDock = doc
+        m.selection = ["cloud"]
+        panel(nil)
+        await render(m, to: dir.appendingPathComponent("83-prompt-chat-docked.png"))
+        m.promptDock = nil
     }
 
     /// 58: an installed model's settings sheet: GPUs, context, the start-up options and its last cold start.

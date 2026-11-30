@@ -136,6 +136,45 @@ extension SmokeTest {
         check(seen.cards.count == 1 && doc.costGate == nil && !doc.isStreaming && doc.promptState.tries.count == 2,
               "Stop takes the waiting card away and draws nothing")
 
+        // 5. The Builder's Refine in Chat: a new prompt chat with the Builder's settings, its prompt in the composer.
+        var bd = PromptBuilderDraft()
+        bd.model = .flux
+        bd.aspect = .square
+        bd.characterID = mia.id
+        model.refineInChat(bd, written: WrittenPrompt(prompt: "a red fox, snow", negative: ""))
+        if let refined = model.chats.first(where: { $0.id == model.activeChatID }) {
+            check(refined.isPrompt && refined.id != doc.id && refined.promptFixedModel == .flux && refined.promptAspect == .square
+                  && refined.transcript.promptCharacterID == mia.id, "Refine in Chat opens a prompt chat with the Builder's model, shape and character")
+            check(refined.draft.contains("Prompt: a red fox, snow") && refined.transcript.turns.isEmpty,
+                  "its prompt waits in the composer, nothing sent")
+            model.deleteChat(refined.id)
+        } else {
+            check(false, "Refine in Chat opens a chat")
+        }
+
+        // 6. Engine Chat… on a Cloud SDXL node: docked beside the graph, its model fixed; Use in Node writes a try in
+        // one undo step; the same node reuses the dock; the graph helper takes its place.
+        guard let preset = model.preset(id: "cloud-sdxl") else { check(false, "the cloud-sdxl preset"); return false }
+        let wf = model.openPreset(preset)
+        let target = PromptBuilderTarget(id: "cloud", model: .sdxl, takesNegative: true, loraFamily: "sdxl")
+        let dock = model.openPromptDock(target, in: wf)
+        check(model.promptDock === dock && dock.isPrompt && dock.promptFixedModel == .sdxl && dock.workflowID == wf.id
+              && model.activeChatID == nil && model.helperChats.contains { $0 === dock }, "Engine Chat… docks a prompt chat beside the graph with the node's model")
+        check(model.openPromptDock(target, in: wf) === dock, "the same node's dock is reused")
+        check(model.canUseEngineTry(in: dock), "Use in Node is offered while its workflow is in front")
+        let t1 = state.tries[0]
+        model.useEngineTry(EngineTry(n: 1, model: .sdxl, prompt: "a fox, dusk", negative: "blurry", seed: 4242, file: t1.file), in: target)
+        let node = wf.graph["cloud"]
+        check(node?.inputs["prompt"] == .value(.string("a fox, dusk")) && node?.inputs["negative"] == .value(.string("blurry"))
+              && node?.inputs["seed"] == .value(.int(4242)),
+              "Use in Node writes the prompt, negative and seed (\(String(describing: node?.inputs["prompt"])), \(String(describing: node?.inputs["seed"])))")
+        wf.undoManager.undo()
+        check(wf.graph["cloud"]?.inputs["prompt"] != .value(.string("a fox, dusk")), "as one undo step")
+        model.showHelper = true
+        check(model.promptDock == nil, "showing the graph helper closes the engine chat")
+        model.showHelper = false
+        model.closeTab(wf.id)
+
         for t in doc.promptState.tries {
             if let p = model.promptPreviews().first(where: { model.promptPreviewURL($0).path == t.file }) { model.deletePromptPreview(p) }
             else { try? FileManager.default.removeItem(atPath: t.file) }
