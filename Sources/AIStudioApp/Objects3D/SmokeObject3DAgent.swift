@@ -121,7 +121,8 @@ extension SmokeTest {
         check(toolTurns(chat, "object_state").first?.text.contains("Brief:") == true, "object_state answers with the object")
 
         // Renders, for a look.
-        if let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"], let v2, let usdz = doc.usdzURL(v2) {
+        if let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"], let v2 {
+            let glb = doc.glbURL(v2)
             try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
             let pin = Object3DPin(position: [0, 0.6, 0], normal: [0, 1, 0], note: "lid")
             func jpg(_ image: CGImage?, _ name: String) {
@@ -132,8 +133,8 @@ extension SmokeTest {
                     try? (data as Data).write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
                 }
             }
-            jpg(Object3DRender.views(usdz: usdz), "object3d-views.jpg")
-            jpg(Object3DRender.pin(usdz: usdz, pin: pin), "object3d-pin.jpg")
+            jpg(Object3DRender.views(glb: glb), "object3d-views.jpg")
+            jpg(Object3DRender.pin(glb: glb, pin: pin), "object3d-pin.jpg")
             jpg(Object3DRender.pictures(p.concepts.map { doc.url($0.file) } + p.references.map { doc.url($0.file) },
                                         labels: ["1", "2", "r1"]), "object3d-pictures.jpg")
         }

@@ -59,13 +59,19 @@ enum Object3DTools {
                 return v
             }
         }
+        /// The version's GLB when it's on disk.
+        @MainActor func renderableGLB(_ v: Object3DVersion) -> URL? {
+            let glb = doc.glbURL(v)
+            return FileManager.default.fileExists(atPath: glb.path) ? glb : nil
+        }
         /// The views of a version as a JPEG data URL (rendered off the main actor).
         func views(_ v: Object3DVersion) async throws -> String {
-            guard let usdz = await MainActor.run(body: { doc.usdzURL(v) }) else {
-                throw ToolError("v\(v.number) has no USDZ to render.")
+            guard Model3DOffscreen.renderer != nil else { throw ToolError(Model3DOffscreen.unsupported) }
+            guard let glb = await MainActor.run(body: { renderableGLB(v) }) else {
+                throw ToolError("v\(v.number) has no GLB to render.")
             }
-            let url = await Task.detached { Object3DRender.views(usdz: usdz).flatMap { Object3DRender.dataURL($0) } }.value
-            guard let url else { throw ToolError("v\(v.number) can't be rendered: the USDZ doesn't load.") }
+            let url = await Task.detached { Object3DRender.views(glb: glb).flatMap { Object3DRender.dataURL($0) } }.value
+            guard let url else { throw ToolError("v\(v.number) can't be rendered: the GLB doesn't load.") }
             return url
         }
         func pictureGrid(_ files: [URL], labels: [String]) async -> String? {
@@ -272,11 +278,12 @@ enum Object3DTools {
                            guard v.pins.indices.contains(n - 1) else {
                                throw ToolError("v\(v.number) has \(v.pins.count) pin\(v.pins.count == 1 ? "" : "s"): there is no pin \(n).")
                            }
-                           guard let usdz = await MainActor.run(body: { doc.usdzURL(v) }) else { throw ToolError("v\(v.number) has no USDZ to render.") }
+                           guard Model3DOffscreen.renderer != nil else { throw ToolError(Model3DOffscreen.unsupported) }
+                           guard let glb = await MainActor.run(body: { renderableGLB(v) }) else { throw ToolError("v\(v.number) has no GLB to render.") }
                            let pin = v.pins[n - 1]
                            await MainActor.run { focus.pinVersion = v.number }
-                           let url = await Task.detached { Object3DRender.pin(usdz: usdz, pin: pin).flatMap { Object3DRender.dataURL($0) } }.value
-                           guard let url else { throw ToolError("The pin can't be rendered: the USDZ doesn't load.") }
+                           let url = await Task.detached { Object3DRender.pin(glb: glb, pin: pin).flatMap { Object3DRender.dataURL($0) } }.value
+                           guard let url else { throw ToolError("The pin can't be rendered: the GLB doesn't load.") }
                            return ToolOutput("Pin \(n) on v\(v.number) (\(pin.resolved ? "resolved" : "open")): \(pin.note.isEmpty ? "(no note)" : pin.note)",
                                              images: [url])
                        }),

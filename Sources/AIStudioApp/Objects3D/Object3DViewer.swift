@@ -1,7 +1,6 @@
 import AIStudioLibrary
 import AppKit
 import Render3D
-import SceneKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -188,9 +187,9 @@ struct Object3DViewer: View {
         }
     }
 
-    /// The version has a GLB on disk or a USDZ to show.
+    /// The version has a GLB on disk to show.
     private func hasModel(_ v: Object3DVersion) -> Bool {
-        FileManager.default.fileExists(atPath: doc.glbURL(v).path) || doc.usdzURL(v) != nil
+        FileManager.default.fileExists(atPath: doc.glbURL(v).path)
     }
 
     private func pickHandler() -> ((SIMD3<Float>, SIMD3<Float>) -> Void)? {
@@ -206,7 +205,7 @@ struct Object3DViewer: View {
         let label = compare == nil && picking ? "v\(v.number)" : "v\(v.number) · \(v.note)"
         let showHint = picking && doc.pinMode
         return ZStack(alignment: .top) {
-            Object3DSceneHost(glb: doc.glbURL(v), usdz: doc.usdzURL(v), mode: doc.viewMode,
+            Object3DSceneHost(glb: doc.glbURL(v), mode: doc.viewMode,
                               pins: picking ? v.pins : [], onPick: picking ? pickHandler() : nil)
             HStack {
                 chip(label)
@@ -281,51 +280,36 @@ enum Object3DFormat {
     }
 }
 
-/// One viewer: the live Metal one on the version's GLB (loaded off the main thread, cached), or the SceneKit one on
-/// its USDZ when there's no GLB or no Metal 4 GPU. Reloads when the URLs change.
+/// One viewer: the live Metal one on the version's GLB (loaded off the main thread, cached); a message without a
+/// Metal 4 GPU. Reloads when the URL changes.
 struct Object3DSceneHost: View {
     let glb: URL
-    let usdz: URL?
     let mode: Model3DViewMode
     var pins: [Object3DPin] = []
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     @State private var live: LiveModel3D?
-    @State private var loaded: Model3DLoaded?
     @State private var loading = true
-
-    /// The SceneKit viewer's pick handler, with the hit as Float vectors like the live viewer's.
-    private var scenePick: ((SCNVector3, SCNVector3) -> Void)? {
-        guard let pick = onPick else { return nil }
-        return { (p: SCNVector3, n: SCNVector3) in
-            let position = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
-            let normal = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
-            pick(position, normal)
-        }
-    }
 
     var body: some View {
         ZStack {
             if let live {
                 Model3DLiveView(model: live, mode: mode, pins: pins, onPick: onPick)
-            } else if let loaded {
-                Model3DSceneView(model: loaded, mode: mode, pins: pins, onPick: scenePick)
+            } else if RenderDevice.shared == nil {
+                MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",
+                             message: Model3DOffscreen.unsupported)
             }
-            if loading { ProgressView().controlSize(.small) }
-            if !loading && live == nil && loaded == nil {
+            if loading && RenderDevice.shared != nil { ProgressView().controlSize(.small) }
+            if !loading && live == nil && RenderDevice.shared != nil {
                 MGEmptyState(symbol: "exclamationmark.triangle", title: "Couldn't load the model",
-                             message: "\((usdz ?? glb).lastPathComponent) can't be read.")
+                             message: "\(glb.lastPathComponent) can't be read.")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: [glb, usdz ?? glb]) {
+        .task(id: glb) {
             loading = true
             live = nil
-            loaded = nil
             if RenderDevice.shared != nil, FileManager.default.fileExists(atPath: glb.path) {
                 live = await Model3DLiveCache.load(glb)
-            }
-            if live == nil, let u = usdz {
-                loaded = await Task.detached(priority: .userInitiated) { Model3DScene.load(u) }.value
             }
             loading = false
         }

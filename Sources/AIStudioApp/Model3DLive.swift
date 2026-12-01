@@ -28,6 +28,14 @@ enum Model3DLiveCache {
         return "\(glb.standardizedFileURL.path)|\(date)"
     }
 
+    /// The cached copy of this file, if the cache holds it (no reordering).
+    static func cached(_ glb: URL) -> LiveModel3D? {
+        let k = key(glb)
+        lock.lock()
+        defer { lock.unlock() }
+        return keys.firstIndex(of: k).map { models[$0] }
+    }
+
     static func load(_ glb: URL) async -> LiveModel3D? {
         guard let device = RenderDevice.shared else { return nil }
         let k = key(glb)
@@ -62,6 +70,17 @@ enum Model3DLiveCache {
     }
 }
 
+/// A way for the bar's stills to reach the live viewer's camera and shape.
+@MainActor final class Model3DViewHandle {
+    weak var view: Render3DView?
+    var camera: Camera3D? { view?.camera.camera }
+    /// The viewer's width / height; 1 when unknown.
+    var aspect: Float {
+        guard let b = view?.bounds, b.width > 0, b.height > 0 else { return 1 }
+        return Float(b.width / b.height)
+    }
+}
+
 extension Model3DViewMode {
     var renderMode: RenderSettings.ViewMode {
         switch self {
@@ -77,12 +96,13 @@ extension Model3DViewMode {
 /// normals); environment .studio, background .transparent (the app's own backdrop shows through, as before).
 /// Pins become markers: resolved green, open orange (MG's systemGreen/systemOrange as linear colours).
 /// `onPick` (nil = no picking) gets the hit's position and normal. F frames the model: the view registers with
-/// FocusKey.shared (Design/FocusKey.swift) like the SceneKit viewer does, so the smallest area under the pointer wins.
+/// FocusKey.shared (Design/FocusKey.swift), so the smallest area under the pointer wins.
 struct Model3DLiveView: NSViewRepresentable {
     let model: LiveModel3D
     let mode: Model3DViewMode
     var pins: [Object3DPin] = []
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
+    var handle: Model3DViewHandle? = nil
 
     /// Render3DView is final, so this holds it and does the FocusKey registration for it.
     final class Container: NSView {
@@ -133,6 +153,7 @@ struct Model3DLiveView: NSViewRepresentable {
     func updateNSView(_ container: Container, context: Context) {
         let c = context.coordinator
         let view = container.live
+        handle?.view = view
         if c.gpuID != ObjectIdentifier(model.gpu) {
             c.gpuID = ObjectIdentifier(model.gpu)
             view.model = model.gpu

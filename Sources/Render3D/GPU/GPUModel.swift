@@ -1,6 +1,5 @@
 import Foundation
 import Metal
-import MetalKit
 import simd
 
 /// A `Model3DAsset` on the GPU, laid out like the asset: one buffer per stream (positions, attributes, indices), one
@@ -75,22 +74,18 @@ public final class GPUModel: @unchecked Sendable {
         }
         var loaded = [(any MTLTexture)?](repeating: nil, count: imageCount * 2)
         var owned: [any MTLTexture] = []
-        let loader = MTKTextureLoader(device: device.device)
+        var requests = [TextureUpload.Request]()
+        var requestSlots = [Int]()
         for slot in 0..<wanted.count where wanted[slot] {
-            let image = slot / 2, srgb = slot % 2 == 1
-            let options: [MTKTextureLoader.Option: Any] = [
-                .SRGB: srgb,
-                .generateMipmaps: true,
-                .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue),
-                .textureUsage: NSNumber(value: MTLTextureUsage.shaderRead.rawValue),
-            ]
-            do {
-                let t = try loader.newTexture(data: asset.images[image].data, options: options)
-                loaded[slot] = t
-                owned.append(t)
-            } catch {
-                throw Render3DError.resource("image \(asset.images[image].name ?? String(image)): \(error.localizedDescription)")
-            }
+            let image = slot / 2
+            requests.append(TextureUpload.Request(data: asset.images[image].data, srgb: slot % 2 == 1,
+                                                  name: asset.images[image].name ?? String(image)))
+            requestSlots.append(slot)
+        }
+        let uploaded = try TextureUpload.upload(requests, device: device)
+        for (i, t) in uploaded.enumerated() {
+            loaded[requestSlots[i]] = t
+            owned.append(t)
         }
 
         // Material table (the glTF default last, for ranges whose material is -1) and the texture-transform table,
