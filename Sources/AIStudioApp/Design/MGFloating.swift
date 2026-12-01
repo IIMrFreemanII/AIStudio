@@ -136,7 +136,7 @@ final class MGFloating {
 
     /// Opens a menu with its top-left corner at `point` (screen coordinates): a context menu.
     func openMenu(_ items: [MGMenuItem], at point: CGPoint, in window: NSWindow?) {
-        closeAll()
+        closeForMenu(from: window)
         let session = MGMenuSession(items: items, window: window)
         let size = session.root.size(maxHeight: SurfacePlacement.maxMenuHeight(screen: mgScreen(containing: point)))
         session.present(session.root, at: SurfacePlacement.atPoint(point, size: size, screen: mgScreen(containing: point)))
@@ -146,7 +146,7 @@ final class MGFloating {
     /// Opens a menu under `anchor` (a pop-up button), at least as wide as it.
     func openMenu(_ items: [MGMenuItem], below anchor: CGRect, in window: NSWindow?, searchable: Bool = false,
                   onClose: (() -> Void)? = nil) {
-        closeAll()
+        closeForMenu(from: window)
         let session = MGMenuSession(items: items, window: window, searchable: searchable)
         session.onClose = onClose
         session.root.minWidth = anchor.width
@@ -156,9 +156,25 @@ final class MGFloating {
         begin(session)
     }
 
+    /// Closes what a new menu replaces: the open menu, and the popover unless the menu opens from inside it (a pop-up
+    /// button in the popover), which then stays open under the menu. Closing it there hid its panel and forgot it, but
+    /// the menu, a child of that panel, brought the panel back untracked: Esc no longer closed it.
+    private func closeForMenu(from window: NSWindow?) {
+        closeMenu()
+        if let p = popover, let window, window === p.panel { return }
+        closePopover()
+    }
+
+    /// The menu opens from the open popover (it stays open under the menu).
+    private var menuIsInPopover: Bool {
+        guard let p = popover, let w = menu?.window else { return false }
+        return w === p.panel
+    }
+
     private func begin(_ session: MGMenuSession) {
         menu = session
-        hostWindow = session.window
+        // A menu in the popover belongs to the popover's window: that window's moves still close both.
+        if popover == nil || session.window !== popover?.panel { hostWindow = session.window }
         tooltip.hide()
         installMonitors()
     }
@@ -254,7 +270,16 @@ final class MGFloating {
 
     /// A click outside the open surfaces closes them and is used up, as with the system's menus.
     private func mouseDown(_ e: NSEvent) -> NSEvent? {
-        if onSurface(screenPoint(e)) { return e }
+        let p = screenPoint(e)
+        // A click on the popover around a menu opened from it closes just the menu (and is used up, like a click
+        // outside a system menu).
+        if menuIsInPopover, let menu, !menu.levels.contains(where: { $0.panel.surfaceFrame.contains(p) }),
+           let popover, popover.panel.surfaceFrame.contains(p) {
+            lastCloseReason = "click on the popover"
+            closeMenu()
+            return nil
+        }
+        if onSurface(p) { return e }
         lastCloseReason = "click outside (\(e.type.rawValue))"
         closeAll()
         return nil

@@ -243,12 +243,21 @@ private struct Object3DPinRow: View {
             Button { model.removePin(pin.id, from: doc) } label: { Image(systemName: "trash") }
                 .buttonStyle(.mg(.icon)).mgHelp("Delete the pin")
         }
-        .onAppear { if editingPin == pin.id { focused = true } }
-        .onChange(of: editingPin) { _, id in if id == pin.id { focused = true } }
+        .onAppear { if editingPin == pin.id { focusSoon() } }
+        .onChange(of: editingPin) { _, id in if id == pin.id { focusSoon() } }
         .onChange(of: focused) { _, now in
             if !now { commit(); if editingPin == pin.id { editingPin = nil } }
         }
         .onChange(of: pin.note) { _, n in if !focused { draft = n } }
+    }
+
+    /// Focuses the note once the click that placed the pin is over: set during it, the 3D view the click went to
+    /// kept the keyboard and the focus ended up in the chat's composer.
+    private func focusSoon() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            if editingPin == pin.id { focused = true }
+        }
     }
 
     private func commit() {
