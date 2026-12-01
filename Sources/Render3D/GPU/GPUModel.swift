@@ -31,7 +31,13 @@ public final class GPUModel: @unchecked Sendable {
     }
     let drawList: DrawList
 
-    private let device: RenderDevice
+    let device: RenderDevice
+    /// The ray-tracing acceleration structure (see RayTracing.swift), built lazily the first time a ray-traced frame
+    /// needs it, under `accelerationLock` so concurrent callers build it once.
+    let accelerationLock = NSLock()
+    var accelerationStructure: (any MTLAccelerationStructure)?
+    /// How long the build took (encode, GPU and wait), in milliseconds; nil until built.
+    var lastBuildMilliseconds: Double?
     /// Owns the textures (the material table only holds their handles).
     private let textures: [any MTLTexture]
     private let allocations: [any MTLAllocation]
@@ -182,7 +188,7 @@ public final class GPUModel: @unchecked Sendable {
             list.firstIndex.append(r.firstIndex)
             list.indexCount.append(r.indexCount)
             list.doubleSided.append(k.key >> 32 & 1 == 1)
-            drawRows.append(DrawGPU(material: UInt32(truncatingIfNeeded: k.key)))
+            drawRows.append(DrawGPU(material: UInt32(truncatingIfNeeded: k.key), firstIndex: r.firstIndex))
             if k.key >> 33 & 1 == 1 && blendStart == keyed.count { blendStart = n }
         }
         list.blendStart = blendStart
@@ -221,7 +227,7 @@ public final class GPUModel: @unchecked Sendable {
     }
 
     deinit {
-        device.evict(allocations)
+        device.evict(allocations + (accelerationStructure.map { [$0] } ?? []))
     }
 
     private static let generationLock = NSLock()

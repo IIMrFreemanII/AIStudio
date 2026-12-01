@@ -97,7 +97,14 @@ struct Model3DLighting: Equatable, Sendable {
     var environment: BundledEnvironment = .studio
     var rig: LightRig = .studio
     var ground = true
-    func apply(to s: inout RenderSettings) { s.environment = environment; s.lightRig = rig; s.ground.enabled = ground }
+    /// Traced shadows, occlusion and reflections; ignored on a GPU without ray tracing. Callers set `samples`.
+    var rayTracing = true
+    func apply(to s: inout RenderSettings) {
+        s.environment = environment
+        s.lightRig = rig
+        s.ground.enabled = ground
+        s.rayTracing.enabled = rayTracing && (RenderDevice.shared?.supportsRayTracing ?? false)
+    }
 }
 
 /// The "Lighting" menu: environment, light rig and the ground shadow.
@@ -107,6 +114,7 @@ struct Model3DLightingMenu: View {
     var body: some View {
         let l = lighting
         let binding = $lighting
+        let supported = RenderDevice.shared?.supportsRayTracing ?? false
         MGMenuButton("Lighting") {
             MGMenuItem.header("Environment")
             for e in BundledEnvironment.allCases {
@@ -118,8 +126,12 @@ struct Model3DLightingMenu: View {
             }
             MGMenuItem.divider
             MGMenuItem.button("Ground shadow", checked: l.ground) { binding.wrappedValue.ground.toggle() }
+            MGMenuItem.button("Ray tracing", checked: l.rayTracing && supported, enabled: supported) {
+                binding.wrappedValue.rayTracing.toggle()
+            }
         }
-        .mgHelp("The environment, the lights and the shadow on the ground")
+        .mgHelp(supported ? "The environment, the lights, the ground shadow and ray tracing"
+                          : "The environment, the lights and the shadow on the ground. Ray tracing needs a GPU with ray tracing")
         .mgTestAnchor("model3d-lighting")
     }
 }
@@ -136,6 +148,12 @@ struct Model3DLiveView: NSViewRepresentable {
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     var handle: Model3DViewHandle? = nil
     var lighting = Model3DLighting()
+    /// Ray-tracing refinement progress (samples done, target), on the main thread once per frame.
+    var onAccumulation: ((Int, Int) -> Void)? = nil
+    /// Samples the viewer refines to while it is still.
+    static let refineSamples = 64
+    /// The last report of any viewer, for the smokes.
+    nonisolated(unsafe) static var lastAccumulation: (done: Int, target: Int)?
 
     /// Render3DView is final, so this holds it and does the FocusKey registration for it.
     final class Container: NSView {
@@ -170,6 +188,7 @@ struct Model3DLiveView: NSViewRepresentable {
         var pins: [Object3DPin] = []
         var picks = false
         var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
+        var onAccumulation: ((Int, Int) -> Void)?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -180,8 +199,14 @@ struct Model3DLiveView: NSViewRepresentable {
         var s = RenderSettings()
         s.background = .transparent
         lighting.apply(to: &s)
+        s.rayTracing.samples = Self.refineSamples
         container.live.settings = s
         context.coordinator.lighting = lighting
+        let c = context.coordinator
+        container.live.onAccumulation = { [c] done, target in
+            Model3DLiveView.lastAccumulation = (done, target)
+            c.onAccumulation?(done, target)
+        }
         return container
     }
 
@@ -204,8 +229,10 @@ struct Model3DLiveView: NSViewRepresentable {
             c.lighting = lighting
             var s = view.settings
             lighting.apply(to: &s)
+            s.rayTracing.samples = Self.refineSamples
             view.settings = s
         }
+        c.onAccumulation = onAccumulation
         if c.pins != pins {
             c.pins = pins
             view.markers = Self.markers(pins)

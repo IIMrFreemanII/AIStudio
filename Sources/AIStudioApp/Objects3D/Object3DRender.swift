@@ -24,7 +24,7 @@ enum Object3DRender {
         var cells: [[CGImage]] = [[], []]
         for (row, mode) in [Model3DViewMode.textured, .clay].enumerated() {
             do {
-                try Model3DOffscreen.render(gpu, views: cameras, settings: Model3DOffscreen.settings(mode)) { _, image in
+                try Model3DOffscreen.render(gpu, views: cameras, settings: Model3DOffscreen.settings(mode, samples: 16)) { _, image in
                     cells[row].append(image)
                 }
             } catch { return nil }
@@ -77,7 +77,7 @@ enum Object3DRender {
                      OffscreenView(camera: overview, width: inset, height: inset)]
         var images = [CGImage]()
         do {
-            try Model3DOffscreen.render(gpu, views: views, settings: Model3DOffscreen.settings(.textured)) { _, image in
+            try Model3DOffscreen.render(gpu, views: views, settings: Model3DOffscreen.settings(.textured, samples: 16)) { _, image in
                 images.append(image)
             }
         } catch { return nil }

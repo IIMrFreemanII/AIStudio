@@ -39,7 +39,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
         var final: any MTLTexture
         var finalPass: MTL4RenderPassDescriptor
         var lastUsed: UInt64
-        var allocations: [any MTLAllocation] { hdr.allocations + [final] }
+        /// The ray-traced accumulation targets, made the first time this size renders with ray tracing.
+        var accumulation: AccumulationTargets?
+        var allocations: [any MTLAllocation] { hdr.allocations + [final] + (accumulation?.allocations ?? []) }
     }
     private struct TargetKey: Hashable { var width: Int, height: Int, samples: Int, slot: Int }
 
@@ -106,10 +108,12 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
     /// How many views of `width`×`height` one render call should take so the targets it caches stay within
     /// `budget` bytes: 1…8. Per pixel: the multisampled rgba16Float colour and depth32Float (12 B per sample),
-    /// the single-sample resolve (8 B, when multisampled) and the rgba8 final image (4 B).
-    public static func batchSize(width: Int, height: Int, sampleCount: Int = 4, budget: Int = 512 << 20) -> Int {
+    /// the single-sample resolve (8 B, when multisampled) and the rgba8 final image (4 B); with `accumulates`
+    /// (ray tracing) the two rgba32Float accumulation images too (32 B).
+    public static func batchSize(width: Int, height: Int, sampleCount: Int = 4, budget: Int = 512 << 20,
+                                 accumulates: Bool = false) -> Int {
         let s = max(1, sampleCount)
-        let perView = max(1, width * height * (s * 12 + (s > 1 ? 8 : 0) + 4))
+        let perView = max(1, width * height * (s * 12 + (s > 1 ? 8 : 0) + 4 + (accumulates ? 32 : 0)))
         return max(1, min(maxCachedTargets, budget / perView))
     }
 
@@ -138,16 +142,19 @@ public final class OffscreenRenderer: @unchecked Sendable {
         defer { lock.unlock() }
 
         let samples = device.device.supportsTextureSampleCount(sampleCount) ? sampleCount : 1
-        let keys = try prepareTargets(views, samples: samples)
-        writeUniforms(views, settings: settings, environment: env)
+        let traced = SceneEncoder.usesRayTracing(settings, device: device)
+        let keys = try prepareTargets(views, samples: samples, accumulates: traced)
+        if !traced { writeUniforms(views, settings: settings, environment: env) }
 
-        // One readback buffer for every view (8 bytes per pixel, rows tightly packed), grow-only.
+        // One readback buffer for every view (8 bytes per pixel, rows tightly packed; 16 for the float32
+        // accumulation images of ray-traced renders), grow-only.
+        let bytesPerPixel = traced ? 16 : 8
         var offsets = [Int]()
         offsets.reserveCapacity(views.count)
         var total = 0
         for v in views {
             offsets.append(total)
-            total += v.width * v.height * 8
+            total += v.width * v.height * bytesPerPixel
         }
         if total > readbackCapacity {
             guard let b = device.device.makeBuffer(length: total, options: .storageModeShared) else {
@@ -160,6 +167,39 @@ public final class OffscreenRenderer: @unchecked Sendable {
             readbackCapacity = total
         }
         guard let readback else { throw Render3DError.resource("readback buffer") }
+
+        if traced {
+            // Every view takes its samples in chunks, and its average is copied into the readback buffer.
+            for (i, v) in views.enumerated() {
+                try accumulate(model, view: v, key: keys[i], settings: settings, environment: env, samples: samples,
+                               markers: nil) { commandBuffer, accumulated, _ in
+                    guard let copy = commandBuffer.makeComputeCommandEncoder() else {
+                        throw Render3DError.resource("copy encoder")
+                    }
+                    copy.barrier(afterQueueStages: .fragment, beforeStages: .blit, visibilityOptions: .device)
+                    copy.copy(sourceTexture: accumulated, sourceSlice: 0, sourceLevel: 0,
+                              sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                              sourceSize: MTLSize(width: v.width, height: v.height, depth: 1),
+                              destinationBuffer: readback, destinationOffset: offsets[i],
+                              destinationBytesPerRow: v.width * 16, destinationBytesPerImage: v.width * v.height * 16)
+                    copy.endEncoding()
+                }
+            }
+            var images = [LinearImage]()
+            images.reserveCapacity(views.count)
+            let base = readback.contents()
+            for (i, v) in views.enumerated() {
+                let count = v.width * v.height * 4
+                let source = (base + offsets[i]).assumingMemoryBound(to: Float.self)
+                let pixels = [UInt16](unsafeUninitializedCapacity: count) { buffer, initialized in
+                    for k in 0..<count { buffer[k] = Float16(source[k]).bitPattern }
+                    initialized = count
+                }
+                images.append(LinearImage(width: v.width, height: v.height, pixels: pixels))
+            }
+            evictStaleTargets()
+            return images
+        }
 
         allocator.reset()
         commandBuffer.beginCommandBuffer(allocator: allocator)
@@ -248,7 +288,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
         defer { lock.unlock() }
 
         let samples = device.device.supportsTextureSampleCount(sampleCount) ? sampleCount : 1
-        let keys = try prepareTargets(views, samples: samples)
+        let traced = SceneEncoder.usesRayTracing(settings, device: device)
+        let keys = try prepareTargets(views, samples: samples, accumulates: traced)
 
         // Markers: the previous render has finished (it blocks), so the table can be rewritten in place.
         let radius = markerRadius ?? Marker3D.defaultRadius(boundsRadius: model.bounds.radius)
@@ -256,6 +297,30 @@ public final class OffscreenRenderer: @unchecked Sendable {
             try markerInstances.update(markers, radius: radius)
             uploadedMarkers = markers
             uploadedMarkerRadius = radius
+        }
+
+        if traced {
+            // Every view takes its samples (chunks of a few per command buffer), then the tone map reads the average.
+            for (i, v) in views.enumerated() {
+                let t = targets[keys[i]]!
+                try accumulate(model, view: v, key: keys[i], settings: settings, environment: env, samples: samples,
+                               markers: markerInstances) { commandBuffer, accumulated, frame in
+                    guard let toneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.finalPass) else {
+                        throw Render3DError.resource("render encoder")
+                    }
+                    do {
+                        try scene.encodeTonemap(hdr: accumulated, frame: frame, finalFormat: Self.finalFormat,
+                                                width: v.width, height: v.height, into: toneEncoder)
+                    } catch {
+                        toneEncoder.endEncoding()
+                        throw error
+                    }
+                    toneEncoder.endEncoding()
+                }
+            }
+            let images = try readImages(views, keys: keys)
+            evictStaleTargets()
+            return images
         }
 
         writeUniforms(views, settings: settings, environment: env)
@@ -305,7 +370,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
         device.queue.signalEvent(event, value: eventValue)
         guard event.wait(untilSignaledValue: eventValue, timeoutMS: 10_000) else { throw Render3DError.timeout }
 
-        // Read each final image back (sRGB-encoded bytes, premultiplied alpha).
+        let images = try readImages(views, keys: keys)
+        evictStaleTargets()
+        return images
+    }
+
+    /// Reads each view's final image back (sRGB-encoded bytes, premultiplied alpha). Call with `lock` held, after the
+    /// GPU finished.
+    private func readImages(_ views: [OffscreenView], keys: [TargetKey]) throws -> [CGImage] {
         var images = [CGImage]()
         images.reserveCapacity(views.count)
         let space = CGColorSpace(name: CGColorSpace.sRGB)
@@ -324,18 +396,91 @@ public final class OffscreenRenderer: @unchecked Sendable {
             }
             images.append(image)
         }
-
-        evictStaleTargets()
         return images
+    }
+
+    /// Renders `rayTracing.samples` samples of one view into its accumulation target, `samplesPerCommandBuffer` per
+    /// command buffer (each committed and waited on, so no wait nears the timeout). A sample is the scene pass (sample
+    /// 0 unjittered, the rest with a sub-pixel offset) and the accumulation pass. `finish` encodes what reads the
+    /// average, into the last command buffer: it gets the buffer, the accumulation texture and the GPU address of the
+    /// last sample's FrameUniforms. Call with `lock` held.
+    private func accumulate(_ model: GPUModel, view v: OffscreenView, key: TargetKey, settings: RenderSettings,
+                            environment: EnvironmentMap, samples: Int, markers: MarkerInstances?,
+                            finish: (any MTL4CommandBuffer, any MTLTexture, MTLGPUAddress) throws -> Void) throws {
+        let t = targets[key]!
+        guard let accumulation = t.accumulation else { throw Render3DError.resource("accumulation targets") }
+        let total = max(settings.rayTracing.samples, 1)
+        let aspect = Float(v.width) / Float(v.height)
+        let base = uniforms.contents()
+        var done = 0
+        while done < total {
+            let chunk = min(SceneEncoder.samplesPerCommandBuffer, total - done)
+            allocator.reset()
+            commandBuffer.beginCommandBuffer(allocator: allocator)
+            commandBuffer.useResidencySet(residency)
+            do {
+                try scene.prepareLighting(model, settings: settings, rayTracing: true, into: commandBuffer)
+                for j in 0..<chunk {
+                    let n = done + j
+                    base.advanced(by: j * Self.uniformSlot).storeBytes(
+                        of: scene.frameUniforms(camera: v.camera, aspect: aspect, settings: settings,
+                                                environment: environment, sample: n,
+                                                size: (v.width, v.height)),
+                        as: FrameUniforms.self)
+                    let address = uniforms.gpuAddress + UInt64(j * Self.uniformSlot)
+                    guard let sceneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: accumulation.scenePass)
+                    else { throw Render3DError.resource("render encoder") }
+                    do {
+                        try scene.encodeScene(model, markers: markers, frame: address,
+                                              drawBackground: SceneEncoder.drawsBackground(settings),
+                                              sampleCount: samples, width: v.width, height: v.height,
+                                              into: sceneEncoder)
+                    } catch {
+                        sceneEncoder.endEncoding()
+                        throw error
+                    }
+                    sceneEncoder.endEncoding()
+                    guard let accumulateEncoder = commandBuffer.makeRenderCommandEncoder(
+                        descriptor: accumulation.passes[n & 1]) else {
+                        throw Render3DError.resource("render encoder")
+                    }
+                    do {
+                        try scene.encodeAccumulate(sample: accumulation.sampleImage,
+                                                   previous: accumulation.previous(before: n), frame: address,
+                                                   width: v.width, height: v.height, into: accumulateEncoder)
+                    } catch {
+                        accumulateEncoder.endEncoding()
+                        throw error
+                    }
+                    accumulateEncoder.endEncoding()
+                }
+                if done + chunk == total {
+                    try finish(commandBuffer, accumulation.latest(after: total - 1),
+                               uniforms.gpuAddress + UInt64((chunk - 1) * Self.uniformSlot))
+                }
+            } catch {
+                commandBuffer.endCommandBuffer()
+                throw error
+            }
+            commandBuffer.endCommandBuffer()
+            eventValue += 1
+            device.queue.commit([commandBuffer])
+            device.queue.signalEvent(event, value: eventValue)
+            guard event.wait(untilSignaledValue: eventValue, timeoutMS: 10_000) else { throw Render3DError.timeout }
+            done += chunk
+        }
     }
 
     /// Grows the uniform buffer, creates the cached targets this call needs (slot = nth view of the same size) and
     /// commits the residency set if it changed. Returns one target key per view. Call with `lock` held.
-    private func prepareTargets(_ views: [OffscreenView], samples: Int) throws -> [TargetKey] {
+    private func prepareTargets(_ views: [OffscreenView], samples: Int, accumulates: Bool = false) throws
+        -> [TargetKey] {
         var residencyChanged = false
-        if views.count > uniformCapacity {
+        // Ray-traced samples share one chunk's worth of frame slots.
+        let slots = max(views.count, accumulates ? SceneEncoder.samplesPerCommandBuffer : 0)
+        if slots > uniformCapacity {
             var capacity = uniformCapacity
-            while capacity < views.count { capacity *= 2 }
+            while capacity < slots { capacity *= 2 }
             guard let u = device.device.makeBuffer(length: Self.uniformSlot * capacity,
                                                    options: .storageModeShared) else {
                 throw Render3DError.resource("frame buffer")
@@ -358,6 +503,13 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 let t = try makeTargets(key)
                 residency.addAllocations(t.allocations)
                 targets[key] = t
+                residencyChanged = true
+            }
+            if accumulates && targets[key]!.accumulation == nil {
+                let a = try SceneEncoder.makeAccumulationTargets(device: device, hdr: targets[key]!.hdr,
+                                                                 separateSample: false)
+                residency.addAllocations(a.allocations)
+                targets[key]!.accumulation = a
                 residencyChanged = true
             }
             targets[key]!.lastUsed = tick

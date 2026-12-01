@@ -49,6 +49,11 @@ public struct RenderSettings: Sendable, Equatable, Codable {
     /// A shadow catcher under the model (off by default).
     public var ground = Ground()
 
+    /// Ray-traced extras (off by default): soft shadows, ambient occlusion and reflections, refined over many
+    /// samples. The live view rasterizes while things move and accumulates samples once they're still; offscreen
+    /// renders take `samples` samples per image.
+    public var rayTracing = RayTracing()
+
     /// The lights actually drawn: `customLights`, else the rig's preset (at most `Light3D.maxCount`, first ones win).
     public var lights: [Light3D] { Array((customLights ?? lightRig.lights).prefix(Light3D.maxCount)) }
 
@@ -171,5 +176,34 @@ public enum BundledEnvironment: String, CaseIterable, Sendable, Codable {
 
     public var url: URL? {
         Bundle.module.url(forResource: fileName, withExtension: nil, subdirectory: "Environments")
+    }
+}
+
+/// Ray-traced shadows, ambient occlusion and reflections against the model's acceleration structure (plus the ground
+/// plane analytically). Each sample traces one ray of each enabled kind per pixel with a new random sequence and a
+/// sub-pixel jitter; the samples are averaged.
+public struct RayTracing: Sendable, Equatable, Codable {
+    public var enabled = false
+    /// Replace the shadow maps (and the ground's contact map) with traced shadow rays toward each light's disc.
+    public var shadows = true
+    /// Occlude the environment light with short hemisphere rays (`aoRadius` × the bounds radius).
+    public var ambientOcclusion = true
+    /// Trace a GGX-sampled reflection ray on glossy surfaces (roughness below `reflectionMaxRoughness`) instead of
+    /// looking the reflection up in the environment only.
+    public var reflections = true
+    public var aoRadius: Float = 0.3
+    public var reflectionMaxRoughness: Float = 0.6
+    /// Samples to accumulate: the live view stops rendering once it has them; offscreen renders take this many.
+    public var samples = 64
+
+    public init(enabled: Bool = false, shadows: Bool = true, ambientOcclusion: Bool = true, reflections: Bool = true,
+                aoRadius: Float = 0.3, reflectionMaxRoughness: Float = 0.6, samples: Int = 64) {
+        self.enabled = enabled
+        self.shadows = shadows
+        self.ambientOcclusion = ambientOcclusion
+        self.reflections = reflections
+        self.aoRadius = aoRadius
+        self.reflectionMaxRoughness = reflectionMaxRoughness
+        self.samples = samples
     }
 }

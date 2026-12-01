@@ -53,12 +53,35 @@ public final class Render3DView: NSView {
     /// Lights the model instead of the bundled environment named by `settings.environment` (tests, custom maps).
     public var environmentOverride: EnvironmentMap? { didSet { setNeedsRender() } }
 
-    public var camera: OrbitCamera { didSet { setNeedsRender() } }
+    public var camera: OrbitCamera {
+        didSet {
+            lastCameraChange = clock()
+            setNeedsRender()
+        }
+    }
 
     /// Called after a gesture or animation changes the camera (so a document can remember it).
     public var onCameraChange: ((OrbitCamera) -> Void)?
+    /// Ray-traced accumulation progress: samples done so far and the target (`settings.rayTracing.samples`); called
+    /// on the main thread after each accumulated frame and with (0, target) when accumulation restarts.
+    public var onAccumulation: ((_ done: Int, _ target: Int) -> Void)?
 
     // MARK: Frame loop state
+
+    /// What a tick of the frame loop draws.
+    enum FramePlan { case none, raster, sample }
+    /// Ray-traced samples accumulated for the current image (reset to 0 by anything that changes it).
+    private(set) var accumulatedSamples = 0
+    /// Whether the raster frame of the current image has been drawn (ray tracing starts from it: while n < 4 it is
+    /// what the screen shows).
+    private var rasterFrameCurrent = false
+    private var lastCameraChange: CFTimeInterval = -.infinity
+    /// The camera counts as moving for this long after its last change.
+    static let stillDelay: CFTimeInterval = 0.15
+    /// Seconds clock (tests replace it to control "moving" and "still").
+    var clock: () -> CFTimeInterval = CACurrentMediaTime
+    /// Samples shown raster-only before the accumulation takes over the screen.
+    private static let rasterSamples = 4
 
     private let device: RenderDevice
     private let scene: SceneEncoder
@@ -97,6 +120,8 @@ public final class Render3DView: NSView {
         var finalPass: MTL4RenderPassDescriptor
         var readback: (any MTLTexture)?
         var residency: any MTLResidencySet
+        /// Made the first time the view traces rays at this size.
+        var accumulation: AccumulationTargets?
     }
     private var targets: Targets?
     private var testTargets: Targets?
@@ -207,7 +232,20 @@ public final class Render3DView: NSView {
     // MARK: Frame requests
 
     /// Asks for one frame on the next display refresh.
+    ///
+    /// Anything that changes the image comes through here: it restarts ray-traced accumulation (the view then draws a
+    /// raster frame, and ray-traced samples once the camera has been still for 150 ms).
     public func setNeedsRender() {
+        rasterFrameCurrent = false
+        if accumulatedSamples != 0 {
+            accumulatedSamples = 0
+            onAccumulation?(0, max(settings.rayTracing.samples, 1))
+        }
+        wake()
+    }
+
+    /// Runs the display link without changing the image.
+    private func wake() {
         needsFrame = true
         displayLink?.isPaused = false
     }
@@ -234,11 +272,34 @@ public final class Render3DView: NSView {
             onCameraChange?(camera)
             if t >= 1 { animation = nil }
         }
-        if needsFrame {
-            needsFrame = false
-            do { try drawFrame() } catch { NSLog("Render3DView: \(error.localizedDescription)") }
+        let plan = framePlan(now: clock())
+        needsFrame = false
+        if plan != .none {
+            do { try drawFrame(plan) } catch { NSLog("Render3DView: \(error.localizedDescription)") }
         }
-        if !needsFrame && animation == nil && !gestureActive { link.isPaused = true }
+        // The link keeps running while ray-traced samples are still to come (it also times the 150 ms stillness).
+        if !needsFrame && animation == nil && !gestureActive && !(tracing && accumulationPending) {
+            link.isPaused = true
+        }
+    }
+
+    /// Whether the current image is drawn with ray tracing available: enabled, supported, a lit view mode, a model.
+    private var tracing: Bool {
+        guard let model, model.drawList.count > 0 else { return false }
+        return SceneEncoder.usesRayTracing(settings, device: device)
+    }
+
+    private var accumulationTarget: Int { max(settings.rayTracing.samples, 1) }
+    private var accumulationPending: Bool { !rasterFrameCurrent || accumulatedSamples < accumulationTarget }
+
+    /// What the next tick draws. Without ray tracing: a frame when one was asked for. With it: the raster frame of a
+    /// changed image first; then, once the camera has been still for `stillDelay`, one ray-traced sample per tick
+    /// until `rayTracing.samples` are in; then nothing (idle).
+    func framePlan(now: CFTimeInterval) -> FramePlan {
+        guard tracing else { return needsFrame ? .raster : .none }
+        if !rasterFrameCurrent { return .raster }
+        if now - lastCameraChange < Self.stillDelay { return .none }
+        return accumulatedSamples < accumulationTarget ? .sample : .none
     }
 
     // MARK: Input
@@ -248,7 +309,7 @@ public final class Render3DView: NSView {
         pressPoint = convert(event.locationInWindow, from: nil)
         gestureActive = true
         animation = nil
-        setNeedsRender()
+        wake()
     }
 
     public override func mouseDragged(with event: NSEvent) {
@@ -257,7 +318,7 @@ public final class Render3DView: NSView {
 
     public override func mouseUp(with event: NSEvent) {
         gestureActive = false
-        setNeedsRender()
+        wake()
         let point = convert(event.locationInWindow, from: nil)
         guard let start = pressPoint else { return }
         pressPoint = nil
@@ -312,13 +373,40 @@ public final class Render3DView: NSView {
 
     // MARK: Drawing
 
-    private func drawFrame() throws {
+    private func drawFrame(_ plan: FramePlan) throws {
         let size = metalLayer.drawableSize
         let w = Int(size.width), h = Int(size.height)
         guard w > 0, h > 0 else { return }
         let t = try targets(width: w, height: h, readback: false)
         guard let drawable = metalLayer.nextDrawable() else { return }
-        try encodeFrame(targets: t, finalTexture: drawable.texture, drawable: drawable)
+        try encodeFrame(plan, targets: t, finalTexture: drawable.texture, drawable: drawable, readback: false)
+    }
+
+    /// Encodes the frame `plan` says and does the ray-tracing bookkeeping after it was submitted.
+    private func encodeFrame(_ plan: FramePlan, targets t: Targets, finalTexture: any MTLTexture,
+                             drawable: (any CAMetalDrawable)?, readback: Bool) throws {
+        if plan == .sample {
+            let n = accumulatedSamples
+            try encodeFrame(targets: t, finalTexture: finalTexture, drawable: drawable, sample: n, readback: readback)
+            accumulatedSamples = n + 1
+            onAccumulation?(accumulatedSamples, accumulationTarget)
+        } else {
+            try encodeFrame(targets: t, finalTexture: finalTexture, drawable: drawable, sample: nil, readback: readback)
+            if tracing { rasterFrameCurrent = true }
+        }
+    }
+
+    /// The accumulation targets of the current size, made on first use (waits for the GPU: the residency set grows).
+    private func accumulationTargets(readback: Bool) throws -> AccumulationTargets {
+        guard var t = readback ? testTargets : targets else { throw Render3DError.resource("render targets") }
+        if let a = t.accumulation { return a }
+        try waitIdle()
+        let a = try SceneEncoder.makeAccumulationTargets(device: device, hdr: t.hdr, separateSample: true)
+        t.residency.addAllocations(a.allocations)
+        t.residency.commit()
+        t.accumulation = a
+        if readback { testTargets = t } else { targets = t }
+        return a
     }
 
     /// The environment to light with. A bundled one that is not ready yet bakes off the main thread: the previous
@@ -384,8 +472,9 @@ public final class Render3DView: NSView {
     /// Encodes and submits one frame (scene pass, then tone-map pass) into `finalTexture` (a drawable's texture, or
     /// the test texture).
     private func encodeFrame(targets t: Targets, finalTexture: any MTLTexture,
-                             drawable: (any CAMetalDrawable)?) throws {
+                             drawable: (any CAMetalDrawable)?, sample: Int?, readback: Bool) throws {
         let env = currentEnvironment()
+        let accumulation = try sample == nil ? nil : accumulationTargets(readback: readback)
         if markersDirty {
             // The table is rewritten in place, so no frame may still be reading it.
             try waitIdle()
@@ -405,7 +494,8 @@ public final class Render3DView: NSView {
         let aspect = Float(t.width) / Float(t.height)
         let address = uniforms.gpuAddress + UInt64(slot * Self.uniformSlot)
         uniforms.contents().advanced(by: slot * Self.uniformSlot).storeBytes(
-            of: scene.frameUniforms(camera: camera.camera, aspect: aspect, settings: settings, environment: env),
+            of: scene.frameUniforms(camera: camera.camera, aspect: aspect, settings: settings, environment: env,
+                                    sample: sample ?? 0, size: (t.width, t.height)),
             as: FrameUniforms.self)
         t.finalPass.colorAttachments[0]!.texture = finalTexture
 
@@ -413,12 +503,15 @@ public final class Render3DView: NSView {
         allocator.reset()
         commandBuffer.beginCommandBuffer(allocator: allocator)
         commandBuffer.useResidencySet(t.residency)
-        do { try scene.prepareLighting(model, settings: settings, into: commandBuffer) } catch {
+        do {
+            try scene.prepareLighting(model, settings: settings, rayTracing: sample != nil, into: commandBuffer)
+        } catch {
             commandBuffer.endCommandBuffer()
             frameCount -= 1
             throw error
         }
-        guard let sceneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.hdr.pass) else {
+        guard let sceneEncoder = commandBuffer.makeRenderCommandEncoder(
+            descriptor: accumulation?.scenePass ?? t.hdr.pass) else {
             commandBuffer.endCommandBuffer()
             throw Render3DError.resource("render encoder")
         }
@@ -428,10 +521,26 @@ public final class Render3DView: NSView {
                                   sampleCount: sampleCount, width: t.width, height: t.height, into: sceneEncoder)
         } catch { failure = error }
         sceneEncoder.endEncoding()
+        // A ray-traced sample is averaged into the accumulation; the screen keeps the raster frame (still in
+        // `t.hdr.resolve`) until a few samples are in, so the noisy first ones never show.
+        var shown = t.hdr.resolve
+        if failure == nil, let sample, let accumulation {
+            if let accumulateEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: accumulation.passes[sample & 1]) {
+                do {
+                    try scene.encodeAccumulate(sample: accumulation.sampleImage,
+                                               previous: accumulation.previous(before: sample), frame: address,
+                                               width: t.width, height: t.height, into: accumulateEncoder)
+                } catch { failure = error }
+                accumulateEncoder.endEncoding()
+            } else {
+                failure = Render3DError.resource("render encoder")
+            }
+            if sample + 1 >= Self.rasterSamples { shown = accumulation.latest(after: sample) }
+        }
         if failure == nil {
             if let toneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.finalPass) {
                 do {
-                    try scene.encodeTonemap(hdr: t.hdr.resolve, frame: address, finalFormat: Self.colorFormat,
+                    try scene.encodeTonemap(hdr: shown, frame: address, finalFormat: Self.colorFormat,
                                             width: t.width, height: t.height, into: toneEncoder)
                 } catch { failure = error }
                 toneEncoder.endEncoding()
@@ -473,9 +582,34 @@ public final class Render3DView: NSView {
         guard w > 0, h > 0 else { throw Render3DError.resource("image size \(w)x\(h)") }
         let t = try targets(width: w, height: h, readback: true)
         let texture = t.readback!
-        try encodeFrame(targets: t, finalTexture: texture, drawable: nil)
+        try encodeFrame(targets: t, finalTexture: texture, drawable: nil, sample: nil, readback: true)
         try waitIdle()
+        return try image(of: texture, width: w, height: h)
+    }
 
+    /// One tick of the frame loop into the test texture instead of a drawable (waits, and returns what was drawn):
+    /// the same plan, accumulation counting and callbacks as the display link's tick.
+    @discardableResult
+    func stepForTesting(size: CGSize) throws -> FramePlan {
+        let w = Int(size.width), h = Int(size.height)
+        guard w > 0, h > 0 else { throw Render3DError.resource("image size \(w)x\(h)") }
+        let plan = framePlan(now: clock())
+        needsFrame = false
+        guard plan != .none else { return .none }
+        let t = try targets(width: w, height: h, readback: true)
+        try encodeFrame(plan, targets: t, finalTexture: t.readback!, drawable: nil, readback: true)
+        try waitIdle()
+        return plan
+    }
+
+    /// The last frame of the test texture as an image (premultiplied, sRGB-encoded).
+    func testImage(size: CGSize) throws -> CGImage {
+        let w = Int(size.width), h = Int(size.height)
+        let t = try targets(width: w, height: h, readback: true)
+        return try image(of: t.readback!, width: w, height: h)
+    }
+
+    private func image(of texture: any MTLTexture, width w: Int, height h: Int) throws -> CGImage {
         let bytesPerRow = w * 4
         var pixels = [UInt8](repeating: 0, count: bytesPerRow * h)
         texture.getBytes(&pixels, bytesPerRow: bytesPerRow, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)

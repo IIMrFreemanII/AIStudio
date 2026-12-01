@@ -65,6 +65,8 @@ struct Object3DViewer: View {
     @Binding var editingPin: UUID?
     @State private var showAdjust = false
     @State private var dropTargeted = false
+    /// Ray-tracing refinement of the main viewer (done, target); nil when finished.
+    @State private var refine: (done: Int, target: Int)?
 
     private var current: Object3DVersion? { doc.project.currentVersion }
     private var compare: Object3DVersion? {
@@ -203,11 +205,17 @@ struct Object3DViewer: View {
     }
 
     private func host(_ v: Object3DVersion, anchor: String, picking: Bool) -> some View {
+        // Only the main viewer reports refinement (Compare's second viewer doesn't).
+        let report: ((Int, Int) -> Void)? = picking ? { done, target in
+            let next: (done: Int, target: Int)? = done < target ? (done, target) : nil
+            if refine?.done != next?.done || refine?.target != next?.target { refine = next }
+        } : nil
         let label = compare == nil && picking ? "v\(v.number)" : "v\(v.number) · \(v.note)"
         let showHint = picking && doc.pinMode
         return ZStack(alignment: .top) {
             Object3DSceneHost(glb: doc.glbURL(v), mode: doc.viewMode, lighting: doc.lighting,
-                              pins: picking ? v.pins : [], onPick: picking ? pickHandler() : nil)
+                              pins: picking ? v.pins : [], onPick: picking ? pickHandler() : nil,
+                              onAccumulation: report)
             HStack {
                 chip(label)
                 Spacer()
@@ -231,6 +239,7 @@ struct Object3DViewer: View {
         if !v.note.isEmpty { parts.append(v.note) }
         if let f = v.faces { parts.append("\(f.formatted()) faces") }
         if let s = Object3DFormat.sizeCM(v) { parts.append(s) }
+        if let refine { parts.append("ray tracing \(refine.done)/\(refine.target)") }
         return Text(parts.joined(separator: " · "))
             .font(.mgCallout).foregroundStyle(MG.secondaryLabel).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -289,13 +298,15 @@ struct Object3DSceneHost: View {
     let lighting: Model3DLighting
     var pins: [Object3DPin] = []
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
+    var onAccumulation: ((Int, Int) -> Void)? = nil
     @State private var live: LiveModel3D?
     @State private var loading = true
 
     var body: some View {
         ZStack {
             if let live {
-                Model3DLiveView(model: live, mode: mode, pins: pins, onPick: onPick, lighting: lighting)
+                Model3DLiveView(model: live, mode: mode, pins: pins, onPick: onPick, lighting: lighting,
+                                onAccumulation: onAccumulation)
             } else if RenderDevice.shared == nil {
                 MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",
                              message: Model3DOffscreen.unsupported)
