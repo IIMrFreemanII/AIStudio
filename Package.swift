@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "AIStudio",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS("26.0")],
     products: [
         .library(name: "MLXDiffusionCore", targets: ["MLXDiffusionCore"]),
         .library(name: "QwenImage21", targets: ["QwenImage21"]),
@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "MovieCore", targets: ["MovieCore"]),
         .library(name: "CharacterCore", targets: ["CharacterCore"]),
         .library(name: "AIStudioServer", targets: ["AIStudioServer"]),
+        .library(name: "Render3D", targets: ["Render3D"]),
         .executable(name: "ltx-probe-text", targets: ["ltx-probe-text"]),
         .executable(name: "ltx-probe-dit", targets: ["ltx-probe-dit"]),
         .executable(name: "ltx-probe-vae", targets: ["ltx-probe-vae"]),
@@ -529,6 +530,15 @@ let package = Package(
         .testTarget(
             name: "AIStudioLibraryTests",
             dependencies: ["AIStudioLibrary", "GraphRuntime", "NodesStandard", "NodesRemote"]
+        ),
+        // The Metal 4 PBR renderer: glTF/GLB loading, the GPU core and its shaders (default.metallib in the bundle).
+        .target(
+            name: "Render3D"
+        ),
+        .testTarget(
+            name: "Render3DTests",
+            dependencies: ["Render3D"],
+            resources: [.copy("Fixtures")]
         ),
         // Converts fine-tuned transformers (Civitai single files, diffusers folders) into the local model layouts.
         .target(

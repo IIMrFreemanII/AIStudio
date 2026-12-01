@@ -297,7 +297,7 @@ private struct WelcomeRecentRow: View {
             .clipShape(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.mgBody).foregroundStyle(MG.label).lineLimit(1).truncationMode(.tail)
-                (Text(item.kind + " · ") + Text(item.date, format: .relative(presentation: .named)))
+                Text("\(item.kind) · \(Text(item.date, format: .relative(presentation: .named)))")
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
             }
             Spacer(minLength: 0)

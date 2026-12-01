@@ -467,11 +467,15 @@ private struct ShotLineRow: View {
     let first: Bool
     let last: Bool
 
+    /// The speaker's name in capitals ahead of the line.
+    var speaker: Text {
+        Text((cast.first { $0.id == line.character }?.name ?? line.character).uppercased() + "  ")
+            .font(.mg(size: 10.5, weight: .semibold)).foregroundColor(MG.secondaryLabel)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            (Text((cast.first { $0.id == line.character }?.name ?? line.character).uppercased() + "  ")
-                .font(.mg(size: 10.5, weight: .semibold)).foregroundColor(MG.secondaryLabel)
-             + Text(line.text).font(.mgCallout))
+            Text("\(speaker)\(Text(line.text).font(.mgCallout))")
             HStack(spacing: 10) {
                 MGPicker(selection: $line.mode, options: LineMode.allCases.map { ($0, $0.title) }, maxWidth: 110)
                     .frame(width: 110)
