@@ -179,11 +179,21 @@ final class StudioSession {
             }
             if let e = d.error { out.append("Movie “\(d.movie.title)” error: \(e)") }
         }
+        for d in app.objects {
+            let n = d.project.name
+            if let j = d.job { out.append("3D object “\(n)” is working: \(j.title)" + (j.detail.isEmpty ? "" : " — \(j.detail)")) }
+            if let g = d.pendingGate {
+                out.append("3D object “\(n)” shows a cost sheet: \(g.estimate.title), ≈ $\(String(format: "%.2f", g.estimate.lines.reduce(0) { $0 + $1.usd })) — the user decides.")
+            }
+            if let e = d.error { out.append("3D object “\(n)” error: \(e)") }
+        }
         let pending = app.queue.filter { !$0.isFinished }.count
         if pending > 0 { out.append("Workflow queue: \(pending) job(s) waiting or running.") }
         if let v = app.chatViewer { out.append("The viewer is open on \(v.titles?[safe: v.index] ?? "an item") (\(v.urls.count) items).") }
         if let d = app.activeMovie {
             out.append("\nThe movie:\n" + movieOverview(d))
+        } else if let o = app.activeObject, app.frontItem == .object3d(o.id) {
+            out.append("\nThe 3D object:\n" + Object3DTools.stateText(o))
         } else if app.workflowInFront {
             out.append("\nThe workflow:\n" + ((try? helper().getGraph()) ?? ""))
         }
@@ -272,6 +282,29 @@ final class StudioSession {
                 await studio.settle("graph-canvas")
             }
             return "The workflow “\(w.name)” is open.\n" + ((try? helper().getGraph()) ?? "")
+        case "object":
+            guard let name, !name.isEmpty else { throw ToolError("name (the 3D object's) is missing") }
+            app.reloadObjects()
+            let q = name.lowercased()
+            var found: (id: UUID, name: String)?
+            let open = app.objects.map { (id: $0.id, name: $0.project.name) }
+            let saved = app.objectSummaries.map { (id: $0.id, name: $0.name) }
+            for list in [open, saved] where found == nil {
+                found = list.first { $0.name.lowercased() == q } ?? list.first { $0.name.lowercased().contains(q) }
+            }
+            guard let found else {
+                let names = saved.map { "“\($0.name)”" }
+                throw ToolError("no 3D object called “\(name)”. " + (names.isEmpty ? "There are none yet." : "Saved: \(names.joined(separator: ", "))."))
+            }
+            try await studio.act(StudioStep(doing: "Opening “\(found.name)”", done: "Opened “\(found.name)”",
+                                            target: "object-row:\(found.name)"), at: .panel(.objects), callID: id) {
+                app.openObject3D(found.id)
+            }
+            await studio.go(.object3d(found.id), waitFor: "object3d-view")
+            guard let doc = app.objects.first(where: { $0.id == found.id }) else {
+                throw ToolError("Couldn't open the 3D object “\(found.name)”" + (app.lastError.map { ": \($0)" } ?? "."))
+            }
+            return "The 3D object “\(doc.project.name)” is in front.\n" + Object3DTools.stateText(doc)
         case "preset":
             guard let name, !name.isEmpty else { throw ToolError("name (the preset's name or id) is missing") }
             let q = name.lowercased()
@@ -294,7 +327,7 @@ final class StudioSession {
             app.viewerResult = nil
             return "The viewer is closed."
         default:
-            throw ToolError("what: one of \((SidebarPanel.allCases.map(\.rawValue) + ["movie", "workflow", "preset", "close_viewer"]).joined(separator: ", "))")
+            throw ToolError("what: one of \((SidebarPanel.allCases.map(\.rawValue) + ["movie", "workflow", "object", "preset", "close_viewer"]).joined(separator: ", "))")
         }
     }
 
@@ -305,6 +338,13 @@ final class StudioSession {
             app.reloadMovies()
             return app.movieSummaries.isEmpty ? "No movies yet." : app.movieSummaries.map {
                 "- “\($0.title)”: \($0.shots) shots, at the \($0.stage.title) stage"
+            }.joined(separator: "\n")
+        case "objects":
+            app.reloadObjects()
+            let front = app.frontItem
+            return app.objectSummaries.isEmpty ? "No 3D objects yet." : app.objectSummaries.map { o in
+                "- “\(o.name)”: \(o.versions) version(s)" + (app.objects.contains { $0.id == o.id } ? " (open)" : "")
+                    + (front == .object3d(o.id) ? " (in front)" : "")
             }.joined(separator: "\n")
         case "workflows":
             let saved = app.workflowTree.allWorkflows.map { "- “\($0.name)” (saved)" }
@@ -327,7 +367,7 @@ final class StudioSession {
             if out.isEmpty { out.append("No GPU servers: add one in the Servers panel.") }
             return out.joined(separator: "\n")
         default:
-            throw ToolError("what: movies, workflows, presets or servers")
+            throw ToolError("what: movies, workflows, objects, presets or servers")
         }
     }
 

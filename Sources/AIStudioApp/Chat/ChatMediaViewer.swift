@@ -36,13 +36,9 @@ struct ChatMediaViewer: View {
                         FilePreview(url: url, title: item.titles.flatMap { $0.indices.contains(item.index) ? $0[item.index] : nil },
                                     onClose: { close() }, autoplay: true, videoStart: item.startSeconds)
                             .environment(\.viewerPlayback, playback)
-                        if let source = item.source {
+                        if item.source != nil || item.urls.count > 1 || action(for: url, item) != nil {
                             MGDivider()
-                            footer(item, source: source)
-                        } else if item.urls.count > 1 {
-                            MGDivider()
-                            Text("\(item.index + 1) of \(item.urls.count)").font(.mgFootnote.monospacedDigit())
-                                .foregroundStyle(MG.secondaryLabel).frame(height: 24)
+                            footer(item, url: url)
                         }
                     }
                     .background(MG.windowBackground)
@@ -64,21 +60,64 @@ struct ChatMediaViewer: View {
         }
     }
 
-    /// "N of M" and the button that goes to where the file was made.
-    func footer(_ item: ChatViewerItem, source: WelcomeRecents.Open) -> some View {
-        HStack {
-            Text("\(item.index + 1) of \(item.urls.count)").font(.mgFootnote.monospacedDigit())
-                .foregroundStyle(MG.secondaryLabel)
-            Spacer()
-            Button {
-                close()
-                model.openRecent(source)
-            } label: {
-                Label("Go to Source", systemImage: "arrow.up.forward.square")
+    enum ViewerAction { case make3D, openAsObject }
+
+    /// The button a file gets: Make 3D on a picture, Open as 3D Object on a GLB (not one that came from a 3D object).
+    func action(for url: URL, _ item: ChatViewerItem) -> ViewerAction? {
+        if PreviewKind.of(url) == .image { return .make3D }
+        if url.pathExtension.lowercased() == "glb", !isObjectSource(item.source) { return .openAsObject }
+        return nil
+    }
+
+    func isObjectSource(_ s: WelcomeRecents.Open?) -> Bool {
+        if case .object3d = s { return true }
+        return false
+    }
+
+    /// "N of M", the file's action and the button that goes to where the file was made.
+    func footer(_ item: ChatViewerItem, url: URL) -> some View {
+        let title = item.titles.flatMap { $0.indices.contains(item.index) ? $0[item.index] : nil }
+        return HStack {
+            if item.urls.count > 1 {
+                Text("\(item.index + 1) of \(item.urls.count)").font(.mgFootnote.monospacedDigit())
+                    .foregroundStyle(MG.secondaryLabel)
             }
-            .buttonStyle(.mg(.borderless)).controlSize(.small)
-            .mgHelp(Self.sourceHelp(source))
-            .mgTestAnchor("viewer-go-to-source")
+            Spacer()
+            switch action(for: url, item) {
+            case .make3D:
+                Button {
+                    close()
+                    model.makeObject3D(fromPicture: url, title: title)
+                } label: {
+                    Label("Make 3D", systemImage: "cube")
+                }
+                .buttonStyle(.mg(.borderless)).controlSize(.small)
+                .mgHelp("Make a 3D model of this picture: a new 3D object with it as the concept (a cost sheet asks first when it's over your Ask-over line)")
+                .mgTestAnchor("viewer-make-3d")
+            case .openAsObject:
+                Button {
+                    close()
+                    model.openModelAsObject3D(url, title: title)
+                } label: {
+                    Label("Open as 3D Object", systemImage: "cube.transparent")
+                }
+                .buttonStyle(.mg(.borderless)).controlSize(.small)
+                .mgHelp("Open this model as a new 3D object, to adjust it, pin problems or ask its agent")
+                .mgTestAnchor("viewer-open-3d-object")
+            case nil:
+                EmptyView()
+            }
+            if let source = item.source {
+                Button {
+                    close()
+                    model.openRecent(source)
+                } label: {
+                    Label("Go to Source", systemImage: "arrow.up.forward.square")
+                }
+                .buttonStyle(.mg(.borderless)).controlSize(.small)
+                .mgHelp(Self.sourceHelp(source))
+                .mgTestAnchor("viewer-go-to-source")
+            }
         }
         .padding(.horizontal, MGSpace.md)
         .frame(height: 32)
@@ -127,7 +166,9 @@ struct ChatMediaBlock: View {
     var body: some View {
         if let url, !url.isFileURL || FileManager.default.fileExists(atPath: url.path) {
             VStack(alignment: .leading, spacing: 4) {
-                if isVideo {
+                if url.isFileURL, ["glb", "usdz"].contains(url.pathExtension.lowercased()) {
+                    ChatModel3DCard(url: url, title: alt.isEmpty ? nil : alt)
+                } else if isVideo {
                     ChatVideoCard(url: url, title: alt.isEmpty ? nil : alt)
                 } else if isAudio {
                     ChatAudioPlayer(url: url)

@@ -48,6 +48,44 @@ extension AppModel {
         return doc
     }
 
+    /// A new object opened in front, filled in one go (the Studio agent's object_create, the viewer's Make 3D and Open
+    /// as 3D Object): a name, a brief, reference pictures, a picture to model from (copied into concepts and chosen) and
+    /// a GLB to import (a job when it has no USDZ beside it), each optional. Problems land on `doc.error`, as the
+    /// buttons' do.
+    @discardableResult
+    func newObject3D(name: String?, brief: String? = nil, references: [URL] = [], concept: URL? = nil,
+                     conceptSource: String? = nil, model: URL? = nil) -> Object3DDocument {
+        let doc = newObject3D()
+        if let name { renameObject3D(doc, to: name) }
+        if let brief = brief?.trimmingCharacters(in: .whitespacesAndNewlines), !brief.isEmpty { doc.project.brief = brief }
+        if !references.isEmpty { addReferences(references, to: doc) }
+        if let concept { addConcept(concept, to: doc, source: conceptSource) }
+        saveObject3D(doc)
+        if let model { importModel(model, into: doc) }
+        return doc
+    }
+
+    /// The viewer's Make 3D: a new 3D object named after the picture with it as the chosen concept, opened in front, and
+    /// Make 3D started with the default settings (the cost sheet asks when it's over the Ask-over line).
+    @discardableResult
+    func makeObject3D(fromPicture url: URL, title: String?) -> Object3DDocument {
+        let doc = newObject3D(name: Self.objectName(title, url), concept: url, conceptSource: "From \(title ?? url.lastPathComponent)")
+        if doc.error == nil, doc.project.concept != nil { makeModel(doc, settings: Object3DMakeSettings()) }
+        return doc
+    }
+
+    /// The viewer's Open as 3D Object: a new 3D object with the GLB imported as v1, opened in front.
+    @discardableResult
+    func openModelAsObject3D(_ url: URL, title: String?) -> Object3DDocument {
+        newObject3D(name: Self.objectName(title, url), model: url)
+    }
+
+    /// A new object's name from the viewer: its title (trimmed, at most 60 characters) or else the file's name without extension.
+    nonisolated static func objectName(_ title: String?, _ url: URL) -> String {
+        let t = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty ? url.deletingPathExtension().lastPathComponent : String(t.prefix(60))
+    }
+
     func openObject3D(_ id: UUID) {
         if objects.contains(where: { $0.id == id }) { activeObjectID = id; return }
         do {
@@ -150,6 +188,8 @@ extension AppModel {
     func renameObject3D(_ doc: Object3DDocument, to name: String) {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, n != doc.project.name else { return }
+        // The agent chat's title follows the name ("<name> · Agent") unless it was changed by hand.
+        if let chat = doc.chat, chat.transcript.title == "\(doc.project.name) · Agent" { chat.transcript.title = "\(n) · Agent" }
         doc.project.name = n
         saveObject3D(doc)
     }

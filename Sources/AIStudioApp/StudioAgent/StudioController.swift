@@ -9,6 +9,7 @@ enum StudioPlace: Equatable {
     case panel(SidebarPanel)
     case movie(UUID, MovieStage?)
     case workflow(UUID)
+    case object3d(UUID)
 }
 
 /// A free change the agent made that its step row can put back ("Revert").
@@ -312,6 +313,7 @@ final class StudioController {
             guard case .movie(let front) = model.frontItem, front == id else { return false }
             return stage == nil || model.activeMovie?.stage == stage
         case .workflow(let id): return model.workflowInFront && model.activeTabID == id
+        case .object3d(let id): return model.frontItem == .object3d(id)
         }
     }
 
@@ -321,6 +323,7 @@ final class StudioController {
         case (.none, _), (_, .none), (.panel, _), (_, .panel): return true
         case (.movie(let x, let s), .movie(let y, let t)): return x == y && (s == nil || t == nil || s == t)
         case (.workflow(let x), .workflow(let y)): return x == y
+        case (.object3d(let x), .object3d(let y)): return x == y
         default: return false
         }
     }
@@ -390,7 +393,8 @@ final class StudioController {
         switch model.frontItem {
         case .movie(let id): return .movie(id, model.activeMovie?.stage)
         case .workflow(let id): return .workflow(id)
-        case .chat, .welcome, .object3d: return .none
+        case .object3d(let id): return .object3d(id)
+        case .chat, .welcome: return .none
         }
     }
 
@@ -398,6 +402,7 @@ final class StudioController {
         switch place {
         case .movie: return "movie-view"
         case .workflow: return "graph-canvas"
+        case .object3d: return "object3d-view"
         case .panel: return "sidebar-rail"
         case .none:
             if case .movie = currentPlace() { return "movie-view" }
@@ -419,6 +424,8 @@ final class StudioController {
             if let stage, let doc = model.activeMovie, doc.id == id, doc.stage != stage { doc.stage = stage }
         case .workflow(let id):
             if model.activeTabID != id || !model.workflowInFront { model.activate(id) }
+        case .object3d(let id):
+            if model.frontItem != .object3d(id) { model.openObject3D(id) }
         }
         await settle(target)
     }
