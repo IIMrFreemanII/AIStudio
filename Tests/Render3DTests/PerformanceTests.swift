@@ -1,0 +1,75 @@
+import Foundation
+import Testing
+import simd
+@testable import Render3D
+
+/// Timing checks on a big grid (about 263k vertices, 524k triangles). The bounds are loose; the printed numbers are
+/// what to compare between changes.
+struct PerformanceTests {
+    private static func gridAsset(cells: Int) -> Model3DAsset {
+        let n = cells + 1
+        var positions = [SIMD3<Float>]()
+        var normals = [SIMD3<Float>]()
+        positions.reserveCapacity(n * n)
+        normals.reserveCapacity(n * n)
+        for y in 0..<n {
+            for x in 0..<n {
+                let u = Float(x) / Float(cells) - 0.5, v = Float(y) / Float(cells) - 0.5
+                positions.append(SIMD3(u * 2, v * 2, 0.1 * sin(u * 40) * cos(v * 40)))
+                normals.append(SIMD3(0, 0, 1))
+            }
+        }
+        var indices = [UInt32]()
+        indices.reserveCapacity(cells * cells * 6)
+        for y in 0..<cells {
+            for x in 0..<cells {
+                let a = UInt32(y * n + x), b = a + 1, c = a + UInt32(n), d = c + 1
+                indices += [a, b, d, a, d, c]
+            }
+        }
+        var m = PBRMaterial()
+        m.baseColorFactor = SIMD4(0.8, 0.5, 0.2, 1)
+        m.doubleSided = true
+        var asset = Model3DAsset(materials: [m])
+        asset.appendPrimitive(positions: positions, normals: normals, indices: indices, material: 0)
+        return asset
+    }
+
+    private func ms(_ block: () throws -> Void) rethrows -> Double {
+        let t = DispatchTime.now().uptimeNanoseconds
+        try block()
+        return Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
+    }
+
+    @Test(.enabled(if: RenderDevice.shared != nil)) func gridTimings() throws {
+        let device = try #require(RenderDevice.shared)
+        let asset = Self.gridAsset(cells: 512)
+        print("[perf] grid: \(asset.vertexCount) vertices, \(asset.faceCount) triangles")
+
+        var model: GPUModel?
+        let create = try ms { model = try GPUModel(asset, device: device) }
+        print("[perf] GPUModel creation: \(String(format: "%.1f", create)) ms")
+        #expect(create < 3000)
+        let gpuModel = try #require(model)
+
+        let renderer = try OffscreenRenderer(device: device)
+        let camera = Camera3D.framing(asset.bounds)
+        _ = try renderer.render(gpuModel, camera: camera, width: 1024, height: 1024)   // warm up
+        let total = try ms {
+            for _ in 0..<20 { _ = try renderer.render(gpuModel, camera: camera, width: 1024, height: 1024) }
+        }
+        let average = total / 20
+        print("[perf] 1024x1024 render, average of 20: \(String(format: "%.2f", average)) ms")
+        #expect(average < 150)
+
+        let views = (0..<4).map { i in
+            OffscreenView(camera: .framing(asset.bounds, azimuth: Float(i) * .pi / 2), width: 512, height: 512)
+        }
+        _ = try renderer.render(gpuModel, views: views)   // warm up
+        let batch = try ms { _ = try renderer.render(gpuModel, views: views) }
+        let single = try ms {
+            for v in views { _ = try renderer.render(gpuModel, camera: v.camera, width: v.width, height: v.height) }
+        }
+        print("[perf] 4 views of 512x512: one call \(String(format: "%.2f", batch)) ms, 4 single calls \(String(format: "%.2f", single)) ms")
+    }
+}

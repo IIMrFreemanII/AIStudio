@@ -1,68 +1,161 @@
 import Foundation
 import simd
 
-/// A loaded 3D model, ready for the GPU: every mesh primitive of the default scene with its node's world transform
-/// baked into the vertices, the materials (glTF metallic-roughness plus the common KHR extensions), the textures and
-/// the encoded images they sample. Pure data (no Metal), so it loads off the main thread and tests without a GPU.
+/// A loaded 3D model, ready for the GPU, laid out data-oriented (.claude/skills/data-oriented):
+/// - `mesh`: flat per-vertex streams shared by every primitive, split by who reads them (positions alone for depth,
+///   shadows, ray tracing and picking; shading attributes apart), with absolute indices;
+/// - `primitives`: one range per glTF primitive into those streams, plus its material id;
+/// - `materials`, `textures`, `images`: tables the ranges and materials index into.
+/// Every primitive of the default scene has its node's world transform baked in. Pure data (no Metal), so it loads
+/// off the main thread and tests without a GPU.
 public struct Model3DAsset: Sendable {
-    public var primitives: [MeshPrimitive]
+    public var mesh = MeshStreams()
+    public var primitives: [PrimitiveRange] = []
+    /// Cold: one per primitive, for messages and debugging.
+    public var primitiveNames: [String?] = []
     public var materials: [PBRMaterial]
     public var textures: [TextureRef]
     public var images: [ImageSource]
     public var name: String?
+    /// The box around every position, kept up to date by `appendPrimitive`.
+    public private(set) var bounds = Bounds3D.empty
 
-    public init(primitives: [MeshPrimitive], materials: [PBRMaterial] = [], textures: [TextureRef] = [],
-                images: [ImageSource] = [], name: String? = nil) {
-        self.primitives = primitives
+    public init(materials: [PBRMaterial] = [], textures: [TextureRef] = [], images: [ImageSource] = [],
+                name: String? = nil) {
         self.materials = materials
         self.textures = textures
         self.images = images
         self.name = name
     }
 
-    /// The box around every primitive's positions (world space). Empty when there are no vertices.
-    public var bounds: Bounds3D {
-        var b = Bounds3D.empty
-        for p in primitives { for v in p.positions { b.add(v) } }
-        return b
+    public var faceCount: Int { mesh.indices.count / 3 }
+    public var vertexCount: Int { mesh.positions.count }
+
+    /// Appends one triangle list as a new range. `indices` are local (0..<positions.count) and become absolute;
+    /// absent streams are filled with their defaults (normal +Z, tangent w = 0 meaning "none", uv 0, colour white) so
+    /// every stream stays as long as `positions`. The loader and tests build models with this.
+    public mutating func appendPrimitive(positions: [SIMD3<Float>], normals: [SIMD3<Float>]? = nil,
+                                         tangents: [SIMD4<Float>]? = nil, uv0: [SIMD2<Float>]? = nil,
+                                         uv1: [SIMD2<Float>]? = nil, colors: [SIMD4<Float>]? = nil,
+                                         indices: [UInt32], material: Int? = nil, name: String? = nil) {
+        let n = positions.count
+        precondition([normals?.count, tangents?.count, uv0?.count, uv1?.count, colors?.count].allSatisfy { $0 == nil || $0 == n },
+                     "every stream given to appendPrimitive has one value per position")
+        let firstVertex = UInt32(mesh.positions.count)
+        let firstIndex = UInt32(mesh.indices.count)
+        var attributes: AttributeMask = []
+        mesh.reserveCapacity(vertices: mesh.positions.count + n, indices: mesh.indices.count + indices.count)
+        for p in positions {
+            mesh.positions.append(Float3(p))
+            bounds.add(p)
+        }
+        if let normals { attributes.insert(.normals); for v in normals { mesh.normals.append(Float3(v)) } }
+        else { mesh.normals.append(contentsOf: repeatElement(Float3(0, 0, 1), count: n)) }
+        if let tangents { attributes.insert(.tangents); mesh.tangents.append(contentsOf: tangents) }
+        else { mesh.tangents.append(contentsOf: repeatElement(.zero, count: n)) }
+        if let uv0 { attributes.insert(.uv0); mesh.uv0.append(contentsOf: uv0) }
+        else { mesh.uv0.append(contentsOf: repeatElement(.zero, count: n)) }
+        if let uv1 { attributes.insert(.uv1); mesh.uv1.append(contentsOf: uv1) }
+        else { mesh.uv1.append(contentsOf: repeatElement(.zero, count: n)) }
+        if let colors { attributes.insert(.colors); mesh.colors.append(contentsOf: colors) }
+        else { mesh.colors.append(contentsOf: repeatElement(SIMD4(1, 1, 1, 1), count: n)) }
+        for i in indices { mesh.indices.append(firstVertex + i) }
+        primitives.append(PrimitiveRange(firstIndex: firstIndex, indexCount: UInt32(indices.count),
+                                         firstVertex: firstVertex, vertexCount: UInt32(n),
+                                         material: material.map(Int32.init) ?? -1, attributes: attributes))
+        primitiveNames.append(name)
     }
 
-    /// The triangles of all primitives.
-    public var faceCount: Int { primitives.reduce(0) { $0 + $1.indices.count / 3 } }
-    public var vertexCount: Int { primitives.reduce(0) { $0 + $1.positions.count } }
+    /// One primitive's data copied out with local indices: for tests and debugging, not for hot paths. Streams the
+    /// file didn't have come back nil (normals too, when they were never given).
+    public func primitiveCopy(_ i: Int) -> PrimitiveCopy {
+        let r = primitives[i]
+        let v = Int(r.firstVertex)..<Int(r.firstVertex + r.vertexCount)
+        let a = r.attributes
+        return PrimitiveCopy(
+            positions: mesh.positions[v].map(\.simd),
+            normals: a.contains(.normals) ? mesh.normals[v].map(\.simd) : nil,
+            tangents: a.contains(.tangents) ? Array(mesh.tangents[v]) : nil,
+            uv0: a.contains(.uv0) ? Array(mesh.uv0[v]) : nil,
+            uv1: a.contains(.uv1) ? Array(mesh.uv1[v]) : nil,
+            colors: a.contains(.colors) ? Array(mesh.colors[v]) : nil,
+            indices: mesh.indices[Int(r.firstIndex)..<Int(r.firstIndex + r.indexCount)].map { $0 - r.firstVertex },
+            material: r.material < 0 ? nil : Int(r.material),
+            name: primitiveNames[i])
+    }
 }
 
-/// One triangle list (glTF triangle strips and fans are converted on load), in world space.
-public struct MeshPrimitive: Sendable {
+/// Three packed floats (12 bytes, unlike `SIMD3<Float>`'s 16): the element of the tightly packed position and normal
+/// streams, uploaded to the GPU as is (`packed_float3` in MSL).
+public struct Float3: Sendable, Equatable, Hashable {
+    public var x: Float, y: Float, z: Float
+    public init(_ x: Float, _ y: Float, _ z: Float) { self.x = x; self.y = y; self.z = z }
+    public init(_ v: SIMD3<Float>) { x = v.x; y = v.y; z = v.z }
+    public var simd: SIMD3<Float> { SIMD3(x, y, z) }
+}
+
+/// Per-vertex streams of a whole model, all the same length (one value per vertex), in world space.
+public struct MeshStreams: Sendable, Equatable {
+    /// Hot: read by every pass (depth, shading, shadows, ray tracing, picking).
+    public var positions: [Float3] = []
+    /// Unit normals (computed flat, as glTF asks, when the file has none).
+    public var normals: [Float3] = []
+    /// xyz tangent and w handedness (±1); w = 0 where the file had none (the shader derives one).
+    public var tangents: [SIMD4<Float>] = []
+    /// TEXCOORD_0 / TEXCOORD_1, glTF convention (v down from the image's top); 0 where absent.
+    public var uv0: [SIMD2<Float>] = []
+    public var uv1: [SIMD2<Float>] = []
+    /// COLOR_0 as linear RGBA; white where absent.
+    public var colors: [SIMD4<Float>] = []
+    /// Absolute vertex indices, three per triangle, counter-clockwise front faces (glTF's winding).
+    public var indices: [UInt32] = []
+
+    public init() {}
+
+    public mutating func reserveCapacity(vertices: Int, indices count: Int) {
+        positions.reserveCapacity(vertices)
+        normals.reserveCapacity(vertices)
+        tangents.reserveCapacity(vertices)
+        uv0.reserveCapacity(vertices)
+        uv1.reserveCapacity(vertices)
+        colors.reserveCapacity(vertices)
+        indices.reserveCapacity(count)
+    }
+}
+
+/// Which streams a primitive really had in the file (the others hold defaults).
+public struct AttributeMask: OptionSet, Sendable, Hashable {
+    public let rawValue: UInt8
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+    public static let normals = AttributeMask(rawValue: 1 << 0)
+    public static let tangents = AttributeMask(rawValue: 1 << 1)
+    public static let uv0 = AttributeMask(rawValue: 1 << 2)
+    public static let uv1 = AttributeMask(rawValue: 1 << 3)
+    public static let colors = AttributeMask(rawValue: 1 << 4)
+}
+
+/// One primitive: a triangle list as ranges into `MeshStreams` and a material id.
+public struct PrimitiveRange: Sendable, Equatable {
+    public var firstIndex: UInt32
+    public var indexCount: UInt32
+    public var firstVertex: UInt32
+    public var vertexCount: UInt32
+    /// Index into `Model3DAsset.materials`; -1 is glTF's default material.
+    public var material: Int32
+    public var attributes: AttributeMask
+}
+
+/// A primitive copied out of the streams (`Model3DAsset.primitiveCopy`), indices local to it.
+public struct PrimitiveCopy: Sendable, Equatable {
     public var positions: [SIMD3<Float>]
-    /// Unit normals, one per position (computed flat, as glTF asks, when the file has none).
-    public var normals: [SIMD3<Float>]
-    /// xyz tangent and w handedness (±1), one per position; nil when the file has none (the shader derives one).
+    public var normals: [SIMD3<Float>]?
     public var tangents: [SIMD4<Float>]?
-    /// TEXCOORD_0 / TEXCOORD_1, glTF convention (v down from the image's top); nil when absent.
     public var uv0: [SIMD2<Float>]?
     public var uv1: [SIMD2<Float>]?
-    /// COLOR_0 as linear RGBA; nil when absent.
     public var colors: [SIMD4<Float>]?
-    /// Three per triangle, counter-clockwise front faces (glTF's winding).
     public var indices: [UInt32]
-    /// Index into `Model3DAsset.materials`; nil uses the glTF default material.
     public var material: Int?
     public var name: String?
-
-    public init(positions: [SIMD3<Float>], normals: [SIMD3<Float>], tangents: [SIMD4<Float>]? = nil,
-                uv0: [SIMD2<Float>]? = nil, uv1: [SIMD2<Float>]? = nil, colors: [SIMD4<Float>]? = nil,
-                indices: [UInt32], material: Int? = nil, name: String? = nil) {
-        self.positions = positions
-        self.normals = normals
-        self.tangents = tangents
-        self.uv0 = uv0
-        self.uv1 = uv1
-        self.colors = colors
-        self.indices = indices
-        self.material = material
-        self.name = name
-    }
 }
 
 public struct Bounds3D: Sendable, Equatable {
