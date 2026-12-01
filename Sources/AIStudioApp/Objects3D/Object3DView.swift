@@ -14,11 +14,20 @@ struct Object3DView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if !chatHidden {
-                MGEmptyState(symbol: "bubble.left.and.text.bubble.right", title: "The object's agent",
-                             message: "Coming in the next update: it will draw concepts, make and judge the model, and fix the spots you pin.")
-                    .frame(width: 280)
-                    .mgTestAnchor("object3d-chat-placeholder")
+            if !chatHidden, let chat = doc.chat {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "cube").foregroundStyle(MG.secondaryLabel)
+                        Text("Agent").font(.mgHeadline)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    MGDivider()
+                    ChatView(doc: chat, compact: true).id(chat.id)
+                }
+                .frame(width: 340)
+                .mgTestAnchor("object3d-chat")
                 MGDivider(vertical: true)
             }
             VStack(spacing: 0) {

@@ -325,6 +325,8 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
     public var sceneID: String?
     /// A prompt chat: the prompt engine's tools write, draft and judge pictures and clips, one request a message.
     public var promptChat: Bool?
+    /// A 3D object's agent chat: the object (`Object3DProject` id) it belongs to; shown in that object's workspace, not in the Sessions list.
+    public var object3D: UUID?
     /// A prompt chat's settings: the saved character its drafts draw, the model every draft must use (a
     /// `PromptModel` raw value) and the drafts' aspect. Nil: the agent picks.
     public var promptCharacterID: UUID?
@@ -578,6 +580,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         copy.characterIDs = characterIDs
         copy.sceneID = sceneID
         copy.promptChat = promptChat
+        copy.object3D = object3D
         copy.promptCharacterID = promptCharacterID
         copy.promptModel = promptModel
         copy.promptAspect = promptAspect
@@ -620,7 +623,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         case allowObserveApps, allowControlApps
         case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL
         case openFiles, activeFile
-        case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptFineTune, promptState
+        case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptFineTune, promptState, object3D
     }
 
     public init(from decoder: Decoder) throws {
@@ -642,6 +645,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         characterIDs = try c.decodeIfPresent([UUID].self, forKey: .characterIDs)
         sceneID = try c.decodeIfPresent(String.self, forKey: .sceneID)
         promptChat = try c.decodeIfPresent(Bool.self, forKey: .promptChat)
+        object3D = try c.decodeIfPresent(UUID.self, forKey: .object3D)
         promptCharacterID = try c.decodeIfPresent(UUID.self, forKey: .promptCharacterID)
         promptModel = try c.decodeIfPresent(String.self, forKey: .promptModel)
         promptAspect = try c.decodeIfPresent(String.self, forKey: .promptAspect)
@@ -695,6 +699,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(characterIDs, forKey: .characterIDs)
         try c.encodeIfPresent(sceneID, forKey: .sceneID)
         try c.encodeIfPresent(promptChat, forKey: .promptChat)
+        try c.encodeIfPresent(object3D, forKey: .object3D)
         try c.encodeIfPresent(promptCharacterID, forKey: .promptCharacterID)
         try c.encodeIfPresent(promptModel, forKey: .promptModel)
         try c.encodeIfPresent(promptAspect, forKey: .promptAspect)

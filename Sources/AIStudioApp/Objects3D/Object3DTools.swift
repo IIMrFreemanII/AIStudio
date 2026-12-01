@@ -1,0 +1,463 @@
+import Agent
+import AIStudioLibrary
+import Foundation
+import LLMClient
+import MovieCore
+
+/// The object agent's tools and instructions. Numbers (references, concepts, versions, pins) are 1-based, as the user
+/// sees them. Tools that touch the object run on the main actor; renders run off it.
+enum Object3DTools {
+    // MARK: tools
+
+    /// Pins looked at in this reply (resolve_pin answers for the version it was last looked at on).
+    @MainActor private final class Focus { var pinVersion: Int? }
+
+    @MainActor static func tools(app: AppModel, doc: Object3DDocument, chat: ChatDocument) -> [any AgentTool] {
+        let focus = Focus()
+        func obj(_ props: [String: LLMClient.JSONValue], _ required: [String] = []) -> LLMClient.JSONValue {
+            .object(["type": .string("object"), "properties": .object(props), "required": .array(required.map { .string($0) })])
+        }
+        func str(_ d: String) -> LLMClient.JSONValue { .object(["type": .string("string"), "description": .string(d)]) }
+        func int(_ d: String, min: Int? = nil, max: Int? = nil) -> LLMClient.JSONValue {
+            var o: [String: LLMClient.JSONValue] = ["type": .string("integer"), "description": .string(d)]
+            if let min { o["minimum"] = .number(Double(min)) }
+            if let max { o["maximum"] = .number(Double(max)) }
+            return .object(o)
+        }
+        func num(_ d: String) -> LLMClient.JSONValue { .object(["type": .string("number"), "description": .string(d)]) }
+        func bool(_ d: String) -> LLMClient.JSONValue { .object(["type": .string("boolean"), "description": .string(d)]) }
+        func oneOf(_ values: [String], _ d: String) -> LLMClient.JSONValue {
+            .object(["type": .string("string"), "enum": .array(values.map { .string($0) }), "description": .string(d)])
+        }
+        func ints(_ d: String) -> LLMClient.JSONValue {
+            .object(["type": .string("array"), "items": .object(["type": .string("integer")]), "description": .string(d)])
+        }
+        let cost = " The user sees a cost sheet first when the job is over their Ask-over line, and may decline."
+        let declined = "The user declined the cost sheet: nothing was done. Stop and ask what to change."
+
+        // The main-actor reads the tools share.
+        func references(_ args: ToolArgs) async throws -> [UUID] {
+            try await MainActor.run {
+                guard let numbers = args.raw["references"] as? [Any] else {
+                    return doc.project.references.prefix(4).map(\.id)
+                }
+                return try numbers.map { n in
+                    guard let i = (n as? Int) ?? (n as? Double).map(Int.init) ?? Int("\(n)"),
+                          doc.project.references.indices.contains(i - 1)
+                    else { throw ToolError("There is no reference \(n). References are numbered 1…\(doc.project.references.count).") }
+                    return doc.project.references[i - 1].id
+                }
+            }
+        }
+        func version(_ args: ToolArgs, key: String = "version") async throws -> Object3DVersion {
+            try await MainActor.run {
+                if let n = args.int(key) {
+                    guard let v = doc.project.version(n) else { throw ToolError("There is no version v\(n).") }
+                    return v
+                }
+                guard let v = doc.project.currentVersion else { throw ToolError("There is no model yet: make one with make_model.") }
+                return v
+            }
+        }
+        /// The views of a version as a JPEG data URL (rendered off the main actor).
+        func views(_ v: Object3DVersion) async throws -> String {
+            guard let usdz = await MainActor.run(body: { doc.usdzURL(v) }) else {
+                throw ToolError("v\(v.number) has no USDZ to render.")
+            }
+            let url = await Task.detached { Object3DRender.views(usdz: usdz).flatMap { Object3DRender.dataURL($0) } }.value
+            guard let url else { throw ToolError("v\(v.number) can't be rendered: the USDZ doesn't load.") }
+            return url
+        }
+        func pictureGrid(_ files: [URL], labels: [String]) async -> String? {
+            await Task.detached { Object3DRender.pictures(files, labels: labels).flatMap { Object3DRender.dataURL($0) } }.value
+        }
+        /// Object3DError → a plain tool error; a stop stays a stop.
+        func job<T>(_ body: () async throws -> T) async throws -> T {
+            do { return try await body() }
+            catch let e as Object3DError { throw ToolError(e.message) }
+        }
+        let makeParams = obj([
+            "faces": int("Face count of the mesh, default 40000.", min: 1000, max: 300_000),
+            "texture": bool("Paint a texture, default true."),
+            "texture_size": oneOf(["2048", "4096"], "Texture size in pixels, default 2048."),
+        ])
+
+        return [
+            HelperTool(name: "object_state", effect: .read,
+                       description: "The object now: name, brief, references, concepts (which is chosen), versions (which is shown), the shown version's pins, what it has cost and the user's Ask-over line.",
+                       parameters: obj([:]),
+                       preview: { _ in ToolPreview(kind: .read, title: "Reading the object") },
+                       run: { _ in ToolOutput(await MainActor.run { stateText(doc) }) }),
+
+            HelperTool(name: "look", effect: .read,
+                       description: "Shows the user's reference pictures or the concepts as a numbered grid, to look at them.",
+                       parameters: obj(["what": oneOf(["references", "concepts"], "Which pictures."),
+                                        "numbers": ints("Only these numbers (default: all, up to 12).")], ["what"]),
+                       preview: { a in ToolPreview(kind: .read, title: "Looking at the \(a.string("what") ?? "pictures")") },
+                       run: { args in
+                           let what = args.string("what") ?? ""
+                           guard what == "references" || what == "concepts" else { throw ToolError("what must be \"references\" or \"concepts\".") }
+                           let (all, files): ([Object3DPicture], [URL]) = await MainActor.run {
+                               let p = what == "references" ? doc.project.references : doc.project.concepts
+                               return (p, p.map { doc.url($0.file) })
+                           }
+                           guard !all.isEmpty else { return ToolOutput("There are no \(what) yet.") }
+                           var numbers = (args.raw["numbers"] as? [Any])?.compactMap { ($0 as? Int) ?? ($0 as? Double).map(Int.init) } ?? []
+                           if numbers.isEmpty { numbers = Array(1...min(all.count, 12)) }
+                           guard numbers.allSatisfy({ all.indices.contains($0 - 1) }) else {
+                               throw ToolError("There are only \(all.count) \(what): numbers run 1…\(all.count).")
+                           }
+                           let chosen = await MainActor.run { doc.project.chosenConcept }
+                           let lines = numbers.map { n in
+                               "\(n). \(brief(all[n - 1].source))" + (all[n - 1].id == chosen && what == "concepts" ? " (chosen)" : "")
+                           }
+                           let image = await pictureGrid(numbers.map { files[$0 - 1] }, labels: numbers.map(String.init))
+                           return ToolOutput(lines.joined(separator: "\n"), images: image.map { [$0] } ?? [])
+                       }),
+
+            HelperTool(name: "set_brief", effect: .studio,
+                       description: "Sets the object's brief: what it is, for what (game prop, film prop), its style and real size. Shown to you with every reply.",
+                       parameters: obj(["brief": str("The brief, a sentence or two.")], ["brief"]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Setting the brief") },
+                       run: { args in
+                           let text = try args.required("brief").trimmingCharacters(in: .whitespacesAndNewlines)
+                           guard !text.isEmpty else { throw ToolError("the brief is empty") }
+                           await MainActor.run { doc.project.brief = text; app.saveObject3D(doc) }
+                           return ToolOutput("Brief set.")
+                       }),
+
+            HelperTool(name: "draw_concepts", effect: .studio,
+                       description: "Draws 1–4 concept pictures of the object (MiniMax H3 Image), added to the concepts, for the user to choose from. The references you list are passed to the drawing model as <Picture 1>, <Picture 2>… in that order; name them in the prompt." + cost,
+                       parameters: obj(["prompt": str("The full description of the picture (one whole object, white background, see the instructions)."),
+                                        "count": int("How many, 1–4, default 3.", min: 1, max: 4),
+                                        "references": ints("Reference numbers to pass as pictures (default: the first up to 4).")], ["prompt"]),
+                       preview: { a in ToolPreview(kind: .run, title: "Drawing \(a.int("count") ?? 3) concepts") },
+                       run: { args in
+                           let prompt = try args.required("prompt")
+                           let count = min(max(args.int("count") ?? 3, 1), 4)
+                           let refs = try await references(args)
+                           let (before, spent) = await MainActor.run { (doc.project.concepts.count, doc.project.costSpent) }
+                           guard let made = try await job({ try await app.drawConcepts(doc, prompt: prompt, count: count, references: refs, base: nil) })
+                           else { return ToolOutput(declined) }
+                           return await conceptResult(doc, made: made, before: before, spent: spent, verb: "Drew")
+                       }),
+
+            HelperTool(name: "change_concept", effect: .studio,
+                       description: "Draws a changed version of a concept as one new concept, which becomes the chosen one. The concept being changed is passed first as <Picture 1> (then the references, as <Picture 2>…); describe the whole changed object in the prompt and name <Picture 1>." + cost,
+                       parameters: obj(["prompt": str("The full description of the changed object, naming <Picture 1> as the concept being changed."),
+                                        "concept": int("The concept number to change (default: the chosen one)."),
+                                        "references": ints("Reference numbers to pass after it (default: none).")], ["prompt"]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Changing a concept") },
+                       run: { args in
+                           let prompt = try args.required("prompt")
+                           let refs: [UUID] = args.raw["references"] == nil ? [] : try await references(args)
+                           let (base, number, before, spent): (UUID, Int, Int, Double) = try await MainActor.run {
+                               let list = doc.project.concepts
+                               let i: Int
+                               if let n = args.int("concept") {
+                                   guard list.indices.contains(n - 1) else { throw ToolError("There is no concept \(n).") }
+                                   i = n - 1
+                               } else if let c = doc.project.chosenConcept, let k = list.firstIndex(where: { $0.id == c }) {
+                                   i = k
+                               } else {
+                                   throw ToolError("There is no concept to change: draw concepts first.")
+                               }
+                               return (list[i].id, i + 1, list.count, doc.project.costSpent)
+                           }
+                           guard let made = try await job({ try await app.drawConcepts(doc, prompt: prompt, count: 1, references: refs, base: base) })
+                           else { return ToolOutput(declined) }
+                           var out = await conceptResult(doc, made: made, before: before, spent: spent, verb: "Changed concept \(number) into")
+                           out.text += " It is now the chosen concept."
+                           return out
+                       }),
+
+            HelperTool(name: "choose_concept", effect: .studio,
+                       description: "Chooses the concept the model is made from.",
+                       parameters: obj(["concept": int("The concept number.")], ["concept"]),
+                       preview: { a in ToolPreview(kind: .run, title: "Choosing concept \(a.int("concept") ?? 0)") },
+                       run: { args in
+                           guard let n = args.int("concept") else { throw ToolError("missing \"concept\"") }
+                           try await MainActor.run {
+                               guard doc.project.concepts.indices.contains(n - 1) else {
+                                   throw ToolError("There is no concept \(n). There are \(doc.project.concepts.count).")
+                               }
+                               app.chooseConcept(doc.project.concepts[n - 1].id, in: doc)
+                           }
+                           return ToolOutput("Concept \(n) is chosen.")
+                       }),
+
+            HelperTool(name: "make_model", effect: .studio,
+                       description: "Makes a textured 3D mesh (Hunyuan3D 2.1) from the chosen concept (else the first reference) as a new version, and shows it from four sides, textured and clay. About $0.09 from cold." + cost,
+                       parameters: makeParams,
+                       preview: { _ in ToolPreview(kind: .run, title: "Making the 3D model") },
+                       run: { args in
+                           let s = try settings(args)
+                           guard let v = try await job({ try await app.makeModelNow(doc, settings: s) }) else { return ToolOutput(declined) }
+                           return ToolOutput("\(versionLine(v)). Judge it from the views now.", images: [try await views(v)])
+                       }),
+
+            HelperTool(name: "retexture", effect: .studio,
+                       description: "Paints a new texture on the shown version's mesh from the chosen concept, as a new version, and shows it. The shape stays." + cost,
+                       parameters: makeParams,
+                       preview: { _ in ToolPreview(kind: .run, title: "Retexturing the model") },
+                       run: { args in
+                           let s = try settings(args)
+                           guard let v = try await job({ try await app.retextureNow(doc, settings: s) }) else { return ToolOutput(declined) }
+                           return ToolOutput("\(versionLine(v)). Judge it from the views now.", images: [try await views(v)])
+                       }),
+
+            HelperTool(name: "adjust", effect: .studio,
+                       description: "Mesh tools on the shown version, as one new version (a fraction of a cent): real size, rotation, pivot, face count. Several changes at once make one version." + cost,
+                       parameters: obj([
+                           "height_cm": num("Scale so the object measures this many centimetres along size_axis."),
+                           "size_axis": oneOf(["height", "width", "depth", "longest"], "Which size height_cm sets, default height."),
+                           "rotate_x": num("Degrees about X, a multiple of 90."), "rotate_y": num("Degrees about Y, a multiple of 90."),
+                           "rotate_z": num("Degrees about Z, a multiple of 90."),
+                           "pivot": oneOf(["keep", "bottom", "center", "ground"], "Where the origin goes: bottom so it stands on the ground."),
+                           "faces": int("Reduce to about this many faces."),
+                       ]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Adjusting the model") },
+                       run: { args in
+                           var a = Object3DAdjust()
+                           if let h = args.raw["height_cm"].flatMap({ ($0 as? Double) ?? ($0 as? Int).map(Double.init) ?? Double("\($0)") }) {
+                               guard h > 0 else { throw ToolError("height_cm must be above 0.") }
+                               a.size = h / 100
+                           }
+                           if let axis = args.string("size_axis") {
+                               guard ["height", "width", "depth", "longest"].contains(axis) else { throw ToolError("size_axis must be height, width, depth or longest.") }
+                               a.sizeAxis = axis
+                           }
+                           var turn: [Double] = []
+                           for k in ["rotate_x", "rotate_y", "rotate_z"] {
+                               let d = args.raw[k].flatMap { ($0 as? Double) ?? ($0 as? Int).map(Double.init) ?? Double("\($0)") } ?? 0
+                               guard d.truncatingRemainder(dividingBy: 90) == 0 else { throw ToolError("\(k) must be a multiple of 90 degrees.") }
+                               turn.append(d)
+                           }
+                           a.rotate = turn
+                           if let p = args.string("pivot") {
+                               guard ["keep", "bottom", "center", "ground"].contains(p) else { throw ToolError("pivot must be keep, bottom, center or ground.") }
+                               a.pivot = p
+                           }
+                           a.faces = max(args.int("faces") ?? 0, 0)
+                           guard !a.isEmpty else { throw ToolError("Nothing to change: give a height, a rotation, a pivot or a face count.") }
+                           guard let v = try await job({ try await app.adjustNow(doc, a) }) else { return ToolOutput(declined) }
+                           return ToolOutput("\(versionLine(v, cost: false)) (\(a.summary)).", images: [try await views(v)])
+                       }),
+
+            HelperTool(name: "judge_model", effect: .read,
+                       description: "Shows a version from four sides, textured (top row) and clay (bottom row), with its numbers and open pins, to judge it.",
+                       parameters: obj(["version": int("Version number (default: the shown one).")]),
+                       preview: { _ in ToolPreview(kind: .read, title: "Looking at the model") },
+                       run: { args in
+                           let v = try await version(args)
+                           let image = try await views(v)
+                           let open = v.pins.enumerated().filter { !$0.element.resolved }
+                               .map { "\($0.offset + 1). \($0.element.note)" }
+                           var text = "\(versionLine(v)), \(v.textured == true ? "textured" : "plain")."
+                           text += open.isEmpty ? " No open pins." : " Open pins: " + open.joined(separator: "; ") + "."
+                           text += " Check: does the shape match the concept? holes, melted or fused parts, floating bits, smeared or stretched texture, a plausible back side, right proportions."
+                           return ToolOutput(text, images: [image])
+                       }),
+
+            HelperTool(name: "look_at_pin", effect: .read,
+                       description: "A close look at one of the user's pins on a version (default: the shown one): the spot ringed in red, the whole model in the corner, and the user's note.",
+                       parameters: obj(["pin": int("The pin number."), "version": int("Version number (default: the shown one).")], ["pin"]),
+                       preview: { a in ToolPreview(kind: .read, title: "Looking at pin \(a.int("pin") ?? 0)") },
+                       run: { args in
+                           guard let n = args.int("pin") else { throw ToolError("missing \"pin\"") }
+                           let v = try await version(args)
+                           guard v.pins.indices.contains(n - 1) else {
+                               throw ToolError("v\(v.number) has \(v.pins.count) pin\(v.pins.count == 1 ? "" : "s"): there is no pin \(n).")
+                           }
+                           guard let usdz = await MainActor.run(body: { doc.usdzURL(v) }) else { throw ToolError("v\(v.number) has no USDZ to render.") }
+                           let pin = v.pins[n - 1]
+                           await MainActor.run { focus.pinVersion = v.number }
+                           let url = await Task.detached { Object3DRender.pin(usdz: usdz, pin: pin).flatMap { Object3DRender.dataURL($0) } }.value
+                           guard let url else { throw ToolError("The pin can't be rendered: the USDZ doesn't load.") }
+                           return ToolOutput("Pin \(n) on v\(v.number) (\(pin.resolved ? "resolved" : "open")): \(pin.note.isEmpty ? "(no note)" : pin.note)",
+                                             images: [url])
+                       }),
+
+            HelperTool(name: "resolve_pin", effect: .studio,
+                       description: "Marks a pin resolved once you have fixed it; the note says how. The pin is on the version you last looked at (or the one you name).",
+                       parameters: obj(["pin": int("The pin number."), "note": str("What fixed it (appended to the pin's note)."),
+                                        "version": int("The version the pin is on (default: the last one you looked at a pin on, else the shown one).")],
+                                       ["pin"]),
+                       preview: { a in ToolPreview(kind: .run, title: "Resolving pin \(a.int("pin") ?? 0)") },
+                       run: { args in
+                           guard let n = args.int("pin") else { throw ToolError("missing \"pin\"") }
+                           return try await MainActor.run {
+                               guard let number = args.int("version") ?? focus.pinVersion ?? doc.project.currentVersion?.number,
+                                     doc.project.version(number) != nil else { throw ToolError("There is no model yet.") }
+                               var pins = doc.project.pins(of: number)
+                               guard pins.indices.contains(n - 1) else {
+                                   throw ToolError("v\(number) has \(pins.count) pin\(pins.count == 1 ? "" : "s"): there is no pin \(n).")
+                               }
+                               pins[n - 1].resolved = true
+                               if let note = args.string("note")?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                                   pins[n - 1].note += (pins[n - 1].note.isEmpty ? "" : " — ") + "fixed: \(note)"
+                               }
+                               doc.project.setPins(pins, of: number)
+                               app.saveObject3D(doc)
+                               return ToolOutput("Pin \(n) on v\(number) is resolved.")
+                           }
+                       }),
+
+            HelperTool(name: "show_version", effect: .studio,
+                       description: "Shows a version in the workspace; the next change continues from it.",
+                       parameters: obj(["version": int("The version number.")], ["version"]),
+                       preview: { a in ToolPreview(kind: .run, title: "Showing v\(a.int("version") ?? 0)") },
+                       run: { args in
+                           guard let n = args.int("version") else { throw ToolError("missing \"version\"") }
+                           try await MainActor.run {
+                               guard doc.project.version(n) != nil else { throw ToolError("There is no version v\(n).") }
+                               app.showVersion(n, in: doc)
+                           }
+                           return ToolOutput("v\(n) is shown. New changes continue from it.")
+                       }),
+
+            HelperTool(name: "export_glb", effect: .studio,
+                       description: "Copies a version's GLB to the object's export folder as \"<name> v<n>.glb\" and gives its path (default: the shown version).",
+                       parameters: obj(["version": int("The version number (default: the shown one).")]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Exporting the GLB") },
+                       run: { args in
+                           let v = try await version(args)
+                           return try await MainActor.run {
+                               let folder = doc.folder.appendingPathComponent("export", isDirectory: true)
+                               let name = doc.project.name.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n"))
+                                   .joined(separator: "-").trimmingCharacters(in: .whitespaces)
+                               let dest = folder.appendingPathComponent("\(name.isEmpty ? "object" : name) v\(v.number).glb")
+                               do {
+                                   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                                   try app.exportGLB(doc, version: v.number, to: dest)
+                               } catch {
+                                   throw ToolError("Couldn't export v\(v.number): \(error.localizedDescription)")
+                               }
+                               return ToolOutput("Exported v\(v.number) to \(dest.path)")
+                           }
+                       }),
+        ]
+    }
+
+    private static func versionLine(_ v: Object3DVersion, cost: Bool = true) -> String {
+        var s = "v\(v.number): \(faces(v.faces)) faces, \(sizeText(v.size))"
+        if cost, let c = v.costUSD { s += ", \(CostEstimate.format(c))" }
+        return s
+    }
+    private static func settings(_ args: ToolArgs) throws -> Object3DMakeSettings {
+        var s = Object3DMakeSettings()
+        if let f = args.int("faces") {
+            guard (1000...300_000).contains(f) else { throw ToolError("faces must be between 1,000 and 300,000.") }
+            s.faces = f
+        }
+        if args.raw["texture"] != nil { s.texture = args.bool("texture") }
+        if let t = args.string("texture_size") {
+            guard ["2048", "4096"].contains(t) else { throw ToolError("texture_size must be \"2048\" or \"4096\".") }
+            s.textureSize = t
+        }
+        return s
+    }
+
+    /// The grid of new concepts and the sentence about them.
+    @MainActor private static func conceptResult(_ doc: Object3DDocument, made: [Object3DPicture], before: Int, spent: Double,
+                                                  verb: String) async -> ToolOutput {
+        let numbers = made.compactMap { m in doc.project.concepts.firstIndex { $0.id == m.id }.map { $0 + 1 } }
+        let files = made.map { doc.url($0.file) }
+        let image = await Task.detached { Object3DRender.pictures(files, labels: numbers.map(String.init)).flatMap { Object3DRender.dataURL($0) } }.value
+        let range = numbers.count > 1 ? "concepts \(numbers.first ?? 0)–\(numbers.last ?? 0)" : "concept \(numbers.first ?? 0)"
+        let usd = max(doc.project.costSpent - spent, 0)
+        return ToolOutput("\(verb) \(range) (≈\(CostEstimate.format(usd))). Ask the user which to model, unless they asked you to choose.",
+                          images: image.map { [$0] } ?? [])
+    }
+
+    // MARK: state
+
+    /// "40,000".
+    private static func faces(_ n: Int?) -> String {
+        guard let n else { return "?" }
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US")
+        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
+
+    /// "52 × 61 × 38 cm" (width, height, depth).
+    private static func sizeText(_ size: [Double]?) -> String {
+        guard let s = size, s.count == 3 else { return "size unknown" }
+        func cm(_ v: Double) -> String { v * 100 >= 100 ? String(Int((v * 100).rounded())) : String(format: "%.1f", v * 100) }
+        return "\(cm(s[0])) × \(cm(s[1])) × \(cm(s[2])) cm"
+    }
+
+    private static func brief(_ s: String?, _ limit: Int = 80) -> String {
+        let t = (s ?? "picture").replacingOccurrences(of: "\n", with: " ")
+        return t.count > limit ? String(t.prefix(limit - 1)) + "…" : t
+    }
+
+    /// The user's Ask-over line (the same setting as `AppModel.objectAskOver`).
+    private static var askOver: Double {
+        UserDefaults.standard.object(forKey: AppModel.objectAskOverKey) != nil
+            ? UserDefaults.standard.double(forKey: AppModel.objectAskOverKey) : AppModel.objectAskOverDefault
+    }
+
+    /// What `object_state` returns and the instructions end with.
+    @MainActor static func stateText(_ doc: Object3DDocument) -> String {
+        let p = doc.project
+        var out = ["Object: \(p.name)", "Brief: \(p.brief.isEmpty ? "(none yet)" : p.brief)"]
+        out.append(p.references.isEmpty ? "References: none." : "References:")
+        for (i, r) in p.references.enumerated() { out.append("\(i + 1). \(brief(r.source))") }
+        out.append(p.concepts.isEmpty ? "Concepts: none." : "Concepts:")
+        for (i, c) in p.concepts.enumerated() { out.append("\(i + 1). \(brief(c.source))" + (c.id == p.chosenConcept ? " (chosen)" : "")) }
+        out.append(p.versions.isEmpty ? "Versions: none." : "Versions:")
+        let shown = p.currentVersion?.number
+        for v in p.versions {
+            var s = "v\(v.number) — \(v.origin.rawValue)"
+            if !v.note.isEmpty { s += ", \(v.note)" }
+            s += ", \(faces(v.faces)) faces, \(sizeText(v.size)), \(v.textured == true ? "textured" : "plain")"
+            if let parent = v.parent { s += ", from v\(parent)" }
+            if v.number == shown { s += " (shown)" }
+            out.append(s)
+        }
+        if let shown {
+            let pins = p.pins(of: shown)
+            if !pins.isEmpty {
+                out.append("Pins on v\(shown):")
+                for (i, pin) in pins.enumerated() { out.append("\(i + 1). \(brief(pin.note, 120)) (\(pin.resolved ? "resolved" : "open"))") }
+            }
+            let others = p.versions.filter { $0.number != shown }.compactMap { v -> String? in
+                let open = v.pins.filter { !$0.resolved }.count
+                return open > 0 ? "v\(v.number) (\(open))" : nil
+            }
+            if !others.isEmpty { out.append("Open pins on other versions: " + others.joined(separator: ", ") + ".") }
+        }
+        out.append("Spent so far: \(CostEstimate.format(p.costSpent)).")
+        let line = askOver
+        out.append(line <= 0 ? "Every job shows the user a cost sheet first."
+                             : "Jobs over \(CostEstimate.format(line)) show the user a cost sheet first.")
+        return out.joined(separator: "\n")
+    }
+
+    // MARK: instructions
+
+    @MainActor static func systemPrompt(_ doc: Object3DDocument) -> String {
+        """
+        You help one person make one 3D object for a game or a film prop. You work inside the 3D object workspace of an app: the user sees the 3D view, the pictures and the versions in the panel beside this chat, and can drop pictures in and pin notes on spots of the model. Your tools change that same object.
+
+        How the work goes:
+        1. No concept yet: set_brief from what they said, then draw_concepts (2–3) from the brief and the references. If they dropped a picture and a concept is already chosen, don't redraw unless asked. Look at what came back, then ask which to model, or pick one yourself if they told you to.
+        2. make_model from the chosen concept, then judge_model and say plainly what is wrong (holes, melted or fused parts, floating bits, smeared or stretched texture, an odd back side, wrong proportions). Do not call a model good because it was made.
+        3. Fix what is wrong. The shape is wrong: change_concept, then make_model. Only the look is wrong: change_concept, then retexture. Size, pivot, face count or turning: adjust. Hunyuan3D cannot edit one area of a mesh, so every fix remakes the texture or the whole model; say which you did.
+        4. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then export_glb and give the path.
+
+        Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (change_concept: the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>".
+
+        Pins are the user's notes on spots of a version. For each open pin: look_at_pin, fix it, then resolve_pin with a short note of what you did. Pins stay on the version they were put on, so name that version if you have moved on.
+
+        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round, one model, then judge.
+
+        Keep replies short. Number things as the user sees them: versions v1, v2, concepts and pins by number. Use object_state when you need the current picture of the object; it is repeated below.
+
+        Now:
+        \(stateText(doc))
+        """
+    }
+}

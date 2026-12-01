@@ -257,6 +257,8 @@ final class ChatDocument: Identifiable {
     var isStudio: Bool { transcript.studioAgent == true }
     /// A prompt chat: the prompt engine's tools, one request a message (see `promptReply`).
     var isPrompt: Bool { transcript.promptChat == true }
+    /// A 3D object's agent chat (see `object3DReply`); lives in the object's workspace, not in the Sessions list.
+    var isObject3D: Bool { transcript.object3D != nil }
     /// A chat with one or more characters (see `characterReply`).
     var isCharacter: Bool { transcript.characterIDs?.isEmpty == false }
     /// The workflow tab a docked helper belongs to.
@@ -365,6 +367,8 @@ struct ChatSummary: Identifiable, Hashable {
     var studio = false
     var character = false
     var prompt = false
+    /// A 3D object's agent chat (hidden from the Sessions list and the welcome page).
+    var object3D = false
     var status: SessionStatus = .idle
     var pinned = false
     var archived = false
@@ -421,7 +425,7 @@ struct ChatStore {
             let progress = t.todoProgress
             return ChatSummary(id: t.id, title: t.title, updated: t.updated, modelID: t.modelID, coding: t.projectPath != nil,
                                helper: t.graphHelper == true, studio: t.studioAgent == true, character: t.characterIDs?.isEmpty == false,
-                               prompt: t.promptChat == true, status: t.savedStatus, pinned: t.pinned == true,
+                               prompt: t.promptChat == true, object3D: t.object3D != nil, status: t.savedStatus, pinned: t.pinned == true,
                                archived: t.archived == true, parentID: t.parentID, branch: t.worktree?.branch,
                                projectName: (t.worktree?.repo ?? t.projectPath).map { ($0 as NSString).lastPathComponent },
                                projectPath: t.worktree?.repo ?? t.projectPath,
