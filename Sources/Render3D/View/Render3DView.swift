@@ -19,9 +19,34 @@ public final class Render3DView: NSView {
                 camera = .framing(model.bounds)
                 onCameraChange?(camera)
             }
+            markersDirty = true
             setNeedsRender()
         }
     }
+
+    /// Pins drawn over the model (unlit spheres, one instanced draw). Uploaded before the next frame.
+    public var markers: [Marker3D] = [] {
+        didSet {
+            guard markers != oldValue else { return }
+            markersDirty = true
+            setNeedsRender()
+        }
+    }
+
+    /// Replaces the markers' default radius (the model's bounds radius × 0.018).
+    public var markerRadius: Float? {
+        didSet {
+            guard markerRadius != oldValue else { return }
+            markersDirty = true
+            setNeedsRender()
+        }
+    }
+
+    /// The model's triangles for click picking; set it together with `onPick`.
+    public var picking: PickingMesh?
+
+    /// Called with the surface hit when the user clicks the model (a press and release within 4 points).
+    public var onPick: ((PickHit) -> Void)?
 
     public var settings = RenderSettings() { didSet { setNeedsRender() } }
 
@@ -40,6 +65,9 @@ public final class Render3DView: NSView {
     private var displayLink: CADisplayLink?
     private var needsFrame = true
     private var gestureActive = false
+    /// Where the current press began (view coordinates), to tell a click from a drag.
+    private var pressPoint: CGPoint?
+    private static let clickSlop: CGFloat = 4
     private struct Animation { var from: OrbitCamera, to: OrbitCamera, start: CFTimeInterval }
     private var animation: Animation?
     private static let animationDuration: CFTimeInterval = 0.25
@@ -58,6 +86,8 @@ public final class Render3DView: NSView {
     private var frameCount: UInt64 = 0
     private let uniforms: any MTLBuffer
     private let sampleCount: Int
+    private let markerInstances: MarkerInstances
+    private var markersDirty = false
 
     /// The HDR targets for one size, the final pass over the drawable (its texture is set per frame), the residency
     /// set that holds them and the uniforms. `readback` is only made for `renderForTesting`.
@@ -90,6 +120,7 @@ public final class Render3DView: NSView {
         // cannot draw is a programmer error on a Metal 4 device, so fail loudly.
         do {
             scene = try SceneEncoder(device: device)
+            markerInstances = MarkerInstances(device: device)
             var a = [any MTL4CommandAllocator](), c = [any MTL4CommandBuffer]()
             for _ in 0..<Self.framesInFlight {
                 guard let alloc = device.device.makeCommandAllocator(), let cb = device.device.makeCommandBuffer() else {
@@ -214,6 +245,7 @@ public final class Render3DView: NSView {
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        pressPoint = convert(event.locationInWindow, from: nil)
         gestureActive = true
         animation = nil
         setNeedsRender()
@@ -226,6 +258,33 @@ public final class Render3DView: NSView {
     public override func mouseUp(with event: NSEvent) {
         gestureActive = false
         setNeedsRender()
+        let point = convert(event.locationInWindow, from: nil)
+        guard let start = pressPoint else { return }
+        pressPoint = nil
+        guard hypot(point.x - start.x, point.y - start.y) <= Self.clickSlop,
+              let picking, let onPick else { return }
+        // The ray goes against the mesh only: a marker under the click doesn't block it.
+        let r = ray(through: point)
+        if let hit = picking.intersect(origin: r.origin, direction: r.direction) { onPick(hit) }
+    }
+
+    /// The world-space ray through `point` (the view's own coordinates, AppKit y up) for the current camera and the
+    /// view's aspect ratio: the field of view spans the narrower side, as in `Camera3D.projectionMatrix`.
+    public func ray(through point: CGPoint) -> (origin: SIMD3<Float>, direction: SIMD3<Float>) {
+        let cam = camera.camera
+        let w = max(Float(bounds.width), 1), h = max(Float(bounds.height), 1)
+        let ndc = SIMD2(Float(point.x) / w * 2 - 1, Float(point.y) / h * 2 - 1)
+        let aspect = w / h
+        let tanHalf = tan(cam.fieldOfView * .pi / 360)
+        let halfWidth = aspect >= 1 ? tanHalf * aspect : tanHalf
+        let halfHeight = aspect >= 1 ? tanHalf : tanHalf / aspect
+        // The camera's right, up and back axes are the rows of the view matrix.
+        let m = cam.viewMatrix
+        let right = SIMD3(m.columns.0.x, m.columns.1.x, m.columns.2.x)
+        let up = SIMD3(m.columns.0.y, m.columns.1.y, m.columns.2.y)
+        let back = SIMD3(m.columns.0.z, m.columns.1.z, m.columns.2.z)
+        let direction = simd_normalize(right * (ndc.x * halfWidth) + up * (ndc.y * halfHeight) - back)
+        return (cam.position, direction)
     }
 
     public override func scrollWheel(with event: NSEvent) {
@@ -327,6 +386,13 @@ public final class Render3DView: NSView {
     private func encodeFrame(targets t: Targets, finalTexture: any MTLTexture,
                              drawable: (any CAMetalDrawable)?) throws {
         let env = currentEnvironment()
+        if markersDirty {
+            // The table is rewritten in place, so no frame may still be reading it.
+            try waitIdle()
+            let radius = markerRadius ?? Marker3D.defaultRadius(boundsRadius: model?.bounds.radius ?? 0)
+            try markerInstances.update(markers, radius: radius)
+            markersDirty = false
+        }
         // Frame N waits for frame N−3, so its allocator, command buffer and uniform slot are free.
         frameCount += 1
         let n = frameCount
@@ -353,7 +419,7 @@ public final class Render3DView: NSView {
         }
         var failure: Error?
         do {
-            try scene.encodeScene(model, frame: address, drawBackground: SceneEncoder.drawsBackground(settings),
+            try scene.encodeScene(model, markers: markerInstances, frame: address, drawBackground: SceneEncoder.drawsBackground(settings),
                                   sampleCount: sampleCount, width: t.width, height: t.height, into: sceneEncoder)
         } catch { failure = error }
         sceneEncoder.endEncoding()
@@ -384,7 +450,16 @@ public final class Render3DView: NSView {
         drawable?.present()
     }
 
-    // MARK: Testing
+    // MARK: Snapshot and testing
+
+    /// The current frame as an image, at bounds × backing scale (at least 1×1), through the same path as
+    /// `renderForTesting` (a CAMetalLayer doesn't show up in `cacheDisplay`). Blocks until the GPU is done.
+    public func snapshot() throws -> CGImage {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let size = CGSize(width: max((bounds.width * scale).rounded(), 1),
+                          height: max((bounds.height * scale).rounded(), 1))
+        return try renderForTesting(size: size)
+    }
 
     /// Runs the same encode path into an offscreen bgra8Unorm_srgb texture of `size` instead of a drawable, waits,
     /// and reads it back (premultiplied, sRGB-encoded).

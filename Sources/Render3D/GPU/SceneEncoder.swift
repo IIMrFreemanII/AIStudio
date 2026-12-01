@@ -42,7 +42,11 @@ final class SceneEncoder {
     private let depthReadOnly: any MTLDepthStencilState
     private let depthOff: any MTLDepthStencilState
 
-    private enum Kind: Hashable { case opaque, blend, background, tonemap }
+    /// Marker draws encoded and instances drawn since creation (for tests: 1000 markers are one draw).
+    private(set) var markerDrawCalls = 0
+    private(set) var markerInstancesDrawn = 0
+
+    private enum Kind: Hashable { case opaque, blend, background, tonemap, marker }
     private struct PipelineKey: Hashable {
         var device: ObjectIdentifier
         var kind: Kind
@@ -94,6 +98,7 @@ final class SceneEncoder {
         case .opaque, .blend: ("pbrVertex", "pbrFragment")
         case .background: ("backgroundVertex", "backgroundFragment")
         case .tonemap: ("tonemapVertex", "tonemapFragment")
+        case .marker: ("markerVertex", "markerFragment")
         }
         let p = try device.makeRenderPipeline(vertex: vertex, fragment: fragment, colorFormat: colorFormat,
                                               sampleCount: sampleCount, blending: kind == .blend)
@@ -164,8 +169,9 @@ final class SceneEncoder {
 
     /// Encodes the HDR scene pass into `encoder` (pass already begun on `HDRTargets.pass`): the background, then
     /// `model`'s draws. `frame` is the GPU address of this pass's FrameUniforms.
-    func encodeScene(_ model: GPUModel?, frame: MTLGPUAddress, drawBackground: Bool, sampleCount: Int,
-                     width: Int, height: Int, into encoder: any MTL4RenderCommandEncoder) throws {
+    /// `markers` (if it holds any) are drawn right after the opaque draws as one instanced draw.
+    func encodeScene(_ model: GPUModel?, markers: MarkerInstances? = nil, frame: MTLGPUAddress, drawBackground: Bool,
+                     sampleCount: Int, width: Int, height: Int, into encoder: any MTL4RenderCommandEncoder) throws {
         // The previous frame's tone-map pass may still be reading the targets this pass clears.
         encoder.barrier(afterQueueStages: .fragment, beforeStages: .vertex, visibilityOptions: .device)
         encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(width), height: Double(height),
@@ -173,6 +179,12 @@ final class SceneEncoder {
         encoder.setFrontFacing(.counterClockwise)
         argumentTable.setAddress(frame, index: ShaderSlot.frame)
         if let model { bindModel(model) }
+        var drawnMarkers: MarkerInstances?
+        if let markers, markers.count > 0, let buffer = markers.buffer {
+            drawnMarkers = markers
+            argumentTable.setAddress(resources.markerMesh.positions.gpuAddress, index: ShaderSlot.markerMesh)
+            argumentTable.setAddress(buffer.gpuAddress, index: ShaderSlot.markerInstances)
+        }
         encoder.setArgumentTable(argumentTable, stages: [.vertex, .fragment])
 
         if drawBackground {
@@ -182,8 +194,16 @@ final class SceneEncoder {
             encoder.setCullMode(.none)
             encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3)
         }
-        guard let model, model.drawList.count > 0 else { return }
+        if let model, model.drawList.count > 0 {
+            try encodeModel(model, markers: drawnMarkers, sampleCount: sampleCount, into: encoder)
+        } else if let drawnMarkers {
+            try encodeMarkers(drawnMarkers, sampleCount: sampleCount, into: encoder)
+        }
+    }
 
+    /// The model's draws (opaque and mask, then the markers, then blend).
+    private func encodeModel(_ model: GPUModel, markers: MarkerInstances?, sampleCount: Int,
+                             into encoder: any MTL4RenderCommandEncoder) throws {
         let list = model.drawList
         let indexBase = model.indices.gpuAddress
         var cull: Int8 = -1   // 0 back, 1 none, -1 not set yet
@@ -206,11 +226,27 @@ final class SceneEncoder {
             encoder.setDepthStencilState(depthWrite)
             walk(0..<list.blendStart)
         }
+        if let markers { try encodeMarkers(markers, sampleCount: sampleCount, into: encoder) }
         if list.blendStart < list.count {
             encoder.setRenderPipelineState(try pipeline(.blend, colorFormat: Self.hdrFormat, sampleCount: sampleCount))
             encoder.setDepthStencilState(depthReadOnly)
             walk(list.blendStart..<list.count)
         }
+    }
+
+    /// One instanced draw of the marker sphere: unlit, depth test and write on.
+    private func encodeMarkers(_ markers: MarkerInstances, sampleCount: Int,
+                               into encoder: any MTL4RenderCommandEncoder) throws {
+        let mesh = resources.markerMesh
+        encoder.setRenderPipelineState(try pipeline(.marker, colorFormat: Self.hdrFormat, sampleCount: sampleCount))
+        encoder.setDepthStencilState(depthWrite)
+        encoder.setCullMode(.back)
+        encoder.drawIndexedPrimitives(primitiveType: .triangle, indexCount: mesh.indexCount, indexType: .uint16,
+                                      indexBuffer: mesh.indices.gpuAddress,
+                                      indexBufferLength: mesh.indexCount * 2, instanceCount: markers.count,
+                                      baseVertex: 0, baseInstance: 0)
+        markerDrawCalls += 1
+        markerInstancesDrawn += markers.count
     }
 
     /// Encodes the tone-map pass into `encoder` (begun on a pass whose colour is the final `finalFormat` target):

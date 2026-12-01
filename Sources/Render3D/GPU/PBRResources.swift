@@ -13,9 +13,12 @@ final class PBRResources: @unchecked Sendable {
     let black: any MTLTexture
     /// Trilinear, clamped: the specular cube, the BRDF LUT and the fallbacks.
     let environmentSampler: any MTLSamplerState
+    /// The marker sphere (an icosphere), shared by every view of the device.
+    let markerMesh: MarkerMesh
 
     private init(white: any MTLTexture, flatNormal: any MTLTexture, black: any MTLTexture,
-                 sampler: any MTLSamplerState) {
+                 sampler: any MTLSamplerState, markerMesh: MarkerMesh) {
+        self.markerMesh = markerMesh
         self.white = white
         self.flatNormal = flatNormal
         self.black = black
@@ -56,7 +59,8 @@ final class PBRResources: @unchecked Sendable {
             throw Render3DError.resource("environment sampler")
         }
         device.makeResident([white, flat, black])
-        let r = PBRResources(white: white, flatNormal: flat, black: black, sampler: sampler)
+        let r = PBRResources(white: white, flatNormal: flat, black: black, sampler: sampler,
+                             markerMesh: try MarkerMesh(device: device))
         cache[ObjectIdentifier(device)] = r
         return r
     }

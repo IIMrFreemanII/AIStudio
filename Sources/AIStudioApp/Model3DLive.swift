@@ -1,0 +1,184 @@
+import AIStudioLibrary
+import AppKit
+import Foundation
+import Render3D
+import SwiftUI
+
+/// A GLB ready for the live viewer: on the GPU, with a picking BVH and its size.
+struct LiveModel3D: @unchecked Sendable {
+    let gpu: GPUModel
+    let picking: PickingMesh
+    let bounds: Bounds3D
+    let faces: Int
+    let vertices: Int
+}
+
+/// Loads GLBs for the live viewer off the main thread and keeps the last 8 (by path + modification date), so Compare
+/// and reopening don't load twice. nil when there's no Metal 4 GPU (RenderDevice.shared) or the file can't be read.
+enum Model3DLiveCache {
+    static let capacity = 8
+    private static let lock = NSLock()
+    /// Oldest first; keys and models are parallel arrays (a handful of rows, so a linear scan is the right size).
+    nonisolated(unsafe) private static var keys: [String] = []
+    nonisolated(unsafe) private static var models: [LiveModel3D] = []
+
+    static func key(_ glb: URL) -> String {
+        let date = (try? glb.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?
+            .timeIntervalSince1970 ?? 0
+        return "\(glb.standardizedFileURL.path)|\(date)"
+    }
+
+    static func load(_ glb: URL) async -> LiveModel3D? {
+        guard let device = RenderDevice.shared else { return nil }
+        let k = key(glb)
+        lock.lock()
+        if let i = keys.firstIndex(of: k) {
+            // Most recently used goes last.
+            let key = keys.remove(at: i), model = models.remove(at: i)
+            keys.append(key)
+            models.append(model)
+            lock.unlock()
+            return model
+        }
+        lock.unlock()
+        let loaded = await Task.detached(priority: .userInitiated) { () -> LiveModel3D? in
+            guard let asset = try? GLTFLoader.load(contentsOf: glb), !asset.bounds.isEmpty,
+                  let gpu = try? GPUModel(asset, device: device) else { return nil }
+            return LiveModel3D(gpu: gpu, picking: PickingMesh(asset), bounds: asset.bounds,
+                               faces: asset.faceCount, vertices: asset.vertexCount)
+        }.value
+        guard let loaded else { return nil }
+        lock.lock()
+        if !keys.contains(k) {
+            keys.append(k)
+            models.append(loaded)
+            if keys.count > capacity {
+                keys.removeFirst(keys.count - capacity)
+                models.removeFirst(models.count - capacity)
+            }
+        }
+        lock.unlock()
+        return loaded
+    }
+}
+
+extension Model3DViewMode {
+    var renderMode: RenderSettings.ViewMode {
+        switch self {
+        case .textured: return .lit
+        case .clay: return .clay
+        case .wireframe: return .wireframe
+        case .normals: return .normals
+        }
+    }
+}
+
+/// The live viewer: Render3DView in SwiftUI. `mode` maps to RenderSettings.viewMode (textured → .lit, clay, wireframe,
+/// normals); environment .studio, background .transparent (the app's own backdrop shows through, as before).
+/// Pins become markers: resolved green, open orange (MG's systemGreen/systemOrange as linear colours).
+/// `onPick` (nil = no picking) gets the hit's position and normal. F frames the model: the view registers with
+/// FocusKey.shared (Design/FocusKey.swift) like the SceneKit viewer does, so the smallest area under the pointer wins.
+struct Model3DLiveView: NSViewRepresentable {
+    let model: LiveModel3D
+    let mode: Model3DViewMode
+    var pins: [Object3DPin] = []
+    var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
+
+    /// Render3DView is final, so this holds it and does the FocusKey registration for it.
+    final class Container: NSView {
+        let live: Render3DView
+        init(device: RenderDevice) {
+            live = Render3DView(device: device)
+            super.init(frame: .zero)
+            live.frame = bounds
+            live.autoresizingMask = [.width, .height]
+            addSubview(live)
+        }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                FocusKey.shared.register(self) { [weak self] in
+                    guard let live = self?.live, live.model != nil else { return false }
+                    live.frameModel()
+                    return true
+                }
+            } else {
+                FocusKey.shared.unregister(self)
+            }
+        }
+    }
+
+    final class Coordinator {
+        var gpuID: ObjectIdentifier?
+        var mode: Model3DViewMode?
+        var pins: [Object3DPin] = []
+        var picks = false
+        var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> Container {
+        // Only reached with a device: callers check RenderDevice.shared first.
+        let container = Container(device: RenderDevice.shared!)
+        var s = RenderSettings()
+        s.environment = .studio
+        s.background = .transparent
+        container.live.settings = s
+        return container
+    }
+
+    func updateNSView(_ container: Container, context: Context) {
+        let c = context.coordinator
+        let view = container.live
+        if c.gpuID != ObjectIdentifier(model.gpu) {
+            c.gpuID = ObjectIdentifier(model.gpu)
+            view.model = model.gpu
+            view.picking = model.picking
+        }
+        if c.mode != mode {
+            c.mode = mode
+            var s = view.settings
+            s.viewMode = mode.renderMode
+            view.settings = s
+        }
+        if c.pins != pins {
+            c.pins = pins
+            view.markers = Self.markers(pins)
+        }
+        c.onPick = onPick
+        let picks = onPick != nil
+        if c.picks != picks {
+            c.picks = picks
+            view.onPick = picks ? { [c] hit in c.onPick?(hit.position, hit.normal) } : nil
+        }
+    }
+
+    static func dismantleNSView(_ container: Container, coordinator: Coordinator) {
+        FocusKey.shared.unregister(container)
+    }
+
+    private static let green = linear(.systemGreen), orange = linear(.systemOrange)
+
+    private static func linear(_ color: NSColor) -> SIMD4<Float> {
+        let space = NSColorSpace(cgColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)!
+        let c = color.usingColorSpace(space) ?? color
+        return SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), 1)
+    }
+
+    /// One marker row per pin with a position (a batch, one array).
+    static func markers(_ pins: [Object3DPin]) -> [Marker3D] {
+        var out = [Marker3D]()
+        out.reserveCapacity(pins.count)
+        for pin in pins where pin.position.count == 3 {
+            let p = pin.position
+            let n = pin.normal.count == 3 ? pin.normal : [0, 1, 0]
+            out.append(Marker3D(position: SIMD3(Float(p[0]), Float(p[1]), Float(p[2])),
+                                normal: SIMD3(Float(n[0]), Float(n[1]), Float(n[2])),
+                                color: pin.resolved ? green : orange))
+        }
+        return out
+    }
+}
