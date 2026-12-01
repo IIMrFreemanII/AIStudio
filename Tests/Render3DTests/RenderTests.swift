@@ -47,7 +47,11 @@ private func render(_ asset: Model3DAsset, from position: SIMD3<Float> = SIMD3(0
     let model = try GPUModel(asset, device: device)
     let renderer = try OffscreenRenderer(device: device)
     let camera = Camera3D(position: position, target: .zero)
-    return try renderer.render(model, camera: camera, width: 64, height: 64, background: background)
+    // PBR: exact colours need no tone mapping, a transparent (or flat colour) background and a uniform white
+    // environment; the background lives in the settings only.
+    return try renderer.render(model, camera: camera, width: 64, height: 64,
+                               settings: PBRKit.settings(background: background.map { .color($0) } ?? .transparent),
+                               environment: try PBRKit.uniform(1))
 }
 
 private struct Pixel { var r, g, b, a: Int }
@@ -82,6 +86,7 @@ private func makePNG(width: Int, height: Int, pixels: [UInt8]) -> Data {
         let image = try render(model([quad(material: 0)],
                                             materials: [material(SIMD4(1, 0, 0, 1))]))
         let c = pixel(image, 32, 32)
+        // PBR: the default PBR material is a rough metal, so a red one is red under the white furnace (about 255).
         #expect(c.r > 150 && c.g < 60 && c.b < 60 && c.a == 255)
         #expect(pixel(image, 1, 1).a == 0)
     }
@@ -155,6 +160,7 @@ private func makePNG(width: Int, height: Int, pixels: [UInt8]) -> Data {
 
     @Test(.enabled(if: gpu)) func materialNilUsesTheLitWhiteDefault() throws {
         let c = pixel(try render(model([quad(material: nil)])), 32, 32)
+        // PBR: white metal, rough, under the white furnace comes out white.
         #expect(c.a == 255 && c.r > 100 && abs(c.r - c.g) <= 2 && abs(c.g - c.b) <= 2)
     }
 
@@ -168,7 +174,10 @@ private func makePNG(width: Int, height: Int, pixels: [UInt8]) -> Data {
         let views = [OffscreenView(camera: front, width: 64, height: 64),
                      OffscreenView(camera: back, width: 64, height: 64),
                      OffscreenView(camera: front, width: 48, height: 32)]
-        let images = try renderer.render(gpuModel, views: views)
+        // PBR: tone mapping off, transparent background (the back view's alpha 0), uniform white environment.
+        let settings = PBRKit.settings()
+        let env = try PBRKit.uniform(1)
+        let images = try renderer.render(gpuModel, views: views, settings: settings, environment: env)
         #expect(images.count == 3)
         #expect(images.map(\.width) == [64, 64, 48] && images.map(\.height) == [64, 64, 32])
         #expect(pixel(images[0], 32, 32).r > 150 && pixel(images[0], 32, 32).a == 255)
@@ -176,7 +185,7 @@ private func makePNG(width: Int, height: Int, pixels: [UInt8]) -> Data {
         #expect(pixel(images[2], 24, 16).r > 150 && pixel(images[2], 24, 16).a == 255)
         let cached = renderer.cachedTargetCount
         #expect(cached == 3)
-        let again = try renderer.render(gpuModel, views: views)
+        let again = try renderer.render(gpuModel, views: views, settings: settings, environment: env)
         #expect(renderer.cachedTargetCount == cached)
         #expect(pixel(again[0], 32, 32).r == pixel(images[0], 32, 32).r)
     }

@@ -6,7 +6,7 @@ import simd
 /// Timing checks on a big grid (about 263k vertices, 524k triangles). The bounds are loose; the printed numbers are
 /// what to compare between changes.
 struct PerformanceTests {
-    private static func gridAsset(cells: Int) -> Model3DAsset {
+    private static func gridAsset(cells: Int, fullPBR: Bool = false) -> Model3DAsset {
         let n = cells + 1
         var positions = [SIMD3<Float>]()
         var normals = [SIMD3<Float>]()
@@ -30,6 +30,19 @@ struct PerformanceTests {
         var m = PBRMaterial()
         m.baseColorFactor = SIMD4(0.8, 0.5, 0.2, 1)
         m.doubleSided = true
+        if fullPBR {
+            // PBR: every shading branch on (clearcoat, sheen, transmission with a volume, partial metal).
+            m.metallicFactor = 0.5
+            m.roughnessFactor = 0.4
+            m.clearcoatFactor = 1
+            m.clearcoatRoughnessFactor = 0.1
+            m.sheenColorFactor = SIMD3(0.6, 0.5, 0.4)
+            m.sheenRoughnessFactor = 0.5
+            m.transmissionFactor = 0.2
+            m.thicknessFactor = 0.1
+            m.attenuationDistance = 2
+            m.attenuationColor = SIMD3(0.9, 0.7, 0.5)
+        }
         var asset = Model3DAsset(materials: [m])
         asset.appendPrimitive(positions: positions, normals: normals, indices: indices, material: 0)
         return asset
@@ -71,5 +84,25 @@ struct PerformanceTests {
             for v in views { _ = try renderer.render(gpuModel, camera: v.camera, width: v.width, height: v.height) }
         }
         print("[perf] 4 views of 512x512: one call \(String(format: "%.2f", batch)) ms, 4 single calls \(String(format: "%.2f", single)) ms")
+    }
+
+    /// PBR: the same grid with every shading branch on, in the full path (HDR scene pass with the environment
+    /// background, AgX tone map, readback).
+    @Test(.enabled(if: RenderDevice.shared != nil)) func fullPBRGridFrame() throws {
+        let device = try #require(RenderDevice.shared)
+        let asset = Self.gridAsset(cells: 512, fullPBR: true)
+        let model = try GPUModel(asset, device: device)
+        let env = try EnvironmentMap.bundled(.studio, device: device)
+        let renderer = try OffscreenRenderer(device: device)
+        let camera = Camera3D.framing(asset.bounds)
+        _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, environment: env)   // warm up
+        let total = try ms {
+            for _ in 0..<20 {
+                _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, environment: env)
+            }
+        }
+        let average = total / 20
+        print("[perf] 1024x1024 full-PBR grid frame (clearcoat, sheen, transmission, AgX), average of 20: \(String(format: "%.2f", average)) ms")
+        #expect(average < 30)
     }
 }

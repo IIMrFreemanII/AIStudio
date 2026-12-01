@@ -16,6 +16,8 @@ public final class GPUModel: @unchecked Sendable {
     let indexByteCount: Int
     let materials: any MTLBuffer
     let draws: any MTLBuffer
+    /// KHR_texture_transform rows, deduplicated; row 0 is the identity.
+    let textureTransforms: any MTLBuffer
 
     /// The draw list, struct of arrays, in draw order (the index is `base_instance` and the row in `draws`).
     struct DrawList {
@@ -91,33 +93,68 @@ public final class GPUModel: @unchecked Sendable {
             }
         }
 
-        // Material table, the glTF default last (for ranges whose material is -1).
+        // Material table (the glTF default last, for ranges whose material is -1) and the texture-transform table,
+        // one batch loop. Each material fills every slot with its fallback first; the presence bits say which are real.
+        let fallbacks = try PBRResources.shared(device)
+        let fallbackSampler = device.fallbackSampler.gpuResourceID
+        var defaultSlots = [TextureSlotGPU]()
+        for s in 0..<MaterialSlot.count {
+            defaultSlots.append(TextureSlotGPU(texture: fallbacks.fallbackTexture(forSlot: s).gpuResourceID,
+                                               sampler: fallbackSampler))
+        }
+        var transformTable = [TextureTransformGPU.identity]
+        var transformRows: [TransformKey: UInt32] = [:]
         var rows = [MaterialGPU]()
         rows.reserveCapacity(materialRows.count)
         for m in materialRows {
-            var row = MaterialGPU(baseColorFactor: m.baseColorFactor, uvTransform0: SIMD4(1, 0, 0, 0),
-                                  uvTransform1: SIMD4(0, 1, 0, 0), uvTransform2: SIMD4(0, 0, 1, 0),
-                                  baseColorTexture: device.fallbackTexture.gpuResourceID,
-                                  baseColorSampler: device.fallbackSampler.gpuResourceID,
-                                  flags: 0, alphaCutoff: m.alphaCutoff)
-            if let info = m.baseColorTexture, asset.textures.indices.contains(info.texture) {
-                let ref = asset.textures[info.texture]
-                if ref.image >= 0 && ref.image < imageCount, let t = loaded[ref.image * 2 + 1] {
-                    row.baseColorTexture = t.gpuResourceID
-                    row.baseColorSampler = device.sampler(ref.sampler).gpuResourceID
-                    row.flags |= MaterialGPU.hasBaseColorTexture
-                    if info.texCoord == 1 { row.flags |= MaterialGPU.baseColorUsesUV1 }
-                    if let t = info.transform {
-                        let c = t.matrix
-                        row.uvTransform0 = SIMD4(c.columns.0, 0)
-                        row.uvTransform1 = SIMD4(c.columns.1, 0)
-                        row.uvTransform2 = SIMD4(c.columns.2, 0)
-                    }
-                }
-            }
+            var row = MaterialGPU(allSlots: defaultSlots[0])
+            for s in 0..<MaterialSlot.count { row.setSlot(s, defaultSlots[s]) }
+            row.baseColorFactor = m.baseColorFactor
+            row.emissive = SIMD4(m.emissiveFactor, m.emissiveStrength)
+            row.attenuation = SIMD4(m.attenuationColor, m.attenuationDistance ?? 0)
+            row.sheen = SIMD4(m.sheenColorFactor, m.sheenRoughnessFactor)
+            row.specular = SIMD4(m.specularColorFactor, m.specularFactor)
+            row.metallic = m.metallicFactor
+            row.roughness = m.roughnessFactor
+            row.normalScale = m.normalScale
+            row.occlusionStrength = m.occlusionStrength
+            row.alphaCutoff = m.alphaCutoff
+            row.ior = m.ior
+            row.transmission = m.transmissionFactor
+            row.thickness = m.thicknessFactor
+            row.clearcoat = m.clearcoatFactor
+            row.clearcoatRoughness = m.clearcoatRoughnessFactor
             if m.alphaMode == .mask { row.flags |= MaterialGPU.alphaMask }
             if m.alphaMode == .blend { row.flags |= MaterialGPU.alphaBlend }
             if m.unlit { row.flags |= MaterialGPU.unlit }
+            if m.doubleSided { row.flags |= MaterialGPU.doubleSided }
+            for s in 0..<MaterialSlot.count {
+                guard let info = Self.textureInfo(m, slot: s), asset.textures.indices.contains(info.texture) else {
+                    continue
+                }
+                let ref = asset.textures[info.texture]
+                guard ref.image >= 0 && ref.image < imageCount,
+                      let t = loaded[ref.image * 2 + (MaterialSlot.isSRGB(s) ? 1 : 0)] else { continue }
+                var transform: UInt32 = 0
+                if let tt = info.transform {
+                    let gpuRow = TextureTransformGPU(tt)
+                    let key = TransformKey(gpuRow)
+                    if let hit = transformRows[key] {
+                        transform = hit
+                    } else {
+                        transform = UInt32(transformTable.count)
+                        transformRows[key] = transform
+                        transformTable.append(gpuRow)
+                    }
+                }
+                row.setSlot(s, TextureSlotGPU(texture: t.gpuResourceID,
+                                              sampler: device.sampler(ref.sampler).gpuResourceID,
+                                              transform: transform, texCoord: info.texCoord == 1 ? 1 : 0))
+                row.flags |= MaterialGPU.slotPresent(s)
+            }
+            if m.clearcoatFactor > 0 || m.clearcoatTexture != nil { row.flags |= MaterialGPU.hasClearcoat }
+            if m.sheenColorFactor != .zero || m.sheenColorTexture != nil { row.flags |= MaterialGPU.hasSheen }
+            if m.transmissionFactor > 0 || m.transmissionTexture != nil { row.flags |= MaterialGPU.hasTransmission }
             rows.append(row)
         }
 
@@ -178,14 +215,41 @@ public final class GPUModel: @unchecked Sendable {
         indexByteCount = mesh.indices.count * 4
         materials = try buffer(rows, "materials")
         draws = try buffer(drawRows, "draws")
+        textureTransforms = try buffer(transformTable, "texture transforms")
 
         textures = owned
-        allocations = [positions, attributes, indices, materials, draws] + owned
+        allocations = [positions, attributes, indices, materials, draws, textureTransforms] + owned
         device.makeResident(allocations)
     }
 
     deinit {
         device.evict(allocations)
+    }
+
+    /// The material's texture for `slot` (the `MaterialSlot` order).
+    private static func textureInfo(_ m: PBRMaterial, slot: Int) -> TextureInfo? {
+        switch slot {
+        case MaterialSlot.baseColor: m.baseColorTexture
+        case MaterialSlot.metallicRoughness: m.metallicRoughnessTexture
+        case MaterialSlot.normal: m.normalTexture
+        case MaterialSlot.occlusion: m.occlusionTexture
+        case MaterialSlot.emissive: m.emissiveTexture
+        case MaterialSlot.clearcoat: m.clearcoatTexture
+        case MaterialSlot.clearcoatRoughness: m.clearcoatRoughnessTexture
+        case MaterialSlot.clearcoatNormal: m.clearcoatNormalTexture
+        case MaterialSlot.transmission: m.transmissionTexture
+        case MaterialSlot.thickness: m.thicknessTexture
+        case MaterialSlot.sheenColor: m.sheenColorTexture
+        case MaterialSlot.sheenRoughness: m.sheenRoughnessTexture
+        case MaterialSlot.specular: m.specularTexture
+        default: m.specularColorTexture
+        }
+    }
+
+    /// A transform row's six floats as a hashable key.
+    private struct TransformKey: Hashable {
+        var a: SIMD4<Float>, b: SIMD4<Float>, c: SIMD4<Float>
+        init(_ t: TextureTransformGPU) { a = t.column0; b = t.column1; c = t.column2 }
     }
 
     /// RGBA8 unorm, R in the low byte, components clamped to 0...1 and rounded.
