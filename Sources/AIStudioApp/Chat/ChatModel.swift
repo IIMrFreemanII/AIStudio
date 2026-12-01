@@ -456,7 +456,8 @@ enum LLMAction: Equatable {
 
 /// The LLMs on the GPU servers: their listings and engine states, installs, and keeping a chat's model warm.
 ///
-/// Warmth: sessions that are working or waiting keep their model warm. While a chat tab is in front, the app is active and the user did something in the last 10 minutes, its
+/// Warmth: sessions that are working or waiting keep their model warm, but a reply waiting on its tools only for about
+/// one cold start (`AppModel.keepWarmToolCap`). While a chat tab is in front, the app is active and the user did something in the last 10 minutes, its
 /// model gets a keepalive every minute (the server shuts the GPU down a few minutes after the last one). Its status
 /// is polled every 10 s while it isn't cold, for the chat header.
 @MainActor @Observable

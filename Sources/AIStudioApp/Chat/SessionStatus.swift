@@ -70,7 +70,28 @@ extension AppModel {
 
     /// Models of every session that is working or waiting: kept warm.
     var workingModels: Set<LLMKey> {
-        Set((chats + helperChats).filter { $0.status == .working || $0.status == .waiting }.compactMap(\.modelKey))
+        let now = Date()
+        return Set((chats + helperChats).filter { doc in
+            (doc.status == .working || doc.status == .waiting) && !inLongToolWait(doc, now: now)
+        }.compactMap(\.modelKey))
+    }
+
+    /// The shortest time a reply's model is kept warm while the reply waits on its tools.
+    static let keepWarmToolMinimum: TimeInterval = 300
+
+    /// How long a model is kept warm while a reply waits on its tools: about one cold start (at least 5 minutes).
+    /// Keeping it up costs its GPU's price a minute; letting it go costs a cold start later. Paying for warmth only
+    /// as long as a cold start takes keeps the worst case near twice the best (the 2026-12-01 3D run kept an H100 up
+    /// 13 extra minutes while a mesh waited for a free L40S). After that the keepalives stop, the server shuts the
+    /// GPU down after its idle time, and the next request starts the model again.
+    func keepWarmToolCap(_ key: LLMKey?) -> TimeInterval {
+        max(Self.keepWarmToolMinimum, key.flatMap { llm.status($0)?.coldStart?.typicalSeconds } ?? 0)
+    }
+
+    /// The reply has been waiting on running tools for longer than `keepWarmToolCap`.
+    func inLongToolWait(_ doc: ChatDocument, now: Date = Date()) -> Bool {
+        guard let since = doc.transcript.runningToolsSince else { return false }
+        return now.timeIntervalSince(since) > keepWarmToolCap(doc.modelKey)
     }
 
     /// A session's pending card or streaming state changed: the dock badge, and a notification when it's not in front

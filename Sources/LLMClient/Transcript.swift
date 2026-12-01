@@ -387,6 +387,15 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         for t in turns { append(t) }
     }
 
+    /// When the reply started waiting on tools that are still running: the earliest of the tool turns at the end of
+    /// the branch (a model's tool calls get their turns together, when it asks for them). nil when the branch doesn't
+    /// end in such a wait (the model is writing, or the reply is over).
+    public var runningToolsSince: Date? {
+        let tail = turns.reversed().prefix { $0.role == .tool }
+        guard tail.contains(where: { $0.toolStatus == "running" }) else { return nil }
+        return tail.map(\.date).min()
+    }
+
     // MARK: the tree
 
     /// The branch shown: from the first turn to the active leaf.

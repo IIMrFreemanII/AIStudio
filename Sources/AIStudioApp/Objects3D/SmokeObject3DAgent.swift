@@ -180,6 +180,23 @@ extension SmokeTest {
         try? await Task.sleep(for: .milliseconds(800))
         await object3DSnapshots(name: "object3d-agent")
 
+        // 6b. A reply waiting on a tool keeps its model warm for about one cold start (at least 5 minutes), then lets
+        // it go (the real run's mesh waited 13 minutes for a GPU with the H100 kept up).
+        func waiting(since seconds: Double) -> ChatDocument {
+            var t = ChatTranscript(title: "wait", serverID: key.serverID, modelID: key.modelID)
+            t.append(ChatTurn(role: .user, text: "make it"))
+            t.append(ChatTurn(role: .assistant, text: "", toolCalls: [ToolCall(id: "w", name: "make_model", arguments: "{}")]))
+            var tool = ChatTurn(role: .tool, text: "", toolCallID: "w", date: Date().addingTimeInterval(-seconds))
+            tool.toolStatus = "running"
+            t.append(tool)
+            return ChatDocument(transcript: t)
+        }
+        check(model.keepWarmToolCap(nil) == AppModel.keepWarmToolMinimum && AppModel.keepWarmToolMinimum == 300,
+              "a tool wait keeps the model warm for at least 5 minutes")
+        check(!model.inLongToolWait(waiting(since: 60)) && model.inLongToolWait(waiting(since: 15 * 60)),
+              "a 1-minute tool wait keeps the model warm; a 15-minute one lets it go")
+        check(!model.inLongToolWait(chat), "a finished reply isn't a tool wait")
+
         // 7. Delete: the chat goes with it.
         model.deleteObject3D(doc.id)
         check(model.chatStore.load(chatID) == nil && !model.helperChats.contains { $0.id == chatID }, "deleted: its chat file is gone")
