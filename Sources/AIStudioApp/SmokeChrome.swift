@@ -195,6 +195,13 @@ enum SmokeChrome {
         }
         await settle()
         check(!model.tabs.contains { $0.id == dirty.id }, "Don't Save closes the tab")
+        // That left only the blank workflow, so the welcome page is in front (since #165). The steps below click the
+        // window (one landed on a Recent Generations tile and opened the full-window viewer over everything) and
+        // need the inspector: bring the blank workflow forward, as the page's New Workflow › Blank does.
+        check(model.welcomeInFront, "closing the last real workflow shows the welcome page")
+        model.showBlankWorkflow()
+        await settle(0.5)
+        check(model.workflowInFront && !model.welcomeInFront, "New Workflow › Blank brings the blank workflow forward")
 
         // MARK: the save picker
 
