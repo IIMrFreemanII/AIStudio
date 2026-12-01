@@ -446,12 +446,14 @@ static float rtShadow(constant RayTracingGPU& rt, float3 origin, float3 L, float
 }
 
 /// How much of the hemisphere around n is open within `distance`: 1 or 0 for one cosine-weighted ray (the average over
-/// samples is the occlusion). `groundHeight` is the ground plane's height, NAN for none: it blocks like geometry.
+/// samples is the occlusion). `groundHeight` is the ground plane's height, NAN for none: a ray reaching it counts half.
 static float rtOpenness(constant RayTracingGPU& rt, float3 origin, float3 n, float distance, float groundHeight,
                         float2 pixel, uint sampleIndex, uint kind) {
     float3 dir = sampleCosine(n, rtRandom(pixel, sampleIndex, kind));
     if (!isnan(groundHeight) && dir.y < 0.0f && origin.y > groundHeight) {
-        if ((groundHeight - origin.y) / dir.y < distance) { return 0.0f; }
+        // Half occluded: the floor blocks the sky but bounces some light back (no bounce lighting here), so a
+        // full block turned the bottoms of models nearly black.
+        if ((groundHeight - origin.y) / dir.y < distance) { return 0.5f; }
     }
     return rtOccluded(rt, origin, dir, distance) ? 0.0f : 1.0f;
 }
@@ -912,14 +914,9 @@ fragment float4 groundFragment(GroundOut in [[stage_in]],
     }
     float directional = total > 0.0f ? shadowed / total : 0.0f;
     float2 uv = (in.world.xz - lighting.contactRect.xy) * lighting.contactRect.z;
-    float occlusion;
-    if (rtOn && (rt.flags & kRTShadows)) {
-        // Traced contact shadow: an upward cosine ray reaching `contactDistance` (the average is the occlusion).
-        occlusion = 1.0f - rtOpenness(rt, in.world + float3(0.0f, rt.rayEpsilon, 0.0f), float3(0.0f, 1.0f, 0.0f),
-                                      rt.contactDistance, NAN, in.position.xy, frame.sampleIndex, 6u);
-    } else {
-        occlusion = lighting.contactMap.sample(lighting.linearClampSampler, uv, level(0)).r;
-    }
+    // The contact shadow stays the blurred contact map even when ray tracing: traced upward rays needed far more
+    // than 16-64 samples to stop speckling over the wide, faint skirt (agent pictures showed a grainy halo).
+    float occlusion = lighting.contactMap.sample(lighting.linearClampSampler, uv, level(0)).r;
     float darkness = 1.0f - (1.0f - directional * lighting.ground.z) * (1.0f - occlusion * lighting.ground.w);
     return float4(0.0f, 0.0f, 0.0f, darkness * fade);
 }

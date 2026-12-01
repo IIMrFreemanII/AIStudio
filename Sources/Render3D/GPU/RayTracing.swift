@@ -21,7 +21,7 @@ struct RayTracingGPU {
     var reflectionMaxRoughness: Float = 0
     /// How far a ray's origin is lifted off the surface (a thousandth of the bounds radius).
     var rayEpsilon: Float = 0
-    /// How far the ground's contact rays reach (`LightingResources.contactHeight` × the bounds radius).
+    /// Unused since the ground went back to the contact map in ray-traced frames (kept for the layout).
     var contactDistance: Float = 0
     var pad0: UInt32 = 0
     var pad1: UInt32 = 0

@@ -23,10 +23,15 @@ enum Model3DOffscreen {
     static func load(_ glb: URL) throws -> (gpu: GPUModel, bounds: Bounds3D) {
         guard let device = RenderDevice.shared, renderer != nil else { throw Failure(errorDescription: unsupported) }
         if let hit = Model3DLiveCache.cached(glb) { return (hit.gpu, hit.bounds) }
-        let unreadable = Failure(errorDescription: "\(glb.lastPathComponent) can't be read.")
-        guard let asset = try? GLTFLoader.load(contentsOf: glb), !asset.bounds.isEmpty,
-              let gpu = try? GPUModel(asset, device: device) else { throw unreadable }
-        return (gpu, asset.bounds)
+        // The underlying error goes into the message (a smoke once failed with only "can't be read").
+        let asset: Model3DAsset
+        do { asset = try GLTFLoader.load(contentsOf: glb) } catch {
+            throw Failure(errorDescription: "\(glb.lastPathComponent) can't be read: \(error.localizedDescription)")
+        }
+        guard !asset.bounds.isEmpty else { throw Failure(errorDescription: "\(glb.lastPathComponent) has no geometry.") }
+        do { return (try GPUModel(asset, device: device), asset.bounds) } catch {
+            throw Failure(errorDescription: "\(glb.lastPathComponent) can't go on the GPU: \(error.localizedDescription)")
+        }
     }
 
     /// `samples` is the ray-traced samples per image; 0 keeps ray tracing off (raster only, fast).
