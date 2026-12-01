@@ -404,7 +404,7 @@ extension AppModel {
             RecentWork.Output(url: $0.url, date: $0.date, folder: $0.workflow, isImage: $0.kind == .image)
         }
         // Loaded chats not saved yet still count (a new prompt chat).
-        let unsaved: [WelcomeRecents.Item] = chats.filter { $0.isRecent && !chatStore.exists($0.id) && !$0.isGraphHelper && !$0.isStudio }
+        let unsaved: [WelcomeRecents.Item] = chats.filter { $0.isRecent && !chatStore.exists($0.id) && !$0.isGraphHelper && !$0.isStudio && !$0.isObject3D }
             .map { d in
                 let kind = Self.chatKind(character: d.isCharacter, prompt: d.isPrompt, coding: d.isCoding)
                 return WelcomeRecents.Item(id: "chat:\(d.id)", title: d.title, kind: kind.0, date: Date(),
@@ -414,7 +414,7 @@ extension AppModel {
         return await Task.detached(priority: .userInitiated) { () -> WelcomeRecents in
             var r = WelcomeRecents()
             let all = chatStore.list(made: true)
-            let summaries = all.filter { !$0.helper && !$0.studio && !$0.archived }
+            let summaries = all.filter { !$0.helper && !$0.studio && !$0.archived && !$0.object3D }
             r.chats = unsaved + summaries.prefix(WelcomeRecents.limit).map { s in
                 let kind = Self.chatKind(character: s.character, prompt: s.prompt, coding: s.coding)
                 let picture = s.characterID.flatMap { portraits[$0] }

@@ -21,6 +21,8 @@ final class Object3DDocument: Identifiable {
     /// Clicking the model adds a pin.
     var pinMode = false
     var viewMode: Model3DViewMode = .textured
+    /// The object's agent chat (also in `AppModel.helperChats` while the object is open).
+    var chat: ChatDocument?
 
     init(project: Object3DProject, saved: Object3DProject? = nil, folder: URL) {
         id = project.id
@@ -42,11 +44,13 @@ final class Object3DDocument: Identifiable {
     var isBusy: Bool { job != nil }
 }
 
-/// Work running for an object: what it is, its latest status line, and its task (for Stop).
+/// Work running for an object: what it is, its latest status line, and how to stop it.
 struct Object3DJob {
+    let id = UUID()
     var title: String
     var detail: String = ""
-    var task: Task<Void, Never>?
+    /// Stops the work (Stop button).
+    var cancel: (@MainActor () -> Void)?
 }
 
 /// Hunyuan3D settings for making a model from a picture.

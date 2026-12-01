@@ -168,6 +168,8 @@ final class AppModel {
     var promptDock: ChatDocument?
     /// A scripted model for prompt chats' replies (the fake-server smoke test).
     @ObservationIgnored var promptChatClient: (any ChatStreaming)?
+    /// A scripted model for 3D objects' agent chats (the fake-server smoke test).
+    @ObservationIgnored var object3DChatClient: (any ChatStreaming)?
     /// The Prompt Engine node's run in progress (its cost sheets go to `promptEngineGate`).
     var promptEngineNodeSession: PromptEngineSession?
     /// A scripted model for the Prompt Engine node's runs (the fake-server smoke test).

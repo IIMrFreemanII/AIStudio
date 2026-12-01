@@ -99,6 +99,12 @@ extension AppModel {
             activeChatID = id
             return
         }
+        // A 3D object's agent chat opens with its object.
+        if let object = objects.first(where: { $0.chat?.id == id })?.id
+            ?? (chatSummaries.first(where: { $0.id == id })?.object3D == true ? chatStore.load(id)?.object3D : nil) {
+            openObject3D(object)
+            return
+        }
         // The docked prompt chat shows beside its workflow.
         if let dock = promptDock, dock.id == id, let wf = dock.workflowID {
             activate(wf)
@@ -379,6 +385,10 @@ extension AppModel {
         }
         if doc.isStudio {
             studioReply(doc, key: key, client: client, add: add)
+            return
+        }
+        if doc.isObject3D {
+            object3DReply(doc, key: key, client: client, add: add)
             return
         }
         if doc.isPrompt {

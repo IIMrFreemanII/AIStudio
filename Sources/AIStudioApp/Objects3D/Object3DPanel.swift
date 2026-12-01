@@ -199,6 +199,14 @@ struct Object3DPanel: View {
                         Object3DPinRow(doc: doc, pin: pin, editingPin: $editingPin)
                             .mgTestAnchor("object3d-pin:\(i)")
                     }
+                    if let chat = doc.chat, v.pins.contains(where: { !$0.resolved }) {
+                        Button("Ask the Agent to Fix These") {
+                            model.sendText(chat, "Fix the open pins on v\(v.number).")
+                        }
+                        .buttonStyle(.mg(.bordered))
+                        .disabled(chat.isStreaming)
+                        .mgTestAnchor("object3d-ask-fix-pins")
+                    }
                 }
             }
         }

@@ -146,11 +146,13 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
     public var current: Int?
     /// What this object's cloud jobs have cost so far, USD.
     public var costSpent: Double
+    /// The object's agent chat (a chat in the chat store, hidden from the Sessions list).
+    public var chatID: UUID?
 
     public init(id: UUID = UUID(), name: String = "Untitled Object", brief: String = "", created: Date = Date(),
                 modified: Date? = nil, references: [Object3DPicture] = [], concepts: [Object3DPicture] = [],
                 chosenConcept: UUID? = nil, versions: [Object3DVersion] = [], current: Int? = nil,
-                costSpent: Double = 0) {
+                costSpent: Double = 0, chatID: UUID? = nil) {
         self.id = id
         self.name = name
         self.brief = brief
@@ -162,10 +164,11 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
         self.versions = versions
         self.current = current
         self.costSpent = costSpent
+        self.chatID = chatID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, brief, created, modified, references, concepts, chosenConcept, versions, current, costSpent
+        case id, name, brief, created, modified, references, concepts, chosenConcept, versions, current, costSpent, chatID
     }
 
     public init(from decoder: Decoder) throws {
@@ -182,6 +185,7 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
         versions = try c.decodeIfPresent([Object3DVersion].self, forKey: .versions) ?? []
         current = try c.decodeIfPresent(Int.self, forKey: .current)
         costSpent = try c.decodeIfPresent(Double.self, forKey: .costSpent) ?? 0
+        chatID = try c.decodeIfPresent(UUID.self, forKey: .chatID)
     }
 
     public func version(_ number: Int) -> Object3DVersion? { versions.first { $0.number == number } }

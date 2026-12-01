@@ -85,7 +85,8 @@ struct SessionsPanel: View {
     /// Every saved session plus loaded ones that aren't saved yet; loaded ones show their live title and status.
     private func allItems() -> [SessionItem] {
         let docs = model.chats + model.helperChats + (model.studio.chat.map { [$0] } ?? [])
-        var items: [SessionItem] = model.chatSummaries.map { s in
+        let summaries = model.chatSummaries.filter { !$0.object3D }
+        var items: [SessionItem] = summaries.map { s in
             if let d = docs.first(where: { $0.id == s.id }) {
                 return item(of: d, date: s.updated)
             }
@@ -95,7 +96,7 @@ struct SessionsPanel: View {
                                studio: s.studio, character: s.character, prompt: s.prompt, open: false, todoDone: s.todoDone, todoTotal: s.todoTotal)
         }
         let saved = Set(model.chatSummaries.map(\.id))
-        for d in model.chats where !saved.contains(d.id) { items.append(item(of: d, date: nil)) }
+        for d in model.chats where !saved.contains(d.id) && !d.isObject3D { items.append(item(of: d, date: nil)) }
         return items.sorted { ($0.date ?? .distantFuture) > ($1.date ?? .distantFuture) }
     }
 

@@ -5,6 +5,33 @@ import NodesRemote
 import SceneKit
 
 extension SmokeTest {
+    /// With AISTUDIO_SMOKE_SNAPSHOTS=<folder>: the main window in dark and light as `<name>-dark.png` / `-light.png`
+    /// (SceneKit draws with Metal, which cacheDisplay leaves out: each SCNView's own frame is painted over it).
+    static func object3DSnapshots(name: String) async {
+        guard let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"],
+              let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }) else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let old = w.appearance
+        for (scheme, look) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            w.appearance = NSAppearance(named: look)
+            try? await Task.sleep(for: .milliseconds(1000))
+            guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            func scenes(_ view: NSView) -> [SCNView] { (view as? SCNView).map { [$0] } ?? view.subviews.flatMap(scenes) }
+            for s in scenes(v) where !s.isHiddenOrHasHiddenAncestor {
+                var r = s.convert(s.bounds, to: v)
+                if v.isFlipped { r.origin.y = v.bounds.height - r.maxY }
+                s.snapshot().draw(in: r)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            try? rep.representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(scheme).png"))
+        }
+        w.appearance = old
+    }
+
     /// `--smoke-object3d <gpu server url>`: the 3D object workspace against the local fake GPU server (fake Hunyuan3D
     /// returns a textured cube; mesh-ops is the real CPU worker): concept, make, adjust, linear history, pins, import,
     /// compare, the error for nothing to model from, then closing and deleting.
@@ -55,39 +82,14 @@ extension SmokeTest {
             return u
         }
 
-        /// With AISTUDIO_SMOKE_SNAPSHOTS=<folder>: the main window in dark and light.
-        func snapshots() async {
-            guard let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"],
-                  let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }) else { return }
-            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            let old = w.appearance
-            for (scheme, look) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-                w.appearance = NSAppearance(named: look)
-                try? await Task.sleep(for: .milliseconds(1000))
-                guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
-                v.cacheDisplay(in: v.bounds, to: rep)
-                // SceneKit draws with Metal, which cacheDisplay leaves out: paint each SCNView's own frame over it.
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-                func scenes(_ view: NSView) -> [SCNView] { (view as? SCNView).map { [$0] } ?? view.subviews.flatMap(scenes) }
-                for s in scenes(v) where !s.isHiddenOrHasHiddenAncestor {
-                    var r = s.convert(s.bounds, to: v)
-                    if v.isFlipped { r.origin.y = v.bounds.height - r.maxY }
-                    s.snapshot().draw(in: r)
-                }
-                NSGraphicsContext.restoreGraphicsState()
-                try? rep.representation(using: .png, properties: [:])?
-                    .write(to: URL(fileURLWithPath: dir).appendingPathComponent("object3d-\(scheme).png"))
-            }
-            w.appearance = old
-        }
+        func snapshots() async { await object3DSnapshots(name: "object3d") }
 
         // 2. A new object in front.
         let doc = model.newObject3D()
         await settle()
         check(model.frontItem == .object3d(doc.id), "the new object is in front")
-        check(onScreen("object3d-view") && onScreen("object3d-empty") && onScreen("object3d-chat-placeholder"),
-              "the workspace shows its empty state and the agent placeholder")
+        check(onScreen("object3d-view") && onScreen("object3d-empty") && onScreen("object3d-chat"),
+              "the workspace shows its empty state and the agent chat")
         check(onScreen("object3d-panel") && onScreen("object3d-ask-over"), "the panel and the Ask over menu are there")
         check(model.objectSummaries.contains { $0.id == doc.id } || { model.reloadObjects(); return model.objectSummaries.contains { $0.id == doc.id } }(),
               "the 3D Objects list has it")

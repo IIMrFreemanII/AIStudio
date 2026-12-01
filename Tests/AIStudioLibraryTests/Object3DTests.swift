@@ -23,7 +23,7 @@ import Testing
         let ref = Object3DPicture(file: "references/a.png", added: date(5.5), source: "a.png")
         let con = Object3DPicture(file: "concepts/b.jpg", added: Date(), source: "a red chair")
         var p = Object3DProject(name: "Chair", brief: "A chair", created: Date(), references: [ref], concepts: [con],
-                                chosenConcept: con.id, costSpent: 1.25)
+                                chosenConcept: con.id, costSpent: 1.25, chatID: UUID())
         var v = version(1)
         v.faces = 100; v.vertices = 60; v.textured = true; v.size = [1, 2, 3]; v.costUSD = 0.3
         v.pins = [Object3DPin(position: [0.1, 0.2, 0.3], note: "melted", created: Date())]
@@ -40,7 +40,7 @@ import Testing
         let p = try store.load(id)
         #expect(p.id == id && p.name == "Untitled Object" && p.brief == "")
         #expect(p.references.isEmpty && p.concepts.isEmpty && p.versions.isEmpty)
-        #expect(p.costSpent == 0 && p.current == nil && p.chosenConcept == nil)
+        #expect(p.costSpent == 0 && p.current == nil && p.chosenConcept == nil && p.chatID == nil)
     }
 
     @Test func versionsAppendLinearly() {

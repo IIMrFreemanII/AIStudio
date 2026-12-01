@@ -3,6 +3,17 @@ import Foundation
 import GraphRuntime
 import MLXDiffusionCore
 import MovieCore
+import NodesRemote
+
+/// Why an object's job couldn't run or failed (shown in the workspace's error bar, or told to the agent).
+struct Object3DError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+extension Object3DError {
+    init(_ message: String) { self.init(message: message) }
+}
 
 /// 3D objects: opening, closing and saving them, their pictures and versions, and the cloud jobs (Hunyuan3D,
 /// mesh tools) behind a cost check.
@@ -31,6 +42,7 @@ extension AppModel {
         let project = Object3DProject()
         let doc = Object3DDocument(project: project, folder: objectStore.folder(project.id))
         objects.append(doc)
+        objectChat(doc)
         activeObjectID = doc.id
         saveObject3D(doc)
         return doc
@@ -40,7 +52,9 @@ extension AppModel {
         if objects.contains(where: { $0.id == id }) { activeObjectID = id; return }
         do {
             let project = try objectStore.load(id)
-            objects.append(Object3DDocument(project: project, saved: project, folder: objectStore.folder(id)))
+            let doc = Object3DDocument(project: project, saved: project, folder: objectStore.folder(id))
+            objects.append(doc)
+            objectChat(doc)
             activeObjectID = id
         } catch {
             reloadObjects()
@@ -51,8 +65,9 @@ extension AppModel {
     /// ⌘W on an object: saved and closed (its job, if any, is stopped).
     func closeObject3D(_ id: UUID) {
         guard let doc = objects.first(where: { $0.id == id }) else { return }
-        doc.job?.task?.cancel()
+        doc.job?.cancel?()
         doc.job = nil
+        closeObjectChat(doc)
         saveObject3D(doc)
         leaveFront(.object3d(id))
         objects.removeAll { $0.id == id }
@@ -61,11 +76,22 @@ extension AppModel {
 
     /// Moves an object and everything made for it to the Trash.
     func deleteObject3D(_ id: UUID) {
+        var chatID = (try? objectStore.load(id))?.chatID
         if let doc = objects.first(where: { $0.id == id }) {
-            doc.job?.task?.cancel()
+            chatID = doc.project.chatID ?? chatID
+            doc.job?.cancel?()
+            if let chat = doc.chat {
+                stopReply(chat)
+                helperChats.removeAll { $0 === chat }
+                doc.chat = nil
+            }
             leaveFront(.object3d(id))
             objects.removeAll { $0.id == id }
             if activeObjectID == id { activeObjectID = nil }
+        }
+        if let chatID {
+            chatStore.delete(chatID, useTrash: !Self.isAutomatedRun)
+            reloadChats()
         }
         try? objectStore.delete(id, useTrash: !Self.isAutomatedRun)
         reloadObjects()
@@ -110,7 +136,9 @@ extension AppModel {
         guard persistSettings, !Self.isAutomatedRun else { return }
         for s in UserDefaults.standard.stringArray(forKey: "openObjects3D") ?? [] {
             if let id = UUID(uuidString: s), let p = try? objectStore.load(id) {
-                objects.append(Object3DDocument(project: p, saved: p, folder: objectStore.folder(id)))
+                let doc = Object3DDocument(project: p, saved: p, folder: objectStore.folder(id))
+                objects.append(doc)
+                objectChat(doc)
             }
         }
         if let s = UserDefaults.standard.string(forKey: "activeObject3D"), let id = UUID(uuidString: s),
@@ -207,13 +235,13 @@ extension AppModel {
             }
             return
         }
-        runObjectJob(doc, title: "Import \(url.lastPathComponent)", tasks: ["mesh-ops"], graph: { temp in
+        launchObjectJob(doc, ObjectJobPlan(title: "Import \(url.lastPathComponent)", tasks: ["mesh-ops"], graph: { temp in
             Self.meshOpsGraph(model: url, Object3DAdjust(), temp: temp)
         }, makeVersion: { v in
             v.origin = .imported
             v.parent = nil
             v.note = note
-        })
+        }))
     }
 
     // MARK: cloud jobs
@@ -229,13 +257,52 @@ extension AppModel {
 
     /// Hunyuan3D from the chosen concept (else the first reference).
     func makeModel(_ doc: Object3DDocument, settings: Object3DMakeSettings) {
-        doc.error = nil
+        launchObjectJob(doc) { try self.makeModelPlan(doc, settings) }
+    }
+
+    /// Hunyuan3D's texture only, on the current version's mesh.
+    func retexture(_ doc: Object3DDocument, settings: Object3DMakeSettings) {
+        launchObjectJob(doc) { try self.retexturePlan(doc, settings) }
+    }
+
+    /// Mesh tools on the current version.
+    func adjust(_ doc: Object3DDocument, _ adjust: Object3DAdjust) {
+        launchObjectJob(doc) { try self.adjustPlan(doc, adjust) }
+    }
+
+    func makeModelNow(_ doc: Object3DDocument, settings: Object3DMakeSettings) async throws -> Object3DVersion? {
+        try await runVersionJob(doc, try makeModelPlan(doc, settings))
+    }
+
+    func retextureNow(_ doc: Object3DDocument, settings: Object3DMakeSettings) async throws -> Object3DVersion? {
+        try await runVersionJob(doc, try retexturePlan(doc, settings))
+    }
+
+    func adjustNow(_ doc: Object3DDocument, _ adjust: Object3DAdjust) async throws -> Object3DVersion? {
+        try await runVersionJob(doc, try adjustPlan(doc, adjust))
+    }
+
+    func stopObjectJob(_ doc: Object3DDocument) {
+        doc.job?.cancel?()
+        doc.job = nil
+    }
+
+    // MARK: job plans
+
+    /// What a model job runs: its graph (given a temporary folder to save into) and how the new version is described.
+    fileprivate struct ObjectJobPlan {
+        var title: String
+        var tasks: [String]
+        var graph: (URL) -> Graph
+        var makeVersion: (inout Object3DVersion) -> Void
+    }
+
+    private func makeModelPlan(_ doc: Object3DDocument, _ settings: Object3DMakeSettings) throws -> ObjectJobPlan {
         guard let pic = modelPicture(doc) else {
-            doc.error = "Add a picture first: a concept or a reference to model from."
-            return
+            throw Object3DError("Add a picture first: a concept or a reference to model from.")
         }
         let image = doc.url(pic.file)
-        runObjectJob(doc, title: "Make the model", tasks: ["hunyuan3d"], graph: { temp in
+        return ObjectJobPlan(title: "Make the model", tasks: ["hunyuan3d"], graph: { temp in
             Self.hunyuanGraph(image: image, mesh: nil, settings: settings, temp: temp)
         }, makeVersion: { v in
             v.origin = .generated
@@ -244,16 +311,13 @@ extension AppModel {
         })
     }
 
-    /// Hunyuan3D's texture only, on the current version's mesh.
-    func retexture(_ doc: Object3DDocument, settings: Object3DMakeSettings) {
-        doc.error = nil
-        guard let current = doc.project.currentVersion else { doc.error = "There is no model to retexture yet."; return }
+    private func retexturePlan(_ doc: Object3DDocument, _ settings: Object3DMakeSettings) throws -> ObjectJobPlan {
+        guard let current = doc.project.currentVersion else { throw Object3DError("There is no model to retexture yet.") }
         guard let pic = modelPicture(doc) else {
-            doc.error = "Add a picture first: a concept or a reference to texture from."
-            return
+            throw Object3DError("Add a picture first: a concept or a reference to texture from.")
         }
         let image = doc.url(pic.file), mesh = doc.glbURL(current)
-        runObjectJob(doc, title: "Retexture the model", tasks: ["hunyuan3d"], graph: { temp in
+        return ObjectJobPlan(title: "Retexture the model", tasks: ["hunyuan3d"], graph: { temp in
             Self.hunyuanGraph(image: image, mesh: mesh, settings: settings, temp: temp)
         }, makeVersion: { v in
             v.origin = .retextured
@@ -262,23 +326,16 @@ extension AppModel {
         })
     }
 
-    /// Mesh tools on the current version.
-    func adjust(_ doc: Object3DDocument, _ adjust: Object3DAdjust) {
-        doc.error = nil
-        guard let current = doc.project.currentVersion else { doc.error = "There is no model to adjust yet."; return }
-        guard !adjust.isEmpty else { doc.error = "Nothing to change."; return }
+    private func adjustPlan(_ doc: Object3DDocument, _ adjust: Object3DAdjust) throws -> ObjectJobPlan {
+        guard let current = doc.project.currentVersion else { throw Object3DError("There is no model to adjust yet.") }
+        guard !adjust.isEmpty else { throw Object3DError("Nothing to change.") }
         let mesh = doc.glbURL(current)
-        runObjectJob(doc, title: "Adjust the model", tasks: ["mesh-ops"], graph: { temp in
+        return ObjectJobPlan(title: "Adjust the model", tasks: ["mesh-ops"], graph: { temp in
             Self.meshOpsGraph(model: mesh, adjust, temp: temp)
         }, makeVersion: { v in
             v.origin = .adjusted
             v.note = adjust.summary
         })
-    }
-
-    func stopObjectJob(_ doc: Object3DDocument) {
-        doc.job?.task?.cancel()
-        doc.job = nil
     }
 
     private static func saveNode(from node: String, temp: URL) -> GraphNode {
@@ -321,79 +378,178 @@ extension AppModel {
         ])
     }
 
-    /// Checks the cost, then (after the user's OK when it's over the limit) runs `graph` as the object's job and adds the
-    /// model it saves as a new version. `makeVersion` fills in what the job made it from.
-    private func runObjectJob(_ doc: Object3DDocument, title: String, tasks: [String],
-                              graph: @escaping (URL) -> Graph,
-                              makeVersion: @escaping (inout Object3DVersion) -> Void) {
-        if doc.isBusy {
-            doc.error = "Wait for \(doc.job?.title.lowercased() ?? "the job") to finish."
-            return
-        }
-        guard !connections.gpuServers.isEmpty else {
-            doc.error = "Connect a GPU server first (the Servers panel)."
-            return
-        }
-        doc.job = Object3DJob(title: "Checking the cost…")
+    // MARK: running jobs
+
+    /// Shows the cost sheet when `estimate` is over the Ask-over line (or the line is 0) and waits for Run (true) or
+    /// Cancel / dismiss (false). Under the line: true at once. A cancelled task clears the sheet.
+    func approveObjectJob(_ doc: Object3DDocument, _ estimate: CostEstimate) async throws -> Bool {
+        guard objectAskOver <= 0 || estimate.usd > objectAskOver else { return true }
+        final class Pressed { var run = false }
+        let pressed = Pressed()
+        let gate = CostGate(estimate: estimate, run: { pressed.run = true })
+        doc.pendingGate = gate
+        defer { if doc.pendingGate?.id == gate.id { doc.pendingGate = nil } }
+        while doc.pendingGate?.id == gate.id { try await Task.sleep(for: .milliseconds(200)) }
+        return pressed.run
+    }
+
+    private func preflightObjectJob(_ doc: Object3DDocument) throws {
+        if doc.isBusy { throw Object3DError("Wait for \(doc.job?.title.lowercased() ?? "the job") to finish.") }
+        guard !connections.gpuServers.isEmpty else { throw Object3DError("Connect a GPU server first (the Servers panel).") }
+    }
+
+    /// The buttons' side of a job: the plan is checked now (a problem shows at once), then the job runs in a task
+    /// whose failure goes to the workspace's error bar.
+    fileprivate func launchObjectJob(_ doc: Object3DDocument, _ plan: () throws -> ObjectJobPlan) {
+        doc.error = nil
+        do { launchObjectJob(doc, try plan()) } catch { doc.error = error.localizedDescription }
+    }
+
+    fileprivate func launchObjectJob(_ doc: Object3DDocument, _ plan: ObjectJobPlan) {
+        do { try preflightObjectJob(doc) } catch { doc.error = error.localizedDescription; return }
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            let e = await self.workflowRunEstimate(tasks: tasks, workflow: doc.project.name)
-            let estimate = CostEstimate(title: title, lines: e.lines, notes: e.notes)
-            // Stopped while the cost was being checked (Stop clears the job): nothing more to do.
-            guard doc.job?.title == "Checking the cost…", doc.job?.task == nil else { return }
-            doc.job = nil
-            let start: @MainActor () -> Void = { [weak self] in
-                self?.startObjectJob(doc, title: title, graph: graph, makeVersion: makeVersion)
-            }
-            if self.objectAskOver <= 0 || estimate.usd > self.objectAskOver {
-                doc.pendingGate = CostGate(estimate: estimate, run: start)
-            } else {
-                start()
-            }
+            do { _ = try await self?.runVersionJob(doc, plan) }
+            catch is CancellationError {}
+            catch { doc.error = error.localizedDescription }
         }
     }
 
-    private func startObjectJob(_ doc: Object3DDocument, title: String, graph: @escaping (URL) -> Graph,
-                                makeVersion: @escaping (inout Object3DVersion) -> Void) {
-        guard !doc.isBusy else { doc.error = "Wait for \(doc.job?.title.lowercased() ?? "the job") to finish."; return }
-        let temp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("aistudio-object3d", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        doc.job = Object3DJob(title: title)
-        let task = Task { @MainActor [weak self] in
-            defer {
-                try? FileManager.default.removeItem(at: temp)
-                doc.job = nil
-            }
-            guard let self else { return }
+    /// Cost check, the user's OK when it's over the limit, then the job with its status line; `body` does the work in a
+    /// temporary folder and may report progress. Returns nil when the cost sheet was declined. Failures other than
+    /// Object3DError become "Couldn't <job>: …"; a stop (Stop button or a cancelled caller) throws CancellationError.
+    private func runObjectWork<T: Sendable>(
+        _ doc: Object3DDocument, title: String, jobTitle: String? = nil, tasks: [String],
+        body: @escaping @MainActor (_ temp: URL, _ detail: @escaping @MainActor (String) -> Void) async throws -> T
+    ) async throws -> T? {
+        try preflightObjectJob(doc)
+        let job = Object3DJob(title: "Checking the cost…")
+        doc.job = job
+        let shown = jobTitle ?? title
+        let work = Task<T?, Error> { @MainActor [self] in
+            let e = await workflowRunEstimate(tasks: tasks, workflow: doc.project.name)
+            try Task.checkCancellation()
+            let estimate = CostEstimate(title: title, lines: e.lines, notes: e.notes)
+            guard try await approveObjectJob(doc, estimate) else { return nil }
+            // Stopped while the sheet was up (Stop clears the job).
+            guard doc.job?.id == job.id else { throw CancellationError() }
+            doc.job?.title = shown
+            let temp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("aistudio-object3d", isDirectory: true)
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: temp) }
             do {
                 try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
-                let (outputs, jobs) = try await self.runHeadlessGraph(graph: graph(temp), title: "\(doc.project.name): \(title)") { line in
-                    doc.job?.detail = line
+                let result = try await body(temp) { line in
+                    if doc.job?.id == job.id { doc.job?.detail = line }
                 }
                 try Task.checkCancellation()
-                guard let glb = outputs.first(where: { $0.kind == .model3d && $0.url != nil })?.url else {
-                    throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "the server returned no model"])
-                }
-                let usdz = glb.deletingPathExtension().appendingPathExtension("usdz")
-                let n = doc.project.nextVersionNumber
-                let stored = try self.objectStore.storeModel(
-                    glb: glb, usdz: FileManager.default.fileExists(atPath: usdz.path) ? usdz : nil, of: doc.id, version: n)
-                let info = (try? Model3D.load(glb: doc.url(stored.glb)))?.info
-                let cost = self.recordGPUJobs(jobs)
-                var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
-                                        origin: .generated, faces: info?.faces, vertices: info?.vertices,
-                                        textured: info?.textured, size: info?.size, costUSD: cost)
-                makeVersion(&v)
-                doc.project.append(v)
-                doc.project.costSpent += cost ?? 0
-                self.saveObject3D(doc)
+                return result
             } catch is CancellationError {
+                throw CancellationError()
+            } catch let e as Object3DError {
+                throw e
             } catch {
-                doc.error = "Couldn't \(title.prefix(1).lowercased() + title.dropFirst()): \(error.localizedDescription)"
+                throw Object3DError("Couldn't \(shown.prefix(1).lowercased() + shown.dropFirst()): \(error.localizedDescription)")
             }
         }
-        doc.job?.task = task
+        doc.job?.cancel = { work.cancel() }
+        defer { if doc.job?.id == job.id { doc.job = nil } }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    /// Runs a model job and adds the model it saves as a new version (nil: the cost sheet was declined).
+    private func runVersionJob(_ doc: Object3DDocument, _ plan: ObjectJobPlan) async throws -> Object3DVersion? {
+        try await runObjectWork(doc, title: plan.title, tasks: plan.tasks) { [self] temp, detail in
+            let (outputs, jobs) = try await runHeadlessGraph(graph: plan.graph(temp), title: "\(doc.project.name): \(plan.title)",
+                                                             progress: detail)
+            try Task.checkCancellation()
+            guard let glb = outputs.first(where: { $0.kind == .model3d && $0.url != nil })?.url else {
+                throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "the server returned no model"])
+            }
+            let usdz = glb.deletingPathExtension().appendingPathExtension("usdz")
+            let n = doc.project.nextVersionNumber
+            let stored = try objectStore.storeModel(
+                glb: glb, usdz: FileManager.default.fileExists(atPath: usdz.path) ? usdz : nil, of: doc.id, version: n)
+            let info = (try? Model3D.load(glb: doc.url(stored.glb)))?.info
+            let cost = recordGPUJobs(jobs)
+            var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
+                                    origin: .generated, faces: info?.faces, vertices: info?.vertices,
+                                    textured: info?.textured, size: info?.size, costUSD: cost)
+            plan.makeVersion(&v)
+            doc.project.append(v)
+            doc.project.costSpent += cost ?? 0
+            saveObject3D(doc)
+            return v
+        }
+    }
+
+    // MARK: concept pictures
+
+    /// Draws `count` (1…4) concept pictures with MiniMax H3 Image from `prompt`, passing up to four pictures as
+    /// <Picture 1>…: `base` (a concept to change) first, then the given references, in order. New concepts are added
+    /// to the concepts (source = the prompt); with a base, the first new one is chosen. Nil when declined.
+    func drawConcepts(_ doc: Object3DDocument, prompt: String, count: Int, references: [UUID],
+                      base: UUID?) async throws -> [Object3DPicture]? {
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw Object3DError("Say what to draw.") }
+        let count = min(max(count, 1), 4)
+        func picture(_ id: UUID) -> Object3DPicture? {
+            doc.project.references.first { $0.id == id } ?? doc.project.concepts.first { $0.id == id }
+        }
+        var inputs: [Object3DPicture] = []
+        var baseNumber: Int?
+        if let base {
+            guard let i = doc.project.concepts.firstIndex(where: { $0.id == base }) else {
+                throw Object3DError("There is no such concept to change.")
+            }
+            inputs.append(doc.project.concepts[i])
+            baseNumber = i + 1
+        }
+        for id in references {
+            guard let p = picture(id) else { throw Object3DError("There is no such picture: \(id.uuidString).") }
+            inputs.append(p)
+        }
+        let files = inputs.prefix(RemoteH3ImageNode.pictures.count).map { doc.url($0.file) }
+        let title = baseNumber.map { "Change concept \($0)" } ?? "Draw \(count) concept\(count == 1 ? "" : "s")"
+        let withBase = base != nil
+        return try await runObjectWork(doc, title: title, jobTitle: "Drawing concepts",
+                                       tasks: Array(repeating: "h3-image", count: count)) { [self] temp, detail in
+            var made: [Object3DPicture] = []
+            for n in 1...count {
+                try Task.checkCancellation()
+                var nodes: [GraphNode] = []
+                var inputsOf: [String: NodeInput] = [
+                    "prompt": .value(.string(text)),
+                    "seed": .value(.int(Int.random(in: 0...Int(UInt32.max)))),
+                    "width": .value(.int(1024)), "height": .value(.int(1024)),
+                ]
+                for (i, file) in files.enumerated() {
+                    nodes.append(GraphNode(id: "load\(i + 1)", type: "LoadImage", inputs: ["path": .value(.string(file.path))]))
+                    inputsOf[RemoteH3ImageNode.pictures[i]] = .link(node: "load\(i + 1)", output: "image")
+                }
+                nodes.append(GraphNode(id: "draw", type: "RemoteH3Image", inputs: inputsOf))
+                nodes.append(GraphNode(id: "save", type: "SaveImage", inputs: [
+                    "image": .link(node: "draw", output: "image"),
+                    "directory": .value(.string(temp.path)),
+                    "filename_prefix": .value(.string("concept")),
+                ]))
+                let (outputs, jobs) = try await runHeadlessGraph(graph: Graph(nodes: nodes),
+                                                                 title: "\(doc.project.name): \(title)") { line in
+                    detail("Concept \(n) of \(count) · \(line)")
+                }
+                try Task.checkCancellation()
+                guard let url = outputs.first(where: { $0.kind == .image && $0.url != nil })?.url else {
+                    throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "the server returned no picture"])
+                }
+                let picture = try objectStore.addPicture(url, to: .concepts, of: doc.id, note: text)
+                doc.project.concepts.append(picture)
+                if withBase && made.isEmpty { doc.project.chosenConcept = picture.id }
+                doc.project.costSpent += recordGPUJobs(jobs) ?? 0
+                saveObject3D(doc)
+                made.append(picture)
+            }
+            return made
+        }
     }
 
     // MARK: pins
