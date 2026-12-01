@@ -160,7 +160,7 @@ enum SmokeChrome {
         await settle(0.8)
         if let filter = MGTestAnchors.frame("assets-filter") {
             await click(center(filter))
-            check(menuTitles == ["All", "Images", "Masks", "Videos", "Sounds"]
+            check(menuTitles == ["All", "Images", "Masks", "Videos", "Sounds", "3D Models"]
                   && MGFloating.shared.menu?.root.items.first?.checked == true, "the picker opens its options with All checked")
             await key(125, "\u{F701}"); await key(125, "\u{F701}"); await key(36, "\r")
             check(!MGFloating.shared.isMenuOpen, "Return picks an option and closes the menu")
@@ -266,6 +266,50 @@ enum SmokeChrome {
         } else {
             check(false, "the inspector's name field is on screen")
         }
+
+        // MARK: a pop-up menu inside a popover (the 3D object's Make 3D… and Adjust… popovers)
+
+        // A pop-up button in a popover opens its menu from the popover's panel. Before, that closed (and forgot) the
+        // popover, the menu brought its panel back untracked, and Esc no longer closed it.
+        let anchorRect = CGRect(x: window.frame.midX - 40, y: window.frame.midY, width: 80, height: 24)
+        func popoverWithMenu() async -> MGFloatingPanel? {
+            MGFloating.shared.openPopover(Text("Popover").padding(), size: CGSize(width: 240, height: 140), below: anchorRect,
+                                          in: window) {}
+            await settle()
+            guard let panel = MGFloating.shared.popover?.panel else { return nil }
+            let inside = CGRect(x: panel.surfaceFrame.minX + 20, y: panel.surfaceFrame.maxY - 60, width: 100, height: 22)
+            MGFloating.shared.openMenu([.button("2K") {}, .button("4K") {}], below: inside, in: panel)
+            await settle()
+            return panel
+        }
+        if let panel = await popoverWithMenu() {
+            check(MGFloating.shared.isMenuOpen && MGFloating.shared.isPopoverOpen && panel.isVisible,
+                  "a menu opened from a popover leaves the popover open under it")
+            await key(53, "\u{1B}")
+            check(!MGFloating.shared.isMenuOpen && MGFloating.shared.isPopoverOpen && panel.isVisible,
+                  "Esc closes the menu, the popover stays")
+            await key(53, "\u{1B}")
+            check(!MGFloating.shared.isPopoverOpen && !panel.isVisible, "a second Esc closes the popover")
+        } else {
+            check(false, "the test popover opened")
+        }
+        if let panel = await popoverWithMenu() {
+            await key(125, "\u{F701}")
+            await key(125, "\u{F701}")
+            await key(36, "\r")
+            check(MGFloating.shared.isPopoverOpen && panel.isVisible, "choosing in the menu keeps the popover")
+            _ = await popoverWithMenu()
+            if let p = MGFloating.shared.popover?.panel {
+                await click(CGPoint(x: p.surfaceFrame.midX, y: p.surfaceFrame.minY + 12))
+                check(!MGFloating.shared.isMenuOpen && MGFloating.shared.isPopoverOpen,
+                      "a click on the popover around its menu closes just the menu")
+            }
+            await click(CGPoint(x: window.frame.minX + 60, y: window.frame.minY + 60))
+            check(!MGFloating.shared.isPopoverOpen, "a click outside closes the popover")
+        } else {
+            check(false, "the test popover opened again")
+        }
+        MGFloating.shared.closeAll()
 
         check(nativeMenus == 0, "no system context or pop-up menu opened (\(nativeMenus))")
         say(failures.isEmpty ? "all chrome checks passed" : "\(failures.count) failed: \(failures.joined(separator: "; "))")

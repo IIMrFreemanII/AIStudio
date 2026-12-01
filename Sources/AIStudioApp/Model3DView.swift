@@ -516,13 +516,19 @@ struct Model3DSceneView: NSViewRepresentable {
         let holder = SCNNode()
         holder.name = "model3d-pins"
         for pin in pins where pin.position.count == 3 {
-            let sphere = SCNSphere(radius: model.radius * 0.018)
+            let r = model.radius * 0.018
+            let sphere = SCNSphere(radius: r)
             let m = SCNMaterial()
             m.lightingModel = .constant
             m.diffuse.contents = pin.resolved ? NSColor.systemGreen : NSColor.systemOrange
             sphere.materials = [m]
             let node = SCNNode(geometry: sphere)
-            node.position = SCNVector3(pin.position[0], pin.position[1], pin.position[2])
+            // On the surface rather than half inside it: moved out along the surface's normal by most of its radius
+            // (seen from the side, a marker centred on the spot hid behind raised parts such as a lock plate).
+            let n = pin.normal.count == 3 ? pin.normal : [0, 0, 0]
+            let len = max((n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).squareRoot(), 1e-9)
+            let lift = len > 1e-6 ? Double(r) * 0.8 / len : 0
+            node.position = SCNVector3(pin.position[0] + n[0] * lift, pin.position[1] + n[1] * lift, pin.position[2] + n[2] * lift)
             holder.addChildNode(node)
         }
         root.addChildNode(holder)
