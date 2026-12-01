@@ -255,20 +255,22 @@ def write_usdz(path: Path, positions, faces, normals, uvs=None, base_color: byte
         (work / name).write_bytes(data)
     usda = work / "model.usda"
     usda.write_text(text)
-    try:
-        if not prefer_usdc:
-            raise ImportError
-        from pxr import Sdf
+    root, kind = ("model.usda", text.encode()), "usda"
+    if prefer_usdc:
+        try:
+            from pxr import Sdf
 
-        # The binary layer, zipped here like the text one: USD's own packagers move the textures under 0/ and warn
-        # about their own rewritten paths; the stage is a single layer with its textures beside it already.
-        usdc = work / "model.usdc"
-        layer = Sdf.Layer.OpenAsAnonymous(str(usda))
-        if not layer.Export(str(usdc)):
-            raise RuntimeError("USD couldn't write the model")
-        root, kind = ("model.usdc", usdc.read_bytes()), "usdc"
-    except ImportError:
-        root, kind = ("model.usda", text.encode()), "usda"
+            # The binary layer, zipped here like the text one: USD's own packagers move the textures under 0/ and
+            # warn about their own rewritten paths; the stage is a single layer with its textures beside it already.
+            usdc = work / "model.usdc"
+            layer = Sdf.Layer.OpenAsAnonymous(str(usda))
+            if not layer.Export(str(usdc)):
+                raise RuntimeError("USD couldn't write the model")
+            root, kind = ("model.usdc", usdc.read_bytes()), "usdc"
+        except ImportError:
+            pass  # no usd-core: the text layer
+        except Exception as e:  # noqa: BLE001 — a broken USD install (its plugins) costs the binary layer, not the job
+            print(f"USD couldn't write model.usdc ({e}); the USDZ holds model.usda instead", flush=True)
     _zip_aligned(path, [root] + extras)
     for f in work.iterdir():
         f.unlink()

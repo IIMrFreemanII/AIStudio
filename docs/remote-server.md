@@ -515,7 +515,7 @@ inpainter are built into the image.
 - Everything stays on the GPU: the shape and paint models, DINOv2-giant and Real-ESRGAN, about 29 GB with working
   memory, on an L40S (`AISTUDIO_GPU_HUNYUAN3D`).
 - Download it with `--models hunyuan3d` (≈ 18.8 GB).
-- Check it with `python server/gpu/modal_check.py hunyuan3d --input image=chair.png`.
+- Check it with `python server/gpu/modal_check.py hunyuan3d --image chair.png`.
 
 ### Music, sound and speech
 

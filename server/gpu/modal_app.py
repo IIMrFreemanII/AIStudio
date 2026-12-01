@@ -409,10 +409,13 @@ hunyuan3d_image = (
                     "pandas==2.2.2", "opencv-python-headless==4.10.0.84", "imageio==2.36.0", "scikit-image==0.24.0",
                     "rembg==2.0.65", "onnxruntime==1.16.3", "trimesh==4.4.7", "pymeshlab==2022.2.post3",
                     "xatlas==0.0.9", "omegaconf==2.3.0", "pyyaml==6.0.2", "configargparse==1.7", "tqdm==4.66.5",
-                    "psutil==6.0.0", "torchmetrics==1.6.0", "timm==1.0.11", "torchdiffeq==0.2.5", "usd-core==24.11",
+                    "psutil==6.0.0", "torchmetrics==1.6.0", "timm==1.0.11", "torchdiffeq==0.2.5", "usd-core==26.11",
                     "fastapi==0.162.2", "pillow", "httpx==0.28.1", "imageio-ffmpeg")
     .run_commands("python -m pip install -q --no-build-isolation basicsr==1.4.2 realesrgan==0.3.0 numpy==1.24.4")
-    .env({"TORCH_CUDA_ARCH_LIST": "8.0;8.6;8.9;9.0"})
+    # Modal's added Python was built with clang, so its sysconfig would link extensions with clang++, which the CUDA
+    # image doesn't have: gcc for both.
+    .env({"TORCH_CUDA_ARCH_LIST": "8.0;8.6;8.9;9.0", "CC": "gcc", "CXX": "g++", "LDSHARED": "gcc -pthread -shared",
+          "LDCXXSHARED": "g++ -pthread -shared"})
     .run_commands(f"cd {HY3D}/hy3dpaint/custom_rasterizer && python -m pip install -q --no-build-isolation .",
                   f"cd {HY3D}/hy3dpaint/DifferentiableRenderer && c++ -O3 -Wall -shared -std=c++11 -fPIC "
                   "$(python -m pybind11 --includes) mesh_inpaint_processor.cpp -o mesh_inpaint_processor"
