@@ -309,6 +309,7 @@ struct HistoryThumb: View {
                 }
             }
             .overlay { if item.kind == .audio { AudioThumb(url: item.url) } }
+            .overlay { if item.kind == .model3d { Model3DThumb(url: item.url) } }
             .overlay(alignment: .bottomLeading) {
                 if item.kind == .video {
                     Image(systemName: "play.fill").font(.system(size: 8)).foregroundStyle(.white)
@@ -327,7 +328,7 @@ struct HistoryThumb: View {
             .task(id: item.url) {
                 let url = item.url
                 if item.kind == .video { thumbnail = await MediaIO.posterFrame(url, maxSize: 240); return }
-                if item.kind == .audio { return }
+                if item.kind == .audio || item.kind == .model3d { return }
                 thumbnail = await Task.detached(priority: .utility) { () -> CGImage? in
                     guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
                     return CGImageSourceCreateThumbnailAtIndex(src, 0, [

@@ -20,7 +20,7 @@ enum EngineEvent {
     case cancelled
 }
 
-enum MediaKind: String, Sendable { case image, video, audio }
+enum MediaKind: String, Sendable { case image, video, audio, model3d }
 
 /// One result of a run: an image (with its file, if saved) or a video/audio file.
 struct EngineOutput {
@@ -118,6 +118,10 @@ actor Engine {
             }
             if case .object(let u)? = values["audio_url"], let url = u as? URL {
                 outputs.append(EngineOutput(node: node, kind: .audio, image: nil, url: url, isPreview: preview))
+                continue
+            }
+            if case .object(let u)? = values["model3d_url"], let url = u as? URL {
+                outputs.append(EngineOutput(node: node, kind: .model3d, image: nil, url: url, isPreview: preview))
                 continue
             }
             guard case .object(let o)? = values["image"], let array = o as? MLXArray,

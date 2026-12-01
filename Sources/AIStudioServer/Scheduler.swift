@@ -421,6 +421,7 @@ final class RunTracker: @unchecked Sendable {
         if case .object(let o)? = values["images"], let us = o as? [URL] { urls += us.map { ($0, .image) } }
         if case .object(let o)? = values["video_url"], let u = o as? URL { urls.append((u, .video)) }
         if case .object(let o)? = values["audio_url"], let u = o as? URL { urls.append((u, .audio)) }
+        if case .object(let o)? = values["model3d_url"], let u = o as? URL { urls.append((u, .model3d)) }
         var previewImage = false
         if urls.isEmpty, case .object(let o)? = values["image"], let array = o as? MLXArray {
             let url = folder.appendingPathComponent("preview_\(node)_\(UUID().uuidString.prefix(8)).png")

@@ -1,0 +1,59 @@
+{
+  "category" : "model3d",
+  "graph" : {
+    "nodes" : [
+      {
+        "id" : "first_frame",
+        "inputs" : {
+          "path" : ""
+        },
+        "position" : {
+          "x" : 40,
+          "y" : 140
+        },
+        "type" : "LoadImage"
+      },
+      {
+        "id" : "cloud",
+        "inputs" : {
+          "image" : {
+            "node" : "first_frame",
+            "output" : "image"
+          }
+        },
+        "position" : {
+          "x" : 340,
+          "y" : 60
+        },
+        "type" : "RemoteHunyuan3D"
+      },
+      {
+        "id" : "save",
+        "inputs" : {
+          "directory" : "{output}",
+          "filename_prefix" : "model",
+          "model" : {
+            "node" : "cloud",
+            "output" : "model"
+          }
+        },
+        "position" : {
+          "x" : 700,
+          "y" : 120
+        },
+        "type" : "SaveModel3D"
+      }
+    ],
+    "version" : 1
+  },
+  "id" : "cloud-hunyuan3d",
+  "modelName" : "Hunyuan3D 2.1 on a GPU server",
+  "models" : [
+
+  ],
+  "name" : "Hunyuan3D · Picture to 3D · Cloud GPU",
+  "needsServer" : "gpu",
+  "order" : 410,
+  "summary" : "Hunyuan3D 2.1 on an NVIDIA L40S: one picture of an object becomes a textured 3D model (GLB for Unreal and other engines, USDZ for viewing), in about a minute. Works best with a single object on a plain background. Its licence excludes the EU, UK and South Korea.",
+  "symbol" : "cloud"
+}

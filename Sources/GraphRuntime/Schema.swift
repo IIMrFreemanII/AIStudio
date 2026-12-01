@@ -18,6 +18,8 @@ public struct SocketType: RawRepresentable, Hashable, Codable, Sendable, CustomS
     public static let mask = SocketType("MASK")
     public static let video = SocketType("VIDEO")
     public static let audio = SocketType("AUDIO")
+    /// A 3D model: `Model3D`.
+    public static let model3d = SocketType("MODEL3D")
     /// Accepts any type (a Reroute's sockets); resolved to the real type before execution.
     public static let any = SocketType("*")
 

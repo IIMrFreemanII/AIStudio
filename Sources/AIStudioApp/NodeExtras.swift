@@ -206,6 +206,12 @@ struct NodeExtras: View {
                      + "Image's licence excludes the US, EU, UK and Korea without MiniMax's own licence.")
                     .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
             }
+            if node.type == "RemoteHunyuan3D" {
+                Text("Hunyuan3D 2.1 turns one picture of an object into a 3D model with PBR textures (GLB for game "
+                     + "engines, USDZ for viewing). About a minute per textured model on an L40S. Connect a 3D model "
+                     + "to mesh to redo only its texture. Licence: not for the EU, UK or South Korea.")
+                    .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
+            }
             if node.type == "RemoteH3Video" || node.type == "RemoteH3References" {
                 Text((node.type == "RemoteH3Video"
                       ? "A clip with its own sound (dialogue, effects, ambience), 5–15 s at 24 fps: from the prompt "

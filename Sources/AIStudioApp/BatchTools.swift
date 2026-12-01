@@ -72,7 +72,7 @@ extension AppModel {
     }
 
     /// Save nodes in the default output folder write into `<output>/<workflow>` instead.
-    static let saveNodeTypes: Set<String> = ["SaveImage", "SaveVideo", "SaveAudio"]
+    static let saveNodeTypes: Set<String> = ["SaveImage", "SaveVideo", "SaveAudio", "SaveModel3D"]
 
     /// The prompt-like text input of each generating node (local or Cloud GPU): where wildcards are expanded and
     /// what titles a queue row. Speech text is never expanded (it's read aloud as written).
@@ -230,7 +230,7 @@ extension AppModel {
                 var out: [URL: String] = [:]
                 for url in missing {
                     var g: Graph?
-                    if url.pathExtension.lowercased() == "png" {
+                    if ["png", "glb"].contains(url.pathExtension.lowercased()) {
                         g = AppModel.embeddedGraph(in: url)
                     } else if let json = StandardNodes.embeddedGraph(await MediaIO.readMetadata(url)) {
                         g = try? JSONDecoder().decode(Graph.self, from: Data(json.utf8))

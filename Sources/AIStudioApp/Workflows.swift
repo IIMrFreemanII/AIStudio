@@ -115,7 +115,7 @@ extension AppModel {
             }
             return true
         }
-        if ext == "png" {
+        if ext == "png" || ext == "glb" {
             guard let g = Self.embeddedGraph(in: url) else {
                 lastError = "\(url.lastPathComponent) has no embedded graph"
                 NSSound.beep()

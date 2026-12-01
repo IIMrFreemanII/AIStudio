@@ -17,6 +17,7 @@ extension SocketType {
         case .string: return MG.hueMint
         case .video: return MG.hueRed
         case .audio: return MG.hueTeal
+        case .model3d: return MG.hueYellow
         case .cloudLoRAs: return MG.huePurple  // LoRAs, like the model they change
         default: return MG.hueGray
         }
@@ -35,6 +36,7 @@ extension NodeSchema {
         case "utils": return MG.hueBrown
         case "video": return MG.hueRed
         case "audio": return MG.hueTeal
+        case "3d": return MG.hueYellow
         default: return MG.hueGray
         }
     }
@@ -61,6 +63,7 @@ extension Preset.Category {
         case .sound: return MG.hueTeal
         case .music: return MG.huePink
         case .speech: return MG.hueIndigo
+        case .model3d: return MG.hueYellow
         }
     }
 }

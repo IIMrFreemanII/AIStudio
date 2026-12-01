@@ -15,7 +15,7 @@ public enum RemoteNodes {
         RemoteLongCatAvatarNode.self, RemoteInfiniteTalkNode.self, RemoteWanAnimateNode.self, RemoteFluxNode.self, RemoteQwenImageNode.self,
         RemoteQwenImageEditNode.self, RemoteSD35Node.self, RemoteSDXLNode.self, RemoteAnimaNode.self, RemoteChromaNode.self,
         RemoteTextToMusicNode.self, RemoteTextToSoundNode.self, RemoteTextToSpeechNode.self, RemoteBreezeSpeechNode.self, RemoteH3VideoNode.self, RemoteH3ReferencesNode.self, RemoteLTX23Node.self,
-        RemoteH3ImageNode.self,
+        RemoteH3ImageNode.self, RemoteHunyuan3DNode.self,
     ]
 
     /// Nodes that only prepare inputs for the job nodes above (no server, no job of their own).
@@ -36,7 +36,7 @@ public enum RemoteNodes {
         "RemoteAnima": "anima", "RemoteChroma": "chroma",
         "RemoteTextToMusic": "ace-step-xl", "RemoteTextToSound": "stable-audio-3", "RemoteTextToSpeech": "qwen3-tts", "RemoteBreezeSpeech": "breeze-tts", "RemoteH3Video": "h3-video", "RemoteH3References": "h3-references",
         "RemoteLTX23": "ltx23-video",
-        "RemoteH3Image": "h3-image",
+        "RemoteH3Image": "h3-image", "RemoteHunyuan3D": "hunyuan3d",
     ]
 
     public static func taskID(forNodeType type: String) -> String? { taskIDs[type] }
@@ -94,10 +94,12 @@ public enum RemoteNodeError: Error, CustomStringConvertible {
     case loraMissing(String)
     case tooManyLoRAs(Int)
     case fetchFailed(String, String)
+    case wrongResult(String)
     public var description: String {
         switch self {
         case .noLoRAFile: return "Pick a LoRA in the LoRA (Cloud GPU) node's menu (or add one: Models window › Add from Link)"
         case .loraMissing(let path): return "LoRA file not found: \(path)"
+        case .wrongResult(let kind): return "the server returned \(kind), not a 3D model"
         case .fetchFailed(let name, let why): return "The server couldn't download \(name): \(why)"
         case .tooManyLoRAs(let n):
             return "\(n) LoRAs: a cloud model node takes up to \(RemoteNodes.maxFluxLoRAs)"
@@ -114,7 +116,7 @@ public enum RemoteNodeError: Error, CustomStringConvertible {
 /// Runs one job and returns the downloaded result file.
 func runRemoteJob(task: String, params: [String: Any], images: [String: MLXArray] = [:],
                   audios: [String: AudioClip] = [:], videos: [String: VideoClip] = [:], files: [String: URL] = [:],
-                  links: [String: LoRARemote] = [:], inputs nodeInputs: NodeInputs,
+                  meshes: [String: URL] = [:], links: [String: LoRARemote] = [:], inputs nodeInputs: NodeInputs,
                   context: ExecutionContext) async throws -> (URL, OutputDescriptor.Kind) {
     let serverID = try nodeInputs.string("server")
     guard let endpoint = RemoteEndpoints.resolve(serverID) else { throw RemoteNodeError.noServer(serverID) }
@@ -138,18 +140,18 @@ func runRemoteJob(task: String, params: [String: Any], images: [String: MLXArray
     }
     return try await RemoteWait.outside {
         try await submitRemoteJob(task: task, params: params, pngs: pngs, audios: audios, clips: clips, files: files,
-                                  links: links, client: client, endpoint: endpoint, context: context)
+                                  meshes: meshes, links: links, client: client, endpoint: endpoint, context: context)
     }
 }
 
 /// `runRemoteJob` past encoding: uploads, runs the job, downloads its result.
 private func submitRemoteJob(task: String, params: [String: Any], pngs: [String: Data], audios: [String: AudioClip],
-                             clips: [String: URL], files: [String: URL], links: [String: LoRARemote], client: GPUJobClient,
+                             clips: [String: URL], files: [String: URL], meshes: [String: URL], links: [String: LoRARemote], client: GPUJobClient,
                              endpoint: RemoteEndpoints.Endpoint, context: ExecutionContext)
     async throws -> (URL, OutputDescriptor.Kind)
 {
     var uploaded: [String: String] = [:]
-    if !pngs.isEmpty || !audios.isEmpty || !clips.isEmpty || !files.isEmpty {
+    if !pngs.isEmpty || !audios.isEmpty || !clips.isEmpty || !files.isEmpty || !meshes.isEmpty {
         context.status("Uploading")
         for (name, png) in pngs {
             uploaded[name] = try await client.upload(png, ext: "png", progress: uploadReporter("image", context))
@@ -165,6 +167,10 @@ private func submitRemoteJob(task: String, params: [String: Any], pngs: [String:
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             if size > 50 << 20 { context.status("Checking \(url.lastPathComponent)") }  // hashing: once per file
             uploaded[name] = try await client.uploadFile(url, ext: "lora",
+                                                         progress: uploadReporter(url.lastPathComponent, context))
+        }
+        for (name, url) in meshes.sorted(by: { $0.key < $1.key }) {
+            uploaded[name] = try await client.uploadFile(url, ext: url.pathExtension.lowercased(),
                                                          progress: uploadReporter(url.lastPathComponent, context))
         }
     }
@@ -200,7 +206,7 @@ private func submitRemoteJob(task: String, params: [String: Any], pngs: [String:
     }
 
     context.status("Downloading result")
-    let ext = switch result.output.kind { case .video: "mp4"; case .audio: "wav"; case .image: "png"; case .file: "bin" }
+    let ext = switch result.output.kind { case .video: "mp4"; case .audio: "wav"; case .image: "png"; case .file: "bin"; case .model3d: "zip" }
     let url = try StandardNodes.previewFolder().appendingPathComponent("remote-\(job.id).\(ext)")
     try await client.downloadResult(job.id, to: url)
     let load = (try? await client.job(job.id))?.loadSeconds ?? 0
@@ -1282,6 +1288,49 @@ public struct RemoteH3ImageNode: NodeImplementation {
         let (url, _) = try await runRemoteJob(task: "h3-image", params: params, images: ordered, files: files,
                                               links: links, inputs: inputs, context: context)
         return ["image": .object(try loadImage(url))]
+    }
+}
+
+/// Hunyuan3D 2.1: a picture to a textured 3D model (GLB, plus a USDZ for viewing). With a `mesh` connected it keeps
+/// that shape and only makes its texture (so `texture` must be on).
+public struct RemoteHunyuan3DNode: NodeImplementation {
+    public static let schema = NodeSchema(
+        type: "RemoteHunyuan3D", displayName: "Hunyuan3D Picture to 3D (Cloud GPU)", category: "remote",
+        inputs: [
+            InputSpec("image", .image),
+            InputSpec("mesh", .model3d, optional: true),
+            RemoteNodes.serverInput,
+            InputSpec("seed", .int, default: .int(0), widget: .seed),
+            InputSpec("steps", .int, default: .int(30), widget: .number(min: 1, max: 100, step: 1)),
+            InputSpec("guidance", .float, default: .double(5.0), widget: .number(min: 0, max: 15, step: 0.5)),
+            InputSpec("resolution", .int, default: .int(256), widget: .number(min: 128, max: 512, step: 32)),
+            InputSpec("faces", .int, default: .int(40000), widget: .number(min: 1000, max: 300000, step: 1000)),
+            InputSpec("remove_background", .bool, default: .bool(true), widget: .toggle),
+            InputSpec("texture", .bool, default: .bool(true), widget: .toggle),
+            InputSpec("texture_size", .string, default: .string("2048"), widget: .choice(["2048", "4096"])),
+            InputSpec("views", .int, default: .int(6), widget: .number(min: 6, max: 9, step: 1)),
+            InputSpec("view_size", .string, default: .string("512"), widget: .choice(["512", "768"])),
+        ],
+        outputs: [OutputSpec("model", .model3d)])
+    public init() {}
+
+    public func execute(_ inputs: NodeInputs, context: ExecutionContext) async throws -> [String: Value] {
+        let image: MLXArray = try inputs.object("image")
+        let mesh = inputs.optionalObject("mesh", as: Model3D.self)
+        let params: [String: Any] = [
+            "seed": try inputs.int("seed"), "steps": try inputs.int("steps"), "guidance": try inputs.float("guidance"),
+            "resolution": try inputs.int("resolution"), "faces": try inputs.int("faces"),
+            "remove_background": try inputs.bool("remove_background"), "texture": try inputs.bool("texture"),
+            "texture_size": try inputs.string("texture_size"), "views": try inputs.int("views"),
+            "view_size": try inputs.string("view_size"),
+        ]
+        let (url, kind) = try await runRemoteJob(task: "hunyuan3d", params: params, images: ["image": image],
+                                                 meshes: mesh.map { ["mesh": $0.glb] } ?? [:], inputs: inputs,
+                                                 context: context)
+        guard kind == .model3d else { throw RemoteNodeError.wrongResult(kind.rawValue) }
+        let model = try Model3DBundle.unpack(url, into: url.deletingPathExtension())
+        try? FileManager.default.removeItem(at: url)
+        return ["model": .object(model)]
     }
 }
 

@@ -1300,6 +1300,44 @@ extension SmokeTest {
             model.closeTab(doc.id)
         }
 
+        // The 3D presets: a picture to a textured model, and text to a picture to a model.
+        for id in ["cloud-hunyuan3d", "cloud-text-to-3d"] {
+            guard let p = model.preset(id: id) else { say("\(id): missing"); ok = false; continue }
+            let doc = model.openPreset(p)
+            if id == "cloud-hunyuan3d" {
+                model.setLiteral(.string(start.path), node: "first_frame", input: "path", undoManager: nil)
+            } else {
+                model.setLiteral(.int(256), node: "picture", input: "width", undoManager: nil)
+                model.setLiteral(.int(256), node: "picture", input: "height", undoManager: nil)
+            }
+            model.setLiteral(.int(2), node: "cloud", input: "steps", undoManager: nil)
+            let began = Date()
+            model.enqueue(undoManager: nil)
+            guard let item = model.queue.last else { ok = false; continue }
+            var statuses: Set<String> = []
+            while model.queue.first(where: { $0.id == item.id })?.isFinished == false {
+                if let s = doc.nodeStatus["cloud"] { statuses.insert(s) }
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            let finished = model.queue.first { $0.id == item.id }
+            guard case .done? = finished?.status, let result = doc.nodeResults["save"], let url = result.url else {
+                say("\(id): \(finished.map { "\($0.status)" } ?? "?") \(model.lastError ?? "")"); ok = false
+                model.closeTab(doc.id); continue
+            }
+            let cost = doc.nodeStatus["cloud"] ?? ""
+            let usdz = url.deletingPathExtension().appendingPathExtension("usdz")
+            let good = result.kind == .model3d && url.pathExtension == "glb"
+                && FileManager.default.fileExists(atPath: usdz.path)
+                && AppModel.embeddedGraph(in: url) != nil
+                && model.history.contains { $0.url == url && $0.kind == .model3d }
+                && cost.hasPrefix("GPU ") && statuses.contains("Making the shape")
+            say(String(format: "%@: %.1fs → %@; statuses %@; final \"%@\"; %@", id, Date().timeIntervalSince(began),
+                       url.lastPathComponent, statuses.sorted().joined(separator: " | "), cost, good ? "ok" : "MISSING SOMETHING"))
+            ok = ok && good
+            model.closeTab(doc.id)
+        }
+
         // `--smoke-lora-link <url>`: a LoRA added to the library from a link (a file on a local server the GPU
         // server may fetch from), picked in a node added with Add to Workflow › LoRA, next to an uploaded file: the
         // server downloads it itself. The library lives in a throwaway models folder for the test.

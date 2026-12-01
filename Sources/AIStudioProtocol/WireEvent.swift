@@ -152,7 +152,9 @@ public enum WireError: Error, Equatable {
 /// it while the rest of the run continues.
 public struct OutputDescriptor: Codable, Equatable, Sendable {
     /// `file`: a file that isn't media (a trained LoRA).
-    public enum Kind: String, Codable, Sendable { case image, video, audio, file }
+    /// `model3d`: a 3D model. From the GPU server, a bundle (a stored ZIP of model.glb, model.usdz, input.png,
+    /// info.json); from a remote Mac's SaveModel3D, the GLB itself.
+    public enum Kind: String, Codable, Sendable { case image, video, audio, file, model3d }
     /// The file's name inside the run (the download path is `/v1/runs/<run>/outputs/<name>`).
     public var name: String
     public var kind: Kind
