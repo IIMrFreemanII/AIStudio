@@ -397,8 +397,17 @@ U2NET = ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.on
          "8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491")
 HY3D = "/opt/hunyuan3d"
 # mesh-ops (CPU only): trimesh reads the GLB, pymeshlab reduces its faces, usd-core writes the USDZ.
-mesh_image = (modal.Image.debian_slim(python_version="3.11").apt_install("libgl1", "libglib2.0-0", "libgomp1")
+# pymeshlab loads its filter plugins only when a filter runs, so the build runs a decimation (plain and textured) to
+# catch a missing system library (libcom_err was one) here instead of in a job.
+mesh_image = (modal.Image.debian_slim(python_version="3.12")
+              .apt_install("libgl1", "libglib2.0-0", "libgomp1", "libcom-err2", "libkrb5-3", "libgssapi-krb5-2",
+                           "libopengl0", "libp11-kit0")
               .uv_pip_install(*SERVER_DEPS, "trimesh==5.2.2", "pymeshlab==2025.7.post1", "usd-core==26.11")
+              .run_commands("python -c \"import pymeshlab, pxr.Usd; ms = pymeshlab.MeshSet(); ms.create_sphere(subdiv=4); "
+                            "ms.meshing_decimation_quadric_edge_collapse(targetfacenum=200); "
+                            "ms.compute_texcoord_parametrization_triangle_trivial_per_wedge(); "
+                            "ms.meshing_decimation_quadric_edge_collapse_with_texture(targetfacenum=100); "
+                            "print('pymeshlab ok', ms.current_mesh().face_number())\"")
               .env(env).add_local_python_source("aistudio_gpu"))
 hunyuan3d_image = (
     modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11").entrypoint([])

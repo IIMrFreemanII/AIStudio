@@ -20,6 +20,7 @@ measured times and the cost. For checking a deployment and measuring cold and wa
     python server/gpu/modal_check.py ltx23-video --prompt "…" [--input image=start.png] [--full] [--set seconds=5] [--set model=<fine-tune id>]
     python server/gpu/modal_check.py breeze-tts --set text="(sigh) Hello." --set instruction="a calm older man"
     python server/gpu/modal_check.py hunyuan3d --image chair.png [--set texture=false] [--input mesh=old.glb]
+    python server/gpu/modal_check.py mesh-ops --input mesh=model.glb --set faces=2000 --set size=1.2 --set pivot=bottom
 
 ``--prompt`` fills the task's text (prompt, tags or text); ``--set name=value`` any other parameter (``@file`` reads
 the value from a file); ``--input name=path`` uploads a file input.
@@ -74,7 +75,7 @@ def main() -> int:
 
     spec = TASKS[a.task]
     text = next((k for k in ("prompt", "tags", "text") if k in spec.params), None)  # trainers take none
-    params = {"seed": a.seed} | ({text: a.prompt} if text else {})
+    params = ({"seed": a.seed} if "seed" in spec.params else {}) | ({text: a.prompt} if text else {})
     for k in ("width", "height", "length", "steps"):
         if getattr(a, k) is not None and k in spec.params:
             params[k] = getattr(a, k)
@@ -161,7 +162,8 @@ def main() -> int:
     out = a.out / f"{a.task}-{job[:8]}{result['suffix']}"
     out.write_bytes(result["data"])
     used = (result.get("extra") or {}).get("gpu") or spec.gpu  # a fallback GPU when the first was busy
-    price = GPU_PRICES.get(used, GPU_PRICES.get(spec.gpu, 0))
+    # The task's own price on the GPU it got (GPU plus container; a "CPU" task's container alone).
+    price = spec.price_on(used) or spec.price_on(spec.gpu) or GPU_PRICES.get(used, 0)
     gpu, load = result["gpuSeconds"], result["loadSeconds"]
     say(f"saved {out} ({len(result['data']) / 1e6:.1f} MB), {previews} previews, {result.get('extra')}")
     print(f"\n  total wall time      {total:7.1f} s   (first worker event after {first_event or 0:.1f} s)")
