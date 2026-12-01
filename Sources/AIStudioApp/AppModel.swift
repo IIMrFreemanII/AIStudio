@@ -75,7 +75,7 @@ final class AppModel {
     /// The active workflow; choosing one brings it in front of a chat.
     var activeTabID: UUID {
         didSet {
-            if activeTabID != oldValue { activeChatID = nil; activeMovieID = nil }
+            if activeTabID != oldValue { activeChatID = nil; activeMovieID = nil; welcomeInFront = false }
             markFrontViewed(); noteFront()
         }
     }
@@ -104,6 +104,7 @@ final class AppModel {
     var activeChatID: UUID? {
         didSet {
             if activeChatID != nil, activeMovieID != nil { activeMovieID = nil }
+            if activeChatID != nil, welcomeInFront { welcomeInFront = false }
             markFrontViewed(); noteFront()
         }
     }
@@ -119,14 +120,23 @@ final class AppModel {
     var activeMovieID: UUID? {
         didSet {
             if activeMovieID != nil, activeChatID != nil { activeChatID = nil }
+            if activeMovieID != nil, welcomeInFront { welcomeInFront = false }
+            noteFront()
+        }
+    }
+    /// The welcome page is in front (over the active workflow, which stays open behind it).
+    var welcomeInFront = false {
+        didSet {
+            guard welcomeInFront != oldValue else { return }
+            if welcomeInFront { activeChatID = nil; activeMovieID = nil }
             noteFront()
         }
     }
     var activeMovie: MovieDocument? { movies.first { $0.id == activeMovieID } }
     /// Saved movies, newest first (Movies panel).
     var movieSummaries: [MovieSummary] = []
-    /// The active workflow is in front (no chat or movie over it): its toolbar, inspector and helper show.
-    var workflowInFront: Bool { activeChat == nil && activeMovie == nil }
+    /// The active workflow is in front (no chat, movie or welcome page over it): its toolbar, inspector and helper show.
+    var workflowInFront: Bool { activeChat == nil && activeMovie == nil && !welcomeInFront }
     /// The graph helpers of workflow tabs, while open (docked, not tabs).
     var helperChats: [ChatDocument] = []
     /// The Studio agent: its floating panel, the focus it shows in this window, and its gate.
@@ -378,6 +388,8 @@ final class AppModel {
         if restoreSession ?? (persistSettings && !Self.isAutomatedRun) { restoreTabs() }
         restoreOpenChats()
         restoreOpenMovies()
+        // Nothing came back (no chats or movies, only a blank workflow): the welcome page instead of that blank graph.
+        if persistSettings && !Self.isAutomatedRun { showWelcomeIfNothingOpen() }
         if persistSettings { startSessionAutosave() }
         reloadHistory()
         memoryTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in

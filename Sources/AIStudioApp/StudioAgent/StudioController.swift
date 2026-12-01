@@ -390,7 +390,7 @@ final class StudioController {
         switch model.frontItem {
         case .movie(let id): return .movie(id, model.activeMovie?.stage)
         case .workflow(let id): return .workflow(id)
-        case .chat: return .none
+        case .chat, .welcome: return .none
         }
     }
 
@@ -401,6 +401,7 @@ final class StudioController {
         case .panel: return "sidebar-rail"
         case .none:
             if case .movie = currentPlace() { return "movie-view" }
+            if model?.welcomeInFront == true { return "welcome-page" }
             return "graph-canvas"
         }
     }

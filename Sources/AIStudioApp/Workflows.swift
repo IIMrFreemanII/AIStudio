@@ -43,6 +43,7 @@ extension AppModel {
         activeTabID = id
         activeChatID = nil
         activeMovieID = nil
+        welcomeInFront = false
     }
 
     /// A tab name not used by another open tab: "Untitled", "Untitled 2"…
@@ -76,16 +77,21 @@ extension AppModel {
     func closeTab(_ id: UUID) {
         guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
         let wasActive = id == activeTabID
+        let wasFront = wasActive && workflowInFront
         closeHelper(of: tabs[i])
         tabs.remove(at: i)
         frontHistory.removeAll { $0 == .workflow(id) }
-        if tabs.isEmpty { newTab(); return }
-        guard wasActive else { return }
-        let before = frontHistory.lazy.compactMap { item -> UUID? in
-            if case .workflow(let w) = item, self.tabs.contains(where: { $0.id == w }) { return w }
-            return nil
-        }.first
-        activeTabID = before ?? tabs[min(i, tabs.count - 1)].id
+        if tabs.isEmpty {
+            newTab()
+        } else if wasActive {
+            let before = frontHistory.lazy.compactMap { item -> UUID? in
+                if case .workflow(let w) = item, self.tabs.contains(where: { $0.id == w }) { return w }
+                return nil
+            }.first
+            activeTabID = before ?? tabs[min(i, tabs.count - 1)].id
+        }
+        // The last real workflow closed and nothing else is open: the welcome page, not a blank graph.
+        if wasFront, isSessionEmpty() { welcomeInFront = true }
     }
 
     // MARK: open & save

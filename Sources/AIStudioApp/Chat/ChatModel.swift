@@ -375,6 +375,8 @@ struct ChatSummary: Identifiable, Hashable {
     var projectPath: String?
     var todoDone: Int?
     var todoTotal: Int?
+    /// A character chat's first character (its portrait stands for the chat on the welcome page).
+    var characterID: UUID?
 }
 
 /// Saved chats in the library's `chats/` folder: `<id>.json` (the transcript) and `<id>/` (attachments).
@@ -383,6 +385,7 @@ struct ChatStore {
 
     func url(_ id: UUID) -> URL { root.appendingPathComponent("\(id.uuidString).json") }
     func filesFolder(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
+    func exists(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: url(id).path) }
 
     static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -419,7 +422,7 @@ struct ChatStore {
                                archived: t.archived == true, parentID: t.parentID, branch: t.worktree?.branch,
                                projectName: (t.worktree?.repo ?? t.projectPath).map { ($0 as NSString).lastPathComponent },
                                projectPath: t.worktree?.repo ?? t.projectPath,
-                               todoDone: progress?.done, todoTotal: progress?.total)
+                               todoDone: progress?.done, todoTotal: progress?.total, characterID: t.characterIDs?.first)
         }.sorted { $0.updated > $1.updated }
     }
 

@@ -53,9 +53,15 @@ struct SidebarRail: View {
 
     var body: some View {
         VStack(spacing: 2) {
+            // Home: the welcome page (in front of the main area, not a sidebar panel).
+            SidebarRailItem(symbol: "house", title: "Welcome (⌘0)", selected: model.welcomeInFront, anchor: "rail-welcome") {
+                model.showWelcome()
+            }
+            MGDivider().frame(width: 22).padding(.vertical, 3)
             ForEach(SidebarPanel.allCases) { p in
-                SidebarRailItem(panel: p, selected: open && selection == p,
-                                badge: p == .queue ? model.pendingCount + (model.isRunning ? 1 : 0) : 0) {
+                SidebarRailItem(symbol: p.symbol, title: p.title, selected: open && selection == p,
+                                badge: p == .queue ? model.pendingCount + (model.isRunning ? 1 : 0) : 0,
+                                anchor: "sidebar-tab:\(p.rawValue)") {
                     if open && selection == p { open = false } else { selection = p; open = true }
                 }
             }
@@ -82,18 +88,20 @@ struct AppSidebar: View {
     }
 }
 
-/// One panel's icon on the rail: 30pt, the shown one in the accent on an accent tint with a 2pt bar on the edge
-/// facing the panel (as SidePanelRailItem).
+/// One icon on the rail (a panel's, or Home): 30pt, the shown one in the accent on an accent tint with a 2pt bar on
+/// the edge facing the panel (as SidePanelRailItem).
 private struct SidebarRailItem: View {
-    let panel: SidebarPanel
+    let symbol: String
+    let title: String
     let selected: Bool
-    let badge: Int
+    var badge = 0
+    let anchor: String
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: panel.symbol)
+            Image(systemName: symbol)
                 .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(selected ? MG.accent : hover ? MG.label : MG.secondaryLabel)
                 .frame(width: 30, height: 30)
@@ -116,10 +124,10 @@ private struct SidebarRailItem: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .mgHelp(panel.title)
-        .accessibilityLabel(panel.title)
+        .mgHelp(title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .mgTestAnchor("sidebar-tab:\(panel.rawValue)")
+        .mgTestAnchor(anchor)
     }
 }
 
