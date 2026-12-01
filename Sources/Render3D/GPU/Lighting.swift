@@ -80,8 +80,13 @@ final class LightingResources {
     private(set) var shadowPasses: [MTL4RenderPassDescriptor] = []
 
     private(set) var key: LightingKey?
-    /// Rebuilds done since creation (the next table slot is `rebuilds % 3`).
+    /// What the ray-tracing row of the current table holds (`.off` for raster frames).
+    private(set) var rayTracingKey = RayTracingKey.off
+    /// Rebuilds done since creation (a full rebuild: shadow maps, contact map and table).
     private(set) var rebuilds = 0
+    /// Table writes since creation: every rebuild and every ray-tracing-only rewrite (the next slot is `writes % 3`).
+    private(set) var writes = 0
+    private var currentSlot = 0
     private(set) var lastBuildMilliseconds: Double = 0
     private(set) var currentAddress: MTLGPUAddress
 
@@ -199,7 +204,7 @@ final class LightingResources {
     }
 
     /// The slot the next rebuild writes: its table address, and the address of its first pass row.
-    var nextSlot: Int { rebuilds % Self.slotCount }
+    var nextSlot: Int { writes % Self.slotCount }
     func tableAddress(slot: Int) -> MTLGPUAddress { table.gpuAddress + UInt64(slot * Self.tableStride) }
     func passAddress(slot: Int, row: Int) -> MTLGPUAddress {
         passes.gpuAddress + UInt64((slot * Self.passRows + row) * Self.passStride)
@@ -207,7 +212,8 @@ final class LightingResources {
 
     /// Builds the table and the pass rows for `key` over `bounds` and writes them into the next slot (CPU, shared
     /// memory). Returns the slot and the number of shadow casters. Doesn't mark the key as built.
-    func write(_ key: LightingKey, bounds: Bounds3D) throws -> (slot: Int, casters: Int) {
+    func write(_ key: LightingKey, bounds: Bounds3D, rayTracing: RayTracingGPU = RayTracingGPU())
+        throws -> (slot: Int, casters: Int) {
         let center = bounds.center
         let r = max(bounds.radius, 1e-4)
         var lights = [LightGPU](repeating: LightGPU(directionTan: .zero, radianceLayer: SIMD4(0, 0, 0, -1)), count: 4)
@@ -246,7 +252,7 @@ final class LightingResources {
             shadowMap: (shadowMap ?? device.fallbackTexture).gpuResourceID,
             contactMap: contactB.gpuResourceID, shadowSampler: shadowSampler.gpuResourceID,
             linearClampSampler: linearSampler.gpuResourceID)
-        storeTable(table, slot: slot)
+        storeTable(table, rayTracing: rayTracing, slot: slot)
 
         let rows = passes.contents().advanced(by: slot * Self.passRows * Self.passStride)
         func store(_ row: Int, _ p: PassGPU) {
@@ -263,18 +269,45 @@ final class LightingResources {
         return (slot, casters)
     }
 
-    private func storeTable(_ t: LightingGPU, slot: Int) {
-        table.contents().advanced(by: slot * Self.tableStride).storeBytes(of: t, as: LightingGPU.self)
+    /// A slot holds the `LightingGPU` row, then the `RayTracingGPU` row.
+    private func storeTable(_ t: LightingGPU, rayTracing: RayTracingGPU, slot: Int) {
+        let base = table.contents().advanced(by: slot * Self.tableStride)
+        base.storeBytes(of: t, as: LightingGPU.self)
+        base.advanced(by: MemoryLayout<LightingGPU>.stride).storeBytes(of: rayTracing, as: RayTracingGPU.self)
     }
 
     /// Marks `key` as built into `slot`: the scene pass binds that table from now on.
-    func commit(_ key: LightingKey, slot: Int, milliseconds: Double) {
+    func commit(_ key: LightingKey, rayTracing: RayTracingKey = .off, slot: Int, milliseconds: Double) {
         self.key = key
+        rayTracingKey = rayTracing
         rebuilds += 1
+        writes += 1
+        currentSlot = slot
         lastBuildMilliseconds = milliseconds
         currentAddress = tableAddress(slot: slot)
     }
 
+    /// Writes the current table again with a new ray-tracing row (a raster frame turning into a traced one or back,
+    /// new AO settings): the shadow maps and the contact map are untouched. The next slot, so frames in flight never
+    /// see a rewrite.
+    func rewriteRayTracing(_ rayTracing: RayTracingGPU, key rtKey: RayTracingKey) {
+        let slot = nextSlot
+        let source = table.contents().advanced(by: currentSlot * Self.tableStride)
+        let base = table.contents().advanced(by: slot * Self.tableStride)
+        base.copyMemory(from: source, byteCount: MemoryLayout<LightingGPU>.stride)
+        base.advanced(by: MemoryLayout<LightingGPU>.stride).storeBytes(of: rayTracing, as: RayTracingGPU.self)
+        rayTracingKey = rtKey
+        writes += 1
+        currentSlot = slot
+        currentAddress = tableAddress(slot: slot)
+    }
+
+    /// Whether the current table traces rays for `model`.
+    func tracesRays(model: UInt64) -> Bool { rayTracingKey.flags != 0 && key?.model == model }
+
     /// A failed encode leaves nothing built: the next call rebuilds.
-    func invalidate() { key = nil }
+    func invalidate() {
+        key = nil
+        rayTracingKey = .off
+    }
 }

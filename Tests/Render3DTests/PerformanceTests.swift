@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import Testing
 import simd
 @testable import Render3D
@@ -84,6 +85,37 @@ struct PerformanceTests {
             for v in views { _ = try renderer.render(gpuModel, camera: v.camera, width: v.width, height: v.height) }
         }
         print("[perf] 4 views of 512x512: one call \(String(format: "%.2f", batch)) ms, 4 single calls \(String(format: "%.2f", single)) ms")
+    }
+
+    /// Ray tracing on the big grid: the acceleration-structure build and one ray-traced sample (shadows, AO and
+    /// reflections, the scene pass and the accumulation) at 1024² against the raster frame.
+    @Test(.enabled(if: RenderDevice.shared?.supportsRayTracing == true)) func rayTracingGridTimings() throws {
+        let device = try #require(RenderDevice.shared)
+        let asset = Self.gridAsset(cells: 512)
+        let model = try GPUModel(asset, device: device)
+        var accel: (any MTLAccelerationStructure)?
+        let build = try ms { accel = try model.ensureAccelerationStructure() }
+        #expect(accel != nil)
+        print("[perf] acceleration structure, \(asset.faceCount) triangles: build \(String(format: "%.1f", build)) ms (GPUModel reports \(String(format: "%.1f", model.lastBuildMilliseconds ?? -1)) ms)")
+        #expect(build < 5000)
+
+        let renderer = try OffscreenRenderer(device: device)
+        let camera = Camera3D.framing(asset.bounds)
+        var raster = RenderSettings()
+        raster.lightRig = .studio
+        raster.ground = Ground(enabled: true)
+        var traced = raster
+        traced.rayTracing = RayTracing(enabled: true, samples: 1)
+        _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, settings: raster)   // warm up
+        _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, settings: traced)
+        let rasterMs = try ms {
+            for _ in 0..<10 { _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, settings: raster) }
+        } / 10
+        let tracedMs = try ms {
+            for _ in 0..<10 { _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, settings: traced) }
+        } / 10
+        print("[perf] 1024x1024 frame: raster \(String(format: "%.2f", rasterMs)) ms, one ray-traced sample (shadows + AO + reflections) \(String(format: "%.2f", tracedMs)) ms")
+        #expect(tracedMs < 1000)
     }
 
     /// A 32-frame turntable of the fixture at 512²: one view per call against batches sized by `batchSize`.

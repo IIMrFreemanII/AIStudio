@@ -29,12 +29,16 @@ enum Model3DOffscreen {
         return (gpu, asset.bounds)
     }
 
+    /// `samples` is the ray-traced samples per image; 0 keeps ray tracing off (raster only, fast).
     /// `lighting` (studio environment, studio rig and ground by default), transparent background, `mode`'s view mode. Pictures are composited onto their backdrop
     /// with CoreGraphics, so backgrounds are exact colours, untouched by tone mapping.
-    static func settings(_ mode: Model3DViewMode, lighting: Model3DLighting = .init()) -> RenderSettings {
+    static func settings(_ mode: Model3DViewMode, lighting: Model3DLighting = .init(),
+                         samples: Int = 0) -> RenderSettings {
         var s = RenderSettings()
         s.viewMode = mode.renderMode
         lighting.apply(to: &s)
+        s.rayTracing.samples = max(samples, 1)
+        if samples == 0 { s.rayTracing.enabled = false }
         s.background = .transparent
         return s
     }
@@ -46,7 +50,7 @@ enum Model3DOffscreen {
         guard !views.isEmpty else { return }
         var w = 1, h = 1
         for v in views where v.width * v.height > w * h { w = v.width; h = v.height }
-        let batch = OffscreenRenderer.batchSize(width: w, height: h)
+        let batch = OffscreenRenderer.batchSize(width: w, height: h, accumulates: settings.rayTracing.enabled)
         var start = 0
         while start < views.count {
             let end = min(start + batch, views.count)

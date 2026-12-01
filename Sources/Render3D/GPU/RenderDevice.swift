@@ -22,6 +22,8 @@ public final class RenderDevice: @unchecked Sendable {
 
     public let device: any MTLDevice
     public let queue: any MTL4CommandQueue
+    /// Whether ray tracing from render pipelines works here (RayTracing settings are ignored when it doesn't).
+    public var supportsRayTracing: Bool { device.supportsRaytracing && device.supportsRaytracingFromRender }
     public let compiler: any MTL4Compiler
     public let library: any MTLLibrary
     /// Long-lived resources (model buffers and textures); added to `queue` once, committed after each change.
@@ -73,7 +75,8 @@ public final class RenderDevice: @unchecked Sendable {
     /// A render pipeline from `vertex`/`fragment` function names in `library`, built with the MTL4 compiler.
     /// Depth comes from the render pass, so the pipeline only knows the colour format and sample count.
     public func makeRenderPipeline(vertex: String, fragment: String, colorFormat: MTLPixelFormat,
-                                   sampleCount: Int, blending: Bool) throws -> any MTLRenderPipelineState {
+                                   sampleCount: Int, blending: Bool, rayTracing: Bool? = nil) throws
+        -> any MTLRenderPipelineState {
         let desc = MTL4RenderPipelineDescriptor()
         let vf = MTL4LibraryFunctionDescriptor()
         vf.name = vertex
@@ -82,7 +85,19 @@ public final class RenderDevice: @unchecked Sendable {
         ff.name = fragment
         ff.library = library
         desc.vertexFunctionDescriptor = vf
-        desc.fragmentFunctionDescriptor = ff
+        if let rayTracing {
+            // Function constant 0 turns the fragment function's ray-tracing code on or off (a function that declares
+            // it has to be specialised either way).
+            let values = MTLFunctionConstantValues()
+            var on = rayTracing
+            values.setConstantValue(&on, type: .bool, index: 0)
+            let specialised = MTL4SpecializedFunctionDescriptor()
+            specialised.functionDescriptor = ff
+            specialised.constantValues = values
+            desc.fragmentFunctionDescriptor = specialised
+        } else {
+            desc.fragmentFunctionDescriptor = ff
+        }
         desc.rasterSampleCount = sampleCount
         let color = desc.colorAttachments[0]!
         color.pixelFormat = colorFormat

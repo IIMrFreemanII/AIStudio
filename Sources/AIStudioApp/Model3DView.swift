@@ -129,6 +129,8 @@ struct Model3DView: View {
     @State private var job: String?
     @State private var handle = Model3DViewHandle()
     @State private var lighting = Model3DLighting()
+    /// Ray-tracing refinement of the live view while it runs (done, target); nil when finished.
+    @State private var refine: (done: Int, target: Int)?
 
     private var usdz: URL? { Model3DPoster.usdz(for: url) }
     private var glb: URL? { Model3DOffscreen.glb(for: url) }
@@ -140,7 +142,10 @@ struct Model3DView: View {
             VStack(spacing: 0) {
                 ZStack {
                     if let live {
-                        Model3DLiveView(model: live, mode: mode, handle: handle, lighting: lighting)
+                        Model3DLiveView(model: live, mode: mode, handle: handle, lighting: lighting) { done, target in
+                            let next: (done: Int, target: Int)? = done < target ? (done, target) : nil
+                            if refine?.done != next?.done || refine?.target != next?.target { refine = next }
+                        }
                     } else if glb != nil && RenderDevice.shared == nil {
                         MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",
                                      message: Model3DOffscreen.unsupported)
@@ -185,6 +190,9 @@ struct Model3DView: View {
                 .frame(width: 280)
             if let job {
                 Text(job).font(.mgCallout).foregroundStyle(MG.secondaryLabel).lineLimit(1)
+            } else if let refine {
+                Text("Ray tracing \(refine.done)/\(refine.target)")
+                    .font(.mgCallout).foregroundStyle(MG.secondaryLabel).lineLimit(1)
             } else if let live {
                 Text("\(live.faces.formatted()) faces · \(live.vertices.formatted()) vertices")
                     .font(.mgCallout).foregroundStyle(MG.secondaryLabel).lineLimit(1)
@@ -308,12 +316,12 @@ enum Model3DStill {
     /// Renders the model from `camera` onto a transparent background and writes a PNG, or an EXR with the linear
     /// scene colour. Blocking: call off the main thread.
     static func export(glb: URL, camera: Camera3D, width: Int, height: Int, mode: Model3DViewMode,
-                       lighting: Model3DLighting = .init(), format: Format, to dest: URL) throws {
+                       lighting: Model3DLighting = .init(), samples: Int = 64, format: Format, to dest: URL) throws {
         guard let renderer = Model3DOffscreen.renderer else { throw Model3DOffscreen.Failure(errorDescription: Model3DOffscreen.unsupported) }
         defer { renderer.purgeTargets() }
         let (gpu, _) = try Model3DOffscreen.load(glb)
         let views = [OffscreenView(camera: camera, width: width, height: height)]
-        let settings = Model3DOffscreen.settings(mode, lighting: lighting)
+        let settings = Model3DOffscreen.settings(mode, lighting: lighting, samples: samples)
         switch format {
         case .png:
             try Model3DOffscreen.render(gpu, views: views, settings: settings) { _, image in
@@ -367,8 +375,8 @@ enum Model3DTurntable {
             writer.startSession(atSourceTime: .zero)
 
             let total = max(1, Int(seconds * Double(fps)))
-            let batch = OffscreenRenderer.batchSize(width: size, height: size)
-            let settings = Model3DOffscreen.settings(mode, lighting: lighting)
+            let settings = Model3DOffscreen.settings(mode, lighting: lighting, samples: 16)
+            let batch = OffscreenRenderer.batchSize(width: size, height: size, accumulates: settings.rayTracing.enabled)
             let space = CGColorSpace(name: CGColorSpace.sRGB)!
             let backdrop = background.cgColor
             let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue

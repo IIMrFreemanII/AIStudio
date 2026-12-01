@@ -1,5 +1,7 @@
 #include <metal_stdlib>
+#include <metal_raytracing>
 using namespace metal;
+using namespace metal::raytracing;
 
 // Image-based PBR: glTF metallic-roughness plus clearcoat, sheen, transmission/volume, specular/ior, emissive
 // strength and unlit, lit by the environment only (prefiltered specular cube, SH9 irradiance, split-sum LUT). The
@@ -72,7 +74,7 @@ struct FrameUniforms {
     texture2d<float> brdfLUT;           // 200
     sampler environmentSampler;         // 208
     uint tonemap;                       // 216
-    uint pad;
+    uint sampleIndex;                   // 220: the ray-traced sample this frame is (0 for raster frames)
     float4 sh[9];                       // 224
 };
 static_assert(sizeof(FrameUniforms) == 368, "FrameUniforms must match Swift's 368 bytes");
@@ -81,7 +83,7 @@ static_assert(__builtin_offsetof(FrameUniforms, sh) == 224, "FrameUniforms.sh of
 
 struct DrawGPU {
     uint material;
-    uint flags;
+    uint firstIndex;        // the draw's first index in the index stream
 };
 static_assert(sizeof(DrawGPU) == 8, "DrawGPU must match Swift's 8 bytes");
 
@@ -122,6 +124,37 @@ static_assert(__builtin_offsetof(LightingGPU, shadowMatrix) == 128, "LightingGPU
 static_assert(__builtin_offsetof(LightingGPU, ground) == 256, "LightingGPU.ground offset");
 static_assert(__builtin_offsetof(LightingGPU, lightCount) == 304, "LightingGPU.lightCount offset");
 static_assert(__builtin_offsetof(LightingGPU, shadowMap) == 320, "LightingGPU.shadowMap offset");
+
+/// The ray-tracing row that follows the lighting table in its slot (offset 352). Mirrors `RayTracingGPU` in
+/// GPU/RayTracing.swift. All flags are 0 for raster frames.
+struct RayTracingGPU {
+    primitive_acceleration_structure accel;     // 0
+    const device uint* indices;                 // 8: the index stream
+    uint flags;                                 // 16: bit 0 shadows, 1 ambient occlusion, 2 reflections
+    float aoDistance;                           // 20
+    float reflectionMaxRoughness;               // 24
+    float rayEpsilon;                           // 28
+    float contactDistance;                      // 32
+    uint pad0;
+    uint pad1;
+    uint pad2;
+};
+static_assert(sizeof(RayTracingGPU) == 48, "RayTracingGPU must match Swift's 48 bytes");
+static_assert(__builtin_offsetof(RayTracingGPU, flags) == 16, "RayTracingGPU.flags offset");
+static_assert(__builtin_offsetof(RayTracingGPU, contactDistance) == 32, "RayTracingGPU.contactDistance offset");
+
+/// Buffer 9: the lighting table and, right after it, the ray-tracing row.
+struct LightingBlock {
+    LightingGPU lighting;
+    RayTracingGPU rt;
+};
+static_assert(__builtin_offsetof(LightingBlock, rt) == 352, "LightingBlock.rt offset");
+
+// Function constant 0: the ray-tracing variant of the PBR and ground fragments (undefined = the raster one, with no
+// ray-tracing code in it).
+constant bool kRayTracing [[function_constant(0)]];
+constant bool rtOn = is_function_constant_defined(kRayTracing) ? kRayTracing : false;
+constant uint kRTShadows = 1u << 0, kRTAmbientOcclusion = 1u << 1, kRTReflections = 1u << 2;
 
 // Material flag bits.
 constant uint kAlphaMask = 1u << 0;
@@ -328,6 +361,150 @@ static float4 sampleSlot(const device MaterialGPU& m, uint slot, float2 uv) {
     return s.tex.sample(s.smp, uv);
 }
 
+// MARK: Ray tracing
+
+static uint pcgHash(uint v) {
+    uint state = v * 747796405u + 2891336053u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+/// Two random numbers in 0...1 for (pixel, sample, ray kind): the R2 low-discrepancy sequence over the sample index,
+/// shifted by a per-pixel, per-kind random offset (Cranley-Patterson), so the samples of one pixel are well spread and
+/// neighbouring pixels are decorrelated.
+static float2 rtRandom(float2 pixelPosition, uint sampleIndex, uint kind) {
+    uint2 pixel = uint2(pixelPosition);
+    uint h = pcgHash(pixel.x ^ pcgHash(pixel.y ^ pcgHash(kind + 1u)));
+    float2 shift = float2(float(h & 0xFFFFu), float(h >> 16u)) * (1.0f / 65536.0f);
+    float2 sequence = fract(float2(0.7548776662f, 0.5698402910f) * float(sampleIndex + 1u));
+    return fract(shift + sequence);
+}
+
+/// An orthonormal frame around the unit vector n (Duff et al.).
+static float3x3 basisAround(float3 n) {
+    float sign = n.z >= 0.0f ? 1.0f : -1.0f;
+    float a = -1.0f / (sign + n.z);
+    float b = n.x * n.y * a;
+    float3 t = float3(1.0f + sign * n.x * n.x * a, sign * b, -sign * n.x);
+    float3 bt = float3(b, sign + n.y * n.y * a, -n.y);
+    return float3x3(t, bt, n);
+}
+
+/// A direction uniformly distributed in the cone of tan(half angle) `tanAngle` around `axis`.
+static float3 sampleCone(float3 axis, float tanAngle, float2 u) {
+    if (tanAngle <= 0.0f) { return axis; }
+    float cosMax = rsqrt(1.0f + tanAngle * tanAngle);
+    float cosTheta = 1.0f - u.x * (1.0f - cosMax);
+    float sinTheta = sqrt(max(1.0f - cosTheta * cosTheta, 0.0f));
+    float phi = 2.0f * M_PI_F * u.y;
+    return basisAround(axis) * float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+}
+
+/// A cosine-weighted direction in the hemisphere around n.
+static float3 sampleCosine(float3 n, float2 u) {
+    float r = sqrt(u.x);
+    float phi = 2.0f * M_PI_F * u.y;
+    return basisAround(n) * float3(r * cos(phi), r * sin(phi), sqrt(max(1.0f - u.x, 0.0f)));
+}
+
+/// A visible-normal GGX sample (Heitz 2018): the reflection of `V` about a half vector drawn from the distribution of
+/// normals visible from V. `alpha` is roughness squared; the result may point below the surface (the caller checks).
+static float3 sampleGGXReflection(float3 n, float3 V, float alpha, float2 u) {
+    float3x3 frame = basisAround(n);
+    float3 Ve = float3(dot(V, frame[0]), dot(V, frame[1]), dot(V, frame[2]));
+    float3 Vh = normalize(float3(alpha * Ve.x, alpha * Ve.y, Ve.z));
+    float lensq = Vh.x * Vh.x + Vh.y * Vh.y;
+    float3 T1 = lensq > 0.0f ? float3(-Vh.y, Vh.x, 0.0f) * rsqrt(lensq) : float3(1.0f, 0.0f, 0.0f);
+    float3 T2 = cross(Vh, T1);
+    float r = sqrt(u.x);
+    float phi = 2.0f * M_PI_F * u.y;
+    float t1 = r * cos(phi);
+    float t2 = r * sin(phi);
+    float s = 0.5f * (1.0f + Vh.z);
+    t2 = (1.0f - s) * sqrt(max(1.0f - t1 * t1, 0.0f)) + s * t2;
+    float3 Nh = t1 * T1 + t2 * T2 + sqrt(max(1.0f - t1 * t1 - t2 * t2, 0.0f)) * Vh;
+    float3 Ne = normalize(float3(alpha * Nh.x, alpha * Nh.y, max(0.0f, Nh.z)));
+    float3 H = frame * Ne;
+    return reflect(-V, H);
+}
+
+/// Whether anything blocks the ray (any hit, no shading).
+static bool rtOccluded(constant RayTracingGPU& rt, float3 origin, float3 direction, float maxDistance) {
+    intersector<triangle_data> traversal;
+    traversal.assume_geometry_type(geometry_type::triangle);
+    traversal.accept_any_intersection(true);
+    ray r(origin, direction, 0.0f, maxDistance);
+    return traversal.intersect(r, rt.accel).type != intersection_type::none;
+}
+
+/// Visibility of a light (1 lit, 0 shadowed) from `origin` (already lifted off the surface): one shadow ray toward a
+/// direction drawn uniformly from the light's disc.
+static float rtShadow(constant RayTracingGPU& rt, float3 origin, float3 L, float tanSoftness, float2 pixel,
+                      uint sampleIndex, uint lightIndex) {
+    float3 dir = sampleCone(L, tanSoftness, rtRandom(pixel, sampleIndex, lightIndex));
+    return rtOccluded(rt, origin, dir, 1e30f) ? 0.0f : 1.0f;
+}
+
+/// How much of the hemisphere around n is open within `distance`: 1 or 0 for one cosine-weighted ray (the average over
+/// samples is the occlusion). `groundHeight` is the ground plane's height, NAN for none: it blocks like geometry.
+static float rtOpenness(constant RayTracingGPU& rt, float3 origin, float3 n, float distance, float groundHeight,
+                        float2 pixel, uint sampleIndex, uint kind) {
+    float3 dir = sampleCosine(n, rtRandom(pixel, sampleIndex, kind));
+    if (!isnan(groundHeight) && dir.y < 0.0f && origin.y > groundHeight) {
+        if ((groundHeight - origin.y) / dir.y < distance) { return 0.0f; }
+    }
+    return rtOccluded(rt, origin, dir, distance) ? 0.0f : 1.0f;
+}
+
+/// The texture of `slot` at `uv`, level 0 (rays have no screen-space derivatives).
+static float4 sampleSlotLevel0(const device MaterialGPU& m, uint slot, float2 uv) {
+    const device TextureSlotGPU& s = m.slots[slot];
+    return s.tex.sample(s.smp, uv, level(0));
+}
+
+/// A cheap shading of a reflection ray's hit: base colour × (SH irradiance + the lights unshadowed) + emissive. The
+/// triangle comes from the index stream (the draw's first index + 3 × primitive), the attributes are interpolated with
+/// the hit's barycentric coordinates, the material is the draw's.
+static float3 rtShadeHit(constant FrameUniforms& frame, constant LightingGPU& lighting, constant RayTracingGPU& rt,
+                         const device packed_float3* positions, const device VertexAttributes* attributes,
+                         const device MaterialGPU* materials, const device DrawGPU* draws,
+                         const device TextureTransformGPU* transforms, uint geometry, uint primitive, float2 bc,
+                         float3 rayDirection) {
+    const DrawGPU draw = draws[geometry];
+    const uint first = draw.firstIndex + 3u * primitive;
+    const uint3 index = uint3(rt.indices[first], rt.indices[first + 1u], rt.indices[first + 2u]);
+    const float3 w = float3(1.0f - bc.x - bc.y, bc.x, bc.y);
+    const VertexAttributes a0 = attributes[index.x], a1 = attributes[index.y], a2 = attributes[index.z];
+
+    float3 ng = normalize(cross(float3(positions[index.y]) - float3(positions[index.x]),
+                                float3(positions[index.z]) - float3(positions[index.x])));
+    if (dot(ng, rayDirection) > 0.0f) { ng = -ng; }   // the side the ray arrived on
+    float3 n = normalize(float3(a0.normal) * w.x + float3(a1.normal) * w.y + float3(a2.normal) * w.z);
+    if (dot(n, ng) < 0.0f) { n = -n; }
+    const float4 uv = float4(a0.uv0 * w.x + a1.uv0 * w.y + a2.uv0 * w.z, a0.uv1 * w.x + a1.uv1 * w.y + a2.uv1 * w.z);
+    const float4 color = unpack_unorm4x8_to_float(a0.color) * w.x + unpack_unorm4x8_to_float(a1.color) * w.y
+        + unpack_unorm4x8_to_float(a2.color) * w.z;
+
+    const device MaterialGPU& m = materials[draw.material];
+    float4 base = m.baseColorFactor * color;
+    if (hasSlot(m, kSlotBaseColor)) {
+        base *= sampleSlotLevel0(m, kSlotBaseColor, slotUV(m, kSlotBaseColor, uv, transforms));
+    }
+    if (m.flags & kUnlit) { return base.rgb; }
+    float3 emissive = m.emissive.rgb * m.emissive.w;
+    if (hasSlot(m, kSlotEmissive)) {
+        emissive *= sampleSlotLevel0(m, kSlotEmissive, slotUV(m, kSlotEmissive, uv, transforms)).rgb;
+    }
+    float3 light = irradianceSH(frame, n);
+    if (lighting.litModes != 0u) {
+        for (uint i = 0; i < lighting.lightCount; ++i) {
+            const LightGPU l = lighting.lights[i];
+            light += l.radianceLayer.xyz * saturate(dot(n, l.directionTan.xyz));
+        }
+    }
+    return base.rgb * light + emissive;
+}
+
 /// The tangent frame (T, B, N), all unflipped. Uses the vertex tangent when it has one (w != 0); otherwise the
 /// derivative frame of the glTF Sample Viewer (T = dP/du from screen-space derivatives of position and uv,
 /// B = N x T, so green points to the top of the image).
@@ -360,7 +537,11 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
                             const device MaterialGPU* materials [[buffer(3)]],
                             const device DrawGPU* draws [[buffer(4)]],
                             const device TextureTransformGPU* transforms [[buffer(5)]],
-                            constant LightingGPU& lighting [[buffer(9)]]) {
+                            const device packed_float3* positions [[buffer(0)]],
+                            const device VertexAttributes* attributes [[buffer(1)]],
+                            constant LightingBlock& block [[buffer(9)]]) {
+    constant LightingGPU& lighting = block.lighting;
+    constant RayTracingGPU& rt = block.rt;
     const device MaterialGPU& m = materials[draws[in.draw].material];
     const uint mode = frame.viewMode;
     const bool clay = mode == kModeClay || mode == kModeWireframe;
@@ -472,14 +653,51 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
     float3 Favg = F0 + (1.0f - F0) / 21.0f;
     float3 FmsEms = Ems * FssEss * Favg / (1.0f - Favg * Ems);
     float3 specularEnergy = FssEss + FmsEms;
-    // Specular occlusion from the occlusion texture (Lagarde).
-    float specularOcclusion = saturate(pow(NoV + ao, exp2(-16.0f * rough - 1.0f)) - 1.0f + ao);
-    float3 specular = environmentRadiance(frame, R, rough * lastMip) * specularEnergy * specularOcclusion;
+
+    // Ray tracing (flags 0 for raster frames and the other view modes). Rays start a little off the surface along
+    // the geometric normal. AO: one cosine-weighted ray; it darkens the environment's diffuse and, where the
+    // reflection is not traced, its specular. Reflections: one GGX-sampled ray on glossy surfaces.
+    float rtOcclusion = 1.0f;
+    float tracedWeight = 0.0f;
+    float3 tracedRadiance = float3(0.0f);
+    float3 rayOrigin = in.worldPosition + ng * (rtOn ? rt.rayEpsilon : 0.0f);
+    if (rtOn && lighting.litModes != 0u) {
+        if (rt.flags & kRTAmbientOcclusion) {
+            float groundHeight = lighting.groundEnabled != 0u ? lighting.ground.x : NAN;
+            rtOcclusion = rtOpenness(rt, rayOrigin, n, rt.aoDistance, groundHeight, in.position.xy, frame.sampleIndex, 4u);
+        }
+        if ((rt.flags & kRTReflections) && rough < rt.reflectionMaxRoughness) {
+            tracedWeight = 1.0f - smoothstep(rt.reflectionMaxRoughness - 0.15f, rt.reflectionMaxRoughness, rough);
+            float3 L = sampleGGXReflection(n, V, rough * rough, rtRandom(in.position.xy, frame.sampleIndex, 5u));
+            if (dot(L, ng) <= 0.0f) {
+                tracedRadiance = environmentRadiance(frame, R, rough * lastMip);   // below the surface: the lookup
+            } else {
+                intersector<triangle_data> traversal;
+                traversal.assume_geometry_type(geometry_type::triangle);
+                ray r(rayOrigin, L, 0.0f, INFINITY);
+                auto hit = traversal.intersect(r, rt.accel);
+                if (hit.type == intersection_type::triangle) {
+                    tracedRadiance = rtShadeHit(frame, lighting, rt, positions, attributes, materials, draws, transforms,
+                                                hit.geometry_id, hit.primitive_id, hit.triangle_barycentric_coord, L);
+                } else {
+                    // A miss sees the prefiltered environment at the surface's roughness, like the lookup: a sample
+                    // through a narrow lobe into a bright lamp's mip 0 would be a firefly.
+                    tracedRadiance = environmentRadiance(frame, L, rough * lastMip);
+                }
+                tracedRadiance = min(tracedRadiance, float3(8.0f));
+            }
+        }
+    }
+    // Specular occlusion from the occlusion texture (Lagarde), and from the traced AO where reflections aren't traced.
+    float specularAO = mix(min(ao, rtOcclusion), ao, tracedWeight);
+    float specularOcclusion = saturate(pow(NoV + specularAO, exp2(-16.0f * rough - 1.0f)) - 1.0f + specularAO);
+    float3 environmentSpecular = mix(environmentRadiance(frame, R, rough * lastMip), tracedRadiance, tracedWeight);
+    float3 specular = environmentSpecular * specularEnergy * specularOcclusion;
 
     // Diffuse: SH irradiance, with the share left after specular. Transmission replaces its share of the dielectric
     // diffuse by the environment seen along the refracted ray (thin walled when thickness is 0), tinted by the base
     // colour and absorbed by the volume (Beer-Lambert).
-    float3 diffuse = baseColor * irradianceSH(frame, n) * ao;
+    float3 diffuse = baseColor * irradianceSH(frame, n) * ao * rtOcclusion;
     if (transmission > 0.0f) {
         float thickness = m.thickness;
         if (hasSlot(m, kSlotThickness)) {
@@ -572,8 +790,12 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
             if (max(NoL, NoLc) <= 0.0f) { continue; }
             float visibility = 1.0f;
             if (light.radianceLayer.w >= 0.0f) {
-                visibility = shadowVisibility(lighting, uint(light.radianceLayer.w), tanSoftness, in.worldPosition, ng,
-                                              in.position.xy);
+                if (rtOn && (rt.flags & kRTShadows)) {
+                    visibility = rtShadow(rt, rayOrigin, L, tanSoftness, in.position.xy, frame.sampleIndex, i);
+                } else {
+                    visibility = shadowVisibility(lighting, uint(light.radianceLayer.w), tanSoftness, in.worldPosition,
+                                                  ng, in.position.xy);
+                }
             }
             const float3 lit = radiance * visibility;
             const float3 H = normalize(L + V);
@@ -661,7 +883,9 @@ vertex GroundOut groundVertex(uint vid [[vertex_id]],
 /// contributes) combined with the contact shadow, faded out toward the plane's edge. Draws nothing from below.
 fragment float4 groundFragment(GroundOut in [[stage_in]],
                                constant FrameUniforms& frame [[buffer(2)]],
-                               constant LightingGPU& lighting [[buffer(9)]]) {
+                               constant LightingBlock& block [[buffer(9)]]) {
+    constant LightingGPU& lighting = block.lighting;
+    constant RayTracingGPU& rt = block.rt;
     if (frame.cameraPosition.y < lighting.ground.x) { discard_fragment(); }
     float2 centre = lighting.contactRect.xy + 0.5f / lighting.contactRect.z;
     float distance = length(in.world.xz - centre) / lighting.ground.y;
@@ -674,14 +898,43 @@ fragment float4 groundFragment(GroundOut in [[stage_in]],
         float lum = dot(light.radianceLayer.xyz, float3(0.2126f, 0.7152f, 0.0722f));
         total += lum;
         if (light.radianceLayer.w >= 0.0f) {
-            float visibility = shadowVisibility(lighting, uint(light.radianceLayer.w), light.directionTan.w, in.world,
-                                                float3(0.0f, 1.0f, 0.0f), in.position.xy);
+            float visibility;
+            if (rtOn && (rt.flags & kRTShadows)) {
+                // Traced: a ray from just above the plane toward the light's disc.
+                visibility = rtShadow(rt, in.world + float3(0.0f, rt.rayEpsilon, 0.0f), light.directionTan.xyz,
+                                      light.directionTan.w, in.position.xy, frame.sampleIndex, i);
+            } else {
+                visibility = shadowVisibility(lighting, uint(light.radianceLayer.w), light.directionTan.w, in.world,
+                                              float3(0.0f, 1.0f, 0.0f), in.position.xy);
+            }
             shadowed += (1.0f - visibility) * lum;
         }
     }
     float directional = total > 0.0f ? shadowed / total : 0.0f;
     float2 uv = (in.world.xz - lighting.contactRect.xy) * lighting.contactRect.z;
-    float occlusion = lighting.contactMap.sample(lighting.linearClampSampler, uv, level(0)).r;
+    float occlusion;
+    if (rtOn && (rt.flags & kRTShadows)) {
+        // Traced contact shadow: an upward cosine ray reaching `contactDistance` (the average is the occlusion).
+        occlusion = 1.0f - rtOpenness(rt, in.world + float3(0.0f, rt.rayEpsilon, 0.0f), float3(0.0f, 1.0f, 0.0f),
+                                      rt.contactDistance, NAN, in.position.xy, frame.sampleIndex, 6u);
+    } else {
+        occlusion = lighting.contactMap.sample(lighting.linearClampSampler, uv, level(0)).r;
+    }
     float darkness = 1.0f - (1.0f - directional * lighting.ground.z) * (1.0f - occlusion * lighting.ground.w);
     return float4(0.0f, 0.0f, 0.0f, darkness * fade);
+}
+
+// MARK: Accumulation
+
+/// The running average of ray-traced samples: texture 0 is this sample's resolved HDR image, texture 1 the average of
+/// the samples before it. `frame.sampleIndex` is the number of samples already in the average (0: just copy).
+fragment float4 accumulateFragment(BackgroundOut in [[stage_in]],
+                                   texture2d<float> sample [[texture(0)]],
+                                   texture2d<float> previous [[texture(1)]],
+                                   constant FrameUniforms& frame [[buffer(2)]]) {
+    uint2 p = uint2(in.position.xy);
+    float4 s = sample.read(p);
+    s = select(s, float4(0.0f), isnan(s) || isinf(s));   // one bad sample must not poison the average
+    if (frame.sampleIndex == 0u) { return s; }
+    return mix(previous.read(p), s, 1.0f / float(frame.sampleIndex + 1u));
 }

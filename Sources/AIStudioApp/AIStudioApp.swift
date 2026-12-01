@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for key in ["NSAutomaticDashSubstitutionEnabled", "NSAutomaticQuoteSubstitutionEnabled"] where own[key] == nil {
             d.set(false, forKey: key)
         }
+        // Smoke and check runs ignore saved window state (registration domain only, so the user's own setting is
+        // untouched): after a crash, restoring "no windows" left the window, and so the model, never created, and
+        // the run waited forever.
+        if SmokeTest.isLaunchHookRun { d.register(defaults: ["ApplePersistenceIgnoreState": true]) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -43,49 +47,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let url = SmokeTest.argument("--smoke-gpu") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runGPU(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-graph-helper") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runGraphHelper(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-agent") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runAgent(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-sessions") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runSessions(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-flow") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runFlow(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-code-graph") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runCodeGraph(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-git") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runGit(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
@@ -99,210 +103,210 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--smoke-tokens") { exit(SmokeTest.runTokens() ? 0 : 1) }
         if CommandLine.arguments.contains("--smoke-explorer") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runExplorer(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--perf-chats") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runPerfChats(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-chat") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runChat(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-studio-agent") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runStudioAgent(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-movie") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runMovie(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-characters") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runCharacters(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let id = SmokeTest.argument("--smoke-characters-real") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runCharactersReal(AppDelegate.model!, modelID: id)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-remote") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runRemote(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-sound") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runSound(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-speech") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runSpeech(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-music") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runMusic(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-video") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runVideo(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-wan") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runWan(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if let link = SmokeTest.argument("--smoke-wan-lora") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runWanLoRA(AppDelegate.model!, link: link)
                 exit(ok ? 0 : 1)
             }
         }
         if let file = SmokeTest.argument("--install-links") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await InstallLinks.run(AppDelegate.model!, file: file, server: SmokeTest.argument("--install-server"))
                 exit(ok ? 0 : 1)
             }
         }
         if let message = SmokeTest.argument("--smoke-object3d-real") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runObject3DReal(AppDelegate.model!, message: message)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-object3d-reach") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runObject3DReach(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-object3d-agent") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runObject3DAgent(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-object3d") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runObject3D(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-welcome") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runWelcome(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-prompt-chat") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runPromptChat(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let url = SmokeTest.argument("--smoke-prompt-engine-fake") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runPromptEngineFake(AppDelegate.model!, url: url)
                 exit(ok ? 0 : 1)
             }
         }
         if let folder = SmokeTest.argument("--smoke-engine-judge") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runEngineJudge(AppDelegate.model!, folder: folder)
                 exit(ok ? 0 : 1)
             }
         }
         if let calls = SmokeTest.argument("--smoke-prompt-draft") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runPromptDraftReal(AppDelegate.model!, calls: calls)
                 exit(ok ? 0 : 1)
             }
         }
         if let idea = SmokeTest.argument("--smoke-prompt-engine-node") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runPromptEngineNodeReal(AppDelegate.model!, idea: idea)
                 exit(ok ? 0 : 1)
             }
         }
         if let idea = SmokeTest.argument("--smoke-prompt-engine") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runPromptEngineReal(AppDelegate.model!, idea: idea)
                 exit(ok ? 0 : 1)
             }
         }
         if let link = SmokeTest.argument("--install-llm") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await InstallLLM.run(AppDelegate.model!, link: link)
                 exit(ok ? 0 : 1)
             }
         }
         if let link = SmokeTest.argument("--smoke-library-model") {
             Task { @MainActor in
-                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel(store: true)
                 let ok = await SmokeTest.runLibraryModel(AppDelegate.model!, link: link)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-flux") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runFlux(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-media") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runMedia(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
@@ -310,21 +314,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let prompt = SmokeTest.requestedPrompt {
             Task { @MainActor in
                 // Wait for SwiftUI to create the model.
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.run(AppDelegate.model!, prompt: prompt)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-xy") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runPlot(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if let idea = SmokeTest.argument("--smoke-assist") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runAssistant(AppDelegate.model!, idea: idea)
                 exit(ok ? 0 : 1)
             }
@@ -332,7 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `--open <graph.json|png|mp4…>` opens a graph at launch; `--generate` also queues it, like pressing Generate.
         if let path = SmokeTest.argument("--open") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let model = AppDelegate.model!
                 let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath,
                               relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
@@ -345,21 +349,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if CommandLine.arguments.contains("--smoke-workflows") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runWorkflows(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if CommandLine.arguments.contains("--smoke-chrome") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let ok = await SmokeChrome.run(AppDelegate.model!)
                 exit(ok ? 0 : 1)
             }
         }
         if let dir = SmokeTest.argument("--export-presets") {
             Task { @MainActor in
-                while AppDelegate.model == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                await SmokeTest.waitForModel()
                 let only = SmokeTest.argument("--only").map { Set($0.split(separator: ",").map(String.init)) }
                 let ok = PresetExport.run(AppDelegate.model!, to: URL(fileURLWithPath: dir), only: only)
                 exit(ok ? 0 : 1)

@@ -27,6 +27,25 @@ enum SmokeTest {
             && (a.contains("--smoke-real-builder") || a.contains("--smoke-real-train")))
     }
 
+    /// Whether this launch runs a smoke, check or other launch-argument hook ("--smoke…", "--check…", "--perf…").
+    nonisolated static var isLaunchHookRun: Bool {
+        CommandLine.arguments.contains { $0.hasPrefix("--smoke") || $0.hasPrefix("--check") || $0.hasPrefix("--perf") }
+    }
+
+    /// Waits for the window to hand its model to the launch hooks (and its store, with `store`). Gives up after
+    /// 60 s with a message and exit code 3, so a run whose window never appears fails instead of hanging.
+    @MainActor static func waitForModel(store: Bool = false) async {
+        let deadline = Date().addingTimeInterval(60)
+        while AppDelegate.model == nil || (store && AppDelegate.model?.store == nil) {
+            if Date() > deadline {
+                print("[smoke] FAIL no window or model after 60 s (window restore? try -ApplePersistenceIgnoreState YES)")
+                fflush(stdout)
+                exit(3)
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
     static func argument(_ name: String) -> String? {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }

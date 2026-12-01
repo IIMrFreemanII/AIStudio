@@ -125,12 +125,13 @@ struct MaterialGPU {
     static func slotPresent(_ slot: Int) -> UInt32 { 1 << UInt32(16 + slot) }
 }
 
-/// One row of the per-draw table, 8 bytes, read through `[[base_instance]]`. Mirrors `DrawGPU` in
+/// One row of the per-draw table, 8 bytes, read through `[[base_instance]]` (and, for ray-traced reflections,
+/// through the hit's `geometry_id`: geometry i of the acceleration structure is draw i). Mirrors `DrawGPU` in
 /// Shaders/PBR.metal.
 struct DrawGPU {
     var material: UInt32
-    /// Reserved.
-    var flags: UInt32 = 0
+    /// The draw's first index in the index stream (a ray hit finds its triangle at `firstIndex + 3 × primitive_id`).
+    var firstIndex: UInt32 = 0
 }
 
 /// The 9 spherical-harmonic coefficients of FrameUniforms (float4 each).
@@ -140,7 +141,7 @@ typealias SHCoefficients = (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Floa
 /// Per-view data (368 bytes): camera, exposure, the environment and the background. Mirrors `FrameUniforms` in
 /// Shaders/PBR.metal and Shaders/Tonemap.metal. Offsets: matrices 0 and 64, camera 128, exposure / intensity /
 /// rotation cos / sin 144, mip count / view mode / background mode / blur 160, background colour 176, specular
-/// cube 192, BRDF LUT 200, sampler 208, tone-map curve 216, padding 220, SH from 224.
+/// cube 192, BRDF LUT 200, sampler 208, tone-map curve 216, sample index 220, SH from 224.
 struct FrameUniforms {
     var viewProjection: simd_float4x4
     var inverseViewProjection: simd_float4x4
@@ -164,7 +165,8 @@ struct FrameUniforms {
     var environmentSampler: MTLResourceID
     /// 0 agx, 1 aces, 2 neutral, 3 none (`RenderSettings.Tonemap.shaderIndex`).
     var tonemap: UInt32
-    var pad: UInt32 = 0
+    /// The ray-traced sample this frame is (0 for raster frames): seeds the random sequences.
+    var sampleIndex: UInt32 = 0
     var sh: SHCoefficients
 }
 
@@ -214,6 +216,8 @@ enum ShaderSlot {
     static let count = 10
     /// The tone-map pass reads the resolved HDR image from texture 0.
     static let hdrTexture = 0
+    /// The accumulation pass also reads the running average from texture 1.
+    static let previousTexture = 1
 }
 
 

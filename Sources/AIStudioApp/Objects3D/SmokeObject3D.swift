@@ -238,6 +238,31 @@ extension SmokeTest {
         let close = await timed("agent pin picture 768") { Object3DRender.pin(glb: glb, pin: pin) }
         check(close?.width == 768 && close?.height == 768, "the agent's pin picture is 768×768 (\(close?.width ?? 0)×\(close?.height ?? 0))")
 
+        if RenderDevice.shared?.supportsRayTracing ?? false {
+            do {
+                let png = dir.appendingPathComponent("rt.png"), off = dir.appendingPathComponent("rt-off.png")
+                let t = ContinuousClock.now
+                try Model3DStill.export(glb: glb, camera: .framing(bounds), width: 512, height: 512, mode: .textured, format: .png, to: png)
+                say("RT still 512 (64 samples): \((ContinuousClock.now - t).formatted(.units(allowed: [.seconds, .milliseconds], width: .narrow)))")
+                try Model3DStill.export(glb: glb, camera: .framing(bounds), width: 512, height: 512, mode: .textured, samples: 0, format: .png, to: off)
+                let s = imageSize(png)
+                check(s?.0 == 512 && s?.1 == 512, "the ray-traced PNG still reads back at 512×512 (\(s.map { "\($0.0)×\($0.1)" } ?? "unreadable"))")
+                func centre(_ url: URL) -> [Int]? {
+                    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+                    let p = pixels(img), i = (p.height / 2 * p.width + p.width / 2) * 4
+                    return [Int(p.bytes[i]), Int(p.bytes[i + 1]), Int(p.bytes[i + 2])]
+                }
+                if let a = centre(png), let b = centre(off) {
+                    let d = zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) }
+                    check(d > 1, "the ray-traced still's centre pixel differs from the raster one (\(a) vs \(b))")
+                } else {
+                    check(false, "the ray-traced stills can't be read back")
+                }
+            } catch {
+                check(false, "the ray-traced still renders: \(error.localizedDescription)")
+            }
+        }
+
         // Lighting: the ground shadow in front of the model's base, and the rig's effect on the picture.
         let camera = Camera3D.framing(bounds)
         let lit = Model3DOffscreen.settings(.textured)
@@ -436,6 +461,33 @@ extension SmokeTest {
                 doc.lighting.rig = .studio
                 await settle(300)
                 check(l.settings.lightRig == .studio, "choosing Studio again reaches the viewer")
+            }
+            let rtSupported = RenderDevice.shared?.supportsRayTracing ?? false
+            if let l = lives.first {
+                check(l.settings.rayTracing.enabled == rtSupported && l.settings.rayTracing.samples == 64,
+                      "the workspace viewer ray traces by default when supported (\(l.settings.rayTracing.enabled), \(l.settings.rayTracing.samples) samples)")
+                doc.lighting.rayTracing = false
+                await settle(300)
+                check(!l.settings.rayTracing.enabled, "turning Ray tracing off reaches the viewer")
+                doc.lighting.rayTracing = true
+                await settle(300)
+                check(l.settings.rayTracing.enabled == rtSupported, "turning Ray tracing on again reaches the viewer")
+                if rtSupported {
+                    // Nudge the lighting so the accumulation restarts, then time it to the target.
+                    doc.lighting.rig = .dramatic
+                    await settle(100)
+                    doc.lighting.rig = .studio
+                    await settle(100)
+                    let t = ContinuousClock.now
+                    var reached = false
+                    for _ in 0..<150 {
+                        if let a = Model3DLiveView.lastAccumulation, a.target == 64, a.done >= a.target { reached = true; break }
+                        await settle(100)
+                    }
+                    let ms = Int((ContinuousClock.now - t) / .milliseconds(1))
+                    check(reached, "the viewer's ray tracing reaches 64/64 while still (last \(Model3DLiveView.lastAccumulation.map { "\($0.done)/\($0.target)" } ?? "none"))")
+                    say("[perf] ray tracing: 64 samples in \(ms) ms")
+                }
             }
             check(onScreen("model3d-lighting"), "the Lighting menu is on screen")
         }

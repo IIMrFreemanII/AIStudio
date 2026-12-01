@@ -50,7 +50,12 @@ final class SceneEncoder {
     private(set) var markerDrawCalls = 0
     private(set) var markerInstancesDrawn = 0
 
-    private enum Kind: Hashable { case opaque, blend, background, tonemap, marker, shadow, contact, blur, ground }
+    private enum Kind: Hashable {
+        case opaque, blend, background, tonemap, marker, shadow, contact, blur, ground
+        /// The PBR and ground fragments specialised to trace rays (a function constant, so the raster ones carry no
+        /// ray-tracing code), and the accumulation blend.
+        case opaqueRT, blendRT, groundRT, accumulate
+    }
     private struct PipelineKey: Hashable {
         var device: ObjectIdentifier
         var kind: Kind
@@ -67,7 +72,7 @@ final class SceneEncoder {
         lighting = try LightingResources(device: device)
         let td = MTL4ArgumentTableDescriptor()
         td.maxBufferBindCount = ShaderSlot.count
-        td.maxTextureBindCount = 1
+        td.maxTextureBindCount = 2
         do { argumentTable = try device.device.makeArgumentTable(descriptor: td) } catch {
             throw Render3DError.resource("argument table: \(error.localizedDescription)")
         }
@@ -106,19 +111,29 @@ final class SceneEncoder {
         defer { Self.pipelineLock.unlock() }
         if let p = Self.pipelineCache[key] { return p }
         let (vertex, fragment): (String, String) = switch kind {
-        case .opaque, .blend: ("pbrVertex", "pbrFragment")
+        case .opaque, .blend, .opaqueRT, .blendRT: ("pbrVertex", "pbrFragment")
         case .background: ("backgroundVertex", "backgroundFragment")
         case .tonemap: ("tonemapVertex", "tonemapFragment")
         case .marker: ("markerVertex", "markerFragment")
         case .shadow: ("shadowVertex", "")
         case .contact: ("contactVertex", "contactFragment")
         case .blur: ("blurVertex", "blurFragment")
-        case .ground: ("groundVertex", "groundFragment")
+        case .ground, .groundRT: ("groundVertex", "groundFragment")
+        case .accumulate: ("backgroundVertex", "accumulateFragment")
+        }
+        // Only the PBR and ground fragments declare the ray-tracing function constant.
+        let traced: Bool? = switch kind {
+        case .opaqueRT, .blendRT, .groundRT: true
+        case .opaque, .blend, .ground: false
+        default: nil
         }
         let p = kind == .shadow
             ? try device.makeDepthOnlyPipeline(vertex: vertex)
             : try device.makeRenderPipeline(vertex: vertex, fragment: fragment, colorFormat: colorFormat,
-                                            sampleCount: sampleCount, blending: kind == .blend || kind == .ground)
+                                            sampleCount: sampleCount,
+                                            blending: kind == .blend || kind == .ground || kind == .blendRT
+                                                || kind == .groundRT,
+                                            rayTracing: traced)
         Self.pipelineCache[key] = p
         return p
     }
@@ -213,14 +228,15 @@ final class SceneEncoder {
             encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3)
         }
         if let model, model.drawList.count > 0 {
-            try encodeModel(model, markers: drawnMarkers, sampleCount: sampleCount, into: encoder)
+            try encodeModel(model, markers: drawnMarkers, sampleCount: sampleCount,
+                            traced: lighting.tracesRays(model: model.generation), into: encoder)
         } else if let drawnMarkers {
             try encodeMarkers(drawnMarkers, sampleCount: sampleCount, into: encoder)
         }
     }
 
     /// The model's draws (opaque and mask, then the markers, then blend).
-    private func encodeModel(_ model: GPUModel, markers: MarkerInstances?, sampleCount: Int,
+    private func encodeModel(_ model: GPUModel, markers: MarkerInstances?, sampleCount: Int, traced: Bool,
                              into encoder: any MTL4RenderCommandEncoder) throws {
         let list = model.drawList
         let indexBase = model.indices.gpuAddress
@@ -240,20 +256,23 @@ final class SceneEncoder {
             }
         }
         if list.blendStart > 0 {
-            encoder.setRenderPipelineState(try pipeline(.opaque, colorFormat: Self.hdrFormat, sampleCount: sampleCount))
+            encoder.setRenderPipelineState(try pipeline(traced ? .opaqueRT : .opaque, colorFormat: Self.hdrFormat,
+                                                        sampleCount: sampleCount))
             encoder.setDepthStencilState(depthWrite)
             walk(0..<list.blendStart)
         }
         if let markers { try encodeMarkers(markers, sampleCount: sampleCount, into: encoder) }
         if let table = lighting.key, table.viewModeLit, table.ground.enabled, table.model == model.generation {
             // The shadow catcher: a quad on the ground plane that only darkens what is behind it.
-            encoder.setRenderPipelineState(try pipeline(.ground, colorFormat: Self.hdrFormat, sampleCount: sampleCount))
+            encoder.setRenderPipelineState(try pipeline(traced ? .groundRT : .ground, colorFormat: Self.hdrFormat,
+                                                        sampleCount: sampleCount))
             encoder.setDepthStencilState(depthReadOnly)
             encoder.setCullMode(.none)
             encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
         if list.blendStart < list.count {
-            encoder.setRenderPipelineState(try pipeline(.blend, colorFormat: Self.hdrFormat, sampleCount: sampleCount))
+            encoder.setRenderPipelineState(try pipeline(traced ? .blendRT : .blend, colorFormat: Self.hdrFormat,
+                                                        sampleCount: sampleCount))
             encoder.setDepthStencilState(depthReadOnly)
             walk(list.blendStart..<list.count)
         }
@@ -290,6 +309,24 @@ final class SceneEncoder {
         encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
+    /// Encodes the accumulation pass into `encoder` (begun on one of `AccumulationTargets.passes`): the running
+    /// average of the samples so far (`previous`) and this sample's image blended as `1 / (n + 1)`, n being the
+    /// frame's `sampleIndex` (sample 0 just copies). `frame` is the GPU address of this sample's FrameUniforms.
+    func encodeAccumulate(sample: any MTLTexture, previous: any MTLTexture, frame: MTLGPUAddress, width: Int,
+                          height: Int, into encoder: any MTL4RenderCommandEncoder) throws {
+        // The scene pass's resolve and the previous sample's average, and earlier frames still reading the target.
+        encoder.barrier(afterQueueStages: .fragment, beforeStages: .vertex, visibilityOptions: .device)
+        encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(width), height: Double(height),
+                                        znear: 0, zfar: 1))
+        argumentTable.setAddress(frame, index: ShaderSlot.frame)
+        argumentTable.setTexture(sample.gpuResourceID, index: ShaderSlot.hdrTexture)
+        argumentTable.setTexture(previous.gpuResourceID, index: ShaderSlot.previousTexture)
+        encoder.setArgumentTable(argumentTable, stages: [.vertex, .fragment])
+        encoder.setRenderPipelineState(try pipeline(.accumulate, colorFormat: Self.accumulationFormat, sampleCount: 1))
+        encoder.setCullMode(.none)
+        encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
     /// The model's streams and tables in the argument table.
     private func bindModel(_ model: GPUModel) {
         argumentTable.setAddress(model.positions.gpuAddress, index: ShaderSlot.positions)
@@ -308,16 +345,32 @@ final class SceneEncoder {
     ///
     /// Each pass is its own render pass: one depth-only pass per shadow caster, then the contact shadow (a top-down
     /// height pass and two blur passes that also turn height into occlusion).
-    func prepareLighting(_ model: GPUModel?, settings: RenderSettings,
+    ///
+    /// `rayTracing`: this frame traces (shadows, AO, reflections as `settings.rayTracing` selects); false writes a
+    /// raster table. Switching only rewrites the table's ray-tracing row (the first traced frame of a model builds
+    /// its acceleration structure and waits for it).
+    func prepareLighting(_ model: GPUModel?, settings: RenderSettings, rayTracing: Bool = false,
                          into commandBuffer: any MTL4CommandBuffer) throws {
         guard let model else { return }
         let lit = settings.viewMode == .lit || settings.viewMode == .clay || settings.viewMode == .wireframe
         let key = LightingKey(model: model.generation, lights: lit ? settings.lights : [],
                               ground: lit ? settings.ground : Ground(), viewModeLit: lit)
-        if key == lighting.key { return }
+        var rtTable = RayTracingGPU()
+        var rtKey = RayTracingKey.off
+        if rayTracing, Self.usesRayTracing(settings, device: device), model.drawList.count > 0 {
+            let accel = try model.ensureAccelerationStructure()
+            rtTable = RayTracingGPU(model: model, accelerationStructure: accel, settings: settings.rayTracing)
+            rtKey = RayTracingKey(model: model.generation, flags: rtTable.flags,
+                                  aoRadius: settings.rayTracing.aoRadius,
+                                  reflectionMaxRoughness: settings.rayTracing.reflectionMaxRoughness)
+        }
+        if key == lighting.key {
+            if rtKey != lighting.rayTracingKey { lighting.rewriteRayTracing(rtTable, key: rtKey) }
+            return
+        }
         let start = DispatchTime.now().uptimeNanoseconds
         lighting.invalidate()
-        let (slot, casters) = try lighting.write(key, bounds: model.bounds)
+        let (slot, casters) = try lighting.write(key, bounds: model.bounds, rayTracing: rtTable)
         do {
             if casters > 0 { try encodeShadowPasses(model, slot: slot, casters: casters, into: commandBuffer) }
             if key.ground.enabled { try encodeContactPasses(model, slot: slot, into: commandBuffer) }
@@ -326,7 +379,7 @@ final class SceneEncoder {
             throw error
         }
         let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
-        lighting.commit(key, slot: slot, milliseconds: ms)
+        lighting.commit(key, rayTracing: rtKey, slot: slot, milliseconds: ms)
     }
 
     /// One depth-only pass per shadow caster into its layer of the shadow map: positions only, solid casters (mask
@@ -417,9 +470,20 @@ final class SceneEncoder {
     // MARK: Uniforms
 
     /// The FrameUniforms for `camera` at `aspect`, lit by `environment` as `settings` say.
-    func frameUniforms(camera: Camera3D, aspect: Float, settings: RenderSettings,
-                       environment: EnvironmentMap) -> FrameUniforms {
-        let viewProjection = camera.projectionMatrix(aspect: aspect) * camera.viewMatrix
+    ///
+    /// `sample` is the ray-traced sample number (0 for raster frames): it seeds the shaders' random sequences and, from
+    /// 1 on, shifts the image by a Halton(2, 3) offset within ±0.5 `size` pixels (the view-projection is jittered on
+    /// the CPU, so nothing else changes).
+    func frameUniforms(camera: Camera3D, aspect: Float, settings: RenderSettings, environment: EnvironmentMap,
+                       sample: Int = 0, size: (width: Int, height: Int)? = nil) -> FrameUniforms {
+        var viewProjection = camera.projectionMatrix(aspect: aspect) * camera.viewMatrix
+        if sample >= 1, let size {
+            let j = Self.jitter(sample: sample)
+            var shift = matrix_identity_float4x4
+            shift.columns.3.x = 2 * j.x / Float(size.width)
+            shift.columns.3.y = 2 * j.y / Float(size.height)
+            viewProjection = shift * viewProjection
+        }
         var backgroundMode: UInt32 = 0
         var blur: Float = 0
         var color = SIMD4<Float>.zero
@@ -443,7 +507,7 @@ final class SceneEncoder {
             viewMode: settings.viewMode.shaderIndex, backgroundMode: backgroundMode, backgroundBlur: blur,
             backgroundColor: color, specularCube: environment.specular.gpuResourceID,
             brdfLUT: brdf.lut.gpuResourceID, environmentSampler: resources.environmentSampler.gpuResourceID,
-            tonemap: settings.tonemap.shaderIndex,
+            tonemap: settings.tonemap.shaderIndex, sampleIndex: UInt32(max(sample, 0)),
             sh: (coefficient(0), coefficient(1), coefficient(2), coefficient(3), coefficient(4), coefficient(5),
                  coefficient(6), coefficient(7), coefficient(8)))
     }
