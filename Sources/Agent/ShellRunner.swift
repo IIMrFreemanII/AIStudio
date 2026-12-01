@@ -116,7 +116,7 @@ public struct ShellRunner: Sendable {
         posix_spawn_file_actions_adddup2(&actions, fds[1], 2)
         posix_spawn_file_actions_addclose(&actions, fds[0])
         posix_spawn_file_actions_addclose(&actions, fds[1])
-        posix_spawn_file_actions_addchdir_np(&actions, cwd.path)
+        posix_spawn_file_actions_addchdir(&actions, cwd.path)
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
         defer { posix_spawnattr_destroy(&attr) }

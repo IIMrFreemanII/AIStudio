@@ -102,8 +102,7 @@ struct StudioTaskRow: View {
                                   moment: studio.cursor(actor).moment, still: !(task.status == .running || task.status == .needsYou))
                     }
                 VStack(alignment: .leading, spacing: 1) {
-                    (Text(actor.label + "  ").font(.mgFootnote.weight(.semibold)).foregroundColor(actor.color)
-                        + Text(task.title).font(.mgFootnote).foregroundColor(MG.label))
+                    Text("\(Text(actor.label + "  ").font(.mgFootnote.weight(.semibold)).foregroundColor(actor.color))\(Text(task.title).font(.mgFootnote).foregroundColor(MG.label))")
                         .lineLimit(open ? nil : 1)
                     if waiting, !task.paid.isEmpty || !task.dependsOn.isEmpty {
                         Text(detail).font(.mg(size: 11)).foregroundStyle(MG.secondaryLabel).lineLimit(2)
