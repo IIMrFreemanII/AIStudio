@@ -1,0 +1,415 @@
+import AIStudioLibrary
+import AppKit
+import SceneKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// File helpers shared by the viewer and the panel.
+@MainActor
+enum Object3DFiles {
+    static func isImage(_ url: URL) -> Bool {
+        UTType(filenameExtension: url.pathExtension.lowercased())?.conforms(to: .image) ?? false
+    }
+
+    static func isGLB(_ url: URL) -> Bool { url.pathExtension.lowercased() == "glb" }
+
+    static func pickImages(multiple: Bool) -> [URL] {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = multiple
+        panel.canChooseDirectories = false
+        return panel.runModal() == .OK ? panel.urls : []
+    }
+
+    static func pickGLB() -> URL? {
+        let panel = NSOpenPanel()
+        if let t = UTType(filenameExtension: "glb") { panel.allowedContentTypes = [t] }
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    static func exportGLB(_ model: AppModel, _ doc: Object3DDocument, version: Int) {
+        let panel = NSSavePanel()
+        if let t = UTType(filenameExtension: "glb") { panel.allowedContentTypes = [t] }
+        panel.nameFieldStringValue = "\(doc.project.name) v\(version).glb"
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        do { try model.exportGLB(doc, version: version, to: dest) }
+        catch { doc.error = "Couldn't export: \(error.localizedDescription)" }
+    }
+
+    static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+
+    /// Dropped files: pictures become concepts (the last is chosen), a .glb is imported; `asReferences` makes pictures references.
+    static func handleDrop(_ providers: [NSItemProvider], model: AppModel, doc: Object3DDocument, asReferences: Bool = false) -> Bool {
+        for provider in providers {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                Task { @MainActor in
+                    if isImage(url) {
+                        if asReferences { model.addReferences([url], to: doc) } else { model.addConcept(url, to: doc) }
+                    } else if isGLB(url), !asReferences {
+                        model.importModel(url, into: doc)
+                    }
+                }
+            }
+        }
+        return !providers.isEmpty
+    }
+}
+
+/// The centre of the workspace: view tools, the model (or two to compare), pins and the version's caption.
+struct Object3DViewer: View {
+    @Environment(AppModel.self) private var model
+    @Bindable var doc: Object3DDocument
+    @Binding var editingPin: UUID?
+    @State private var showAdjust = false
+    @State private var dropTargeted = false
+
+    private var current: Object3DVersion? { doc.project.currentVersion }
+    private var compare: Object3DVersion? {
+        guard let n = doc.compareWith, n != current?.number else { return nil }
+        return doc.project.version(n)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if current != nil {
+                toolbar
+                MGDivider()
+            }
+            ZStack {
+                if let v = current { viewer(v) } else { empty }
+                if dropTargeted {
+                    RoundedRectangle(cornerRadius: MGRadius.lg, style: .continuous)
+                        .stroke(MG.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .background(MG.accent.opacity(0.06))
+                        .padding(8).allowsHitTesting(false)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let v = current { caption(v) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            Object3DFiles.handleDrop(providers, model: model, doc: doc)
+        }
+    }
+
+    // MARK: toolbar
+
+    private var toolbar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                MGSegmentedPicker(selection: $doc.viewMode, options: Model3DViewMode.allCases.map { ($0, $0.title) })
+                    .frame(width: 380)
+                Button("Adjust…") { showAdjust.toggle() }
+                    .buttonStyle(.mg(.bordered))
+                    .disabled(doc.isBusy)
+                    .mgHelp("Change the size, rotation, pivot or number of faces: makes a new version")
+                    .mgPopover(isPresented: $showAdjust, size: CGSize(width: 300, height: 372)) {
+                        if let v = current {
+                            Object3DAdjustForm(doc: doc, version: v) { showAdjust = false }.environment(model)
+                        }
+                    }
+                    .mgTestAnchor("object3d-adjust")
+                MGMenuButton(kind: .bordered) {
+                    MGMenuItem.button("Bottom Centre") { quick("bottom") }
+                    MGMenuItem.button("On the Ground") { quick("ground") }
+                    MGMenuItem.button("Centre") { quick("center") }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Pivot")
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
+                    }
+                }
+                .disabled(doc.isBusy)
+                .mgHelp("Move the model's pivot (bottom centre: it stands on the ground at the origin); makes a new version")
+                Button { doc.pinMode.toggle() } label: { Label("Pin", systemImage: "mappin.and.ellipse") }
+                .buttonStyle(.mg(doc.pinMode ? .prominent : .bordered))
+                .mgHelp("Click the model to pin a note on a spot")
+                .mgTestAnchor("object3d-pin-toggle")
+                compareMenu
+                Button { if let v = current { Object3DFiles.exportGLB(model, doc, version: v.number) } } label: {
+                    Text("Export GLB…")
+                }
+                .buttonStyle(.mg(.bordered))
+                Button { if let v = current { Object3DFiles.reveal(doc.glbURL(v)) } } label: { Image(systemName: "folder") }
+                    .buttonStyle(.mg(.bordered)).mgHelp("Show in Finder")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+    }
+
+    private func quick(_ pivot: String) {
+        var a = Object3DAdjust()
+        a.pivot = pivot
+        model.adjust(doc, a)
+    }
+
+    private var compareMenu: some View {
+        MGMenuButton(kind: .bordered) {
+            MGMenuItem.button("Off", checked: compare == nil) { doc.compareWith = nil }
+            let others = doc.project.versions.filter { $0.number != current?.number }
+            if !others.isEmpty { MGMenuItem.divider }
+            for v in others {
+                MGMenuItem.button("v\(v.number) · \(v.note)", checked: doc.compareWith == v.number) { doc.compareWith = v.number }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(compare.map { "Compare v\($0.number)" } ?? "Compare")
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
+            }
+        }
+        .mgHelp("Show another version beside this one")
+        .mgTestAnchor("object3d-compare")
+    }
+
+    // MARK: models
+
+    @ViewBuilder private func viewer(_ v: Object3DVersion) -> some View {
+        if let usdz = doc.usdzURL(v) {
+            HStack(spacing: 0) {
+                host(usdz, v, anchor: "object3d-viewer", picking: true)
+                if let other = compare {
+                    MGDivider(vertical: true)
+                    if let ou = doc.usdzURL(other) {
+                        host(ou, other, anchor: "object3d-viewer-compare", picking: false)
+                    } else {
+                        MGEmptyState(symbol: "cube", title: "No USDZ for v\(other.number)")
+                    }
+                }
+            }
+        } else {
+            MGEmptyState(symbol: "cube", title: "No USDZ for this version",
+                         message: "The model can't be shown without a USDZ. Adjust it once (for example Pivot to Bottom) and the server writes one.")
+                .mgTestAnchor("object3d-viewer")
+        }
+    }
+
+    private func pickHandler() -> ((SCNVector3, SCNVector3) -> Void)? {
+        guard doc.pinMode else { return nil }
+        return { p, n in
+            let position: [Double] = [Double(p.x), Double(p.y), Double(p.z)]
+            let normal: [Double] = [Double(n.x), Double(n.y), Double(n.z)]
+            editingPin = model.addPin(position: position, normal: normal, to: doc)
+        }
+    }
+
+    private func host(_ usdz: URL, _ v: Object3DVersion, anchor: String, picking: Bool) -> some View {
+        let label = compare == nil && picking ? "v\(v.number)" : "v\(v.number) · \(v.note)"
+        let showHint = picking && doc.pinMode
+        return ZStack(alignment: .top) {
+            Object3DSceneHost(url: usdz, mode: doc.viewMode, pins: picking ? v.pins : [],
+                              onPick: picking ? pickHandler() : nil)
+            HStack {
+                chip(label)
+                Spacer()
+                if showHint { chip("Click a spot on the model", accent: true) }
+            }
+            .padding(10).allowsHitTesting(false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .mgTestAnchor(anchor)
+    }
+
+    private func chip(_ text: String, accent: Bool = false) -> some View {
+        Text(text).font(.mgFootnote).lineLimit(1)
+            .foregroundStyle(accent ? MG.accentForeground : MG.secondaryLabel)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(accent ? MG.accent : MG.barOverContent))
+    }
+
+    private func caption(_ v: Object3DVersion) -> some View {
+        var parts = ["v\(v.number)"]
+        if !v.note.isEmpty { parts.append(v.note) }
+        if let f = v.faces { parts.append("\(f.formatted()) faces") }
+        if let s = Object3DFormat.sizeCM(v) { parts.append(s) }
+        return Text(parts.joined(separator: " · "))
+            .font(.mgCallout).foregroundStyle(MG.secondaryLabel).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .overlay(alignment: .top) { MGDivider() }
+    }
+
+    // MARK: empty
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "cube.transparent").font(.system(size: 44, weight: .light)).foregroundStyle(MG.tertiaryLabel)
+            Text("Drop a picture to model it, or a .glb to start from").font(.mgTitle3).multilineTextAlignment(.center)
+            Text("A concept becomes a textured model; a GLB lands as the first version.")
+                .font(.mgCallout).foregroundStyle(MG.secondaryLabel)
+            HStack(spacing: 8) {
+                Button("Add Picture…") {
+                    let urls = Object3DFiles.pickImages(multiple: true)
+                    for u in urls { model.addConcept(u, to: doc) }
+                }
+                .buttonStyle(.mg(.bordered))
+                Button("Import GLB…") { if let u = Object3DFiles.pickGLB() { model.importModel(u, into: doc) } }
+                    .buttonStyle(.mg(.bordered))
+                if doc.project.concept != nil || !doc.project.references.isEmpty {
+                    Object3DMakeButton(doc: doc, retexture: false, anchor: "object3d-make-empty", prominent: true)
+                }
+            }
+        }
+        .padding(28)
+        .frame(maxWidth: 520)
+        .background(RoundedRectangle(cornerRadius: MGRadius.lg, style: .continuous)
+            .stroke(MG.border, style: StrokeStyle(lineWidth: 1, dash: [6, 4])))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .mgTestAnchor("object3d-empty")
+    }
+}
+
+/// Number formats for versions.
+enum Object3DFormat {
+    /// "32 × 120 × 28 cm" (width × height × depth), nil without a size.
+    static func sizeCM(_ v: Object3DVersion) -> String? {
+        guard let s = v.size, s.count == 3 else { return nil }
+        func n(_ m: Double) -> String {
+            let cm = (m * 100 * 10).rounded() / 10
+            return cm == cm.rounded() ? String(Int(cm)) : String(format: "%.1f", cm)
+        }
+        return "\(n(s[0])) × \(n(s[1])) × \(n(s[2])) cm"
+    }
+}
+
+/// One SceneKit viewer: loads the USDZ off the main thread, reloads when the URL changes.
+struct Object3DSceneHost: View {
+    let url: URL
+    let mode: Model3DViewMode
+    var pins: [Object3DPin] = []
+    var onPick: ((SCNVector3, SCNVector3) -> Void)?
+    @State private var loaded: Model3DLoaded?
+    @State private var loading = true
+
+    var body: some View {
+        ZStack {
+            if let loaded { Model3DSceneView(model: loaded, mode: mode, pins: pins, onPick: onPick) }
+            if loading { ProgressView().controlSize(.small) }
+            if !loading && loaded == nil {
+                MGEmptyState(symbol: "exclamationmark.triangle", title: "Couldn't load the model",
+                             message: "\(url.lastPathComponent) can't be read.")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: url) {
+            loading = true
+            loaded = nil
+            let u = url
+            loaded = await Task.detached(priority: .userInitiated) { Model3DScene.load(u) }.value
+            loading = false
+        }
+    }
+}
+
+/// The Adjust popover: only what the user changed goes into the new version.
+struct Object3DAdjustForm: View {
+    let doc: Object3DDocument
+    let version: Object3DVersion
+    let done: () -> Void
+    @Environment(AppModel.self) private var model
+    @State private var axis = "height"
+    @State private var cm: Double
+    @State private var rotate: [Double] = [0, 0, 0]
+    @State private var pivot = "keep"
+    @State private var faces: Int
+
+    init(doc: Object3DDocument, version: Object3DVersion, done: @escaping () -> Void) {
+        self.doc = doc
+        self.version = version
+        self.done = done
+        _cm = State(initialValue: Self.currentCM(version, "height"))
+        _faces = State(initialValue: version.faces ?? 0)
+    }
+
+    private static func currentCM(_ v: Object3DVersion, _ axis: String) -> Double {
+        guard let s = v.size, s.count == 3 else { return 0 }
+        let m: Double
+        switch axis {
+        case "width": m = s[0]
+        case "depth": m = s[2]
+        case "longest": m = s.max() ?? 0
+        default: m = s[1]
+        }
+        return (m * 100 * 10).rounded() / 10
+    }
+
+    private var adjust: Object3DAdjust {
+        var a = Object3DAdjust()
+        a.rotate = rotate
+        let now = Self.currentCM(version, axis)
+        if cm > 0, abs(cm - now) >= 0.1 { a.size = cm / 100; a.sizeAxis = axis }
+        a.pivot = pivot
+        if faces > 0, faces < (version.faces ?? Int.max) { a.faces = faces }
+        return a
+    }
+
+    private let axisTitles = ["height": "Height", "width": "Width", "depth": "Depth", "longest": "Longest"]
+    private let pivotTitles = [("keep", "Keep"), ("bottom", "Bottom centre"), ("center", "Centre"), ("ground", "On the ground")]
+
+    var body: some View {
+        let a = adjust
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Adjust").font(.mgHeadline)
+            row("Size") {
+                TextField("", value: $cm, format: .number.precision(.fractionLength(0...1)))
+                    .textFieldStyle(MGTextFieldStyle()).frame(width: 70)
+                Text("cm").foregroundStyle(MG.secondaryLabel)
+                MGMenuButton(kind: .bordered) {
+                    for key in ["height", "width", "depth", "longest"] {
+                        MGMenuItem.button(axisTitles[key] ?? key, checked: key == axis) {
+                            axis = key
+                            cm = Self.currentCM(version, key)
+                        }
+                    }
+                } label: { Text(axisTitles[axis] ?? axis).frame(width: 64, alignment: .leading) }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Rotate").font(.mgCallout).foregroundStyle(MG.secondaryLabel)
+                ForEach(0..<3, id: \.self) { i in
+                    HStack(spacing: 8) {
+                        Text(["X", "Y", "Z"][i]).frame(width: 16, alignment: .leading)
+                        Button("−90") { rotate[i] -= 90 }.buttonStyle(.mg(.bordered))
+                        Button("+90") { rotate[i] += 90 }.buttonStyle(.mg(.bordered))
+                        Text("\(Int(rotate[i]))°").font(.mgCallout).foregroundStyle(MG.secondaryLabel)
+                        Spacer()
+                        if rotate[i] != 0 {
+                            Button { rotate[i] = 0 } label: { Image(systemName: "arrow.uturn.backward") }
+                                .buttonStyle(.mg(.icon)).mgHelp("Reset")
+                        }
+                    }
+                }
+            }
+            row("Pivot") {
+                MGMenuButton(kind: .bordered) {
+                    for (key, title) in pivotTitles { MGMenuItem.button(title, checked: key == pivot) { pivot = key } }
+                } label: { Text(pivotTitles.first { $0.0 == pivot }?.1 ?? "Keep").frame(width: 110, alignment: .leading) }
+            }
+            row("Faces") {
+                TextField("", value: $faces, format: .number.grouping(.never))
+                    .textFieldStyle(MGTextFieldStyle()).frame(width: 90)
+                Text("fewer than \((version.faces ?? 0).formatted())").font(.mgFootnote).foregroundStyle(MG.tertiaryLabel)
+            }
+            Text(a.isEmpty ? "Nothing changed yet." : a.summary)
+                .font(.mgCallout).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            HStack {
+                Spacer()
+                Button("Apply") { model.adjust(doc, a); done() }
+                    .buttonStyle(.mg(.prominent))
+                    .disabled(a.isEmpty || doc.isBusy)
+            }
+        }
+        .padding(16)
+    }
+
+    private func row<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 44, alignment: .leading)
+            content()
+            Spacer(minLength: 0)
+        }
+    }
+}

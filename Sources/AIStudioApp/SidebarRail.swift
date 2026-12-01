@@ -8,13 +8,14 @@ import UniformTypeIdentifiers
 
 /// The panels the icon rail switches between.
 enum SidebarPanel: String, CaseIterable, Identifiable {
-    case workflows, movies, chats, presets, assets, queue, nodes, servers
+    case workflows, movies, objects, chats, presets, assets, queue, nodes, servers
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .workflows: return "Workflows"
         case .movies: return "Movies"
+        case .objects: return "3D Objects"
         case .chats: return "Sessions"
         case .presets: return "Presets"
         case .assets: return "Assets"
@@ -25,12 +26,13 @@ enum SidebarPanel: String, CaseIterable, Identifiable {
     }
 
     /// The rail's caption under the icon (short enough for its width).
-    var caption: String { self == .nodes ? "Nodes" : title }
+    var caption: String { self == .nodes ? "Nodes" : self == .objects ? "3D" : title }
 
     var symbol: String {
         switch self {
         case .workflows: return "folder"
         case .movies: return "film.stack"
+        case .objects: return "cube"
         case .chats: return "bubble.left.and.bubble.right"
         case .presets: return "square.grid.2x2"
         case .assets: return "photo.stack"
@@ -138,6 +140,7 @@ struct SidebarPanelView: View {
         switch panel {
         case .workflows: WorkflowsPanel()
         case .movies: MoviesPanel()
+        case .objects: Objects3DPanel()
         case .chats: SessionsPanel()
         case .presets: PresetsPanel()
         case .assets: AssetsPanel()

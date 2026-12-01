@@ -15,7 +15,7 @@ public enum RemoteNodes {
         RemoteLongCatAvatarNode.self, RemoteInfiniteTalkNode.self, RemoteWanAnimateNode.self, RemoteFluxNode.self, RemoteQwenImageNode.self,
         RemoteQwenImageEditNode.self, RemoteSD35Node.self, RemoteSDXLNode.self, RemoteAnimaNode.self, RemoteChromaNode.self,
         RemoteTextToMusicNode.self, RemoteTextToSoundNode.self, RemoteTextToSpeechNode.self, RemoteBreezeSpeechNode.self, RemoteH3VideoNode.self, RemoteH3ReferencesNode.self, RemoteLTX23Node.self,
-        RemoteH3ImageNode.self, RemoteHunyuan3DNode.self,
+        RemoteH3ImageNode.self, RemoteHunyuan3DNode.self, RemoteMeshOpsNode.self,
     ]
 
     /// Nodes that only prepare inputs for the job nodes above (no server, no job of their own).
@@ -37,6 +37,7 @@ public enum RemoteNodes {
         "RemoteTextToMusic": "ace-step-xl", "RemoteTextToSound": "stable-audio-3", "RemoteTextToSpeech": "qwen3-tts", "RemoteBreezeSpeech": "breeze-tts", "RemoteH3Video": "h3-video", "RemoteH3References": "h3-references",
         "RemoteLTX23": "ltx23-video",
         "RemoteH3Image": "h3-image", "RemoteHunyuan3D": "hunyuan3d",
+        "RemoteMeshOps": "mesh-ops",
     ]
 
     public static func taskID(forNodeType type: String) -> String? { taskIDs[type] }
@@ -1331,6 +1332,44 @@ public struct RemoteHunyuan3DNode: NodeImplementation {
         let model = try Model3DBundle.unpack(url, into: url.deletingPathExtension())
         try? FileManager.default.removeItem(at: url)
         return ["model": .object(model)]
+    }
+}
+
+/// Changes a 3D model on the server's CPU (no GPU): rotates it, resizes it, moves its pivot, cuts its faces
+/// (keeping the texture). Every run re-exports the model, so a GLB without a USDZ gets one.
+public struct RemoteMeshOpsNode: NodeImplementation {
+    public static let schema = NodeSchema(
+        type: "RemoteMeshOps", displayName: "Mesh Tools (Cloud CPU)", category: "remote",
+        inputs: [
+            InputSpec("model", .model3d),
+            RemoteNodes.serverInput,
+            InputSpec("rotate_x", .float, default: .double(0), widget: .number(min: -360, max: 360, step: 90)),
+            InputSpec("rotate_y", .float, default: .double(0), widget: .number(min: -360, max: 360, step: 90)),
+            InputSpec("rotate_z", .float, default: .double(0), widget: .number(min: -360, max: 360, step: 90)),
+            // Metres; 0 keeps the size.
+            InputSpec("size", .float, default: .double(0), widget: .number(min: 0, max: 1000, step: 0.01)),
+            InputSpec("size_axis", .string, default: .string("height"), widget: .choice(["height", "width", "depth", "longest"])),
+            InputSpec("pivot", .string, default: .string("keep"), widget: .choice(["keep", "bottom", "center", "ground"])),
+            // 0 keeps the faces.
+            InputSpec("faces", .int, default: .int(0), widget: .number(min: 0, max: 300000, step: 1000)),
+        ],
+        outputs: [OutputSpec("model", .model3d)])
+    public init() {}
+
+    public func execute(_ inputs: NodeInputs, context: ExecutionContext) async throws -> [String: Value] {
+        let model: Model3D = try inputs.object("model")
+        let params: [String: Any] = [
+            "rotate_x": try inputs.float("rotate_x"), "rotate_y": try inputs.float("rotate_y"),
+            "rotate_z": try inputs.float("rotate_z"), "size": try inputs.float("size"),
+            "size_axis": try inputs.string("size_axis"), "pivot": try inputs.string("pivot"),
+            "faces": try inputs.int("faces"),
+        ]
+        let (url, kind) = try await runRemoteJob(task: "mesh-ops", params: params, meshes: ["mesh": model.glb],
+                                                 inputs: inputs, context: context)
+        guard kind == .model3d else { throw RemoteNodeError.wrongResult(kind.rawValue) }
+        let result = try Model3DBundle.unpack(url, into: url.deletingPathExtension())
+        try? FileManager.default.removeItem(at: url)
+        return ["model": .object(result)]
     }
 }
 

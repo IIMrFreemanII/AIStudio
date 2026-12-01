@@ -283,7 +283,8 @@ def write_bundle(path: Path, glb: Path, usdz: Path, picture_png: bytes, info: di
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
         z.write(glb, "model.glb")
         z.write(usdz, "model.usdz")
-        z.writestr("input.png", picture_png)
+        if picture_png:
+            z.writestr("input.png", picture_png)
         z.writestr("info.json", json.dumps(info, indent=1, sort_keys=True))
 
 

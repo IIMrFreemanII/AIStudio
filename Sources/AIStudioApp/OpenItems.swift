@@ -4,6 +4,7 @@ import Foundation
 enum FrontItem: Hashable {
     case workflow(UUID)
     case movie(UUID)
+    case object3d(UUID)
     case chat(UUID)
     case welcome
 }
@@ -29,18 +30,20 @@ extension AppModel {
     var frontItem: FrontItem {
         if welcomeInFront { return .welcome }
         if let m = activeMovieID { return .movie(m) }
+        if let o = activeObjectID { return .object3d(o) }
         return activeChatID.map { .chat($0) } ?? .workflow(activeTabID)
     }
 
     /// The Window menu's list: open workflows in order, open movies, then recent chats in the order they were opened.
     var openItems: [FrontItem] {
-        tabs.map { .workflow($0.id) } + movies.map { .movie($0.id) } + chats.filter(\.isRecent).map { .chat($0.id) }
+        tabs.map { .workflow($0.id) } + movies.map { .movie($0.id) } + objects.map { .object3d($0.id) } + chats.filter(\.isRecent).map { .chat($0.id) }
     }
 
     func isOpen(_ item: FrontItem) -> Bool {
         switch item {
         case .workflow(let id): return tabs.contains { $0.id == id }
         case .movie(let id): return movies.contains { $0.id == id }
+        case .object3d(let id): return objects.contains { $0.id == id }
         case .chat(let id): return chats.contains { $0.id == id && $0.isRecent }
         case .welcome: return true
         }
@@ -50,6 +53,9 @@ extension AppModel {
         switch item {
         case .workflow(let id): return tabs.first { $0.id == id }?.name ?? "Workflow"
         case .movie(let id): return movies.first { $0.id == id }?.movie.title ?? "Movie"
+        case .object3d(let id):
+            let name = objects.first { $0.id == id }?.project.name
+            return name?.isEmpty == false ? name! : "3D Object"
         case .chat(let id): return chats.first { $0.id == id }?.title ?? "Chat"
         case .welcome: return "Welcome"
         }
@@ -59,6 +65,7 @@ extension AppModel {
         switch item {
         case .workflow(let id): activate(id)
         case .movie(let id): activeMovieID = id
+        case .object3d(let id): activeObjectID = id
         case .chat(let id): activateChat(id)
         case .welcome: welcomeInFront = true
         }
@@ -111,7 +118,7 @@ extension AppModel {
         if frontItem == item {
             if isSessionEmpty(excluding: item) { welcomeInFront = true }
             else if let before = frontHistory.first(where: { $0 != item && isOpen($0) }) { show(before) }
-            else { activeChatID = nil; activeMovieID = nil }
+            else { activeChatID = nil; activeMovieID = nil; activeObjectID = nil }
         }
         frontHistory.removeAll { $0 == item }
     }
@@ -122,9 +129,10 @@ extension AppModel {
     /// workflow is a blank one. Then the welcome page shows instead of that blank graph.
     func isSessionEmpty(excluding item: FrontItem? = nil) -> Bool {
         let otherMovies = movies.filter { item != .movie($0.id) }
+        let otherObjects = objects.filter { item != .object3d($0.id) }
         let otherChats = chats.filter { $0.isRecent && item != .chat($0.id) }
         let otherTabs = tabs.filter { item != .workflow($0.id) }
-        return otherMovies.isEmpty && otherChats.isEmpty && otherTabs.count <= 1 && otherTabs.allSatisfy(\.isBlank)
+        return otherMovies.isEmpty && otherObjects.isEmpty && otherChats.isEmpty && otherTabs.count <= 1 && otherTabs.allSatisfy(\.isBlank)
     }
 
     /// At launch, once the last session is restored: the welcome page when nothing came back.

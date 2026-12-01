@@ -25,8 +25,10 @@ struct ContentView: View {
         @Bindable var model = model
         VStack(spacing: 0) {
             MGTitleBar(bar: .unified, title: model.welcomeInFront ? "Welcome"
-                           : model.activeMovie?.movie.title ?? model.activeChat?.title ?? model.active.name,
+                           : model.activeMovie?.movie.title ?? model.activeObject?.project.name ?? model.activeChat?.title ?? model.active.name,
                        subtitle: model.activeMovie.map { $0.stage.title }
+                           ?? model.activeObject.map { o in
+                               o.job?.title ?? o.project.currentVersion.map { "v\($0.number)" } }
                            ?? (model.workflowInFront && model.active.isDirty ? "Edited" : nil)) {
                 Button { withAnimation(.easeOut(duration: 0.18)) { panelOpen.toggle() } } label: {
                     Image(systemName: "sidebar.left")
@@ -63,6 +65,8 @@ struct ContentView: View {
                         WelcomeView()
                     } else if let movie = model.activeMovie {
                         MovieView(doc: movie).id(movie.id)
+                    } else if let object = model.activeObject {
+                        Object3DView(doc: object).id(object.id)
                     } else if model.activeChat != nil {
                         // The chat in front and the last few used stay built, hidden: going back to one shows it
                         // at once instead of building its transcript again. Hidden ones take no clicks, keys

@@ -158,6 +158,8 @@ final class StudioSession {
         switch app.frontItem {
         case .movie:
             if let d = app.activeMovie { out.append("In front: the movie “\(d.movie.title)” on its \(d.stage.title) page.") }
+        case .object3d:
+            if let d = app.activeObject { out.append("In front: the 3D object “\(d.project.name)”.") }
         case .workflow:
             out.append("In front: the workflow “\(app.active.name)”.")
         case .chat:

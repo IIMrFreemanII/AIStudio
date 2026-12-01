@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import AVFoundation
 import SceneKit
@@ -383,12 +384,53 @@ enum Model3DTurntable {
 
 // MARK: the SceneKit view
 
-private struct Model3DSceneView: NSViewRepresentable {
+/// An SCNView that reports a click (press and release within 4 pt) on the model: where it landed and its normal.
+final class Model3DPickingView: SCNView {
+    var onPick: ((SCNVector3, SCNVector3) -> Void)?
+    private var downAt: NSPoint?
+
+    /// The camera frames the model by the view's narrower side, so a tall, narrow view (Compare) doesn't crop it.
+    func fitCamera() {
+        pointOfView?.camera?.projectionDirection = bounds.height > bounds.width ? .horizontal : .vertical
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        fitCamera()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        downAt = convert(event.locationInWindow, from: nil)
+        super.mouseDown(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        let at = convert(event.locationInWindow, from: nil)
+        guard let onPick, let down = downAt, hypot(at.x - down.x, at.y - down.y) < 4 else { return }
+        downAt = nil
+        let hits = hitTest(at, options: [.searchMode: SCNHitTestSearchMode.closest.rawValue, .ignoreHiddenNodes: true])
+        for hit in hits {
+            var n: SCNNode? = hit.node
+            var isPin = false
+            while let node = n { if node.name == "model3d-pins" { isPin = true; break }; n = node.parent }
+            if isPin { continue }
+            onPick(hit.worldCoordinates, hit.worldNormal)
+            return
+        }
+    }
+}
+
+/// The model in a SceneKit view with a view mode; optional pin markers and click picking (pins on the model).
+struct Model3DSceneView: NSViewRepresentable {
     let model: Model3DLoaded
     let mode: Model3DViewMode
+    var pins: [Object3DPin] = []
+    var onPick: ((_ position: SCNVector3, _ normal: SCNVector3) -> Void)? = nil
 
     final class Coordinator {
         var sceneID: ObjectIdentifier?
+        var pinsKey: [String] = []
         var applied: Model3DViewMode?
         var originals: [(SCNGeometry, [SCNMaterial])] = []
         lazy var clay: SCNMaterial = {
@@ -411,7 +453,7 @@ private struct Model3DSceneView: NSViewRepresentable {
             originals = []
             var seen = Set<ObjectIdentifier>()
             root.enumerateHierarchy { node, _ in
-                guard let g = node.geometry, seen.insert(ObjectIdentifier(g)).inserted else { return }
+                guard node.name != "model3d-pins", node.parent?.name != "model3d-pins", let g = node.geometry, seen.insert(ObjectIdentifier(g)).inserted else { return }
                 originals.append((g, g.materials))
             }
         }
@@ -433,7 +475,7 @@ private struct Model3DSceneView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> SCNView {
-        let view = SCNView(frame: .zero)
+        let view = Model3DPickingView(frame: .zero)
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = true
         view.antialiasingMode = .multisampling4X
@@ -448,14 +490,41 @@ private struct Model3DSceneView: NSViewRepresentable {
         if c.sceneID != ObjectIdentifier(model.scene) {
             c.sceneID = ObjectIdentifier(model.scene)
             c.applied = nil
+            c.pinsKey = []
             model.scene.background.contents = NSColor.clear
             view.scene = model.scene
             c.collect(model.scene.rootNode)
             let cam = Model3DScene.camera(for: model)
             model.scene.rootNode.addChildNode(cam)
             view.pointOfView = cam
+            (view as? Model3DPickingView)?.fitCamera()
             view.defaultCameraController.target = model.center
         }
         c.apply(mode, to: view)
+        (view as? Model3DPickingView)?.onPick = onPick
+        updatePins(c)
+    }
+
+    /// Rebuilds the markers under "model3d-pins" when the pins (position, resolved) change.
+    private func updatePins(_ c: Coordinator) {
+        let key = pins.map { "\($0.id)|\($0.resolved)|\($0.position)" }
+        guard key != c.pinsKey else { return }
+        c.pinsKey = key
+        let root = model.scene.rootNode
+        root.childNode(withName: "model3d-pins", recursively: false)?.removeFromParentNode()
+        guard !pins.isEmpty else { return }
+        let holder = SCNNode()
+        holder.name = "model3d-pins"
+        for pin in pins where pin.position.count == 3 {
+            let sphere = SCNSphere(radius: model.radius * 0.018)
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = pin.resolved ? NSColor.systemGreen : NSColor.systemOrange
+            sphere.materials = [m]
+            let node = SCNNode(geometry: sphere)
+            node.position = SCNVector3(pin.position[0], pin.position[1], pin.position[2])
+            holder.addChildNode(node)
+        }
+        root.addChildNode(holder)
     }
 }

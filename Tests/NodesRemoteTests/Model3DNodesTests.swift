@@ -66,6 +66,27 @@ struct Model3DNodesTests {
         #expect(saved.usdz == usdz && saved.glb == glb)
     }
 
+    @Test(.enabled(if: hasServer)) func meshOpsMovesPivotAndKeepsUSDZ() async throws {
+        let png = try picture()
+        let result = try await run([
+            GraphNode(id: "p", type: "LoadImage", inputs: ["path": .value(.string(png.path))]),
+            GraphNode(id: "h", type: "RemoteHunyuan3D", inputs: ["image": .link(node: "p", output: "image"),
+                                                                 "steps": .value(.int(2))]),
+            GraphNode(id: "ops", type: "RemoteMeshOps", inputs: [
+                "model": .link(node: "h", output: "model"), "pivot": .value(.string("bottom")),
+                "size": .value(.double(2)), "size_axis": .value(.string("height"))]),
+            GraphNode(id: "save", type: "SaveModel3D", inputs: [
+                "model": .link(node: "ops", output: "model"), "directory": .value(.string(out.path))]),
+        ])
+        let glb = out.appendingPathComponent("model_00001.glb")
+        let usdz = out.appendingPathComponent("model_00001.usdz")
+        #expect(FileManager.default.fileExists(atPath: glb.path))
+        #expect(FileManager.default.fileExists(atPath: usdz.path))
+        let saved = try #require(model(result, "save", "model3d"))
+        let height = try #require(saved.info.size?[1])
+        #expect(abs(height - 2.0) < 0.001)
+    }
+
     @Test(.enabled(if: hasServer)) func aLoadedMeshIsUploadedAndSizesTheModel() async throws {
         let png = try picture()
         let glb = try writeGLB("mesh.glb", padding: 3000)

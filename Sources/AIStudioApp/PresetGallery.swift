@@ -178,7 +178,7 @@ struct SavePresetSheet: View {
     static func category(of g: Graph) -> Preset.Category {
         let types = Set(g.nodes.map(\.type))
         func has(_ t: String...) -> Bool { !types.isDisjoint(with: t) }
-        if has("RemoteHunyuan3D", "SaveModel3D", "PreviewModel3D", "LoadModel3D") { return .model3d }
+        if has("RemoteHunyuan3D", "RemoteMeshOps", "SaveModel3D", "PreviewModel3D", "LoadModel3D") { return .model3d }
         if has("VideoSampler", "RemoteWanTextToVideo", "RemoteWanImageToVideo", "RemoteWanSpeechToVideo",
                "RemoteLongCatAvatar", "RemoteInfiniteTalk", "RemoteWanAnimate", "RemoteH3Video", "RemoteH3References", "RemoteLTX23") { return .video }
         if has("TextToAudio", "RemoteTextToSound") { return .sound }

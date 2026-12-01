@@ -42,7 +42,7 @@ struct WelcomeView: View {
 
     /// Changes when something new could show in the recents.
     private var reloadKey: String {
-        "\(model.history.count)-\(model.movies.count)-\(model.chats.count)-\(model.chatSummaries.count)-\(model.workflowTree.allWorkflows.count)"
+        "\(model.history.count)-\(model.movies.count)-\(model.objects.count)-\(model.chats.count)-\(model.chatSummaries.count)-\(model.workflowTree.allWorkflows.count)"
     }
 
     // MARK: header and idea box
@@ -142,6 +142,12 @@ struct WelcomeView: View {
             }
             .buttonStyle(.plain)
             .mgTestAnchor("welcome-start:movie")
+            Button { model.newObject3D() } label: {
+                WelcomeCard(icon: "cube", title: "3D Object",
+                            detail: "One object from a picture or a GLB: versions, pins and game-ready exports.")
+            }
+            .buttonStyle(.plain)
+            .mgTestAnchor("welcome-start:object3d")
             Button { model.newPromptChat() } label: {
                 WelcomeCard(icon: "wand.and.stars", title: "Prompt Chat",
                             detail: "An agent writes, drafts and judges prompts with you.")
@@ -168,6 +174,7 @@ struct WelcomeView: View {
             column("Chats", panel: .chats, items: recents?.chats,
                    empty: "Character, prompt and coding chats show here.")
             column("Movies", panel: .movies, items: recents?.movies, empty: "Films you start show here.")
+            column("3D Objects", panel: .objects, items: recents?.objects, empty: "Objects you model show here.")
             column("Workflows", panel: .workflows, items: recents?.workflows,
                    empty: "Workflows you save or run show here.")
         }
@@ -352,6 +359,7 @@ struct WelcomeRecents: Equatable {
     enum Open: Equatable {
         case chat(UUID)
         case movie(UUID)
+        case object3d(UUID)
         case workflowFile(URL)
         /// A workflow that only has outputs: its graph comes from the newest one, in a tab named after it.
         case workflowOutput(URL, name: String)
@@ -376,6 +384,7 @@ struct WelcomeRecents: Equatable {
 
     var chats: [Item] = []
     var movies: [Item] = []
+    var objects: [Item] = []
     var workflows: [Item] = []
     /// Everything made lately, newest first (the strip).
     var made: [Made] = []
@@ -387,7 +396,7 @@ struct WelcomeRecents: Equatable {
 extension AppModel {
     /// Reads the recents off the main thread (chat transcripts, movie folders, output folders).
     func loadWelcomeRecents() async -> WelcomeRecents {
-        let chatStore = chatStore, movieStore = movieStore
+        let chatStore = chatStore, movieStore = movieStore, objectStore = objectStore
         var portraits: [UUID: URL] = [:]
         for c in characters { if let u = portraitURL(c) { portraits[c.id] = u } }
         let saved = workflowTree.allWorkflows
@@ -420,6 +429,11 @@ extension AppModel {
                 let picture = RecentWork.newestPicture(in: ["keyframes", "cast", "shots"].map { folder.appendingPathComponent($0) })
                 return WelcomeRecents.Item(id: "movie:\(m.id)", title: m.title, kind: m.stage.title, date: m.modified,
                                            picture: picture, icon: "film", open: .movie(m.id))
+            }
+            r.objects = objectStore.list().prefix(WelcomeRecents.limit).map { o in
+                WelcomeRecents.Item(id: "object3d:\(o.id)", title: o.name,
+                                    kind: o.versions == 0 ? "No model yet" : "\(o.versions) version\(o.versions == 1 ? "" : "s")",
+                                    date: o.modified, picture: o.picture, icon: "cube", open: .object3d(o.id))
             }
             r.workflows = RecentWork.workflows(saved: saved, outputs: outputs, limit: WelcomeRecents.limit).compactMap { w in
                 let open: WelcomeRecents.Open
@@ -489,6 +503,7 @@ extension AppModel {
         switch open {
         case .chat(let id): openChat(id)
         case .movie(let id): openMovie(id)
+        case .object3d(let id): openObject3D(id)
         case .workflowFile(let url): _ = self.open(url)
         case .workflowOutput(let url, let name): openWorkflowOutput(url, name: name)
         }

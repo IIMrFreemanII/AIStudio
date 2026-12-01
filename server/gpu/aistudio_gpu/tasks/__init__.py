@@ -41,6 +41,8 @@ CONTAINERS: dict[str, tuple[int, int, float]] = {
     "sound": (8192, 32768, MIN_CPU), "speech": (8192, 32768, MIN_CPU), "breeze": (8192, 32768, MIN_CPU),
     # Hunyuan3D 2.1: xatlas unwrapping, mesh clean-up and texture inpainting run on the CPU between the GPU steps.
     "hunyuan3d": (16384, 65536, 4),
+    # mesh-ops: a CPU-only container (no GPU): pymeshlab reducing a textured mesh, trimesh reading and welding it.
+    "mesh-ops": (4096, 16384, 2),
 }
 
 
@@ -123,8 +125,13 @@ class TaskSpec:
 
     def price_on(self, gpu: str) -> float | None:
         """USD per second on `gpu` (the task's own, or a fallback it got): the GPU plus its container's memory and
-        CPU; None for CPU-only tasks and unknown GPUs."""
-        if self.cpu_only or gpu not in GPU_PRICES:
+        CPU; a "CPU" task (its own container, no GPU) costs the container alone; None for the test tasks and unknown
+        GPUs."""
+        if self.cpu_only:
+            return None
+        if gpu == "CPU":
+            return container_price(self.family)
+        if gpu not in GPU_PRICES:
             return None
         return GPU_PRICES[gpu] + container_price(self.family)
 
@@ -526,6 +533,17 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "views": Param("int", 6, min=6, max=9),  # views the paint model draws (more: fewer unseen patches)
         "view_size": Param("string", "512", choices=("512", "768")),
     }, inputs=("image",), optional_inputs=("mesh",), models=("hunyuan3d-21",)),
+    # Mesh tools (tasks/mesh_ops.py): a GLB in, the same kind of "model3d" bundle out (without input.png) after
+    # rotating, resizing, moving the pivot and reducing the faces (the texture kept). CPU only, its own small container.
+    TaskSpec("mesh-ops", "Mesh tools: rotate, resize, pivot, fewer faces (CPU)", "model3d", "mesh-ops", "CPU", {
+        "rotate_x": Param("float", 0.0, min=-360, max=360),  # degrees, applied X then Y then Z, about the origin
+        "rotate_y": Param("float", 0.0, min=-360, max=360),
+        "rotate_z": Param("float", 0.0, min=-360, max=360),
+        "size": Param("float", 0.0, min=0, max=1000),  # metres along size_axis after rotating; 0 keeps the scale
+        "size_axis": Param("string", "height", choices=("height", "width", "depth", "longest")),
+        "pivot": Param("string", "keep", choices=("keep", "bottom", "center", "ground")),
+        "faces": Param("int", 0, min=0, max=300000),  # at most this many triangles; 0 keeps them all
+    }, inputs=("mesh",)),
     # Breeze TTS 2: English and Chinese; research and non-commercial use only (its weights and what it makes).
     TaskSpec("breeze-tts", "Breeze TTS 2 speech (non-commercial)", "audio", "breeze", GPU_AUDIO, {
         "text": Param("string", ""),  # vocal events inline: (laugh), (sigh), (clears throat); in Chinese [笑]
@@ -599,6 +617,9 @@ def make_worker(family: str) -> Worker:
     if family == "test":
         from .test_pattern import TestPatternWorker
         return TestPatternWorker()
+    if family == "mesh-ops":  # cheap and real even with fake models
+        from .mesh_ops import MeshOpsWorker
+        return MeshOpsWorker()
     if fake_models():
         from .test_pattern import FakeModelWorker
         return FakeModelWorker()
