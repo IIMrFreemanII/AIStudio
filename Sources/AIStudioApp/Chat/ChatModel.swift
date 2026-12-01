@@ -377,6 +377,8 @@ struct ChatSummary: Identifiable, Hashable {
     var todoTotal: Int?
     /// A character chat's first character (its portrait stands for the chat on the welcome page).
     var characterID: UUID?
+    /// The pictures and videos made in it (only filled by `list(made: true)`, for the welcome page).
+    var made: [ChatMadeFile] = []
 }
 
 /// Saved chats in the library's `chats/` folder: `<id>.json` (the transcript) and `<id>/` (attachments).
@@ -410,7 +412,8 @@ struct ChatStore {
         try Self.encoder.encode(t).write(to: url(t.id), options: .atomic)
     }
 
-    func list() -> [ChatSummary] {
+    /// `made`: also each chat's pictures and videos (the welcome page's recent generations).
+    func list(made: Bool = false) -> [ChatSummary] {
         let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }.compactMap { u -> ChatSummary? in
             guard let data = try? Data(contentsOf: u), let t = try? Self.decoder.decode(ChatTranscript.self, from: data)
@@ -422,7 +425,8 @@ struct ChatStore {
                                archived: t.archived == true, parentID: t.parentID, branch: t.worktree?.branch,
                                projectName: (t.worktree?.repo ?? t.projectPath).map { ($0 as NSString).lastPathComponent },
                                projectPath: t.worktree?.repo ?? t.projectPath,
-                               todoDone: progress?.done, todoTotal: progress?.total, characterID: t.characterIDs?.first)
+                               todoDone: progress?.done, todoTotal: progress?.total, characterID: t.characterIDs?.first,
+                               made: made ? t.madeFiles : [])
         }.sorted { $0.updated > $1.updated }
     }
 

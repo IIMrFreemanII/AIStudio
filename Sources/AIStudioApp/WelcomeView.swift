@@ -1,7 +1,9 @@
 import AIStudioLibrary
 import Foundation
 import GraphRuntime
+import LLMClient
 import MLXDiffusionCore
+import MovieCore
 import NodesStandard
 import SwiftUI
 
@@ -22,6 +24,7 @@ struct WelcomeView: View {
                 askBox
                 section("Start") { startCards }
                 section("Recent") { recentColumns }
+                section("Recent generations") { madeStrip }
             }
             .frame(maxWidth: 880, alignment: .leading)
             .padding(.horizontal, MGSpace.xxxl)
@@ -197,6 +200,33 @@ struct WelcomeView: View {
         .mgTestAnchor("welcome-recents:\(panel.rawValue)")
     }
 
+    // MARK: recent generations
+
+    private var madeStrip: some View {
+        Group {
+            if let made = recents?.made {
+                if made.isEmpty {
+                    Text("Pictures and videos you make in workflows, chats and movies show here.")
+                        .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+                } else {
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: MGSpace.sm) {
+                            ForEach(Array(made.enumerated()), id: \.element.id) { i, m in
+                                Button { model.openWelcomeMade(made, at: i) } label: { WelcomeMadeTile(made: m) }
+                                    .buttonStyle(.plain)
+                                    .mgTestAnchor("welcome-made:\(m.generation.url.lastPathComponent)")
+                            }
+                        }
+                        .padding(.bottom, MGSpace.xs)
+                    }
+                    .mgScrollIndicators()
+                    .frame(height: WelcomeMadeTile.size + MGSpace.xs)
+                }
+            }
+        }
+        .mgTestAnchor("welcome-made")
+    }
+
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: MGSpace.md) {
             Text(title.uppercased()).font(.mg(size: 11, weight: .semibold)).foregroundStyle(MG.tertiaryLabel)
@@ -273,6 +303,48 @@ private struct WelcomeRecentRow: View {
     }
 }
 
+/// A picture or video in the strip: its picture (a video's poster or first frame, with a play badge), its source
+/// and age under the pointer.
+private struct WelcomeMadeTile: View {
+    static let size: CGFloat = 104
+    let made: WelcomeRecents.Made
+    @State private var poster: CGImage?
+    @State private var hover = false
+
+    var body: some View {
+        let g = made.generation
+        let shape = RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous)
+        ZStack {
+            if !g.isVideo || g.poster != nil {
+                MGFileThumb(url: g.poster ?? g.url)
+            } else if let poster {
+                Image(decorative: poster, scale: 1).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Image(systemName: "film").foregroundStyle(MG.tertiaryLabel)
+            }
+        }
+        .frame(width: Self.size, height: Self.size)
+        .background(MG.fill)
+        .clipShape(shape)
+        .overlay(alignment: .bottomLeading) {
+            if g.isVideo {
+                Image(systemName: "play.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 20, height: 20).background(Circle().fill(.black.opacity(0.5))).padding(6)
+            }
+        }
+        .mgHairline(shape, color: MG.separator)
+        .opacity(hover ? 0.85 : 1)
+        .contentShape(shape)
+        .onHover { hover = $0 }
+        .mgHelp(g.title)
+        .accessibilityLabel(g.title)
+        .task(id: g.url) {
+            guard g.isVideo, g.poster == nil else { return }
+            poster = await VideoPoster.load(g.url).image
+        }
+    }
+}
+
 // MARK: - the recents
 
 /// What the welcome page lists, newest first, about four of each.
@@ -295,11 +367,21 @@ struct WelcomeRecents: Equatable {
         var open: Open
     }
 
+    /// A picture or video made anywhere, and where "Go to Source" takes it.
+    struct Made: Identifiable, Equatable {
+        var generation: RecentWork.Generation
+        var open: Open
+        var id: URL { generation.url }
+    }
+
     var chats: [Item] = []
     var movies: [Item] = []
     var workflows: [Item] = []
+    /// Everything made lately, newest first (the strip).
+    var made: [Made] = []
 
     static let limit = 4
+    static let madeLimit = 40
 }
 
 extension AppModel {
@@ -322,7 +404,8 @@ extension AppModel {
             }
         return await Task.detached(priority: .userInitiated) { () -> WelcomeRecents in
             var r = WelcomeRecents()
-            let summaries = chatStore.list().filter { !$0.helper && !$0.studio && !$0.archived }
+            let all = chatStore.list(made: true)
+            let summaries = all.filter { !$0.helper && !$0.studio && !$0.archived }
             r.chats = unsaved + summaries.prefix(WelcomeRecents.limit).map { s in
                 let kind = Self.chatKind(character: s.character, prompt: s.prompt, coding: s.coding)
                 let picture = s.characterID.flatMap { portraits[$0] }
@@ -331,7 +414,8 @@ extension AppModel {
                                            picture: picture, icon: kind.1, open: .chat(s.id))
             }
             r.chats = Array(r.chats.prefix(WelcomeRecents.limit))
-            r.movies = movieStore.list().sorted { $0.modified > $1.modified }.prefix(WelcomeRecents.limit).map { m in
+            let movieList = movieStore.list()
+            r.movies = movieList.sorted { $0.modified > $1.modified }.prefix(WelcomeRecents.limit).map { m in
                 let folder = movieStore.folder(m.id)
                 let picture = RecentWork.newestPicture(in: ["keyframes", "cast", "shots"].map { folder.appendingPathComponent($0) })
                 return WelcomeRecents.Item(id: "movie:\(m.id)", title: m.title, kind: m.stage.title, date: m.modified,
@@ -346,8 +430,51 @@ extension AppModel {
                                            kind: w.file == nil ? "Last run" : "Saved", date: w.date,
                                            picture: w.picture, icon: "point.3.connected.trianglepath.dotted", open: open)
             }
+            r.made = Self.welcomeMade(chats: all, movies: movieList, chatStore: chatStore, movieStore: movieStore,
+                                      saved: saved, outputs: outputs)
             return r
         }.value
+    }
+
+    /// Everything made lately: workflow outputs, chat photos, videos and prompt drafts, movie takes.
+    nonisolated static func welcomeMade(chats: [ChatSummary], movies: [MovieSummary], chatStore: ChatStore,
+                                        movieStore: MovieStore, saved: [WorkflowEntry],
+                                        outputs: [RecentWork.Output]) -> [WelcomeRecents.Made] {
+        typealias G = RecentWork.Generation
+        var items: [G] = []
+        for o in outputs where o.isImage || AssetKind.videoExtensions.contains(o.url.pathExtension.lowercased()) {
+            items.append(G(url: o.url, date: o.date, isVideo: !o.isImage, title: o.folder ?? "Output", source: .workflow(o.folder)))
+        }
+        for c in chats {
+            let folder = chatStore.filesFolder(c.id)
+            for f in c.made {
+                let url = folder.appendingPathComponent(f.name)
+                let poster = url.appendingPathExtension("jpg")
+                items.append(G(url: url, date: f.date, isVideo: f.isVideo,
+                               poster: f.isVideo && FileManager.default.fileExists(atPath: poster.path) ? poster : nil,
+                               title: c.title, source: .chat(c.id)))
+            }
+        }
+        for m in movies {
+            guard let project = try? movieStore.load(m.id) else { continue }
+            for made in project.made {
+                items.append(G(url: movieStore.url(m.id, relative: made.take.file), date: made.take.date, isVideo: made.isVideo,
+                               poster: made.take.poster.map { movieStore.url(m.id, relative: $0) },
+                               title: "\(project.title) · \(made.title)", source: .movie(m.id)))
+            }
+        }
+        let files = Dictionary(saved.map { ($0.name, $0.url) }, uniquingKeysWith: { a, _ in a })
+        return RecentWork.generations(items, limit: WelcomeRecents.madeLimit).map { g in
+            let open: WelcomeRecents.Open
+            switch g.source {
+            case .chat(let id): open = .chat(id)
+            case .movie(let id): open = .movie(id)
+            case .workflow(let name):
+                if let name, let file = files[name] { open = .workflowFile(file) }
+                else { open = .workflowOutput(g.url, name: name ?? g.url.deletingPathExtension().lastPathComponent) }
+            }
+            return WelcomeRecents.Made(generation: g, open: open)
+        }
     }
 
     /// A chat's kind as shown under its title, and the icon when it has no picture.
@@ -367,11 +494,20 @@ extension AppModel {
         }
     }
 
-    /// Opens the graph saved in an output (a PNG's text chunk or a video's metadata) in a tab named `name`.
+    /// Opens the graph saved in an output (a PNG's text chunk or a video's metadata) in a tab named `name`, or goes to
+    /// an open tab of that name that already holds the same graph.
     func openWorkflowOutput(_ url: URL, name: String) {
+        func show(_ g: Graph) {
+            let g = Self.restorable(g)
+            if let tab = tabs.first(where: { ($0.name == name || $0.name.hasPrefix(name + " ")) && Self.sameNodes($0.graph, g) }) {
+                activate(tab.id)
+            } else {
+                openTab(g, name: name)
+            }
+        }
         if url.pathExtension.lowercased() == "png" {
             guard let g = Self.embeddedGraph(in: url) else { _ = self.open(url); return }
-            openTab(Self.restorable(g), name: name)
+            show(g)
             return
         }
         Task {
@@ -380,8 +516,20 @@ extension AppModel {
                 lastError = "\(url.lastPathComponent) has no embedded graph"
                 return
             }
-            openTab(Self.restorable(g), name: name)
+            show(g)
         }
+    }
+
+    /// The same nodes with the same inputs (where they sit on the canvas doesn't count).
+    nonisolated static func sameNodes(_ a: Graph, _ b: Graph) -> Bool {
+        a.nodes.count == b.nodes.count
+            && zip(a.nodes, b.nodes).allSatisfy { $0.id == $1.id && $0.type == $1.type && $0.inputs == $1.inputs }
+    }
+
+    /// The strip's pictures and videos in the full-window viewer at `index`, ← → through them, with "Go to Source".
+    func openWelcomeMade(_ made: [WelcomeRecents.Made], at index: Int) {
+        chatViewer = ChatViewerItem(urls: made.map(\.generation.url), index: index,
+                                    titles: made.map(\.generation.title), sources: made.map(\.open))
     }
 
     /// The welcome page's idea box: the Studio Agent's panel opens and the idea is sent as its next message.

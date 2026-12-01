@@ -26,3 +26,17 @@ import Testing
     #expect(MoviePlayback.clock(4.0) == "0:04.0")
     #expect(MoviePlayback.clock(-1) == "0:00.0")
 }
+
+@Test func everyPictureAndClipMadeForAMovieIsNamedLikeTheViewer() {
+    var m = MovieProject(title: "Fox")
+    m.characters = [MovieCharacter(id: "mara", name: "Mara", look: "", voice: "", sheets: [Take(file: "cast/a.png")])]
+    m.locations = [MovieLocation(id: "lh", name: "Lighthouse", plates: [Take(file: "cast/lh.png")])]
+    var shot = Shot(scene: "s1")
+    shot.keyframes = [Take(file: "keyframes/k.png")]
+    shot.videos = [Take(file: "shots/c.mp4", poster: "shots/c.jpg")]
+    shot.sounds = [Take(file: "audio/s.wav")]
+    m.shots = [Shot(scene: "s0"), shot]
+    #expect(m.made.map(\.title) == ["Mara sheet", "Lighthouse plate", "Shot 2 keyframe", "Shot 2"])
+    #expect(m.made.map(\.isVideo) == [false, false, false, true])
+    #expect(m.made.last?.take.poster == "shots/c.jpg")
+}

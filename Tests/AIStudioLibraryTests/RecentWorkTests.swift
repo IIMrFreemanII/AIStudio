@@ -32,6 +32,19 @@ import Testing
         #expect(list.map(\.name) == ["W8", "W7", "W6", "W5"])
     }
 
+    @Test func generationsAreNewestFirstOncePerFileAndSkipMissingFiles() {
+        typealias G = RecentWork.Generation
+        let chat = UUID(), movie = UUID()
+        let items = [G(url: root.appendingPathComponent("a.png"), date: date(10), isVideo: false, title: "A", source: .workflow("W")),
+                     G(url: root.appendingPathComponent("b.mp4"), date: date(30), isVideo: true, title: "B", source: .movie(movie)),
+                     G(url: root.appendingPathComponent("gone.png"), date: date(40), isVideo: false, title: "Gone", source: .chat(chat)),
+                     G(url: root.appendingPathComponent("c.jpg"), date: date(20), isVideo: false, title: "C", source: .chat(chat)),
+                     G(url: root.appendingPathComponent("./c.jpg"), date: date(5), isVideo: false, title: "C again", source: .chat(chat))]
+        let exists: (URL) -> Bool = { $0.lastPathComponent != "gone.png" }
+        #expect(RecentWork.generations(items, exists: exists).map(\.title) == ["B", "C", "A"])
+        #expect(RecentWork.generations(items, limit: 2, exists: exists).map(\.title) == ["B", "C"])
+    }
+
     @Test func newestPictureLooksTwoLevelsDownInOrder() throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("recent-\(UUID().uuidString)")
