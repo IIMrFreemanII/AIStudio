@@ -332,6 +332,8 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
     public var promptAspect: String?
     /// A prompt chat's pinned LoRAs: every draft on a model they fit uses them.
     public var promptLoRAs: [PromptLoRAPin]?
+    /// A prompt chat's pinned fine-tune (a library id): every draft on the model it runs on uses it.
+    public var promptFineTune: String?
     /// A prompt chat's record (CharacterCore's `PromptChatState` as JSON): checklist, tries, verdicts, spend.
     public var promptState: JSONValue?
     /// "Always allow" for a graph helper's workflow runs.
@@ -580,6 +582,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         copy.promptModel = promptModel
         copy.promptAspect = promptAspect
         copy.promptLoRAs = promptLoRAs
+        copy.promptFineTune = promptFineTune
         copy.promptState = promptState
         copy.allowRuns = allowRuns
         copy.brief = brief
@@ -617,7 +620,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         case allowObserveApps, allowControlApps
         case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL
         case openFiles, activeFile
-        case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptState
+        case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptFineTune, promptState
     }
 
     public init(from decoder: Decoder) throws {
@@ -643,6 +646,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         promptModel = try c.decodeIfPresent(String.self, forKey: .promptModel)
         promptAspect = try c.decodeIfPresent(String.self, forKey: .promptAspect)
         promptLoRAs = try c.decodeIfPresent([PromptLoRAPin].self, forKey: .promptLoRAs)
+        promptFineTune = try c.decodeIfPresent(String.self, forKey: .promptFineTune)
         promptState = try c.decodeIfPresent(JSONValue.self, forKey: .promptState)
         allowRuns = try c.decodeIfPresent(Bool.self, forKey: .allowRuns)
         allowDomains = try c.decodeIfPresent([String].self, forKey: .allowDomains)
@@ -695,6 +699,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(promptModel, forKey: .promptModel)
         try c.encodeIfPresent(promptAspect, forKey: .promptAspect)
         try c.encodeIfPresent(promptLoRAs, forKey: .promptLoRAs)
+        try c.encodeIfPresent(promptFineTune, forKey: .promptFineTune)
         try c.encodeIfPresent(promptState, forKey: .promptState)
         try c.encodeIfPresent(allowRuns, forKey: .allowRuns)
         try c.encodeIfPresent(allowDomains, forKey: .allowDomains)

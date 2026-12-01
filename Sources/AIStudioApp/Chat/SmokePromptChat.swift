@@ -227,12 +227,45 @@ extension SmokeTest {
         defaults.set(0.0, forKey: AppModel.promptAskOverKey)
         doc.transcript.promptLoRAs = nil
 
+        // 4d. A pinned fine-tune (the header's fine-tune menu): every draft on the model it runs on uses it, over the
+        // agent's `variant`; a Pony fine-tune runs only on sdxlPony; elsewhere it's left out and said so.
+        let tuneFile = ModelPaths.directory.appendingPathComponent("loras/smoke-tune.safetensors")
+        try? Data("smoke".utf8).write(to: tuneFile)
+        var tune = LibraryEntry(id: "smoke-tune", kind: .model, family: "sdxl", title: "Smoke Tune", link: nil, source: nil,
+                                fileName: "smoke-tune.safetensors", sha256: nil, bytes: nil, baseModel: "SDXL 1.0", triggerWords: [])
+        tune.localFile = "loras/smoke-tune.safetensors"
+        let pony = LibraryEntry(id: "smoke-pony", kind: .model, family: "sdxl", title: "Smoke Pony", link: nil, source: nil,
+                                fileName: "smoke-pony.safetensors", sha256: nil, bytes: nil, baseModel: "Pony", triggerWords: [])
+        for e in [tune, pony] { lib?.insert(e) }
+        defer {
+            for e in [tune, pony] { lib?.remove(e.id) }
+            try? FileManager.default.removeItem(at: tuneFile)
+        }
+        check(PromptTools.fineTuneFits(tune, .sdxl) && !PromptTools.fineTuneFits(pony, .sdxl) && PromptTools.fineTuneFits(pony, .sdxlPony)
+              && !PromptTools.fineTuneFits(tune, .flux), "an SDXL fine-tune runs on sdxl, a Pony one only on sdxlPony")
+        doc.transcript.promptFineTune = "smoke-tune"
+        let tuneHost = ChatPromptHost(app: model, doc: doc)
+        let over = PromptTools.draftVariant(tuneHost, ToolArgs(["variant": "smoke-other"]), model: .sdxl)
+        let off = PromptTools.draftVariant(tuneHost, ToolArgs(["variant": ""]), model: .flux)
+        check(over.variant == "smoke-tune" && over.note.contains("in place of smoke-other") && off.variant.isEmpty
+              && off.note.contains("left out"), "the pin wins on SDXL and is left out on FLUX (\(over.note) |\(off.note))")
+        defaults.set(AppModel.promptAskOverDefault, forKey: AppModel.promptAskOverKey)
+        seen = await send("with the tune", answers: [])
+        let tuned = doc.promptState.tries.last
+        check(tuned?.variant == "smoke-tune" && draftTurns().last?.text.contains("The chat's pinned fine-tune: Smoke Tune") == true,
+              "the draft drew on the pinned fine-tune (\(tuned?.variant ?? "none"); \(draftTurns().last?.text.prefix(160) ?? "no draft"))")
+        check(script.systemPrompt.contains("The user pinned a fine-tune: Smoke Tune (id smoke-tune, base SDXL 1.0), on sdxl"),
+              "the agent's instructions name the pinned fine-tune")
+        defaults.set(0.0, forKey: AppModel.promptAskOverKey)
+        doc.transcript.promptFineTune = nil
+
         // 5. The Builder's Refine in Chat: a new prompt chat with the Builder's settings, its prompt in the composer.
         var bd = PromptBuilderDraft()
         bd.model = .flux
         bd.aspect = .square
         bd.characterID = mia.id
         bd.loras = [PromptBuilderLoRA(id: "smoke-grain", strength: 0.7, triggerWords: ["grainy film"])]
+        bd.variant = "smoke-tune"
         model.refineInChat(bd, written: WrittenPrompt(prompt: "a red fox, snow", negative: ""))
         if let refined = model.chats.first(where: { $0.id == model.activeChatID }) {
             check(refined.isPrompt && refined.id != doc.id && refined.promptFixedModel == .flux && refined.promptAspect == .square
@@ -241,6 +274,7 @@ extension SmokeTest {
                   "its prompt waits in the composer, nothing sent")
             check(refined.transcript.promptLoRAs == [PromptLoRAPin(id: "smoke-grain", strength: 0.7)],
                   "the Builder's LoRAs are pinned in the new chat")
+            check(refined.transcript.promptFineTune == "smoke-tune", "and its fine-tune")
             model.deleteChat(refined.id)
         } else {
             check(false, "Refine in Chat opens a chat")
@@ -307,6 +341,9 @@ final class ScriptedPromptChat: ChatStreaming, @unchecked Sendable {
             ("with the grain", [
                 ("draft", ["model": "sdxl", "prompt": "a red fox in snow, film look", "negative": "", "seed": 7]),
             ], "Try 4 drew with the grain."),
+            ("with the tune", [
+                ("draft", ["model": "sdxl", "prompt": "a red fox in snow, tuned", "negative": "", "seed": 8, "variant": "smoke-other"]),
+            ], "Try 5 drew on the tune."),
             ("a cheap one", [
                 ("draft", ["model": "sdxl", "prompt": "a red fox in snow, close up", "negative": "", "seed": 5_512_098_734]),
             ], "Try 3 drew."),

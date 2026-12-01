@@ -6,7 +6,7 @@ import NodesStandard
 import SwiftUI
 
 /// A prompt chat's items in the chat header: the character its drafts draw, the model every draft must use, the
-/// LoRAs pinned to every draft, and the drafts' shape ("Agent picks" leaves each to the agent).
+/// fine-tune and LoRAs pinned to every draft, and the drafts' shape ("Agent picks" leaves each to the agent).
 struct PromptHeaderItems: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
@@ -55,6 +55,7 @@ struct PromptHeaderItems: View {
         }
         .mgHelp("The model every draft uses (a video model's first frame may still be drafted on a picture model)")
         .mgTestAnchor("prompt-chat-model")
+        fineTuneMenu(fixed)
         loraMenu(fixed)
         let aspect = doc.promptAspect
         MGMenuButton(kind: .bordered) {
@@ -96,6 +97,49 @@ struct PromptHeaderItems: View {
 
     private func setModel(_ m: PromptModel?) {
         doc.transcript.promptModel = m?.rawValue
+        model.saveChat(doc)
+    }
+
+    /// The fine-tune pinned to every draft on the model it runs on: the library's fine-tunes for the fixed picture
+    /// model (all of them, by family, when the agent picks or a video model is fixed: its first frames are pictures).
+    @ViewBuilder
+    private func fineTuneMenu(_ fixed: PromptModel?) -> some View {
+        let lib = model.store?.library
+        let pinned = doc.transcript.promptFineTune
+        let all = (lib?.items ?? []).filter { !PromptTools.fineTuneModels($0).isEmpty }
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        let picture = fixed.flatMap { $0.isVideo ? nil : $0 }
+        let offered = picture.map { m in all.filter { PromptTools.fineTuneFits($0, m) } } ?? all
+        let groups = Dictionary(grouping: offered) { PromptTools.fineTuneModels($0).first?.title ?? "" }
+        let entry = pinned.flatMap { lib?.item($0) }
+        MGMenuButton(kind: .bordered) {
+            MGMenuItem.button("Agent Picks", checked: pinned == nil) { setFineTune(nil) }
+            if offered.isEmpty {
+                MGMenuItem.divider
+                MGMenuItem.header(picture.map { PromptPreview.takesFineTune($0) ? "No \($0.title) fine-tunes in the library (⇧⌘M)"
+                                                                                : "\($0.title) takes no fine-tunes" }
+                                  ?? "No fine-tunes in the library yet (⇧⌘M)")
+            }
+            for g in groups.keys.sorted() {
+                MGMenuItem.header(g)
+                for e in groups[g] ?? [] {
+                    MGMenuItem.button(e.title, checked: e.id == pinned) { setFineTune(e.id) }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "shippingbox").foregroundStyle(entry == nil ? MG.secondaryLabel : MG.accent)
+                Text(entry?.title ?? (pinned == nil ? "Any fine-tune" : "Missing fine-tune")).lineLimit(1)
+                chevron
+            }
+        }
+        .mgHelp(entry.map { e in "Every draft on \(PromptTools.fineTuneModels(e).map(\.title).joined(separator: " or ")) uses \(e.title)" }
+                ?? "A library fine-tune every draft on its model uses (Agent Picks: the agent chooses, or the base model)")
+        .mgTestAnchor("prompt-chat-finetune")
+    }
+
+    private func setFineTune(_ id: String?) {
+        doc.transcript.promptFineTune = id
         model.saveChat(doc)
     }
 
