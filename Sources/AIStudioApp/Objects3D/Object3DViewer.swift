@@ -103,6 +103,7 @@ struct Object3DViewer: View {
             HStack(spacing: 8) {
                 MGSegmentedPicker(selection: $doc.viewMode, options: Model3DViewMode.allCases.map { ($0, $0.title) })
                     .frame(width: 380)
+                Model3DLightingMenu(lighting: $doc.lighting)
                 Button("Adjust…") { showAdjust.toggle() }
                     .buttonStyle(.mg(.bordered))
                     .disabled(doc.isBusy)
@@ -205,7 +206,7 @@ struct Object3DViewer: View {
         let label = compare == nil && picking ? "v\(v.number)" : "v\(v.number) · \(v.note)"
         let showHint = picking && doc.pinMode
         return ZStack(alignment: .top) {
-            Object3DSceneHost(glb: doc.glbURL(v), mode: doc.viewMode,
+            Object3DSceneHost(glb: doc.glbURL(v), mode: doc.viewMode, lighting: doc.lighting,
                               pins: picking ? v.pins : [], onPick: picking ? pickHandler() : nil)
             HStack {
                 chip(label)
@@ -285,6 +286,7 @@ enum Object3DFormat {
 struct Object3DSceneHost: View {
     let glb: URL
     let mode: Model3DViewMode
+    let lighting: Model3DLighting
     var pins: [Object3DPin] = []
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     @State private var live: LiveModel3D?
@@ -293,7 +295,7 @@ struct Object3DSceneHost: View {
     var body: some View {
         ZStack {
             if let live {
-                Model3DLiveView(model: live, mode: mode, pins: pins, onPick: onPick)
+                Model3DLiveView(model: live, mode: mode, pins: pins, onPick: onPick, lighting: lighting)
             } else if RenderDevice.shared == nil {
                 MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",
                              message: Model3DOffscreen.unsupported)

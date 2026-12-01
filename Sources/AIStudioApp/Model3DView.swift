@@ -128,6 +128,7 @@ struct Model3DView: View {
     /// What the bar's status shows while a render job runs ("Turntable 40%", "Rendering still…").
     @State private var job: String?
     @State private var handle = Model3DViewHandle()
+    @State private var lighting = Model3DLighting()
 
     private var usdz: URL? { Model3DPoster.usdz(for: url) }
     private var glb: URL? { Model3DOffscreen.glb(for: url) }
@@ -139,7 +140,7 @@ struct Model3DView: View {
             VStack(spacing: 0) {
                 ZStack {
                     if let live {
-                        Model3DLiveView(model: live, mode: mode, handle: handle)
+                        Model3DLiveView(model: live, mode: mode, handle: handle, lighting: lighting)
                     } else if glb != nil && RenderDevice.shared == nil {
                         MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",
                                      message: Model3DOffscreen.unsupported)
@@ -190,6 +191,7 @@ struct Model3DView: View {
             }
             Spacer(minLength: 8)
             Group {
+                Model3DLightingMenu(lighting: $lighting)
                 MGMenuButton("Render") {
                     MGMenuItem.button("Still · PNG 2048 px…") { exportStill(2048, .png) }
                     MGMenuItem.button("Still · PNG 4096 px…") { exportStill(4096, .png) }
@@ -253,12 +255,12 @@ struct Model3DView: View {
         panel.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + "-still." + ext
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         job = "Rendering still…"
-        let mode = mode
+        let mode = mode, lighting = lighting
         Task {
             do {
                 try await Task.detached(priority: .userInitiated) {
                     try Model3DStill.export(glb: glb, camera: camera, width: width, height: height, mode: mode,
-                                            format: format, to: dest)
+                                            lighting: lighting, format: format, to: dest)
                 }.value
                 job = nil
             } catch {
@@ -275,10 +277,10 @@ struct Model3DView: View {
         panel.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + "-turntable.mp4"
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         job = "Turntable 0%"
-        let mode = mode
+        let mode = mode, lighting = lighting
         Task {
             do {
-                try await Model3DTurntable.export(glb: glb, to: dest, size: size, mode: mode) { fraction in
+                try await Model3DTurntable.export(glb: glb, to: dest, size: size, mode: mode, lighting: lighting) { fraction in
                     Task { @MainActor in job = "Turntable \(Int(fraction * 100))%" }
                 }
                 job = nil
@@ -305,13 +307,13 @@ enum Model3DStill {
 
     /// Renders the model from `camera` onto a transparent background and writes a PNG, or an EXR with the linear
     /// scene colour. Blocking: call off the main thread.
-    static func export(glb: URL, camera: Camera3D, width: Int, height: Int, mode: Model3DViewMode, format: Format,
-                       to dest: URL) throws {
+    static func export(glb: URL, camera: Camera3D, width: Int, height: Int, mode: Model3DViewMode,
+                       lighting: Model3DLighting = .init(), format: Format, to dest: URL) throws {
         guard let renderer = Model3DOffscreen.renderer else { throw Model3DOffscreen.Failure(errorDescription: Model3DOffscreen.unsupported) }
         defer { renderer.purgeTargets() }
         let (gpu, _) = try Model3DOffscreen.load(glb)
         let views = [OffscreenView(camera: camera, width: width, height: height)]
-        let settings = Model3DOffscreen.settings(mode)
+        let settings = Model3DOffscreen.settings(mode, lighting: lighting)
         switch format {
         case .png:
             try Model3DOffscreen.render(gpu, views: views, settings: settings) { _, image in
@@ -341,7 +343,7 @@ enum Model3DTurntable {
     /// An MP4 of the model turning once, `size`×`size`, HEVC above 2048 px else H.264. Frames are rendered in
     /// batches (transparent), then drawn over the dark `background` into the writer's pixel buffers.
     static func export(glb: URL, to dest: URL, size: Int = 1024, seconds: Double = 4, mode: Model3DViewMode = .textured,
-                       progress: @escaping @Sendable (Double) -> Void) async throws {
+                       lighting: Model3DLighting = .init(), progress: @escaping @Sendable (Double) -> Void) async throws {
         try await Task.detached(priority: .userInitiated) {
             guard let renderer = Model3DOffscreen.renderer else {
                 throw Model3DOffscreen.Failure(errorDescription: Model3DOffscreen.unsupported)
@@ -366,7 +368,7 @@ enum Model3DTurntable {
 
             let total = max(1, Int(seconds * Double(fps)))
             let batch = OffscreenRenderer.batchSize(width: size, height: size)
-            let settings = Model3DOffscreen.settings(mode)
+            let settings = Model3DOffscreen.settings(mode, lighting: lighting)
             let space = CGColorSpace(name: CGColorSpace.sRGB)!
             let backdrop = background.cgColor
             let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue

@@ -92,6 +92,38 @@ extension Model3DViewMode {
     }
 }
 
+/// The viewer's lighting choice: plain data, applied to RenderSettings.
+struct Model3DLighting: Equatable, Sendable {
+    var environment: BundledEnvironment = .studio
+    var rig: LightRig = .studio
+    var ground = true
+    func apply(to s: inout RenderSettings) { s.environment = environment; s.lightRig = rig; s.ground.enabled = ground }
+}
+
+/// The "Lighting" menu: environment, light rig and the ground shadow.
+struct Model3DLightingMenu: View {
+    @Binding var lighting: Model3DLighting
+
+    var body: some View {
+        let l = lighting
+        let binding = $lighting
+        MGMenuButton("Lighting") {
+            MGMenuItem.header("Environment")
+            for e in BundledEnvironment.allCases {
+                MGMenuItem.button(e.title, checked: l.environment == e) { binding.wrappedValue.environment = e }
+            }
+            MGMenuItem.header("Lights")
+            for r in LightRig.allCases {
+                MGMenuItem.button(r.title, checked: l.rig == r) { binding.wrappedValue.rig = r }
+            }
+            MGMenuItem.divider
+            MGMenuItem.button("Ground shadow", checked: l.ground) { binding.wrappedValue.ground.toggle() }
+        }
+        .mgHelp("The environment, the lights and the shadow on the ground")
+        .mgTestAnchor("model3d-lighting")
+    }
+}
+
 /// The live viewer: Render3DView in SwiftUI. `mode` maps to RenderSettings.viewMode (textured → .lit, clay, wireframe,
 /// normals); environment .studio, background .transparent (the app's own backdrop shows through, as before).
 /// Pins become markers: resolved green, open orange (MG's systemGreen/systemOrange as linear colours).
@@ -103,6 +135,7 @@ struct Model3DLiveView: NSViewRepresentable {
     var pins: [Object3DPin] = []
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     var handle: Model3DViewHandle? = nil
+    var lighting = Model3DLighting()
 
     /// Render3DView is final, so this holds it and does the FocusKey registration for it.
     final class Container: NSView {
@@ -133,6 +166,7 @@ struct Model3DLiveView: NSViewRepresentable {
     final class Coordinator {
         var gpuID: ObjectIdentifier?
         var mode: Model3DViewMode?
+        var lighting: Model3DLighting?
         var pins: [Object3DPin] = []
         var picks = false
         var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
@@ -144,9 +178,10 @@ struct Model3DLiveView: NSViewRepresentable {
         // Only reached with a device: callers check RenderDevice.shared first.
         let container = Container(device: RenderDevice.shared!)
         var s = RenderSettings()
-        s.environment = .studio
         s.background = .transparent
+        lighting.apply(to: &s)
         container.live.settings = s
+        context.coordinator.lighting = lighting
         return container
     }
 
@@ -163,6 +198,12 @@ struct Model3DLiveView: NSViewRepresentable {
             c.mode = mode
             var s = view.settings
             s.viewMode = mode.renderMode
+            view.settings = s
+        }
+        if c.lighting != lighting {
+            c.lighting = lighting
+            var s = view.settings
+            lighting.apply(to: &s)
             view.settings = s
         }
         if c.pins != pins {
