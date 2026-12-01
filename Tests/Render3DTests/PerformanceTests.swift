@@ -86,6 +86,33 @@ struct PerformanceTests {
         print("[perf] 4 views of 512x512: one call \(String(format: "%.2f", batch)) ms, 4 single calls \(String(format: "%.2f", single)) ms")
     }
 
+    /// A 32-frame turntable of the fixture at 512²: one view per call against batches sized by `batchSize`.
+    @Test(.enabled(if: RenderDevice.shared != nil)) func turntableBatching() throws {
+        let url = try #require(Bundle.module.url(forResource: "cube", withExtension: "glb", subdirectory: "Fixtures"))
+        let asset = try GLTFLoader.load(contentsOf: url)
+        let device = try #require(RenderDevice.shared)
+        let model = try GPUModel(asset, device: device)
+        let renderer = try OffscreenRenderer(device: device)
+        let frames = 32
+        let views = (0..<frames).map { i in
+            OffscreenView(camera: .framing(asset.bounds, azimuth: Float(i) / Float(frames) * 2 * .pi),
+                          width: 512, height: 512)
+        }
+        let batch = OffscreenRenderer.batchSize(width: 512, height: 512)
+        _ = try renderer.render(model, views: Array(views[0..<batch]))   // warm up
+        let single = try ms {
+            for v in views { _ = try renderer.render(model, views: [v]) }
+        } / Double(frames)
+        let batched = try ms {
+            for start in stride(from: 0, to: frames, by: batch) {
+                _ = try renderer.render(model, views: Array(views[start..<min(start + batch, frames)]))
+            }
+        } / Double(frames)
+        renderer.purgeTargets()
+        print("[perf] turntable 32 x 512x512: single calls \(String(format: "%.2f", single)) ms/frame, batches of \(batch) \(String(format: "%.2f", batched)) ms/frame")
+        #expect(single < 200 && batched < 200)
+    }
+
     /// PBR: the same grid with every shading branch on, in the full path (HDR scene pass with the environment
     /// background, AgX tone map, readback).
     @Test(.enabled(if: RenderDevice.shared != nil)) func fullPBRGridFrame() throws {

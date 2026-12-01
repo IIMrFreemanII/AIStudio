@@ -3,13 +3,15 @@ import AppKit
 import Foundation
 import NodesRemote
 import Render3D
-import SceneKit
+import AVFoundation
+import ImageIO
+import ModelIO
 import SwiftUI
 import simd
 
 extension SmokeTest {
     /// With AISTUDIO_SMOKE_SNAPSHOTS=<folder>: the main window in dark and light as `<name>-dark.png` / `-light.png`
-    /// (SceneKit draws with Metal, which cacheDisplay leaves out: each SCNView's own frame is painted over it).
+    /// (Metal views are left out of cacheDisplay: each Render3DView's own snapshot is painted over it).
     static func object3DSnapshots(name: String) async {
         guard let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"],
               let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }) else { return }
@@ -22,17 +24,11 @@ extension SmokeTest {
             v.cacheDisplay(in: v.bounds, to: rep)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-            func scenes(_ view: NSView) -> [SCNView] { (view as? SCNView).map { [$0] } ?? view.subviews.flatMap(scenes) }
             func lives(_ view: NSView) -> [Render3DView] { (view as? Render3DView).map { [$0] } ?? view.subviews.flatMap(lives) }
             for l in lives(v) where !l.isHiddenOrHasHiddenAncestor {
                 var r = l.convert(l.bounds, to: v)
                 if v.isFlipped { r.origin.y = v.bounds.height - r.maxY }
                 if let image = try? l.snapshot() { NSImage(cgImage: image, size: r.size).draw(in: r) }
-            }
-            for s in scenes(v) where !s.isHiddenOrHasHiddenAncestor {
-                var r = s.convert(s.bounds, to: v)
-                if v.isFlipped { r.origin.y = v.bounds.height - r.maxY }
-                s.snapshot().draw(in: r)
             }
             NSGraphicsContext.restoreGraphicsState()
             try? rep.representation(using: .png, properties: [:])?
@@ -148,6 +144,99 @@ extension SmokeTest {
         }
         win.orderOut(nil)
         win.contentView = nil
+    }
+
+    /// Vertices of every mesh in a model file, read with ModelIO.
+    static func modelIOVertexCount(_ url: URL) -> Int {
+        MDLAsset(url: url).childObjects(of: MDLMesh.self).reduce(0) { $0 + (($1 as? MDLMesh)?.vertexCount ?? 0) }
+    }
+
+    /// RGBA8 bytes of `image` drawn into a w×h context (premultiplied, origin top-left of the data).
+    static func pixels(_ image: CGImage, width w: Int = 0, height h: Int = 0) -> (bytes: [UInt8], width: Int, height: Int) {
+        let w = w > 0 ? w : image.width, h = h > 0 ? h : image.height
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        bytes.withUnsafeMutableBytes { raw in
+            if let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+        }
+        return (bytes, w, h)
+    }
+
+    /// The offscreen pictures: poster, PNG and EXR stills, turntable, the agent's sheet and pin picture.
+    static func checkRenders(glb: URL, bounds: Bounds3D, _ check: (Bool, String) -> Void) async {
+        func say(_ s: String) { print("[perf] \(s)"); fflush(stdout) }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("aistudio-smoke-render-\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        func timed<T>(_ what: String, _ body: () async throws -> T) async rethrows -> T {
+            let t = ContinuousClock.now
+            let r = try await body()
+            say("\(what): \((ContinuousClock.now - t).formatted(.units(allowed: [.seconds, .milliseconds], width: .narrow)))")
+            return r
+        }
+        func imageSize(_ url: URL) -> (Int, Int)? {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+            return (img.width, img.height)
+        }
+
+        let poster = await timed("poster 512 (load + render)") { await Model3DPoster.image(for: glb) }
+        if let poster {
+            let px = pixels(poster)
+            let corner = px.bytes[3], mid = px.bytes[((px.height / 2) * px.width + px.width / 2) * 4 + 3]
+            check(poster.width == 512 && poster.height == 512 && corner == 0 && mid == 255,
+                  "the poster is 512×512 with a transparent corner and an opaque centre (\(poster.width)×\(poster.height), corner α \(corner), centre α \(mid))")
+        } else {
+            check(false, "the poster renders")
+        }
+
+        let png = dir.appendingPathComponent("still.png")
+        do {
+            try await timed("PNG still 512x384") {
+                try Model3DStill.export(glb: glb, camera: .framing(bounds), width: 512, height: 384, mode: .textured, format: .png, to: png)
+            }
+            let s = imageSize(png)
+            check(s?.0 == 512 && s?.1 == 384, "the PNG still reads back at 512×384 (\(s.map { "\($0.0)×\($0.1)" } ?? "unreadable"))")
+        } catch {
+            check(false, "the PNG still renders: \(error.localizedDescription)")
+        }
+
+        let exr = dir.appendingPathComponent("still.exr")
+        do {
+            try await timed("EXR still 256x256") {
+                try Model3DStill.export(glb: glb, camera: .framing(bounds), width: 256, height: 256, mode: .textured, format: .exr, to: exr)
+            }
+            let s = imageSize(exr)
+            check(fm.fileExists(atPath: exr.path) && s?.0 == 256 && s?.1 == 256,
+                  "the EXR still exists and reads back at 256×256 (\(s.map { "\($0.0)×\($0.1)" } ?? "unreadable"))")
+        } catch {
+            check(false, "the EXR still renders: \(error.localizedDescription)")
+        }
+
+        let mp4 = dir.appendingPathComponent("turn.mp4")
+        do {
+            try await timed("turntable 256 px, 1 s (30 frames)") {
+                try await Model3DTurntable.export(glb: glb, to: mp4, size: 256, seconds: 1) { _ in }
+            }
+            let asset = AVURLAsset(url: mp4)
+            let duration = (try? await asset.load(.duration).seconds) ?? 0
+            let track = try? await asset.loadTracks(withMediaType: .video).first
+            let natural = try? await track?.load(.naturalSize)
+            check(abs(duration - 1) <= 0.1 && natural == CGSize(width: 256, height: 256),
+                  "the turntable is about 1 s at 256×256 (\(duration) s, \(natural.map { "\($0)" } ?? "no track"))")
+        } catch {
+            check(false, "the turntable renders: \(error.localizedDescription)")
+        }
+
+        let sheet = await timed("agent views sheet 1280x640") { Object3DRender.views(glb: glb) }
+        check(sheet?.width == 1280 && sheet?.height == 640, "the agent's views sheet is 1280×640 (\(sheet?.width ?? 0)×\(sheet?.height ?? 0))")
+        let top = bounds.center + SIMD3(0, bounds.max.y - bounds.center.y, 0)
+        let pin = Object3DPin(position: [Double(top.x), Double(top.y), Double(top.z)], normal: [0, 1, 0], note: "top")
+        let close = await timed("agent pin picture 768") { Object3DRender.pin(glb: glb, pin: pin) }
+        check(close?.width == 768 && close?.height == 768, "the agent's pin picture is 768×768 (\(close?.width ?? 0)×\(close?.height ?? 0))")
     }
 
     /// `--smoke-object3d <gpu server url>`: the 3D object workspace against the local fake GPU server (fake Hunyuan3D
@@ -275,10 +364,8 @@ extension SmokeTest {
 
         // 7b. The workspace viewer is the live one, with the pin as a marker, picking on, and agreeing with the USDZ.
         if let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }) {
-            func scenes(_ view: NSView) -> [SCNView] { (view as? SCNView).map { [$0] } ?? view.subviews.flatMap(scenes) }
             let lives = liveViews(w.contentView!).filter { !$0.isHiddenOrHasHiddenAncestor }
-            check(lives.count == 1 && scenes(w.contentView!).filter { !$0.isHiddenOrHasHiddenAncestor }.isEmpty,
-                  "the workspace viewer is a Render3DView and no SCNView is visible (\(lives.count) live)")
+            check(lives.count == 1, "the workspace viewer is a single Render3DView (\(lives.count) live)")
             if let l = lives.first {
                 check(l.markers.count == 1, "the pin is a marker (\(l.markers.count))")
                 check(l.picking != nil, "picking is set")
@@ -303,22 +390,25 @@ extension SmokeTest {
               && (v4?.usdz.map { fm.fileExists(atPath: doc.url($0).path) } ?? false),
               "imported: v4 with a USDZ from the mesh tools\(doc.error.map { ": \($0)" } ?? "")")
 
-        check(v2.flatMap { doc.usdzURL($0) }.flatMap { Model3DScene.load($0) }.map { $0.faces > 0 } == true,
-              "the USDZ loads in SceneKit with faces")
+        check(v2.flatMap { doc.usdzURL($0) }.map { modelIOVertexCount($0) > 0 } == true,
+              "the USDZ loads in ModelIO with vertices")
 
         // 8b. Camera: two-finger scroll pans, the wheel zooms within limits, F frames the model again (not while typing).
         await settle(1200)
         await checkViewerCamera(check)
 
         // 8c. The GLB and USDZ of one version agree (the pin's viewer checks are at 7b).
-        if let cur = doc.project.currentVersion, let u = doc.usdzURL(cur), let sk = Model3DScene.load(u),
+        if let cur = doc.project.currentVersion, let u = doc.usdzURL(cur),
            let asset = try? GLTFLoader.load(contentsOf: doc.glbURL(cur)) {
+            let box = MDLAsset(url: u).boundingBox
             let b = asset.bounds
+            let sc = (box.minBounds + box.maxBounds) / 2
+            let sr = simd_length(box.maxBounds - box.minBounds) / 2
+            let tol = max(sr, 1e-3) * 0.01
             func rel(_ a: Float, _ b: Float) -> Bool { abs(a - b) <= max(abs(b), 1e-3) * 0.01 }
-            let sc = SIMD3(Float(sk.center.x), Float(sk.center.y), Float(sk.center.z))
-            let tol = max(Float(sk.radius), 1e-3) * 0.01
-            check(simd_length(sc - b.center) <= tol && rel(b.radius, Float(sk.radius)),
-                  "the GLB and USDZ of one version agree: centre \(b.center) vs \(sc), radius \(b.radius) vs \(sk.radius)")
+            check(simd_length(sc - b.center) <= tol && rel(b.radius, sr),
+                  "the GLB and USDZ of one version agree: centre \(b.center) vs \(sc), radius \(b.radius) vs \(sr)")
+            await checkRenders(glb: doc.glbURL(cur), bounds: b, check)
         } else {
             check(false, "the current version's GLB and USDZ both load")
         }

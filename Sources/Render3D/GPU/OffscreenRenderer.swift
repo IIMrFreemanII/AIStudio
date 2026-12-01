@@ -50,6 +50,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
     private static let uniformSlot = SceneEncoder.uniformSlot
     private var uniforms: any MTLBuffer
     private var uniformCapacity = 4
+    /// The linear readback buffer (grow-only), allocated on the first `renderLinear`.
+    private var readback: (any MTLBuffer)?
+    private var readbackCapacity = 0
     /// The cached targets and the uniform buffer, committed only when it changes.
     private let residency: any MTLResidencySet
 
@@ -93,6 +96,121 @@ public final class OffscreenRenderer: @unchecked Sendable {
         residency.commit()
     }
 
+    /// How many views of `width`×`height` one render call should take so the targets it caches stay within
+    /// `budget` bytes: 1…8. Per pixel: the multisampled rgba16Float colour and depth32Float (12 B per sample),
+    /// the single-sample resolve (8 B, when multisampled) and the rgba8 final image (4 B).
+    public static func batchSize(width: Int, height: Int, sampleCount: Int = 4, budget: Int = 512 << 20) -> Int {
+        let s = max(1, sampleCount)
+        let perView = max(1, width * height * (s * 12 + (s > 1 ? 8 : 0) + 4))
+        return max(1, min(maxCachedTargets, budget / perView))
+    }
+
+    /// Frees every cached render target (after a turntable or a big still, so they don't stay resident).
+    public func purgeTargets() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !targets.isEmpty else { return }
+        var removed = [any MTLAllocation]()
+        for t in targets.values { removed += t.allocations }
+        targets.removeAll()
+        residency.removeAllocations(removed)
+        residency.commit()
+    }
+
+    /// Like `render(_:views:…)` but returns the linear HDR scene colour of each view (the resolved rgba16Float
+    /// image: before exposure and tone mapping, premultiplied alpha) for stills saved as EXR. Markers aren't drawn.
+    public func renderLinear(_ model: GPUModel, views: [OffscreenView], settings: RenderSettings = .init(),
+                             environment: EnvironmentMap? = nil, sampleCount: Int = 4) throws -> [LinearImage] {
+        guard !views.isEmpty else { return [] }
+        for v in views where v.width <= 0 || v.height <= 0 {
+            throw Render3DError.resource("image size \(v.width)x\(v.height)")
+        }
+        let env = try environment ?? EnvironmentMap.bundled(settings.environment, device: device)
+        lock.lock()
+        defer { lock.unlock() }
+
+        let samples = device.device.supportsTextureSampleCount(sampleCount) ? sampleCount : 1
+        let keys = try prepareTargets(views, samples: samples)
+        writeUniforms(views, settings: settings, environment: env)
+
+        // One readback buffer for every view (8 bytes per pixel, rows tightly packed), grow-only.
+        var offsets = [Int]()
+        offsets.reserveCapacity(views.count)
+        var total = 0
+        for v in views {
+            offsets.append(total)
+            total += v.width * v.height * 8
+        }
+        if total > readbackCapacity {
+            guard let b = device.device.makeBuffer(length: total, options: .storageModeShared) else {
+                throw Render3DError.resource("readback buffer")
+            }
+            if let old = readback { residency.removeAllocation(old) }
+            residency.addAllocation(b)
+            residency.commit()
+            readback = b
+            readbackCapacity = total
+        }
+        guard let readback else { throw Render3DError.resource("readback buffer") }
+
+        allocator.reset()
+        commandBuffer.beginCommandBuffer(allocator: allocator)
+        commandBuffer.useResidencySet(residency)
+        for (i, v) in views.enumerated() {
+            let t = targets[keys[i]]!
+            let address = uniforms.gpuAddress + UInt64(i * Self.uniformSlot)
+            guard let sceneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.hdr.pass) else {
+                commandBuffer.endCommandBuffer()
+                throw Render3DError.resource("render encoder")
+            }
+            do {
+                // No marker table: zero markers are drawn.
+                try scene.encodeScene(model, markers: nil, frame: address,
+                                      drawBackground: SceneEncoder.drawsBackground(settings),
+                                      sampleCount: samples, width: v.width, height: v.height, into: sceneEncoder)
+            } catch {
+                sceneEncoder.endEncoding()
+                commandBuffer.endCommandBuffer()
+                throw error
+            }
+            sceneEncoder.endEncoding()
+        }
+        // Copy the resolved images into the buffer, after all fragment work has finished.
+        guard let copy = commandBuffer.makeComputeCommandEncoder() else {
+            commandBuffer.endCommandBuffer()
+            throw Render3DError.resource("copy encoder")
+        }
+        copy.barrier(afterQueueStages: .fragment, beforeStages: .blit, visibilityOptions: .device)
+        for (i, v) in views.enumerated() {
+            copy.copy(sourceTexture: targets[keys[i]]!.hdr.resolve, sourceSlice: 0, sourceLevel: 0,
+                      sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                      sourceSize: MTLSize(width: v.width, height: v.height, depth: 1),
+                      destinationBuffer: readback, destinationOffset: offsets[i],
+                      destinationBytesPerRow: v.width * 8, destinationBytesPerImage: v.width * v.height * 8)
+        }
+        copy.endEncoding()
+        commandBuffer.endCommandBuffer()
+
+        eventValue += 1
+        device.queue.commit([commandBuffer])
+        device.queue.signalEvent(event, value: eventValue)
+        guard event.wait(untilSignaledValue: eventValue, timeoutMS: 10_000) else { throw Render3DError.timeout }
+
+        var images = [LinearImage]()
+        images.reserveCapacity(views.count)
+        let base = readback.contents()
+        for (i, v) in views.enumerated() {
+            let count = v.width * v.height * 4
+            let pixels = [UInt16](unsafeUninitializedCapacity: count) { buffer, initialized in
+                buffer.baseAddress!.update(from: (base + offsets[i]).assumingMemoryBound(to: UInt16.self), count: count)
+                initialized = count
+            }
+            images.append(LinearImage(width: v.width, height: v.height, pixels: pixels))
+        }
+        evictStaleTargets()
+        return images
+    }
+
     /// One view (a wrapper over the array form). `environment` nil bakes (or reuses) `EnvironmentMap.bundled(settings.environment)`.
     public func render(_ model: GPUModel, camera: Camera3D, width: Int, height: Int,
                        settings: RenderSettings = .init(), environment: EnvironmentMap? = nil,
@@ -118,39 +236,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
         defer { lock.unlock() }
 
         let samples = device.device.supportsTextureSampleCount(sampleCount) ? sampleCount : 1
-
-        // Cached targets and uniform slots.
-        var residencyChanged = false
-        if views.count > uniformCapacity {
-            var capacity = uniformCapacity
-            while capacity < views.count { capacity *= 2 }
-            guard let u = device.device.makeBuffer(length: Self.uniformSlot * capacity,
-                                                   options: .storageModeShared) else {
-                throw Render3DError.resource("frame buffer")
-            }
-            residency.removeAllocation(uniforms)
-            residency.addAllocation(u)
-            uniforms = u
-            uniformCapacity = capacity
-            residencyChanged = true
-        }
-        tick += 1
-        var keys = [TargetKey]()
-        keys.reserveCapacity(views.count)
-        for (i, v) in views.enumerated() {
-            var slot = 0
-            for j in 0..<i where views[j].width == v.width && views[j].height == v.height { slot += 1 }
-            let key = TargetKey(width: v.width, height: v.height, samples: samples, slot: slot)
-            keys.append(key)
-            if targets[key] == nil {
-                let t = try makeTargets(key)
-                residency.addAllocations(t.allocations)
-                targets[key] = t
-                residencyChanged = true
-            }
-            targets[key]!.lastUsed = tick
-        }
-        if residencyChanged { residency.commit() }
+        let keys = try prepareTargets(views, samples: samples)
 
         // Markers: the previous render has finished (it blocks), so the table can be rewritten in place.
         let radius = markerRadius ?? Marker3D.defaultRadius(boundsRadius: model.bounds.radius)
@@ -160,13 +246,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             uploadedMarkerRadius = radius
         }
 
-        // Per-view frame data into the renderer's buffer.
-        let base = uniforms.contents()
-        for (i, v) in views.enumerated() {
-            let frame = scene.frameUniforms(camera: v.camera, aspect: Float(v.width) / Float(v.height),
-                                            settings: settings, environment: env)
-            base.advanced(by: i * Self.uniformSlot).storeBytes(of: frame, as: FrameUniforms.self)
-        }
+        writeUniforms(views, settings: settings, environment: env)
 
         allocator.reset()
         commandBuffer.beginCommandBuffer(allocator: allocator)
@@ -229,22 +309,72 @@ public final class OffscreenRenderer: @unchecked Sendable {
             images.append(image)
         }
 
-        // Drop the least recently used targets beyond the limit (never ones used by this call).
-        if targets.count > Self.maxCachedTargets {
-            let stale = targets.filter { $0.value.lastUsed < tick }.sorted { $0.value.lastUsed < $1.value.lastUsed }
-            var excess = targets.count - Self.maxCachedTargets
-            var removed = [any MTLAllocation]()
-            for (key, t) in stale where excess > 0 {
-                removed += t.allocations
-                targets[key] = nil
-                excess -= 1
-            }
-            if !removed.isEmpty {
-                residency.removeAllocations(removed)
-                residency.commit()
-            }
-        }
+        evictStaleTargets()
         return images
+    }
+
+    /// Grows the uniform buffer, creates the cached targets this call needs (slot = nth view of the same size) and
+    /// commits the residency set if it changed. Returns one target key per view. Call with `lock` held.
+    private func prepareTargets(_ views: [OffscreenView], samples: Int) throws -> [TargetKey] {
+        var residencyChanged = false
+        if views.count > uniformCapacity {
+            var capacity = uniformCapacity
+            while capacity < views.count { capacity *= 2 }
+            guard let u = device.device.makeBuffer(length: Self.uniformSlot * capacity,
+                                                   options: .storageModeShared) else {
+                throw Render3DError.resource("frame buffer")
+            }
+            residency.removeAllocation(uniforms)
+            residency.addAllocation(u)
+            uniforms = u
+            uniformCapacity = capacity
+            residencyChanged = true
+        }
+        tick += 1
+        var keys = [TargetKey]()
+        keys.reserveCapacity(views.count)
+        for (i, v) in views.enumerated() {
+            var slot = 0
+            for j in 0..<i where views[j].width == v.width && views[j].height == v.height { slot += 1 }
+            let key = TargetKey(width: v.width, height: v.height, samples: samples, slot: slot)
+            keys.append(key)
+            if targets[key] == nil {
+                let t = try makeTargets(key)
+                residency.addAllocations(t.allocations)
+                targets[key] = t
+                residencyChanged = true
+            }
+            targets[key]!.lastUsed = tick
+        }
+        if residencyChanged { residency.commit() }
+        return keys
+    }
+
+    /// Per-view frame data into the renderer's uniform buffer. Call with `lock` held.
+    private func writeUniforms(_ views: [OffscreenView], settings: RenderSettings, environment: EnvironmentMap) {
+        let base = uniforms.contents()
+        for (i, v) in views.enumerated() {
+            let frame = scene.frameUniforms(camera: v.camera, aspect: Float(v.width) / Float(v.height),
+                                            settings: settings, environment: environment)
+            base.advanced(by: i * Self.uniformSlot).storeBytes(of: frame, as: FrameUniforms.self)
+        }
+    }
+
+    /// Drops the least recently used targets beyond the limit (never ones used by the current call).
+    private func evictStaleTargets() {
+        guard targets.count > Self.maxCachedTargets else { return }
+        let stale = targets.filter { $0.value.lastUsed < tick }.sorted { $0.value.lastUsed < $1.value.lastUsed }
+        var excess = targets.count - Self.maxCachedTargets
+        var removed = [any MTLAllocation]()
+        for (key, t) in stale where excess > 0 {
+            removed += t.allocations
+            targets[key] = nil
+            excess -= 1
+        }
+        if !removed.isEmpty {
+            residency.removeAllocations(removed)
+            residency.commit()
+        }
     }
 
     private func makeTargets(_ key: TargetKey) throws -> Targets {

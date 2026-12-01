@@ -39,6 +39,14 @@ public struct Camera3D: Sendable, Equatable {
         radius / sin(fieldOfView * .pi / 360) * 1.08
     }
 
+    /// Where `point` lands in an image of `aspect` = width / height: x and y in 0…1 from the bottom-left (outside
+    /// 0…1 when off-image); nil when it's at or behind the camera.
+    public func project(_ point: SIMD3<Float>, aspect: Float) -> SIMD2<Float>? {
+        let clip = projectionMatrix(aspect: aspect) * viewMatrix * SIMD4(point, 1)
+        guard clip.w > 1e-6 else { return nil }
+        return SIMD2(clip.x, clip.y) / clip.w * 0.5 + 0.5
+    }
+
     /// World → view (camera at the origin looking down −Z).
     public var viewMatrix: simd_float4x4 {
         let f = simd_normalize(target - position)

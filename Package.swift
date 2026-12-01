@@ -446,7 +446,7 @@ let package = Package(
             // AVKit's SwiftUI VideoPlayer (and the chat's PDF and Quick Look previews) need their frameworks linked
             // explicitly in a SwiftPM executable.
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
-                             .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI"), .linkedFramework("SceneKit")]
+                             .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI")]
         ),
         .testTarget(
             name: "CodeEditingTests",
