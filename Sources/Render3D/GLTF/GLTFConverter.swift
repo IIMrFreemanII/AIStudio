@@ -52,13 +52,13 @@ final class GLTFConverter {
         let materials = try (doc.materials ?? []).map(convertMaterial)
 
         let scene = try sceneInstances()
-        var primitives: [MeshPrimitive] = []
-        var decoded: [String: MeshPrimitive?] = [:]
+        var primitives: [DecodedPrimitive] = []
+        var decoded: [String: DecodedPrimitive?] = [:]
         for instance in scene.instances {
             let mesh = (doc.meshes ?? [])[instance.mesh]
             for (pi, prim) in (mesh.primitives ?? []).enumerated() {
                 let key = "\(instance.mesh)/\(pi)"
-                let local: MeshPrimitive?
+                let local: DecodedPrimitive?
                 if let cached = decoded[key] {
                     local = cached
                 } else {
@@ -72,7 +72,13 @@ final class GLTFConverter {
         let name = scene.name
             ?? scene.instances.lazy.compactMap { $0.nodeName }.first
             ?? (doc.meshes ?? []).lazy.compactMap { $0.name }.first
-        return Model3DAsset(primitives: primitives, materials: materials, textures: textures, images: images, name: name)
+        var asset = Model3DAsset(materials: materials, textures: textures, images: images, name: name)
+        for p in primitives {
+            asset.appendPrimitive(positions: p.positions, normals: p.normals, tangents: p.tangents, uv0: p.uv0,
+                                  uv1: p.uv1, colors: p.colors, indices: p.indices, material: p.material,
+                                  name: p.name)
+        }
+        return asset
     }
 
     // MARK: scene graph
@@ -147,6 +153,20 @@ final class GLTFConverter {
         return matrix
     }
 
+    /// One glTF primitive decoded and baked into local-to-world space, held until `convert` appends it to the asset.
+    /// Indices are local (0..<positions.count).
+    private struct DecodedPrimitive {
+        var positions: [SIMD3<Float>]
+        var normals: [SIMD3<Float>]
+        var tangents: [SIMD4<Float>]?
+        var uv0: [SIMD2<Float>]?
+        var uv1: [SIMD2<Float>]?
+        var colors: [SIMD4<Float>]?
+        var indices: [UInt32]
+        var material: Int?
+        var name: String?
+    }
+
     // MARK: baking
 
     private static func safeNormalize(_ v: SIMD3<Float>) -> SIMD3<Float> {
@@ -155,7 +175,7 @@ final class GLTFConverter {
     }
 
     /// The primitive with `world` applied to positions, normals and tangents (and the winding flipped for mirroring).
-    private static func bake(_ p: MeshPrimitive, world: simd_float4x4) -> MeshPrimitive {
+    private static func bake(_ p: DecodedPrimitive, world: simd_float4x4) -> DecodedPrimitive {
         if world == matrix_identity_float4x4 { return p }
         var out = p
         let m3 = simd_float3x3(SIMD3(world.columns.0.x, world.columns.0.y, world.columns.0.z),
@@ -198,7 +218,7 @@ final class GLTFConverter {
     }
 
     /// One glTF primitive in local space, as a triangle list. nil for points and lines and for primitives without POSITION.
-    private func decodePrimitive(mesh: GLTFDocument.Mesh, prim: GLTFDocument.Primitive, materialCount: Int) throws -> MeshPrimitive? {
+    private func decodePrimitive(mesh: GLTFDocument.Mesh, prim: GLTFDocument.Primitive, materialCount: Int) throws -> DecodedPrimitive? {
         let mode = prim.mode ?? 4
         guard (0...6).contains(mode) else { throw GLTFError.invalid("a primitive has unknown mode \(mode)") }
         if mode < 4 { return nil }
@@ -288,7 +308,7 @@ final class GLTFConverter {
             colors = colors.map { src in index.map { src[Int($0)] } }
             index = (0..<UInt32(index.count)).map { $0 }
         }
-        return MeshPrimitive(positions: outPositions, normals: outNormals, tangents: tangentsOut, uv0: uv0, uv1: uv1,
+        return DecodedPrimitive(positions: outPositions, normals: outNormals, tangents: tangentsOut, uv0: uv0, uv1: uv1,
                              colors: colors, indices: index, material: prim.material, name: mesh.name)
     }
 

@@ -1,18 +1,23 @@
+import Metal
 import simd
 
-// The Swift side of the structs the shader reads. Keep the layouts identical to Shaders/Basic.metal.
+// The Swift side of the structs the shader reads. Keep the layouts identical to Shaders/Basic.metal (each MSL struct
+// has a static_assert on its size; Tests/Render3DTests/LayoutTests.swift checks these).
 
-/// One vertex as the shader pulls it (80 bytes): position (w = 1), normal (w = 0), uv0 in xy and uv1 in zw, tangent,
-/// colour. Mirrors `Vertex` in Shaders/Basic.metal.
-struct GPUVertex {
-    var position: SIMD4<Float>
-    var normal: SIMD4<Float>
-    var uv: SIMD4<Float>
+// Positions stream: `Float3` (Model3DAsset.swift), 12 bytes, `packed_float3` in MSL. Uploaded as is.
+
+/// Per-vertex shading attributes, 48 bytes, one buffer. Mirrors `VertexAttributes` in Shaders/Basic.metal.
+struct VertexAttributes {
     var tangent: SIMD4<Float>
-    var color: SIMD4<Float>
+    var normal: Float3
+    /// RGBA8 unorm, R in the low byte (`unpack_unorm4x8_to_float` in MSL).
+    var color: UInt32
+    var uv0: SIMD2<Float>
+    var uv1: SIMD2<Float>
 }
 
-/// Per-frame data: camera matrix, eye, and one directional light. Mirrors `FrameUniforms` in Shaders/Basic.metal.
+/// Per-view data: camera matrix, eye, and one directional light (112 bytes). Mirrors `FrameUniforms` in
+/// Shaders/Basic.metal.
 struct FrameUniforms {
     var viewProjection: simd_float4x4
     var cameraPosition: SIMD4<Float>
@@ -22,13 +27,16 @@ struct FrameUniforms {
     var lightColor: SIMD4<Float>
 }
 
-/// Per-material data for the simple shading. Mirrors `MaterialUniforms` in Shaders/Basic.metal.
-struct MaterialUniforms {
+/// One row of the material table, 96 bytes, with the bindless texture and sampler handles inside. Mirrors
+/// `MaterialGPU` in Shaders/Basic.metal.
+struct MaterialGPU {
     var baseColorFactor: SIMD4<Float>
     /// The columns of the base colour texture's 3x3 KHR_texture_transform (xyz used, w padding).
     var uvTransform0: SIMD4<Float>
     var uvTransform1: SIMD4<Float>
     var uvTransform2: SIMD4<Float>
+    var baseColorTexture: MTLResourceID
+    var baseColorSampler: MTLResourceID
     var flags: UInt32
     var alphaCutoff: Float
     var pad: SIMD2<Float> = .zero
@@ -40,11 +48,20 @@ struct MaterialUniforms {
     static let unlit: UInt32 = 1 << 4
 }
 
-/// Buffer, texture and sampler slots of the argument table, shared with the shader's `[[buffer(n)]]` etc.
+/// One row of the per-draw table, 8 bytes, read through `[[base_instance]]`. Mirrors `DrawGPU` in
+/// Shaders/Basic.metal.
+struct DrawGPU {
+    var material: UInt32
+    /// Reserved.
+    var flags: UInt32 = 0
+}
+
+/// Buffer slots of the argument table (set once per pass), shared with the shader's `[[buffer(n)]]`.
 enum ShaderSlot {
-    static let vertices = 0
-    static let frame = 1
-    static let material = 2
-    static let baseColorTexture = 0
-    static let sampler = 0
+    static let positions = 0
+    static let attributes = 1
+    static let frame = 2
+    static let materials = 3
+    static let draws = 4
+    static let count = 5
 }

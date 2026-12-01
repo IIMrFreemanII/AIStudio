@@ -131,9 +131,9 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         b.mesh([b.primitive()])
         let asset = try GLTFLoader.load(glb: b.glb())
         #expect(asset.primitives.count == 1)
-        let p = asset.primitives[0]
+        let p = asset.primitiveCopy(0)
         #expect(p.positions == tri)
-        #expect(p.normals == [SIMD3<Float>](repeating: SIMD3(0, 0, 1), count: 3))
+        #expect(try #require(p.normals) == [SIMD3<Float>](repeating: SIMD3(0, 0, 1), count: 3))
         #expect(p.indices == [0, 1, 2])
         #expect(p.tangents == nil && p.uv0 == nil && p.uv1 == nil && p.colors == nil && p.material == nil)
         #expect(asset.faceCount == 1 && asset.vertexCount == 3)
@@ -142,7 +142,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
     @Test func nonIndexedTriangle() throws {
         var b = GLTFBuilder()
         b.mesh([b.primitive(indices: nil)])
-        let p = try GLTFLoader.load(glb: b.glb()).primitives[0]
+        let p = try GLTFLoader.load(glb: b.glb()).primitiveCopy(0)
         #expect(p.indices == [0, 1, 2])
         #expect(p.positions == tri)
     }
@@ -162,9 +162,9 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let nor = b.accessor(view: v, byteOffset: 12, count: 3, type: "VEC3")
         let uv = b.accessor(view: v, byteOffset: 24, count: 3, type: "VEC2")
         b.mesh([["attributes": ["POSITION": pos, "NORMAL": nor, "TEXCOORD_0": uv]]])
-        let p = try GLTFLoader.load(glb: b.glb()).primitives[0]
+        let p = try GLTFLoader.load(glb: b.glb()).primitiveCopy(0)
         #expect(p.positions == tri)
-        #expect(p.normals == [SIMD3<Float>](repeating: SIMD3(0, 0, 1), count: 3))
+        #expect(try #require(p.normals) == [SIMD3<Float>](repeating: SIMD3(0, 0, 1), count: 3))
         #expect(p.uv0 == [SIMD2(0, 0), SIMD2(1, 0), SIMD2(0, 1)])
     }
 
@@ -179,7 +179,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let uv1Bytes: [Int8] = [-128, 127, 0, 0, 0, 0, 0, 0, 64, -64, 0, 0]
         let uv1 = b.accessor(view: b.view(GLTFBuilder.bytes(uv1Bytes), stride: 4), component: 5120, count: 3, type: "VEC2", normalized: true)
         b.mesh([b.primitive(extra: ["TEXCOORD_0": uv, "TEXCOORD_1": uv1, "COLOR_0": color])])
-        let p = try GLTFLoader.load(glb: b.glb()).primitives[0]
+        let p = try GLTFLoader.load(glb: b.glb()).primitiveCopy(0)
         let uv0 = try #require(p.uv0)
         #expect(uv0[0] == SIMD2(0, 1) && uv0[1] == SIMD2(1, 0))
         #expect(abs(uv0[2].x - 128.0 / 255) < 1e-6)
@@ -196,7 +196,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let values: [UInt16] = [65535, 0, 0, 32768, 0, 65535, 0, 65535, 0, 0, 65535, 0]
         let color = b.accessor(view: b.view(GLTFBuilder.bytes(values)), component: 5123, count: 3, type: "VEC4", normalized: true)
         b.mesh([b.primitive(extra: ["COLOR_0": color])])
-        let c = try #require(GLTFLoader.load(glb: b.glb()).primitives[0].colors)
+        let c = try #require(GLTFLoader.load(glb: b.glb()).primitiveCopy(0).colors)
         #expect(c[0].x == 1 && abs(c[0].w - 32768.0 / 65535) < 1e-6)
         #expect(c[2] == SIMD4(0, 0, 1, 0))
     }
@@ -214,19 +214,19 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let asset = try GLTFLoader.load(glb: b.glb())
         #expect(asset.primitives.count == 2)
 
-        let a = asset.primitives[0]
+        let a = asset.primitiveCopy(0)
         #expect(close(a.positions[0], SIMD3(1, 2, 13)))
         #expect(close(a.positions[1], SIMD3(1, 4, 13)))
         #expect(close(a.positions[2], SIMD3(-1, 2, 13)))
-        #expect(close(a.normals[0], SIMD3(0, 0, 1)))
+        #expect(close(try #require(a.normals)[0], SIMD3(0, 0, 1)))
         #expect(a.indices == [0, 1, 2])
 
         // T * R * S order, and normals use the inverse transpose: (1,1,0) under scale (1,2,1) is (1,0.5,0).
-        let c = asset.primitives[1]
+        let c = asset.primitiveCopy(1)
         #expect(close(c.positions[1], SIMD3(11, 0, 0)))
         #expect(close(c.positions[2], SIMD3(10, 2, 0)))
-        #expect(close(c.normals[0], simd_normalize(SIMD3(1, 0.5, 0))))
-        #expect(abs(simd_length(c.normals[1]) - 1) < 1e-5)
+        #expect(close(try #require(c.normals)[0], simd_normalize(SIMD3(1, 0.5, 0))))
+        #expect(abs(simd_length(try #require(c.normals)[1]) - 1) < 1e-5)
     }
 
     @Test func tangentsAreTransformedAndKeepHandedness() throws {
@@ -234,7 +234,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let tangents = b.floats([1, 0, 0, -1, 1, 0, 0, -1, 1, 0, 0, -1], type: "VEC4")
         b.mesh([b.primitive(extra: ["TANGENT": tangents])])
         b.append("nodes", ["scale": [3, 1, 1], "rotation": [0, 0, Float(0.5).squareRoot(), Float(0.5).squareRoot()], "mesh": 0])
-        let t = try #require(GLTFLoader.load(glb: b.glb()).primitives[0].tangents)
+        let t = try #require(GLTFLoader.load(glb: b.glb()).primitiveCopy(0).tangents)
         #expect(abs(t[0].x) < 1e-5 && abs(t[0].y - 1) < 1e-5 && t[0].w == -1)
     }
 
@@ -242,7 +242,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         var b = GLTFBuilder()
         b.mesh([b.primitive()])
         b.append("nodes", ["scale": [-1, 1, 1], "mesh": 0])
-        let p = try GLTFLoader.load(glb: b.glb()).primitives[0]
+        let p = try GLTFLoader.load(glb: b.glb()).primitiveCopy(0)
         #expect(p.indices == [0, 2, 1])
         #expect(close(p.positions[1], SIMD3(-1, 0, 0)))
         // The face still points along +z, so it is still counter-clockwise from the front.
@@ -255,7 +255,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let tangents = b.floats([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1], type: "VEC4")
         b.mesh([b.primitive(extra: ["TANGENT": tangents])])
         b.append("nodes", ["scale": [-1, 1, 1], "mesh": 0])
-        let t = try #require(GLTFLoader.load(glb: b.glb()).primitives[0].tangents)
+        let t = try #require(GLTFLoader.load(glb: b.glb()).primitiveCopy(0).tangents)
         #expect(close(SIMD3(t[0].x, t[0].y, t[0].z), SIMD3(-1, 0, 0)) && t[0].w == -1)
     }
 
@@ -267,14 +267,14 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let degenerate = b.primitive(positions: [0, 0, 0, 1, 0, 0, 2, 0, 0], normals: nil, indices: nil)
         b.mesh([quad, degenerate])
         let asset = try GLTFLoader.load(glb: b.glb())
-        let q = asset.primitives[0]
+        let q = asset.primitiveCopy(0)
         #expect(q.positions.count == 6)
         #expect(q.indices == [0, 1, 2, 3, 4, 5])
-        #expect(q.normals.allSatisfy { close($0, SIMD3(0, 0, 1)) })
+        #expect(try #require(q.normals).allSatisfy { close($0, SIMD3(0, 0, 1)) })
         #expect(q.uv0 == [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 0), SIMD2(1, 1), SIMD2(0, 1)])
         #expect(q.tangents == nil)
-        let d = asset.primitives[1]
-        #expect(d.normals == [SIMD3<Float>](repeating: SIMD3(0, 1, 0), count: 3))
+        let d = asset.primitiveCopy(1)
+        #expect(try #require(d.normals) == [SIMD3<Float>](repeating: SIMD3(0, 1, 0), count: 3))
     }
 
     @Test func triangleStripAndFanBecomeTriangleLists() throws {
@@ -288,8 +288,8 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         b.mesh([strip, fan, points, lines])
         let asset = try GLTFLoader.load(glb: b.glb())
         #expect(asset.primitives.count == 2)
-        #expect(asset.primitives[0].indices == [0, 1, 2, 2, 1, 3, 2, 3, 4])
-        #expect(asset.primitives[1].indices == [1, 2, 0, 2, 3, 0, 3, 4, 0])
+        #expect(asset.primitiveCopy(0).indices == [0, 1, 2, 2, 1, 3, 2, 3, 4])
+        #expect(asset.primitiveCopy(1).indices == [1, 2, 0, 2, 3, 0, 3, 4, 0])
     }
 
     @Test func sparseAccessors() throws {
@@ -308,9 +308,9 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
                                "indices": ["bufferView": b.view(GLTFBuilder.bytes([UInt8(1)])), "componentType": 5121],
                                "values": ["bufferView": b.view(GLTFBuilder.bytes([Float](arrayLiteral: 0, 1, 0)))]]])
         b.mesh([["attributes": ["POSITION": positions, "NORMAL": normals], "indices": b.indices16([0, 1, 2])]])
-        let p = try GLTFLoader.load(glb: b.glb()).primitives[0]
+        let p = try GLTFLoader.load(glb: b.glb()).primitiveCopy(0)
         #expect(p.positions == [SIMD3(1, 2, 3), SIMD3(0, 0, 0), SIMD3(4, 5, 6)])
-        #expect(p.normals == [SIMD3(0, 0, 1), SIMD3(0, 1, 0), SIMD3(0, 0, 1)])
+        #expect(try #require(p.normals) == [SIMD3(0, 0, 1), SIMD3(0, 1, 0), SIMD3(0, 0, 1)])
     }
 
     @Test func materialWithEveryExtension() throws {
@@ -372,7 +372,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         #expect(asset.images[0] == ImageSource(data: Data([1, 2, 3, 4, 5, 6, 7, 8]), mimeType: "image/png", name: "first"))
         #expect(asset.textures.count == 14)
         #expect(asset.textures[1].image == 1)
-        #expect(asset.primitives[0].material == 0)
+        #expect(asset.primitiveCopy(0).material == 0)
 
         let m = asset.materials[0]
         #expect(m.name == "everything")
@@ -449,7 +449,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         b.append("images", ["uri": "data:;base64," + Data([6, 5]).base64EncodedString()])
         b.mesh([b.primitive(indices: [0, 1, 2])], name: "tri")
         let asset = try GLTFLoader.load(gltfJSON: b.gltf(), baseURL: nil)
-        #expect(asset.primitives[0].positions == tri)
+        #expect(asset.primitiveCopy(0).positions == tri)
         #expect(asset.images[0].data == Data([9, 8, 7]) && asset.images[0].mimeType == "image/png")
         #expect(asset.images[1].data == Data([6, 5]) && asset.images[1].mimeType == nil)
         #expect(asset.name == "tri")
@@ -471,7 +471,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         try JSONSerialization.data(withJSONObject: json).write(to: file)
 
         let asset = try GLTFLoader.load(contentsOf: file)
-        #expect(asset.primitives[0].positions == tri)
+        #expect(asset.primitiveCopy(0).positions == tri)
         #expect(asset.images[0] == ImageSource(data: Data([1, 1]), mimeType: "image/png", name: nil))
         #expect(asset.images[1].mimeType == "image/jpeg")
 
@@ -518,7 +518,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let asset = try GLTFLoader.load(glb: b.glb())
         #expect(asset.name == "second")
         #expect(asset.primitives.count == 1)
-        #expect(close(asset.primitives[0].positions[0], SIMD3(5, 0, 0)))
+        #expect(close(asset.primitiveCopy(0).positions[0], SIMD3(5, 0, 0)))
 
         // No scene: the node's name, then the mesh's.
         b.root["scenes"] = nil
@@ -536,7 +536,7 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         b.append("nodes", ["mesh": 0])
         let asset = try GLTFLoader.load(glb: b.glb())
         #expect(asset.primitives.count == 1)
-        #expect(close(asset.primitives[0].positions[0], SIMD3(0, 0, 1)))
+        #expect(close(asset.primitiveCopy(0).positions[0], SIMD3(0, 0, 1)))
     }
 
     @Test func requiredDracoThrows() {
@@ -619,12 +619,12 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         let url = try #require(Bundle.module.url(forResource: "cube", withExtension: "glb", subdirectory: "Fixtures"))
         let asset = try GLTFLoader.load(contentsOf: url)
         #expect(asset.primitives.count == 1)
-        let p = asset.primitives[0]
+        let p = asset.primitiveCopy(0)
         #expect(p.positions.count == 24)
         #expect(p.indices.count == 36 && asset.faceCount == 12)
-        #expect(p.normals.count == 24 && p.uv0?.count == 24)
+        #expect(try #require(p.normals).count == 24 && p.uv0?.count == 24)
         #expect(p.tangents == nil)
-        #expect(p.normals.allSatisfy { abs(simd_length($0) - 1) < 1e-4 })
+        #expect(try #require(p.normals).allSatisfy { abs(simd_length($0) - 1) < 1e-4 })
         #expect(p.indices.allSatisfy { $0 < 24 })
 
         let m = asset.materials[try #require(p.material)]
@@ -638,5 +638,16 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         #expect(close(bounds.size, SIMD3(1, 1, 1)))
         #expect(close(bounds.center, .zero))
         #expect(asset.name == "cube")
+    }
+
+    @Test func streamsAreSharedAndIndicesAbsolute() {
+        var asset = Model3DAsset()
+        asset.appendPrimitive(positions: tri, indices: [0, 1, 2])
+        asset.appendPrimitive(positions: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(1, 1, 0), SIMD3(0, 1, 0)],
+                              indices: [0, 1, 2, 0, 2, 3])
+        #expect(asset.mesh.positions.count == 7)
+        #expect(asset.primitives[1].firstVertex == 3)
+        #expect(asset.mesh.indices.suffix(6).allSatisfy { $0 >= 3 })
+        #expect(asset.primitiveCopy(1).indices == [0, 1, 2, 0, 2, 3])
     }
 }

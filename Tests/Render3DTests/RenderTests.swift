@@ -7,14 +7,28 @@ import simd
 
 private let gpu = RenderDevice.shared != nil
 
-/// A square in the XY plane at depth `z`, facing +Z (counter-clockwise seen from +Z), half-size `h`. UVs follow
-/// glTF: (0,0) at the top-left, v down.
-private func quad(h: Float = 1, z: Float = 0, material: Int? = nil) -> MeshPrimitive {
-    MeshPrimitive(
-        positions: [SIMD3(-h, -h, z), SIMD3(h, -h, z), SIMD3(h, h, z), SIMD3(-h, h, z)],
-        normals: Array(repeating: SIMD3(0, 0, 1), count: 4),
-        uv0: [SIMD2(0, 1), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 0)],
-        indices: [0, 1, 2, 0, 2, 3], material: material)
+/// A square in the XY plane at depth `z`, facing +Z (counter-clockwise seen from +Z), spanning x from `x0` to `x1`
+/// and half-height `h`. UVs follow glTF: (0,0) at the top-left, v down.
+private struct Quad {
+    var x0: Float = -1, x1: Float = 1, h: Float = 1, z: Float = 0
+    var material: Int?
+}
+
+private func quad(h: Float = 1, z: Float = 0, material: Int? = nil) -> Quad {
+    Quad(x0: -h, x1: h, h: h, z: z, material: material)
+}
+
+private func model(_ quads: [Quad], materials: [PBRMaterial] = [], textures: [TextureRef] = [],
+                   images: [ImageSource] = []) -> Model3DAsset {
+    var asset = Model3DAsset(materials: materials, textures: textures, images: images)
+    for q in quads {
+        asset.appendPrimitive(
+            positions: [SIMD3(q.x0, -q.h, q.z), SIMD3(q.x1, -q.h, q.z), SIMD3(q.x1, q.h, q.z), SIMD3(q.x0, q.h, q.z)],
+            normals: Array(repeating: SIMD3(0, 0, 1), count: 4),
+            uv0: [SIMD2(0, 1), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 0)],
+            indices: [0, 1, 2, 0, 2, 3], material: q.material)
+    }
+    return asset
 }
 
 private func material(_ color: SIMD4<Float>, mode: AlphaMode = .opaque, doubleSided: Bool = false,
@@ -65,7 +79,7 @@ private func makePNG(width: Int, height: Int, pixels: [UInt8]) -> Data {
 
 @Suite struct RenderTests {
     @Test(.enabled(if: gpu)) func redQuadOnTransparent() throws {
-        let image = try render(Model3DAsset(primitives: [quad(material: 0)],
+        let image = try render(model([quad(material: 0)],
                                             materials: [material(SIMD4(1, 0, 0, 1))]))
         let c = pixel(image, 32, 32)
         #expect(c.r > 150 && c.g < 60 && c.b < 60 && c.a == 255)
@@ -73,7 +87,7 @@ private func makePNG(width: Int, height: Int, pixels: [UInt8]) -> Data {
     }
 
     @Test(.enabled(if: gpu)) func backgroundFillsTheCorners() throws {
-        let image = try render(Model3DAsset(primitives: [quad(h: 0.5, material: 0)],
+        let image = try render(model([quad(h: 0.5, material: 0)],
                                             materials: [material(SIMD4(1, 0, 0, 1))]),
                                background: SIMD4(0, 0, 1, 1))
         let corner = pixel(image, 1, 1)
@@ -86,9 +100,9 @@ private func makePNG(width: Int, height: Int, pixels: [UInt8]) -> Data {
         var m = PBRMaterial()
         m.baseColorTexture = TextureInfo(texture: 0)
         m.unlit = true
-        let asset = Model3DAsset(primitives: [quad(material: 0)], materials: [m],
-                                 textures: [TextureRef(image: 0, sampler: SamplerDesc(magFilter: .nearest, minFilter: .nearest, mipmaps: false))],
-                                 images: [ImageSource(data: png, mimeType: "image/png")])
+        let asset = model([quad(material: 0)], materials: [m],
+                         textures: [TextureRef(image: 0, sampler: SamplerDesc(magFilter: .nearest, minFilter: .nearest, mipmaps: false))],
+                         images: [ImageSource(data: png, mimeType: "image/png")])
         let image = try render(asset)
         let left = pixel(image, 20, 32), right = pixel(image, 44, 32)
         #expect(left.r > 200 && left.b < 40)
@@ -96,37 +110,75 @@ private func makePNG(width: Int, height: Int, pixels: [UInt8]) -> Data {
     }
 
     @Test(.enabled(if: gpu)) func nearerQuadWinsDepth() throws {
-        let asset = Model3DAsset(
-            primitives: [quad(h: 1.5, z: -0.5, material: 0), quad(h: 0.5, z: 0.5, material: 1)],
+        let asset = model(
+            [quad(h: 1.5, z: -0.5, material: 0), quad(h: 0.5, z: 0.5, material: 1)],
             materials: [material(SIMD4(1, 0, 0, 1)), material(SIMD4(0, 1, 0, 1))])
         let c = pixel(try render(asset), 32, 32)
         #expect(c.g > 150 && c.r < 60 && c.b < 60)
     }
 
     @Test(.enabled(if: gpu)) func singleSidedQuadSeenFromBehindIsCulled() throws {
-        let asset = Model3DAsset(primitives: [quad(material: 0)], materials: [material(SIMD4(1, 0, 0, 1))])
+        let asset = model([quad(material: 0)], materials: [material(SIMD4(1, 0, 0, 1))])
         #expect(pixel(try render(asset, from: SIMD3(0, 0, -3)), 32, 32).a == 0)
         #expect(pixel(try render(asset, from: SIMD3(0, 0, 3)), 32, 32).a == 255)
     }
 
     @Test(.enabled(if: gpu)) func doubleSidedQuadDrawsFromBehind() throws {
-        let asset = Model3DAsset(primitives: [quad(material: 0)],
-                                 materials: [material(SIMD4(1, 0, 0, 1), doubleSided: true)])
+        let asset = model([quad(material: 0)],
+                         materials: [material(SIMD4(1, 0, 0, 1), doubleSided: true)])
         let c = pixel(try render(asset, from: SIMD3(0, 0, -3)), 32, 32)
         #expect(c.a == 255 && c.r > 150)
     }
 
     @Test(.enabled(if: gpu)) func alphaMaskDiscardsBelowCutoff() throws {
-        let asset = Model3DAsset(primitives: [quad(material: 0)],
-                                 materials: [material(SIMD4(1, 0, 0, 0.3), mode: .mask)])
+        let asset = model([quad(material: 0)],
+                         materials: [material(SIMD4(1, 0, 0, 0.3), mode: .mask)])
         #expect(pixel(try render(asset), 32, 32).a == 0)
     }
 
     @Test(.enabled(if: gpu)) func unlitOutputsTheBaseColour() throws {
         let color = SIMD4<Float>(0.2, 0.5, 0.8, 1)
-        let asset = Model3DAsset(primitives: [quad(material: 0)], materials: [material(color, unlit: true)])
+        let asset = model([quad(material: 0)], materials: [material(color, unlit: true)])
         let c = pixel(try render(asset), 32, 32)
         #expect(abs(c.r - encode(0.2)) <= 3 && abs(c.g - encode(0.5)) <= 3 && abs(c.b - encode(0.8)) <= 3)
+    }
+
+    @Test(.enabled(if: gpu)) func twoMaterialsInOneModelColourCorrectly() throws {
+        // Left half red, right half green: base_instance -> draws -> materials.
+        let asset = model([Quad(x0: -1, x1: 0, material: 0), Quad(x0: 0, x1: 1, material: 1)],
+                          materials: [material(SIMD4(1, 0, 0, 1)), material(SIMD4(0, 1, 0, 1))])
+        let image = try render(asset)
+        let l = pixel(image, 20, 32), r = pixel(image, 44, 32)
+        #expect(l.r > 150 && l.g < 60 && l.b < 60)
+        #expect(r.g > 150 && r.r < 60 && r.b < 60)
+    }
+
+    @Test(.enabled(if: gpu)) func materialNilUsesTheLitWhiteDefault() throws {
+        let c = pixel(try render(model([quad(material: nil)])), 32, 32)
+        #expect(c.a == 255 && c.r > 100 && abs(c.r - c.g) <= 2 && abs(c.g - c.b) <= 2)
+    }
+
+    @Test(.enabled(if: gpu)) func severalViewsRenderInOneCallAndReuseTargets() throws {
+        let device = try #require(RenderDevice.shared)
+        let gpuModel = try GPUModel(model([quad(material: 0)], materials: [material(SIMD4(1, 0, 0, 1))]),
+                                    device: device)
+        let renderer = try OffscreenRenderer(device: device)
+        let front = Camera3D(position: SIMD3(0, 0, 3), target: .zero)
+        let back = Camera3D(position: SIMD3(0, 0, -3), target: .zero)
+        let views = [OffscreenView(camera: front, width: 64, height: 64),
+                     OffscreenView(camera: back, width: 64, height: 64),
+                     OffscreenView(camera: front, width: 48, height: 32)]
+        let images = try renderer.render(gpuModel, views: views)
+        #expect(images.count == 3)
+        #expect(images.map(\.width) == [64, 64, 48] && images.map(\.height) == [64, 64, 32])
+        #expect(pixel(images[0], 32, 32).r > 150 && pixel(images[0], 32, 32).a == 255)
+        #expect(pixel(images[1], 32, 32).a == 0)
+        #expect(pixel(images[2], 24, 16).r > 150 && pixel(images[2], 24, 16).a == 255)
+        let cached = renderer.cachedTargetCount
+        #expect(cached == 3)
+        let again = try renderer.render(gpuModel, views: views)
+        #expect(renderer.cachedTargetCount == cached)
+        #expect(pixel(again[0], 32, 32).r == pixel(images[0], 32, 32).r)
     }
 }
 
