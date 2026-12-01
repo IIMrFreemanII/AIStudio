@@ -81,11 +81,14 @@ enum Model3DScene {
         return (c, r)
     }
 
+    /// How far a camera with `fieldOfView` stands from a bounding sphere of `radius` to fit it, with a little margin.
+    static func framingDistance(radius: CGFloat) -> CGFloat { radius / sin(fieldOfView * .pi / 360) * 1.08 }
+
     /// A camera node framing the bounding sphere from `azimuth` right of the front (+Z) at `elevation`.
     static func camera(for m: Model3DLoaded, azimuth: CGFloat = Model3DScene.azimuth) -> SCNNode {
         let cam = SCNCamera()
         cam.fieldOfView = fieldOfView
-        let distance = m.radius / sin(fieldOfView * .pi / 360) * 1.08
+        let distance = framingDistance(radius: m.radius)
         cam.zNear = Double(max(distance - m.radius * 4, distance * 0.01))
         cam.zFar = Double(distance + m.radius * 8)
         let node = SCNNode()
@@ -385,9 +388,14 @@ enum Model3DTurntable {
 // MARK: the SceneKit view
 
 /// An SCNView that reports a click (press and release within 4 pt) on the model: where it landed and its normal.
+/// The camera: a drag orbits (SceneKit's own control); a trackpad's two-finger scroll pans; a pinch, ⌘-scroll or a
+/// mouse's scroll wheel zooms toward the point orbited around; F frames the model again from where the camera looks.
 final class Model3DPickingView: SCNView {
     var onPick: ((SCNVector3, SCNVector3) -> Void)?
     private var downAt: NSPoint?
+    /// The model's bounding sphere, for zoom limits and F.
+    var modelCenter = SCNVector3Zero
+    var modelRadius: CGFloat = 1
 
     /// The camera frames the model by the view's narrower side, so a tall, narrow view (Compare) doesn't crop it.
     func fitCamera() {
@@ -399,8 +407,89 @@ final class Model3DPickingView: SCNView {
         fitCamera()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            FocusKey.shared.register(self) { [weak self] in
+                guard let self, self.pointOfView != nil else { return false }
+                self.frameModel()
+                return true
+            }
+        } else {
+            FocusKey.shared.unregister(self)
+        }
+    }
+
+    // MARK: camera
+
+    /// The point the camera orbits around.
+    var orbitTarget: SCNVector3 { defaultCameraController.target }
+
+    /// How far the camera is from the point it orbits around.
+    var cameraDistance: CGFloat {
+        guard let pov = pointOfView else { return 0 }
+        return (pov.worldPosition - orbitTarget).length
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard pointOfView != nil else { return super.scrollWheel(with: event) }
+        if event.hasPreciseScrollingDeltas && !event.modifierFlags.contains(.command) {
+            pan(by: CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY))
+        } else {
+            let k: CGFloat = event.hasPreciseScrollingDeltas ? 0.01 : 0.1
+            zoom(by: exp(event.scrollingDeltaY * k))
+        }
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard pointOfView != nil else { return super.magnify(with: event) }
+        zoom(by: 1 + event.magnification)
+    }
+
+    /// Moves the camera and the point it orbits around across the view, so the model follows the fingers by `d` points
+    /// (x right, y down).
+    func pan(by d: CGSize) {
+        guard let pov = pointOfView, let cam = pov.camera else { return }
+        let side = cam.projectionDirection == .horizontal ? bounds.width : bounds.height
+        guard side > 0 else { return }
+        let perPoint = 2 * cameraDistance * tan(cam.fieldOfView * .pi / 360) / side
+        let move = pov.worldRight * (-d.width * perPoint) + pov.worldUp * (d.height * perPoint)
+        pov.worldPosition = pov.worldPosition + move
+        defaultCameraController.target = orbitTarget + move
+    }
+
+    /// Brings the camera toward the point it orbits around (`factor` > 1 magnifies), between a fifth of the model's
+    /// radius and 25 radii away.
+    func zoom(by factor: CGFloat) {
+        guard let pov = pointOfView, factor > 0 else { return }
+        let offset = pov.worldPosition - orbitTarget
+        let distance = offset.length
+        guard distance > 0 else { return }
+        let next = min(max(distance / factor, modelRadius * 0.2), modelRadius * 25)
+        pov.worldPosition = orbitTarget + offset * (next / distance)
+    }
+
+    /// Frames the model again (orbiting around its centre, at the opening distance), looking from the same direction.
+    func frameModel(animated: Bool = true) {
+        guard let pov = pointOfView else { return }
+        var dir = pov.worldPosition - orbitTarget
+        if dir.length < 1e-9 { dir = pov.worldFront * -1 }
+        let distance = Model3DScene.framingDistance(radius: modelRadius)
+        let up = pov.worldUp
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = animated ? 0.3 : 0
+        pov.worldPosition = modelCenter + dir * (distance / dir.length)
+        pov.look(at: modelCenter, up: up, localFront: SCNVector3(0, 0, -1))
+        SCNTransaction.commit()
+        defaultCameraController.target = modelCenter
+    }
+
+    /// A click in the viewer takes the keyboard from a text field (the chat's), so F reaches the viewer.
+    override var acceptsFirstResponder: Bool { true }
+
     override func mouseDown(with event: NSEvent) {
         downAt = convert(event.locationInWindow, from: nil)
+        if window?.firstResponder !== self { window?.makeFirstResponder(self) }
         super.mouseDown(with: event)
     }
 
@@ -495,9 +584,15 @@ struct Model3DSceneView: NSViewRepresentable {
             view.scene = model.scene
             c.collect(model.scene.rootNode)
             let cam = Model3DScene.camera(for: model)
+            // Zooming in and out goes past the near and far planes framed for the opening view.
+            cam.camera?.automaticallyAdjustsZRange = true
             model.scene.rootNode.addChildNode(cam)
             view.pointOfView = cam
-            (view as? Model3DPickingView)?.fitCamera()
+            if let v = view as? Model3DPickingView {
+                v.modelCenter = model.center
+                v.modelRadius = model.radius
+                v.fitCamera()
+            }
             view.defaultCameraController.target = model.center
         }
         c.apply(mode, to: view)
@@ -533,4 +628,13 @@ struct Model3DSceneView: NSViewRepresentable {
         }
         root.addChildNode(holder)
     }
+}
+
+// MARK: vector math for the camera
+
+extension SCNVector3 {
+    static func + (a: SCNVector3, b: SCNVector3) -> SCNVector3 { SCNVector3(a.x + b.x, a.y + b.y, a.z + b.z) }
+    static func - (a: SCNVector3, b: SCNVector3) -> SCNVector3 { SCNVector3(a.x - b.x, a.y - b.y, a.z - b.z) }
+    static func * (a: SCNVector3, k: CGFloat) -> SCNVector3 { SCNVector3(a.x * k, a.y * k, a.z * k) }
+    var length: CGFloat { (x * x + y * y + z * z).squareRoot() }
 }
