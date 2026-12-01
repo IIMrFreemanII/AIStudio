@@ -24,9 +24,10 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            MGTitleBar(bar: .unified, title: model.activeMovie?.movie.title ?? model.activeChat?.title ?? model.active.name,
+            MGTitleBar(bar: .unified, title: model.welcomeInFront ? "Welcome"
+                           : model.activeMovie?.movie.title ?? model.activeChat?.title ?? model.active.name,
                        subtitle: model.activeMovie.map { $0.stage.title }
-                           ?? (model.activeChat == nil && model.active.isDirty ? "Edited" : nil)) {
+                           ?? (model.workflowInFront && model.active.isDirty ? "Edited" : nil)) {
                 Button { withAnimation(.easeOut(duration: 0.18)) { panelOpen.toggle() } } label: {
                     Image(systemName: "sidebar.left")
                 }
@@ -58,7 +59,9 @@ struct ContentView: View {
                 }
                 MGDivider(vertical: true, gap: true)
                 VStack(spacing: 0) {
-                    if let movie = model.activeMovie {
+                    if model.welcomeInFront {
+                        WelcomeView()
+                    } else if let movie = model.activeMovie {
                         MovieView(doc: movie).id(movie.id)
                     } else if model.activeChat != nil {
                         // The chat in front and the last few used stay built, hidden: going back to one shows it

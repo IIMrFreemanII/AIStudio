@@ -1,10 +1,11 @@
 import Foundation
 
-/// What can be in front of the main area: an open workflow, an open movie or a recent chat.
+/// What can be in front of the main area: an open workflow, an open movie, a recent chat or the welcome page.
 enum FrontItem: Hashable {
     case workflow(UUID)
     case movie(UUID)
     case chat(UUID)
+    case welcome
 }
 
 /// Switching between open workflows and recent chats without tabs: ⌃Tab to the last one used, ⇧⌘[ / ⇧⌘] and
@@ -26,6 +27,7 @@ extension AppModel {
     }
 
     var frontItem: FrontItem {
+        if welcomeInFront { return .welcome }
         if let m = activeMovieID { return .movie(m) }
         return activeChatID.map { .chat($0) } ?? .workflow(activeTabID)
     }
@@ -40,6 +42,7 @@ extension AppModel {
         case .workflow(let id): return tabs.contains { $0.id == id }
         case .movie(let id): return movies.contains { $0.id == id }
         case .chat(let id): return chats.contains { $0.id == id && $0.isRecent }
+        case .welcome: return true
         }
     }
 
@@ -48,6 +51,7 @@ extension AppModel {
         case .workflow(let id): return tabs.first { $0.id == id }?.name ?? "Workflow"
         case .movie(let id): return movies.first { $0.id == id }?.movie.title ?? "Movie"
         case .chat(let id): return chats.first { $0.id == id }?.title ?? "Chat"
+        case .welcome: return "Welcome"
         }
     }
 
@@ -56,6 +60,7 @@ extension AppModel {
         case .workflow(let id): activate(id)
         case .movie(let id): activeMovieID = id
         case .chat(let id): activateChat(id)
+        case .welcome: welcomeInFront = true
         }
     }
 
@@ -68,6 +73,7 @@ extension AppModel {
     /// ⇧⌘] / ⇧⌘[: the next or previous item of `openItems`.
     func selectOpenItem(offset: Int) {
         let items = openItems
+        if frontItem == .welcome, let first = offset > 0 ? items.first : items.last { show(first); return }
         guard items.count > 1, let i = items.firstIndex(of: frontItem) else { return }
         show(items[(i + offset + items.count) % items.count])
     }
@@ -103,9 +109,40 @@ extension AppModel {
     /// Takes `item` out of the front, showing what was used before it (or the active workflow).
     func leaveFront(_ item: FrontItem) {
         if frontItem == item {
-            if let before = frontHistory.first(where: { $0 != item && isOpen($0) }) { show(before) }
+            if isSessionEmpty(excluding: item) { welcomeInFront = true }
+            else if let before = frontHistory.first(where: { $0 != item && isOpen($0) }) { show(before) }
             else { activeChatID = nil; activeMovieID = nil }
         }
         frontHistory.removeAll { $0 == item }
+    }
+
+    // MARK: the welcome page
+
+    /// Nothing worth showing is open: no movies or recent chats (besides `item`, which is closing), and the only
+    /// workflow is a blank one. Then the welcome page shows instead of that blank graph.
+    func isSessionEmpty(excluding item: FrontItem? = nil) -> Bool {
+        let otherMovies = movies.filter { item != .movie($0.id) }
+        let otherChats = chats.filter { $0.isRecent && item != .chat($0.id) }
+        let otherTabs = tabs.filter { item != .workflow($0.id) }
+        return otherMovies.isEmpty && otherChats.isEmpty && otherTabs.count <= 1 && otherTabs.allSatisfy(\.isBlank)
+    }
+
+    /// At launch, once the last session is restored: the welcome page when nothing came back.
+    func showWelcomeIfNothingOpen() { if isSessionEmpty() { welcomeInFront = true } }
+
+    /// Window › Welcome and the rail's house button.
+    func showWelcome() { welcomeInFront = true }
+
+    /// The welcome page's New Workflow › Blank: the blank workflow behind the page when there is one, else a new tab.
+    func showBlankWorkflow() {
+        if isSessionEmpty(), let blank = tabs.first(where: \.isBlank) { activate(blank.id) } else { newTab() }
+    }
+}
+
+extension WorkflowDocument {
+    /// A workflow nobody has used yet: the untitled default graph, never saved, edited or run, not from a preset.
+    var isBlank: Bool {
+        fileURL == nil && presetID == nil && !isDirty && outputs.isEmpty && nodeStates.isEmpty && helperChatID == nil
+            && name.hasPrefix("Untitled")
     }
 }

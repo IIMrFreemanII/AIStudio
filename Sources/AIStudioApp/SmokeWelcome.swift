@@ -1,0 +1,182 @@
+import AIStudioLibrary
+import AppKit
+import Foundation
+import GraphRuntime
+import LLMClient
+import MLXDiffusionCore
+import NodesStandard
+
+extension SmokeTest {
+    /// `--smoke-welcome <url>`: the welcome page. When it shows (launch with nothing open, closing the last chat, movie
+    /// or workflow), its start buttons, recents and their pictures, opening a recent, and the idea box handing the
+    /// words to the Studio Agent (on the fake GPU server's LLM).
+    static func runWelcome(_ model: AppModel, url: String) async -> Bool {
+        func say(_ s: String) { print("[smoke-welcome] \(s)"); fflush(stdout) }
+        var ok = true
+        func check(_ cond: Bool, _ what: String) {
+            say((cond ? "ok   " : "FAIL ") + what)
+            if !cond { ok = false }
+        }
+        func settle() async { try? await Task.sleep(for: .milliseconds(500)) }
+        func onScreen(_ anchor: String) -> Bool { MGTestAnchors.frame(anchor) != nil }
+
+        let fm = FileManager.default
+        let scratch = fm.temporaryDirectory.appendingPathComponent("smoke-welcome-\(UUID().uuidString)")
+        try? fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+        let savedHistory = model.history
+        model.history = []
+        var cleanup: [() -> Void] = [{ try? fm.removeItem(at: scratch) }, { model.history = savedHistory }]
+        defer { for c in cleanup.reversed() { c() } }
+
+        /// A small PNG, with a graph in its metadata when `graph` is given.
+        func picture(_ url: URL, graph: Graph? = nil) {
+            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let ctx = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(red: 0.9, green: 0.4, blue: 0.1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+            var text: [String: String] = [:]
+            if let graph, let d = try? JSONEncoder().encode(graph) { text[StandardNodes.graphMetadataKey] = String(decoding: d, as: UTF8.self) }
+            try? ImageArray.savePNG(ctx.makeImage()!, to: url, text: text)
+        }
+
+        // 1. Launch: a fresh session (one blank workflow) shows the welcome page; an edited workflow counts as open.
+        check(model.tabs.count == 1 && model.active.isBlank && model.isSessionEmpty(), "a fresh session is empty: one blank workflow")
+        model.showWelcomeIfNothingOpen()
+        await settle()
+        check(model.frontItem == .welcome && !model.workflowInFront && model.title(of: .welcome) == "Welcome",
+              "at launch with nothing open, the welcome page is in front")
+        check(onScreen("welcome-page") && onScreen("welcome-ask") && onScreen("welcome-start:workflow"),
+              "the page shows its idea box and start buttons")
+        model.studio.model = model  // set when its panel opens
+        check(model.studio.containerTarget(.none) == "welcome-page" && model.studio.currentPlace() == .none,
+              "the Studio Agent sees the welcome page in front")
+        model.activate(model.active.id)
+        let blank = model.active
+        let clean = blank.graph
+        blank.graph.nodes.append(GraphNode(id: "smoke-welcome-note", type: "Note", inputs: [:]))
+        check(!model.isSessionEmpty(), "an edited workflow counts as open (no welcome page)")
+        blank.graph = clean
+        model.showWelcomeIfNothingOpen()
+        check(model.frontItem == .welcome, "back to blank: the welcome page again")
+
+        var r = await model.loadWelcomeRecents()
+        check(r.chats.isEmpty && r.movies.isEmpty && r.workflows.isEmpty, "a new library has no recents")
+
+        // 2. Start buttons, and closing the only thing open lands back on the page.
+        let chat = model.newPromptChat()
+        check(model.activeChatID == chat.id && !model.welcomeInFront, "New Prompt Chat opens it in front of the page")
+        chat.transcript.title = "Smoke welcome chat"
+        chat.transcript.append(ChatTurn(role: .user, text: "a red fox"))
+        picture(model.chatStore.filesFolder(chat.id).appendingPathComponent("draft-1.png"))
+        cleanup.append { model.chatStore.delete(chat.id, useTrash: false); model.reloadChats() }
+        model.closeChat(chat.id)
+        check(model.frontItem == .welcome, "closing the only chat shows the welcome page")
+
+        let movie = model.newMovie()
+        check(model.frontItem == .movie(movie.id), "New Movie opens it in front of the page")
+        picture(model.movieStore.folder(movie.id).appendingPathComponent("keyframes/shot-1.png"))
+        cleanup.append { model.deleteMovie(movie.id) }
+        model.closeMovie(movie.id)
+        check(model.frontItem == .welcome, "closing the only movie shows the welcome page")
+
+        // 3. Recents: a saved workflow with outputs, a workflow that only ran, the chat and the movie, with pictures.
+        let flowGraph = Graph(nodes: [GraphNode(id: "n", type: "Note", inputs: ["text": .value(.string("smoke flow"))])])
+        let runGraph = Graph(nodes: [GraphNode(id: "r", type: "Note", inputs: ["text": .value(.string("smoke run"))])])
+        let flowFile = try? WorkflowStore(root: model.library.workflows, useTrash: false).create(flowGraph, name: "Smoke Flow")
+        model.reloadWorkflows()
+        let flowOut = scratch.appendingPathComponent("Smoke Flow/1.png"), runOut = scratch.appendingPathComponent("Smoke Run/2.png")
+        picture(flowOut)
+        picture(runOut, graph: runGraph)
+        model.history = [HistoryItem(url: runOut, date: Date(), kind: .image, workflow: "Smoke Run"),
+                         HistoryItem(url: flowOut, date: Date().addingTimeInterval(-60), kind: .image, workflow: "Smoke Flow")]
+        r = await model.loadWelcomeRecents()
+        let c = r.chats.first, m = r.movies.first
+        check(r.chats.count == 1 && c?.title == "Smoke welcome chat" && c?.kind == "Prompt chat"
+              && c?.picture?.lastPathComponent == "draft-1.png", "the chat is recent, with its newest draft as its picture")
+        check(r.movies.count == 1 && m?.id == "movie:\(movie.id)" && m?.picture?.lastPathComponent == "shot-1.png",
+              "the movie is recent, with a keyframe as its picture")
+        check(r.workflows.map(\.title) == ["Smoke Run", "Smoke Flow"], "workflows newest first: \(r.workflows.map(\.title))")
+        let run = r.workflows.first { $0.title == "Smoke Run" }, flow = r.workflows.first { $0.title == "Smoke Flow" }
+        check(run?.open == .workflowOutput(runOut, name: "Smoke Run") && run?.kind == "Last run",
+              "a workflow that only ran opens from its newest output")
+        check(flow?.open == flowFile.map { .workflowFile($0) } && flow?.picture == flowOut,
+              "a saved workflow opens its file, with its last result as its picture")
+        await settle()
+        check(onScreen("welcome-recent:chat:\(chat.id)") && onScreen("welcome-recent:movie:\(movie.id)")
+              && onScreen("welcome-recent:workflow:Smoke Run"), "the recents are on the page")
+
+        // 4. Opening recents, and closing each lands back on the page.
+        if let c { model.openRecent(c.open) }
+        check(model.activeChatID == chat.id, "a recent chat opens in front")
+        model.closeChat(chat.id)
+        if let m { model.openRecent(m.open) }
+        check(model.activeMovieID == movie.id, "a recent movie opens in front")
+        model.closeMovie(movie.id)
+        check(model.frontItem == .welcome, "…and closing it shows the page again")
+        if let run { model.openRecent(run.open) }
+        check(model.workflowInFront && model.active.name == "Smoke Run" && model.active.graph.nodes.map(\.id) == ["r"],
+              "a run-only workflow opens its graph from the output, named after it")
+        model.closeTab(model.active.id)
+        check(model.frontItem == .welcome && model.tabs.count == 1, "closing that workflow shows the page (the blank one stays behind)")
+        if let flow { model.openRecent(flow.open) }
+        check(model.workflowInFront && model.active.fileURL?.standardizedFileURL == flowFile?.standardizedFileURL,
+              "a saved workflow opens its file")
+        model.closeTab(model.active.id)
+        check(model.frontItem == .welcome, "closing it shows the page again")
+
+        // 5. Blank workflow, Window › Welcome (⌘0), ⌃Tab and ⇧⌘].
+        let count = model.tabs.count
+        model.showBlankWorkflow()
+        check(model.workflowInFront && model.tabs.count == count && model.active.isBlank,
+              "Workflow › Blank uses the blank workflow behind the page")
+        model.show(.welcome)
+        check(model.frontItem == .welcome && !model.workflowInFront, "Window › Welcome brings the page back over a workflow")
+        model.switchToPrevious()
+        check(model.workflowInFront, "⌃Tab goes back to the workflow")
+        model.switchToPrevious()
+        check(model.frontItem == .welcome, "…and ⌃Tab again to the page")
+        model.selectOpenItem(offset: 1)
+        check(model.workflowInFront, "⇧⌘] from the page goes to the first open item")
+        let other = model.newTab()
+        model.closeTab(other.id)
+        check(model.frontItem == .welcome && model.tabs.count == count,
+              "closing a new workflow when only the blank one is left shows the page")
+
+        // 6. The idea box: the Studio Agent opens with the words and starts on them.
+        let conn = ServerConnection(name: "Smoke GPU", kind: .gpu, baseURL: url)
+        model.connections.save(conn, token: "smoke")
+        await model.connections.test(conn.id)
+        guard case .gpuOnline? = model.connections.status[conn.id] else { say("server not reachable"); return false }
+        await model.llm.refresh(conn.id)
+        var mid = model.llm.listings[conn.id]?.models.first { $0.repo == "fake/tiny" || $0.id == "fake/tiny" }?.id
+        if mid == nil, let client = model.llm.client(conn.id),
+           let st = try? await client.install(LLMInstallRequest(url: "fake/tiny")) {
+            mid = st.id
+            for _ in 0..<150 {
+                await model.llm.refresh(conn.id)
+                if model.llm.listings[conn.id]?.models.contains(where: { $0.id == mid && $0.installed == true }) == true { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        guard let mid else { say("no language model on the fake server"); return false }
+        let savedChatModel = model.lastChatModel
+        cleanup.append { model.lastChatModel = savedChatModel }
+        model.lastChatModel = LLMKey(serverID: conn.id, modelID: mid)
+        model.showWelcome()
+        await settle()
+        let idea = "Make a picture of a red fox in the snow"
+        model.askStudioAgent(idea)
+        try? await Task.sleep(for: .milliseconds(300))
+        let studioChat = model.studio.chat
+        check(model.studio.panel.isVisible && studioChat?.transcript.turns.contains { $0.role == .user && $0.text == idea } == true,
+              "the idea box opens the Studio Agent and sends the idea")
+        if let studioChat {
+            model.stopReply(studioChat)
+            cleanup.append { model.chatStore.delete(studioChat.id, useTrash: false) }
+        }
+        model.closeStudioAgent()
+        say(ok ? "PASS" : "FAILED")
+        return ok
+    }
+}

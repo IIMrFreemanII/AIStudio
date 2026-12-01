@@ -162,6 +162,8 @@ final class StudioSession {
             out.append("In front: the workflow “\(app.active.name)”.")
         case .chat:
             out.append("In front: the chat “\(app.activeChat?.title ?? "")”.")
+        case .welcome:
+            out.append("In front: the welcome page (start buttons and recent chats, movies and workflows); the workflow “\(app.active.name)” is open behind it.")
         }
         out.append("Sidebar: \(open ? panel.title + " panel" : "hidden").")
         out.append("Open workflows: " + app.tabs.map { "“\($0.name)”" }.joined(separator: ", ") + ".")

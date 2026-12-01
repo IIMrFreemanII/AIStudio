@@ -202,6 +202,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(ok ? 0 : 1)
             }
         }
+        if let url = SmokeTest.argument("--smoke-welcome") {
+            Task { @MainActor in
+                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                let ok = await SmokeTest.runWelcome(AppDelegate.model!, url: url)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-prompt-chat") {
             Task { @MainActor in
                 while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
@@ -472,11 +479,13 @@ struct AppCommands: Commands {
             Button("Open…") { Self.openPanel(model: model) }
                 .keyboardShortcut("o")
             Divider()
-            Button(model.activeMovie != nil ? "Close Movie" : model.activeChat == nil ? "Close Workflow" : "Close Chat") {
+            Button(model.welcomeInFront ? "Close" : model.activeMovie != nil ? "Close Movie" : model.activeChat == nil ? "Close Workflow" : "Close Chat") {
                 // With another window in front (Models, Settings), ⌘W closes that window: the main window's question
                 // would open behind it.
                 if let key = NSApp.keyWindow, key.identifier?.rawValue.hasPrefix("main") != true, key.styleMask.contains(.closable) {
                     key.performClose(nil)
+                } else if model.welcomeInFront {
+                    // Nothing to close: the workflow behind the page isn't in sight.
                 } else if let movie = model.activeMovie { model.closeMovie(movie.id)
                 } else if let chat = model.activeChat { model.closeChat(chat.id) } else { TabCommands.close(model.active, model: model) }
             }
@@ -491,9 +500,9 @@ struct AppCommands: Commands {
         }
         // Each tab has its own undo history.
         CommandGroup(replacing: .undoRedo) {
-            let _ = (model.undoRevision, model.activeTabID, model.activeChatID)
-            if model.activeChat != nil {
-                // A chat in front: its text field's own undo.
+            let _ = (model.undoRevision, model.activeTabID, model.activeChatID, model.welcomeInFront)
+            if model.activeChat != nil || model.welcomeInFront {
+                // A chat or the welcome page in front: its text field's own undo.
                 Button("Undo") { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
                     .keyboardShortcut("z")
                 Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
@@ -651,6 +660,8 @@ struct AppCommands: Commands {
         CommandGroup(before: .windowList) {
             Button("Studio Agent") { model.toggleStudioAgent() }
                 .keyboardShortcut("a", modifiers: [.command, .option])
+            Toggle("Welcome", isOn: Binding(get: { model.welcomeInFront }, set: { _ in model.showWelcome() }))
+                .keyboardShortcut("0", modifiers: .command)
             Divider()
             let items = model.openItems
             ForEach(Array(items.prefix(9).enumerated()), id: \.offset) { i, item in
