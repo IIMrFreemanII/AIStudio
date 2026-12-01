@@ -190,7 +190,11 @@ final class AppModel {
     /// The LLMs on the GPU servers, and keeping a chat's model warm.
     @ObservationIgnored lazy var llm: LLMCatalog = {
         let c = LLMCatalog(connections: connections)
-        c.focus = { [weak self] in self?.activeChat?.modelKey }
+        c.focus = { [weak self] in
+            // The chat in front, unless its reply has waited on its tools for long (see keepWarmToolCap).
+            guard let self, let chat = self.activeChat, !self.inLongToolWait(chat) else { return nil }
+            return chat.modelKey
+        }
         c.working = { [weak self] in self?.workingModels ?? [] }
         return c
     }()
