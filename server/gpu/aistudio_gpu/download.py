@@ -225,6 +225,17 @@ MODELS: dict[str, dict] = {
         ("openai/clip-vit-large-patch14", "32bd64288804d66eefd0ccbe215aa642df71cc41", "image_encoder", [
             "config.json", "model.safetensors", "preprocessor_config.json"]),
     ]},
+    # Hunyuan3D 2.1 (Tencent Hunyuan 3D 2.1 Community Licence, not gated; not for the EU, UK or South Korea): the shape
+    # DiT with its VAE in one fp16 checkpoint (≈ 7.4 GB) and the multiview PBR paint model (≈ 6.9 GB), not the
+    # repo's separate VAE copy or demo code; plus DINOv2-giant (Apache-2.0, safetensors), which the paint model reads
+    # reference pictures with (≈ 4.5 GB). ≈ 18.8 GB in all, from the repos' listings at these revisions, 2026-12-01.
+    # Real-ESRGAN and rembg's u2net are small GitHub release files, baked into the image.
+    "hunyuan3d-21": {"repo": "tencent/Hunyuan3D-2.1", "parts": [
+        ("tencent/Hunyuan3D-2.1", "0b94677654c57bb9a6b6845cd7b704ccf551d327", "weights", [
+            "hunyuan3d-dit-v2-1/*", "hunyuan3d-paintpbr-v2-1/*", "LICENSE", "Notice.txt"]),
+        ("facebook/dinov2-giant", "611a9d42f2335e0f921f1e313ad3c1b7178d206d", "dinov2-giant", [
+            "config.json", "model.safetensors", "preprocessor_config.json"]),
+    ]},
 }
 # What a task name expands to.
 GROUPS = {"wan22": ["wan22-t2v", "wan22-i2v", "wan22-lightning"], "wan22-s2v": ["wan22-s2v"],
@@ -238,7 +249,7 @@ GROUPS = {"wan22": ["wan22-t2v", "wan22-i2v", "wan22-lightning"], "wan22-s2v": [
           "sd35": ["sd35-large", "sd35-large-turbo"], "sdxl": ["sdxl", "sdxl-face"], "anima": ["anima"],
           "sdxl-face": ["sdxl-face"], "sd": ["sd35-large", "sd35-large-turbo", "sdxl", "sdxl-face"],
           "chroma": ["chroma", "chroma-flash", "chroma-face"], "chroma-face": ["chroma-face"],
-          "ltx23": ["ltx23", "ltx23-distilled"]}
+          "ltx23": ["ltx23", "ltx23-distilled"], "hunyuan3d": ["hunyuan3d-21"]}
 SA3_CONVERTER = ("https://raw.githubusercontent.com/huggingface/diffusers/v0.42.1/scripts/"
                  "convert_stable_audio_3_to_diffusers.py",
                  "ee782fa2dfacc637251d00add7cee93f6c3aafcbed6abf111ff209947d98267f")
