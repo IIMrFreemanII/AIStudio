@@ -86,7 +86,8 @@ extension AppModel {
         let workers = StudioWorkers(session: session, client: studioWorkerClient ?? client.chat, model: key.modelID, effort: effort,
                                     inlineThinking: llm.model(key)?.reasoningParser == nil, vision: vision,
                                     uploadVideo: upload)
-        var setup = AgentSetup(tools: StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false),
+        let objects = StudioObjectTools(app: self, chat: doc)
+        var setup = AgentSetup(tools: StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false) + objects.tools(session),
                                root: library.root) { [weak self] in
             self.map { StudioTools.systemPrompt($0, vision: vision) } ?? ""
         }
@@ -148,15 +149,15 @@ enum StudioTools {
                        "Where AIStudio is now: what's in front (a movie and its page, a workflow), the sidebar, open items, running work, a cost sheet waiting for the user, and a summary of the page in front. Call it first, and again after the user used the window.",
                        p([:]), title: { _ in "Looked at the app" }) { _, _ in ToolOutput(try await s.state()) },
             StudioTool("studio_open",
-                       "Brings something to the front, moving the pointer there so the user sees it: a sidebar panel (workflows, movies, chats, presets, assets, queue, nodes, servers), a movie (name; stage optional: idea, script, shots, cast, keyframes, voices, clips, sound, edit), a saved or open workflow (name), a preset as a new workflow (name or id), or close_viewer.",
-                       p(["what": ("string", "workflows | movies | chats | presets | assets | queue | nodes | servers | movie | workflow | preset | close_viewer"),
-                          "name": ("string", "The movie, workflow or preset"), "stage": ("string", "A movie page")], required: ["what"]),
+                       "Brings something to the front, moving the pointer there so the user sees it: a sidebar panel (workflows, movies, objects, chats, presets, assets, queue, nodes, servers), a movie (name; stage optional: idea, script, shots, cast, keyframes, voices, clips, sound, edit), a 3D object (name), a saved or open workflow (name), a preset as a new workflow (name or id), or close_viewer.",
+                       p(["what": ("string", "workflows | movies | objects | chats | presets | assets | queue | nodes | servers | movie | workflow | object | preset | close_viewer"),
+                          "name": ("string", "The movie, workflow, 3D object or preset"), "stage": ("string", "A movie page")], required: ["what"]),
                        title: { a in "Opened \(a.string("name") ?? a.string("what") ?? "")" }) { a, id in
                 ToolOutput(try await s.open(a, id))
             },
             StudioTool("studio_list", effect: .read,
-                       "Lists movies, workflows (saved and open), presets (ids, kind, model, cloud or this Mac) or servers (the GPU server's models with GPU and price per second).",
-                       p(["what": ("string", "movies | workflows | presets | servers")], required: ["what"]),
+                       "Lists movies, workflows (saved and open), 3D objects, presets (ids, kind, model, cloud or this Mac) or servers (the GPU server's models with GPU and price per second).",
+                       p(["what": ("string", "movies | workflows | objects | presets | servers")], required: ["what"]),
                        title: { a in "Listed \(a.string("what") ?? "")" }) { a, _ in ToolOutput(try await s.list(a.string("what") ?? "")) },
             StudioTool("movie_create",
                        "Makes a new movie and types its idea (the pitch). Then movie_run with work story writes its bible and outline.",
@@ -279,6 +280,12 @@ enum StudioTools {
         (look first with app_look).
         - Keep your messages short: say what you're about to do and what you found. Use todo_write for longer jobs.
         - \(PromptEngine.studioNote)
+
+        3D objects (a model for a game or a film prop): object_create makes one — from a description, a picture to model \
+        from (such as a generation's file), or a GLB — and brings it to the front. The object_… tools work on the 3D \
+        object in front; studio_open what: object brings another one forward. Each object also has its own agent chat \
+        in its workspace; you use the same tools. How the work goes:
+        \(Object3DTools.guide("object_"))
 
         You're the architect, with up to \(StudioPlan.maxWorkers) workers (the same model, thinking less, each with its own pointer):
         - A job with two or more parts that can go on side by side (keyframes for different shots, reviewing many \

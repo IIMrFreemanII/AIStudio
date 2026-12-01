@@ -275,7 +275,16 @@ struct ToolCard: View {
                     }
                 }
             }
-            let clips = result?.toolFiles ?? []
+            let files = result?.toolFiles ?? []
+            let models = Self.modelFiles(files)
+            let modelURLs = models.map { folder.appendingPathComponent($0) }
+            let modelTitles = models.map { Self.model3DTitle($0) }
+            ForEach(models, id: \.self) { name in
+                ChatModel3DCard(url: folder.appendingPathComponent(name), title: Self.model3DTitle(name),
+                                siblings: modelURLs, siblingTitles: modelTitles, height: 240)
+                    .mgTestAnchor("tool-model3d:\(name)")
+            }
+            let clips = files.filter { !["glb", "usdz"].contains(($0 as NSString).pathExtension.lowercased()) }
             ForEach(clips, id: \.self) { name in
                 ChatVideoCard(url: folder.appendingPathComponent(name), title: isDraft ? label : "Recording",
                               siblings: clips.map { folder.appendingPathComponent($0) },
@@ -285,6 +294,27 @@ struct ToolCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The model files among a result's files: every glb, and the usdz that have no glb of the same name beside them.
+    static func modelFiles(_ names: [String]) -> [String] {
+        let glbs = Set(names.filter { ($0 as NSString).pathExtension.lowercased() == "glb" }
+            .map { ($0 as NSString).deletingPathExtension })
+        return names.filter {
+            let ext = ($0 as NSString).pathExtension.lowercased()
+            return ext == "glb" || (ext == "usdz" && !glbs.contains(($0 as NSString).deletingPathExtension))
+        }
+    }
+
+    /// A card's name for a model file: "3f2a91c0-v3.glb" → "3D model · v3"; anything else → "3D model".
+    static func model3DTitle(_ name: String) -> String {
+        let base = (name as NSString).deletingPathExtension
+        let parts = base.split(separator: "-", omittingEmptySubsequences: false)
+        if parts.count == 2, parts[0].count == 8, parts[0].allSatisfy(\.isHexDigit),
+           parts[1].hasPrefix("v"), let n = Int(parts[1].dropFirst()) {
+            return "3D model · v\(n)"
+        }
+        return "3D model"
     }
 
     func counts(_ diff: String) -> (Int, Int) { Self.diffCounts(diff) }

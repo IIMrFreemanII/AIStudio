@@ -45,6 +45,20 @@ import Testing
         #expect(RecentWork.generations(items, limit: 2, exists: exists).map(\.title) == ["B", "C"])
     }
 
+    @Test func modelGenerationsAreRecognisedAndKept() {
+        typealias G = RecentWork.Generation
+        func g(_ name: String, _ t: Double, _ source: G.Source) -> G {
+            G(url: root.appendingPathComponent(name), date: date(t), isVideo: false, title: name, source: source)
+        }
+        let object = UUID()
+        #expect(g("a.glb", 1, .workflow(nil)).isModel3D)
+        #expect(g("b.USDZ", 1, .workflow(nil)).isModel3D)
+        #expect(!g("c.png", 1, .workflow(nil)).isModel3D)
+        let kept = RecentWork.generations([g("v1.glb", 10, .object3d(object)), g("c.png", 20, .workflow(nil))], exists: { _ in true })
+        #expect(kept.map(\.title) == ["c.png", "v1.glb"])
+        #expect(kept.last?.source == .object3d(object))
+    }
+
     @Test func newestPictureLooksTwoLevelsDownInOrder() throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("recent-\(UUID().uuidString)")

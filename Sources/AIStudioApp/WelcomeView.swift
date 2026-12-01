@@ -322,7 +322,9 @@ private struct WelcomeMadeTile: View {
         let g = made.generation
         let shape = RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous)
         ZStack {
-            if !g.isVideo || g.poster != nil {
+            if g.isModel3D {
+                Model3DThumb(url: g.url)
+            } else if !g.isVideo || g.poster != nil {
                 MGFileThumb(url: g.poster ?? g.url)
             } else if let poster {
                 Image(decorative: poster, scale: 1).resizable().aspectRatio(contentMode: .fill)
@@ -334,8 +336,8 @@ private struct WelcomeMadeTile: View {
         .background(MG.fill)
         .clipShape(shape)
         .overlay(alignment: .bottomLeading) {
-            if g.isVideo {
-                Image(systemName: "play.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+            if g.isVideo || g.isModel3D {
+                Image(systemName: g.isModel3D ? "cube" : "play.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
                     .frame(width: 20, height: 20).background(Circle().fill(.black.opacity(0.5))).padding(6)
             }
         }
@@ -445,7 +447,7 @@ extension AppModel {
                                            picture: w.picture, icon: "point.3.connected.trianglepath.dotted", open: open)
             }
             r.made = Self.welcomeMade(chats: all, movies: movieList, chatStore: chatStore, movieStore: movieStore,
-                                      saved: saved, outputs: outputs)
+                                      saved: saved, outputs: outputs, objectStore: objectStore)
             return r
         }.value
     }
@@ -453,11 +455,20 @@ extension AppModel {
     /// Everything made lately: workflow outputs, chat photos, videos and prompt drafts, movie takes.
     nonisolated static func welcomeMade(chats: [ChatSummary], movies: [MovieSummary], chatStore: ChatStore,
                                         movieStore: MovieStore, saved: [WorkflowEntry],
-                                        outputs: [RecentWork.Output]) -> [WelcomeRecents.Made] {
+                                        outputs: [RecentWork.Output], objectStore: Object3DStore) -> [WelcomeRecents.Made] {
         typealias G = RecentWork.Generation
         var items: [G] = []
-        for o in outputs where o.isImage || AssetKind.videoExtensions.contains(o.url.pathExtension.lowercased()) {
-            items.append(G(url: o.url, date: o.date, isVideo: !o.isImage, title: o.folder ?? "Output", source: .workflow(o.folder)))
+        for o in outputs {
+            let ext = o.url.pathExtension.lowercased()
+            guard o.isImage || AssetKind.videoExtensions.contains(ext) || ext == "glb" else { continue }
+            items.append(G(url: o.url, date: o.date, isVideo: !o.isImage && ext != "glb", title: o.folder ?? "Output", source: .workflow(o.folder)))
+        }
+        for s in objectStore.list() {
+            guard let p = try? objectStore.load(s.id) else { continue }
+            for v in p.versions where v.origin != .imported {
+                items.append(G(url: objectStore.url(p.id, relative: v.glb), date: v.made, isVideo: false,
+                               title: "\(p.name) · v\(v.number)", source: .object3d(p.id)))
+            }
         }
         for c in chats {
             let folder = chatStore.filesFolder(c.id)
@@ -483,6 +494,7 @@ extension AppModel {
             switch g.source {
             case .chat(let id): open = .chat(id)
             case .movie(let id): open = .movie(id)
+            case .object3d(let id): open = .object3d(id)
             case .workflow(let name):
                 if let name, let file = files[name] { open = .workflowFile(file) }
                 else { open = .workflowOutput(g.url, name: name ?? g.url.deletingPathExtension().lastPathComponent) }

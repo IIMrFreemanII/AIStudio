@@ -193,7 +193,8 @@ enum Object3DTools {
                        run: { args in
                            let s = try settings(args)
                            guard let v = try await job({ try await app.makeModelNow(doc, settings: s) }) else { return ToolOutput(declined) }
-                           return ToolOutput("\(versionLine(v)). Judge it from the views now.", images: [try await views(v)])
+                           return ToolOutput("\(versionLine(v)). Judge it from the views now.", images: [try await views(v)],
+                                             attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
 
             HelperTool(name: "retexture", effect: .studio,
@@ -203,7 +204,8 @@ enum Object3DTools {
                        run: { args in
                            let s = try settings(args)
                            guard let v = try await job({ try await app.retextureNow(doc, settings: s) }) else { return ToolOutput(declined) }
-                           return ToolOutput("\(versionLine(v)). Judge it from the views now.", images: [try await views(v)])
+                           return ToolOutput("\(versionLine(v)). Judge it from the views now.", images: [try await views(v)],
+                                             attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
 
             HelperTool(name: "adjust", effect: .studio,
@@ -241,7 +243,8 @@ enum Object3DTools {
                            a.faces = max(args.int("faces") ?? 0, 0)
                            guard !a.isEmpty else { throw ToolError("Nothing to change: give a height, a rotation, a pivot or a face count.") }
                            guard let v = try await job({ try await app.adjustNow(doc, a) }) else { return ToolOutput(declined) }
-                           return ToolOutput("\(versionLine(v, cost: false)) (\(a.summary)).", images: [try await views(v)])
+                           return ToolOutput("\(versionLine(v, cost: false)) (\(a.summary)).", images: [try await views(v)],
+                                             attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
 
             HelperTool(name: "judge_model", effect: .read,
@@ -436,23 +439,51 @@ enum Object3DTools {
         return out.joined(separator: "\n")
     }
 
+    /// Copies of a version's GLB (and its USDZ) under a name unique to the object and version, "<first 8 of the object id, lowercased>-v<n>.glb",
+    /// in a temp folder, for a tool result's attachments (the chat copies them into its files and shows a 3D card).
+    @MainActor static func cardFiles(_ doc: Object3DDocument, _ v: Object3DVersion) -> [URL] {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("aistudio-3d-cards", isDirectory: true)
+        let base = "\(doc.project.id.uuidString.prefix(8).lowercased())-v\(v.number)"
+        func copy(_ src: URL, _ ext: String) -> URL? {
+            let dest = folder.appendingPathComponent(base + "." + ext)
+            do {
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? fm.removeItem(at: dest)
+                try fm.copyItem(at: src, to: dest)
+                return dest
+            } catch { return nil }
+        }
+        guard let glb = copy(doc.glbURL(v), "glb") else { return [] }
+        return [glb] + (doc.usdzURL(v).flatMap { copy($0, "usdz") }.map { [$0] } ?? [])
+    }
+
     // MARK: instructions
+
+    /// The instructions from "How the work goes:" through the costs, with each tool name written through `prefix`
+    /// (the Studio agent passes "object_"; names already starting with object_ stay as they are).
+    static func guide(_ prefix: String = "") -> String {
+        func n(_ s: String) -> String { s.hasPrefix("object_") ? s : prefix + s }
+        return """
+        How the work goes:
+        1. No concept yet: \(n("set_brief")) from what they said, then \(n("draw_concepts")) (2–3) from the brief and the references. If they dropped a picture and a concept is already chosen, don't redraw unless asked. Look at what came back, then ask which to model, or pick one yourself if they told you to.
+        2. \(n("make_model")) from the chosen concept, then \(n("judge_model")) and say plainly what is wrong (holes, melted or fused parts, floating bits, smeared or stretched texture, an odd back side, wrong proportions). Do not call a model good because it was made.
+        3. Fix what is wrong. The shape is wrong: \(n("change_concept")), then \(n("make_model")). Only the look is wrong: \(n("change_concept")), then \(n("retexture")). Size, pivot, face count or turning: \(n("adjust")). Hunyuan3D cannot edit one area of a mesh, so every fix remakes the texture or the whole model; say which you did.
+        4. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path.
+
+        Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (\(n("change_concept")): the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>".
+
+        Pins are the user's notes on spots of a version. For each open pin: \(n("look_at_pin")), fix it, then \(n("resolve_pin")) with a short note of what you did. Pins stay on the version they were put on, so name that version if you have moved on.
+
+        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round, one model, then judge.
+        """
+    }
 
     @MainActor static func systemPrompt(_ doc: Object3DDocument) -> String {
         """
         You help one person make one 3D object for a game or a film prop. You work inside the 3D object workspace of an app: the user sees the 3D view, the pictures and the versions in the panel beside this chat, and can drop pictures in and pin notes on spots of the model. Your tools change that same object.
 
-        How the work goes:
-        1. No concept yet: set_brief from what they said, then draw_concepts (2–3) from the brief and the references. If they dropped a picture and a concept is already chosen, don't redraw unless asked. Look at what came back, then ask which to model, or pick one yourself if they told you to.
-        2. make_model from the chosen concept, then judge_model and say plainly what is wrong (holes, melted or fused parts, floating bits, smeared or stretched texture, an odd back side, wrong proportions). Do not call a model good because it was made.
-        3. Fix what is wrong. The shape is wrong: change_concept, then make_model. Only the look is wrong: change_concept, then retexture. Size, pivot, face count or turning: adjust. Hunyuan3D cannot edit one area of a mesh, so every fix remakes the texture or the whole model; say which you did.
-        4. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then export_glb and give the path.
-
-        Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (change_concept: the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>".
-
-        Pins are the user's notes on spots of a version. For each open pin: look_at_pin, fix it, then resolve_pin with a short note of what you did. Pins stay on the version they were put on, so name that version if you have moved on.
-
-        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round, one model, then judge.
+        \(guide())
 
         Keep replies short. Number things as the user sees them: versions v1, v2, concepts and pins by number. Use object_state when you need the current picture of the object; it is repeated below.
 

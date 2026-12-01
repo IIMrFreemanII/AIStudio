@@ -60,6 +60,8 @@ public enum RecentWork {
             case workflow(String?)
             case chat(UUID)
             case movie(UUID)
+            /// A 3D object's version.
+            case object3d(UUID)
         }
 
         public var url: URL
@@ -71,6 +73,9 @@ public enum RecentWork {
         public var title: String
         public var source: Source
         public var id: URL { url }
+
+        /// A GLB or USDZ model (drawn with the 3D viewer's picture, not as an image).
+        public var isModel3D: Bool { ["glb", "usdz"].contains(url.pathExtension.lowercased()) }
 
         public init(url: URL, date: Date, isVideo: Bool, poster: URL? = nil, title: String, source: Source) {
             self.url = url
