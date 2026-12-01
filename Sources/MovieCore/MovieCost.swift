@@ -208,6 +208,12 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         // 2026-11-29: 31–56 s to sample a clip (67–73 s with reference pictures), a 27–38 s cold load.
         "h3-video": (45, 128, 35),
         "h3-references": (70, 128, 35),
+        // The 3D object's tasks, measured on Modal on 2026-12-01: an H3 Image concept (1024², 6 steps, fp4 on a B200)
+        // 8.2 s with a 40 s cold load; a Hunyuan3D mesh with texture (L40S) 67 s with an 88 s load; mesh-ops (CPU) 1.3 s
+        // with a 13 s cold start. Before these, the 60 s / 120 s fallbacks made the concept sheets 3–5× too high.
+        "h3-image": (9, 1.05, 45),
+        "hunyuan3d": (70, 1.0, 90),
+        "mesh-ops": (3, 1.0, 15),
         "stable-audio-3": (4, 5, 40),
         "ace-step-xl": (25, 30, 90),
     ]

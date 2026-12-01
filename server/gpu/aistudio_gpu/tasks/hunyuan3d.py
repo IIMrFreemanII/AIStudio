@@ -182,7 +182,10 @@ class Hunyuan3DWorker:
         bundle = export_model(out_dir, positions, pos_idx, uvs, uv_idx, albedo, metallic, roughness,
                               picture_png=png_bytes(cutout), info={**info, "seconds": timings})
         timings["export"] = time.monotonic() - t
-        return Output(bundle, "model3d", "application/zip", extra={**info, "seconds": timings})
+        # The GPU this container got (an H100 when no L40S was free), so the job is priced on it.
+        name = torch.cuda.get_device_name() if torch.cuda.is_available() else "cpu"
+        gpu = next((k for k in ("B200", "H200", "H100", "A100", "L40S") if k in name), name)
+        return Output(bundle, "model3d", "application/zip", extra={**info, "seconds": timings, "gpu": gpu})
 
     def _paint(self, mesh, cutout, params: dict, sink):
         """``Hunyuan3DPaintPipeline.__call__`` without its remesh and OBJ/GLB writing: returns the mesh with UVs (OBJ

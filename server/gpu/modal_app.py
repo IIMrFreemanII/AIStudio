@@ -31,7 +31,7 @@ Layout:
   up to ``AISTUDIO_UPLOADS_GB`` (default 50; least recently used go first). Workers copy inputs straight from it.
 
 Environment variables at deploy time: ``AISTUDIO_IDLE``, ``AISTUDIO_GPU_WAN`` (default H100),
-``AISTUDIO_GPU_FLUX`` (default L40S), ``AISTUDIO_GPU_AVATAR`` (LongCat Avatar and InfiniteTalk, default H100), ``AISTUDIO_GPU_HUNYUAN3D`` (Hunyuan3D 2.1 picture to 3D, default L40S), ``AISTUDIO_GPU_H3`` (MiniMax H3,
+``AISTUDIO_GPU_FLUX`` (default L40S), ``AISTUDIO_GPU_AVATAR`` (LongCat Avatar and InfiniteTalk, default H100), ``AISTUDIO_GPU_HUNYUAN3D`` (Hunyuan3D 2.1 picture to 3D, default L40S, fallback ``AISTUDIO_GPU_HUNYUAN3D_FALLBACK``, default H100), ``AISTUDIO_GPU_H3`` (MiniMax H3,
 default B200) and ``AISTUDIO_GPU_H3_FALLBACK`` (the GPUs to take when none is free, comma-separated, default none: a smaller card swaps the models), ``AISTUDIO_GPU_H3_IMAGE`` (MiniMax H3 Image, default B200, fallback ``AISTUDIO_GPU_H3_IMAGE_FALLBACK``), ``AISTUDIO_GPU_LTX`` (LTX-2.3 with its distilled transformer resident, default B200) and ``AISTUDIO_GPU_LTX_FALLBACK`` (default none), ``AISTUDIO_GPU_QWEN`` (Qwen-Image and Qwen-Image-Edit, default H100; on a 48 GB
 L40S their weights are stored in fp8), ``AISTUDIO_GPU_SD`` (SDXL, default L40S), ``AISTUDIO_GPU_SD35`` (SD 3.5 Large with Turbo resident beside it, default H100), ``AISTUDIO_GPU_ANIMA`` (Anima, default L40S), ``AISTUDIO_GPU_CHROMA`` (Chroma1-HD with Flash resident beside it, default H100), ``AISTUDIO_GPU_AUDIO`` (default L40S),
 ``AISTUDIO_UPLOADS_GB`` (default 50), ``AISTUDIO_LLM_IDLE`` (default 180),
@@ -50,7 +50,7 @@ from pathlib import Path
 import modal
 
 import aistudio_gpu  # noqa: F401  (maps MLXCOMFY_* variables from before the rename to their AISTUDIO_* names)
-from aistudio_gpu.tasks import ANIMATE2_FALLBACKS, ANIMATE_REPLACE_FALLBACKS, CONTAINERS, H3_FALLBACKS, H3_IMAGE_FALLBACKS, LTX_FALLBACKS, MIN_CPU  # noqa: E402
+from aistudio_gpu.tasks import ANIMATE2_FALLBACKS, ANIMATE_REPLACE_FALLBACKS, CONTAINERS, H3_FALLBACKS, H3_IMAGE_FALLBACKS, HUNYUAN3D_FALLBACKS, LTX_FALLBACKS, MIN_CPU  # noqa: E402
 
 IDLE = int(os.environ.get("AISTUDIO_IDLE", "120"))
 # GPU containers per media model: up to this many of one model's jobs run at once, each on its own GPU (the app sends
@@ -84,6 +84,9 @@ GPU_ANIMA = os.environ.get("AISTUDIO_GPU_ANIMA", "L40S")
 GPU_CHROMA = os.environ.get("AISTUDIO_GPU_CHROMA", "H100")
 GPU_AVATAR = os.environ.get("AISTUDIO_GPU_AVATAR", "H100")
 GPU_HUNYUAN3D = os.environ.get("AISTUDIO_GPU_HUNYUAN3D", "L40S")
+# Hunyuan3D: an H100 when no L40S is free (its CUDA extensions are built for 8.0–9.0).
+GPU_HUNYUAN3D_FALLBACK = os.environ.get("AISTUDIO_GPU_HUNYUAN3D_FALLBACK", "H100")
+HUNYUAN3D_GPUS = [GPU_HUNYUAN3D, *HUNYUAN3D_FALLBACKS]
 MODELS = Path("/models")
 UPLOADS = Path("/uploads")
 UPLOADS_GB = float(os.environ.get("AISTUDIO_UPLOADS_GB", "50"))
@@ -146,7 +149,7 @@ TORCH_DEPS = ["torch==2.15.0", "diffusers==0.42.1", "transformers==5.22.2", "acc
               "sentencepiece", "ftfy", "safetensors", "huggingface_hub"]
 # Also inside the containers, so the module defines the same things there as here.
 env = {"AISTUDIO_GPU_WAN": GPU_WAN, "AISTUDIO_GPU_FLUX": GPU_FLUX, "AISTUDIO_GPU_AUDIO": GPU_AUDIO,
-       "AISTUDIO_GPU_QWEN": GPU_QWEN, "AISTUDIO_GPU_SD": GPU_SD, "AISTUDIO_GPU_SD35": GPU_SD35, "AISTUDIO_GPU_ANIMA": GPU_ANIMA, "AISTUDIO_GPU_CHROMA": GPU_CHROMA, "AISTUDIO_GPU_AVATAR": GPU_AVATAR, "AISTUDIO_GPU_HUNYUAN3D": GPU_HUNYUAN3D, "AISTUDIO_GPU_H3": GPU_H3, "AISTUDIO_GPU_H3_FALLBACK": GPU_H3_FALLBACK,
+       "AISTUDIO_GPU_QWEN": GPU_QWEN, "AISTUDIO_GPU_SD": GPU_SD, "AISTUDIO_GPU_SD35": GPU_SD35, "AISTUDIO_GPU_ANIMA": GPU_ANIMA, "AISTUDIO_GPU_CHROMA": GPU_CHROMA, "AISTUDIO_GPU_AVATAR": GPU_AVATAR, "AISTUDIO_GPU_HUNYUAN3D": GPU_HUNYUAN3D, "AISTUDIO_GPU_HUNYUAN3D_FALLBACK": GPU_HUNYUAN3D_FALLBACK, "AISTUDIO_GPU_H3": GPU_H3, "AISTUDIO_GPU_H3_FALLBACK": GPU_H3_FALLBACK,
        "AISTUDIO_GPU_LTX": GPU_LTX, "AISTUDIO_GPU_LTX_FALLBACK": GPU_LTX_FALLBACK,
        "AISTUDIO_GPU_H3_IMAGE": GPU_H3_IMAGE, "AISTUDIO_GPU_H3_IMAGE_FALLBACK": GPU_H3_IMAGE_FALLBACK,
        "AISTUDIO_GPU_ANIMATE2": GPU_ANIMATE2, "AISTUDIO_GPU_ANIMATE2_FALLBACK": GPU_ANIMATE2_FALLBACK,
@@ -1027,9 +1030,9 @@ class MeshOps:
                        models=(volume, MODELS))
 
 
-# Hunyuan3D 2.1 (picture to 3D): shape and paint models resident on an L40S; four CPUs for the unwrapping, clean-up and
+# Hunyuan3D 2.1 (picture to 3D): shape and paint models resident on an L40S (an H100 when none is free); four CPUs for the unwrapping, clean-up and
 # texture inpainting between the GPU steps.
-@_gpu_class(image=hunyuan3d_image, gpu=GPU_HUNYUAN3D, **_container("hunyuan3d"))
+@_gpu_class(image=hunyuan3d_image, gpu=HUNYUAN3D_GPUS if len(HUNYUAN3D_GPUS) > 1 else GPU_HUNYUAN3D, **_container("hunyuan3d"))
 class Hunyuan3D:
     @modal.enter(snap=True)
     def imports(self):

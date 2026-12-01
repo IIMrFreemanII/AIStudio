@@ -222,8 +222,11 @@ ANIMATE_REPLACE_FALLBACKS = tuple(g for g in (x.strip() for x in GPU_ANIMATE_REP
 # The lip-sync models (LongCat-Video-Avatar's 15.8B DiT, InfiniteTalk on Wan 2.1's 14B), bf16 on an 80 GB card.
 GPU_AVATAR = os.environ.get("AISTUDIO_GPU_AVATAR", "H100")
 # Hunyuan3D 2.1: the shape DiT, the paint model, DINOv2-giant and Real-ESRGAN, ≈ 29 GB with working memory, all
-# resident on a 48 GB L40S.
+# resident on a 48 GB L40S; an H100 when no L40S is free (L40S queues of 10+ minutes were seen on 2026-12-01, while the
+# object agent's language model stayed billed).
 GPU_HUNYUAN3D = os.environ.get("AISTUDIO_GPU_HUNYUAN3D", "L40S")
+GPU_HUNYUAN3D_FALLBACK = os.environ.get("AISTUDIO_GPU_HUNYUAN3D_FALLBACK", "H100")
+HUNYUAN3D_FALLBACKS = tuple(g for g in (x.strip() for x in GPU_HUNYUAN3D_FALLBACK.split(",")) if g and g != GPU_HUNYUAN3D)
 
 # ACE-Step's planner and DiT: keys as "C major" … "B minor", time signatures as beats per bar, ISO 639-1 languages
 # (the same lists as the app's local Text to Music node; "auto" lets the planner choose).
@@ -532,7 +535,7 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "texture_size": Param("string", "2048", choices=("2048", "4096")),
         "views": Param("int", 6, min=6, max=9),  # views the paint model draws (more: fewer unseen patches)
         "view_size": Param("string", "512", choices=("512", "768")),
-    }, inputs=("image",), optional_inputs=("mesh",), models=("hunyuan3d-21",)),
+    }, inputs=("image",), optional_inputs=("mesh",), models=("hunyuan3d-21",), fallback_gpus=HUNYUAN3D_FALLBACKS),
     # Mesh tools (tasks/mesh_ops.py): a GLB in, the same kind of "model3d" bundle out (without input.png) after
     # rotating, resizing, moving the pivot and reducing the faces (the texture kept). CPU only, its own small container.
     TaskSpec("mesh-ops", "Mesh tools: rotate, resize, pivot, fewer faces (CPU)", "model3d", "mesh-ops", "CPU", {

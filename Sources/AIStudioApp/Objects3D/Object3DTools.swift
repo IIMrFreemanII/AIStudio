@@ -475,7 +475,7 @@ enum Object3DTools {
 
         Pins are the user's notes on spots of a version. For each open pin: \(n("look_at_pin")), fix it, then \(n("resolve_pin")) with a short note of what you did. Pins stay on the version they were put on, so name that version if you have moved on.
 
-        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round, one model, then judge.
+        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round (one draw call), one model, then judge. Don't add up a total spend in your replies: the tools' figures leave out your own language model's GPU time, which is often the larger part, and the app shows the real cost.
         """
     }
 
