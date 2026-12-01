@@ -1,10 +1,12 @@
 import AppKit
 import CharacterCore
+import LLMClient
 import MovieCore
+import NodesStandard
 import SwiftUI
 
-/// A prompt chat's items in the chat header: the character its drafts draw, the model every draft must use, and
-/// the drafts' shape ("Agent picks" leaves each to the agent).
+/// A prompt chat's items in the chat header: the character its drafts draw, the model every draft must use, the
+/// LoRAs pinned to every draft, and the drafts' shape ("Agent picks" leaves each to the agent).
 struct PromptHeaderItems: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
@@ -53,6 +55,7 @@ struct PromptHeaderItems: View {
         }
         .mgHelp("The model every draft uses (a video model's first frame may still be drafted on a picture model)")
         .mgTestAnchor("prompt-chat-model")
+        loraMenu(fixed)
         let aspect = doc.promptAspect
         MGMenuButton(kind: .bordered) {
             MGMenuItem.button("Agent Picks", checked: aspect == nil) { doc.transcript.promptAspect = nil; model.saveChat(doc) }
@@ -94,6 +97,70 @@ struct PromptHeaderItems: View {
     private func setModel(_ m: PromptModel?) {
         doc.transcript.promptModel = m?.rawValue
         model.saveChat(doc)
+    }
+
+    static let loraStrengths: [Double] = [0.4, 0.6, 0.8, 1.0, 1.2]
+
+    /// The LoRAs pinned to every draft: the library's LoRAs for the fixed model (all of them, by family, when the
+    /// agent picks), up to `PromptPreview.maxLoRAs`, each with its strength.
+    @ViewBuilder
+    private func loraMenu(_ fixed: PromptModel?) -> some View {
+        let lib = model.store?.library
+        let pins = doc.transcript.promptLoRAs ?? []
+        let family = fixed.flatMap { PromptBuilderDraft.loraFamily($0) }
+        let offered = fixed == nil ? lib?.loras(for: nil) ?? [] : family.map { lib?.loras(for: $0) ?? [] } ?? []
+        let groups = Dictionary(grouping: offered) { $0.family ?? "" }
+        let full = pins.count >= PromptPreview.maxLoRAs
+        let titles = pins.map { p in lib?.item(p.id)?.title ?? p.id }
+        MGMenuButton(kind: .bordered) {
+            MGMenuItem.button("No LoRAs", checked: pins.isEmpty) { setLoRAs([]) }
+            if !pins.isEmpty {
+                MGMenuItem.divider
+                for p in pins {
+                    MGMenuItem.menu("\(lib?.item(p.id)?.title ?? p.id) · \(Self.strengthText(p.strength))") {
+                        for v in Self.loraStrengths {
+                            MGMenuItem.button(Self.strengthText(v), checked: abs(v - p.strength) < 0.001) { setStrength(p.id, v) }
+                        }
+                        MGMenuItem.divider
+                        MGMenuItem.button("Unpin") { setLoRAs(pins.filter { $0.id != p.id }) }
+                    }
+                }
+            }
+            if offered.isEmpty {
+                MGMenuItem.divider
+                MGMenuItem.header(fixed == nil ? "No LoRAs in the library yet (⇧⌘M)"
+                                  : family == nil ? "\(fixed!.title) takes no LoRAs" : "No \(LoRASources.familyName(family)) LoRAs in the library (⇧⌘M)")
+            }
+            for f in groups.keys.sorted(by: { LoRASources.familyName($0.isEmpty ? nil : $0) < LoRASources.familyName($1.isEmpty ? nil : $1) }) {
+                MGMenuItem.header(f.isEmpty ? "Any model" : LoRASources.familyName(f))
+                for e in groups[f] ?? [] {
+                    let on = pins.contains { $0.id == e.id }
+                    MGMenuItem.button(family.map { LinkLibrary.loraTitle(e, for: $0) } ?? e.title, checked: on, enabled: on || !full) {
+                        setLoRAs(on ? pins.filter { $0.id != e.id } : pins + [PromptLoRAPin(id: e.id)])
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up").foregroundStyle(pins.isEmpty ? MG.secondaryLabel : MG.accent)
+                Text(titles.isEmpty ? "No LoRAs" : titles.count == 1 ? titles[0] : "\(titles.count) LoRAs").lineLimit(1)
+                chevron
+            }
+        }
+        .mgHelp(titles.isEmpty ? "LoRAs every draft uses on the models they fit (the agent can still add its own)"
+                : "Pinned to every draft they fit: " + zip(titles, pins).map { "\($0) at \(Self.strengthText($1.strength))" }.joined(separator: ", "))
+        .mgTestAnchor("prompt-chat-loras")
+    }
+
+    static func strengthText(_ v: Double) -> String { String(format: "%.1f", v) }
+
+    private func setLoRAs(_ pins: [PromptLoRAPin]) {
+        doc.transcript.promptLoRAs = pins.isEmpty ? nil : Array(pins.prefix(PromptPreview.maxLoRAs))
+        model.saveChat(doc)
+    }
+
+    private func setStrength(_ id: String, _ v: Double) {
+        setLoRAs((doc.transcript.promptLoRAs ?? []).map { $0.id == id ? PromptLoRAPin(id: id, strength: v) : $0 })
     }
 }
 

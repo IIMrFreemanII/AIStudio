@@ -228,7 +228,9 @@ public enum PromptEngine {
 
     /// A prompt chat's instructions: the engine's way of working, one request per message, with the chat's settings
     /// (`fixed` model, `character`, `aspect`) and the tries made so far (`state`), so "try 3" keeps its meaning.
-    public static func chatPrompt(fixed: PromptModel?, character: String?, aspect: String?, state: PromptChatState?) -> String {
+    /// `loras`: the chat's pinned LoRAs, one line each ("Film Grain (sdxl), strength 0.8, trigger words: grainy").
+    public static func chatPrompt(fixed: PromptModel?, character: String?, aspect: String?, state: PromptChatState?,
+                                  loras: [String] = []) -> String {
         var s = """
         You are AIStudio's prompt engine, in a chat. The user asks for pictures and short video clips, one request a \
         message, and you make each one look exactly right: you write the prompt the way the chosen model reads it, \
@@ -262,6 +264,12 @@ public enum PromptEngine {
         - Describe what is visible. Labels about the picture ("masterpiece", "glamour photo") only where the model's \
         rules ask for them.
         """
+        if !loras.isEmpty {
+            s += "\n- The user pinned these LoRAs: every draft on a model they fit uses them, added for you (don't pass them "
+                + "in `loras`, except to change a strength for one try). Write their trigger words into the prompt; a draft "
+                + "puts missing ones first. A draft's result says which were used and which didn't fit its model.\n"
+                + loras.map { "  - \($0)" }.joined(separator: "\n")
+        }
         if let character { s += "\n- Drafts draw \(character), with their face reference and LoRAs: don't describe a different face." }
         if let aspect { s += "\n\nEvery draft is \(aspect) (the chat's setting)." }
         if let state, !state.tries.isEmpty {

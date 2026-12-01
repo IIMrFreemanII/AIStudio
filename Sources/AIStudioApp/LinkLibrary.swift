@@ -449,6 +449,9 @@ final class LinkLibrary {
     }
 
     /// Takes it out of the library, and off this Mac (servers keep their copy until removed there, or pruned).
+    /// Puts an entry in as it is, installing nothing (smoke tests).
+    func insert(_ item: LibraryEntry) { save(items.filter { $0.id != item.id } + [item]) }
+
     func remove(_ id: String) {
         for (k, t) in tasks where k.hasSuffix(":\(id)") || k.contains(":\(id):") { t.cancel() }
         removeFromMac(id)
