@@ -32,6 +32,81 @@ extension SmokeTest {
         w.appearance = old
     }
 
+    /// The 3D viewer's camera controls, on the first visible viewer in the main window.
+    static func checkViewerCamera(_ check: (Bool, String) -> Void) async {
+        func pickers(_ view: NSView) -> [Model3DPickingView] {
+            (view as? Model3DPickingView).map { [$0] } ?? view.subviews.flatMap(pickers)
+        }
+        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }),
+              let v = pickers(w.contentView!).first(where: { !$0.isHiddenOrHasHiddenAncestor && $0.pointOfView != nil }),
+              let pov = v.pointOfView else {
+            check(false, "a 3D viewer with a camera is on screen")
+            return
+        }
+        func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= max(abs(b), 1e-6) * 1e-3 }
+        func scroll(_ dx: Int32, _ dy: Int32, precise: Bool, command: Bool = false) -> NSEvent? {
+            let e = CGEvent(scrollWheelEvent2Source: nil, units: precise ? .pixel : .line, wheelCount: 2,
+                            wheel1: dy, wheel2: dx, wheel3: 0)
+            e?.setIntegerValueField(.scrollWheelEventIsContinuous, value: precise ? 1 : 0)
+            if command { e?.flags = .maskCommand }
+            return e.flatMap { NSEvent(cgEvent: $0) }
+        }
+        let recognizers = v.gestureRecognizers.map { String(describing: type(of: $0)) }
+        check(!v.gestureRecognizers.contains { $0 is NSMagnificationGestureRecognizer },
+              "no pinch recognizer of SceneKit's competes with the viewer's pinch (\(recognizers))")
+        let framed = Model3DScene.framingDistance(radius: v.modelRadius)
+        let d0 = v.cameraDistance, t0 = v.orbitTarget
+        check(near(d0, framed), "the viewer opens at the framing distance")
+
+        if let e = scroll(40, 0, precise: true) { v.scrollWheel(with: e) }
+        let moved = (v.orbitTarget - t0).length
+        check(moved > v.modelRadius * 0.01 && near(v.cameraDistance, d0),
+              "a two-finger scroll pans without zooming (moved \(moved), distance \(v.cameraDistance) vs \(d0))")
+        let r = pov.worldRight, m = v.orbitTarget - t0
+        check(r.x * m.x + r.y * m.y + r.z * m.z < 0, "fingers to the right move the model right (the camera left)")
+
+        if let e = scroll(0, 3, precise: false) { v.scrollWheel(with: e) }
+        check(v.cameraDistance < d0 * 0.9, "the mouse wheel zooms in")
+        let beforeCmd = v.cameraDistance
+        if let e = scroll(0, -40, precise: true, command: true) { v.scrollWheel(with: e) }
+        check(v.cameraDistance > beforeCmd * 1.1, "⌘-scroll zooms out")
+        v.zoom(by: 1000)
+        check(near(v.cameraDistance, v.modelRadius * 0.2), "zooming in stops at a fifth of the radius")
+        v.zoom(by: 0.0001)
+        check(near(v.cameraDistance, v.modelRadius * 25), "zooming out stops at 25 radii")
+
+        let centre = v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil)
+        func key(_ chars: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent? {
+            NSEvent.keyEvent(with: .keyDown, location: centre, modifierFlags: flags, timestamp: 0,
+                             windowNumber: w.windowNumber, context: nil, characters: chars,
+                             charactersIgnoringModifiers: chars, isARepeat: false, keyCode: 3)
+        }
+        check(key("f", .command).map { !FocusKey.shared.handle($0, pointer: centre) } == true, "⌘F isn't taken")
+        let outside = NSPoint(x: -50, y: -50)
+        check(key("f").map { !FocusKey.shared.handle($0, pointer: outside) } == true, "F outside the viewer isn't taken")
+        // The chat's field has the keyboard when the workspace opens; a click in the viewer takes it.
+        check(v.acceptsFirstResponder && w.makeFirstResponder(v), "the viewer takes the keyboard (as a click does)")
+        let taken = key("f").map { FocusKey.shared.handle($0, pointer: centre) } == true
+        check(taken && (v.orbitTarget - v.modelCenter).length < v.modelRadius * 1e-3 && near(v.cameraDistance, framed),
+              "F frames the model again (distance \(v.cameraDistance) vs \(framed))")
+
+        func texts(_ view: NSView) -> [NSView] {
+            let editable = (view as? NSTextView)?.isEditable ?? (view as? NSTextField)?.isEditable ?? false
+            return editable && !view.isHiddenOrHasHiddenAncestor ? [view] : view.subviews.flatMap(texts)
+        }
+        if let field = texts(w.contentView!).first {
+            let old = w.firstResponder
+            w.makeFirstResponder(field)
+            v.zoom(by: 2)
+            let typed = key("f").map { FocusKey.shared.handle($0, pointer: centre) } == true
+            check(!typed && !near(v.cameraDistance, framed), "F while typing in a text field is left to the field")
+            w.makeFirstResponder(old)
+            v.frameModel(animated: false)
+        } else {
+            check(false, "a text field to type in is on screen")
+        }
+    }
+
     /// `--smoke-object3d <gpu server url>`: the 3D object workspace against the local fake GPU server (fake Hunyuan3D
     /// returns a textured cube; mesh-ops is the real CPU worker): concept, make, adjust, linear history, pins, import,
     /// compare, the error for nothing to model from, then closing and deleting.
@@ -171,6 +246,10 @@ extension SmokeTest {
 
         check(v2.flatMap { doc.usdzURL($0) }.flatMap { Model3DScene.load($0) }.map { $0.faces > 0 } == true,
               "the USDZ loads in SceneKit with faces")
+
+        // 8b. Camera: two-finger scroll pans, the wheel zooms within limits, F frames the model again (not while typing).
+        await settle(1200)
+        await checkViewerCamera(check)
 
         // 9. Compare.
         doc.compareWith = 2

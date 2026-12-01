@@ -133,6 +133,7 @@ struct GraphEditorView: View {
                         .padding(6).allowsHitTesting(false)
                 }
             }
+            .background(FocusKeyArea { focusOnSelection() })
             .overlay(alignment: .bottomTrailing) { zoomControls.padding(12) }
             .overlay(alignment: .bottomLeading) { minimap.padding(12) }
             .overlay(alignment: .topLeading) { topBar.padding(12) }
@@ -540,7 +541,28 @@ struct GraphEditorView: View {
     }
 
     func fitToContent() {
-        guard let content = contentBounds, viewSize.width > 0 else { return }
+        guard let content = contentBounds else { return }
+        fit(content)
+    }
+
+    /// F: frames the selected nodes (or the selected group), or the whole graph when nothing is selected. False (the
+    /// key passes on) while the palette or the full-window viewer covers the canvas.
+    func focusOnSelection() -> Bool {
+        guard model.viewerResult == nil, !model.showPalette else { return false }
+        let level = model.editorGraph
+        var frames = level.nodes.filter { model.selection.contains($0.id) }.compactMap { model.frame(of: $0) }
+        if let g = (level.groups ?? []).first(where: { $0.id == model.selectedGroup }) {
+            frames.append(CGRect(x: g.x, y: g.y, width: g.width, height: g.height))
+        }
+        guard let first = frames.first ?? contentBounds else { return true }
+        let box = frames.dropFirst().reduce(first) { $0.union($1) }
+        withAnimation(.easeInOut(duration: 0.25)) { fit(box) }
+        return true
+    }
+
+    /// Zooms (20–150 %) and pans so `content` (graph coordinates) fills the canvas with a 40-point margin.
+    func fit(_ content: CGRect) {
+        guard viewSize.width > 0 else { return }
         let box = content.insetBy(dx: -40, dy: -40)
         let z = min(max(min(viewSize.width / box.width, viewSize.height / box.height), 0.2), 1.5)
         zoom = z

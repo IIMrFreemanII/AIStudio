@@ -51,7 +51,7 @@ struct ImageZoom: Equatable {
 
 /// An image fitted to the space that zooms and pans:
 /// - pinch, ⌘-scroll or a mouse's scroll wheel zooms around the pointer; two-finger scroll or a drag pans;
-/// - double-click toggles between fitted and 2× (actual size for a small image) at the pointer;
+/// - double-click toggles between fitted and 2× (actual size for a small image) at the pointer; F fits it again;
 /// - a click outside the image calls `onBackgroundTap`.
 struct ZoomableImage: View {
     let image: CGImage
@@ -92,6 +92,10 @@ struct ZoomableImage: View {
             }
             .frame(width: size.width, height: size.height)
             .background(ScrollProbeView(probe: probe))
+            .background(FocusKeyArea {
+                withAnimation(.easeOut(duration: 0.15)) { state.fitToBox() }
+                return true
+            })
             .contentShape(Rectangle())
             .gesture(MagnifyGesture()
                 .onChanged { v in

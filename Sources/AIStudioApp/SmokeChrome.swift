@@ -149,6 +149,30 @@ enum SmokeChrome {
                 check((MGFloating.shared.menu?.levels.count ?? 0) == 1, "← closes it again")
             }
             await key(53, "\u{1B}")
+
+            // F frames the selected node, then (nothing selected) the whole graph; not with ⌘.
+            window.makeFirstResponder(nil)
+            let mid = window.convertPoint(fromScreen: CGPoint(x: canvas.midX, y: canvas.midY))
+            func f(_ flags: NSEvent.ModifierFlags = []) -> Bool {
+                NSEvent.keyEvent(with: .keyDown, location: mid, modifierFlags: flags, timestamp: 0,
+                                 windowNumber: window.windowNumber, context: nil, characters: "f",
+                                 charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)
+                    .map { FocusKey.shared.handle($0, pointer: mid) } ?? false
+            }
+            model.selection = ["sampler"]
+            check(!f(.command), "⌘F on the canvas isn't taken")
+            check(f(), "F on the canvas is taken")
+            await settle(0.6)
+            let one = model.active.viewport ?? (1, .zero)
+            let sx = sf.midX * one.zoom + one.pan.width, sy = sf.midY * one.zoom + one.pan.height
+            // (16 points low, like Fit, for the top bar.)
+            check(abs(sx - canvas.width / 2) < 3 && abs(sy - canvas.height / 2 - 16) < 3,
+                  "F centres the selected node (\(Int(sx)),\(Int(sy)) in \(Int(canvas.width))×\(Int(canvas.height)))")
+            model.selection = []
+            _ = f()
+            await settle(0.6)
+            let all = model.active.viewport ?? (1, .zero)
+            check(all.zoom < one.zoom, "F with nothing selected frames the whole graph (zoom \(all.zoom) < \(one.zoom))")
         } else {
             check(false, "the graph canvas and its default nodes are there")
         }
