@@ -85,6 +85,15 @@ struct DrawGPU {
 };
 static_assert(sizeof(DrawGPU) == 8, "DrawGPU must match Swift's 8 bytes");
 
+/// One marker (a pin) of the instance table: the centre already lifted off the surface, the radius, linear colour.
+struct MarkerGPU {
+    packed_float3 center;   // 0
+    float radius;           // 12
+    float4 color;           // 16
+};
+static_assert(sizeof(MarkerGPU) == 32, "MarkerGPU must match Swift's 32 bytes");
+static_assert(__builtin_offsetof(MarkerGPU, color) == 16, "MarkerGPU.color offset");
+
 // Material flag bits.
 constant uint kAlphaMask = 1u << 0;
 constant uint kAlphaBlend = 1u << 1;
@@ -432,4 +441,30 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
         color = mix(color, float3(0.05f), edge * 0.9f);
     }
     return float4(color * alpha, alpha);
+}
+
+// MARK: Markers
+
+struct MarkerOut {
+    float4 position [[position]];
+    float3 color;
+};
+
+/// One instanced draw of the marker sphere (buffer 6: the unit icosphere's positions, buffer 7: the instance table).
+vertex MarkerOut markerVertex(uint vid [[vertex_id]],
+                              uint instance [[instance_id]],
+                              const device packed_float3* sphere [[buffer(6)]],
+                              const device MarkerGPU* markers [[buffer(7)]],
+                              constant FrameUniforms& frame [[buffer(2)]]) {
+    MarkerGPU m = markers[instance];
+    float3 p = float3(m.center) + float3(sphere[vid]) * m.radius;
+    MarkerOut out;
+    out.position = frame.viewProjection * float4(p, 1.0f);
+    out.color = m.color.rgb;
+    return out;
+}
+
+/// Unlit: the marker's HDR colour as is (before exposure and tone mapping; not scaled by the environment).
+fragment float4 markerFragment(MarkerOut in [[stage_in]]) {
+    return float4(in.color, 1.0f);
 }

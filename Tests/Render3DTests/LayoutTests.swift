@@ -15,6 +15,8 @@ struct LayoutTests {
         #expect(MemoryLayout<TextureTransformGPU>.size == 48 && MemoryLayout<TextureTransformGPU>.stride == 48)
         #expect(MemoryLayout<MaterialSlots>.size == 14 * 24)
         #expect(MemoryLayout<DrawGPU>.size == 8 && MemoryLayout<DrawGPU>.stride == 8)
+        // Markers: the 32-byte instance row (centre, radius, colour).
+        #expect(MemoryLayout<MarkerGPU>.size == 32 && MemoryLayout<MarkerGPU>.stride == 32)
     }
 
     @Test func fieldOffsetsMatchTheShader() {
@@ -37,6 +39,8 @@ struct LayoutTests {
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.specularCube) == 192)
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.tonemap) == 216)
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.sh) == 224)
+        #expect(MemoryLayout<MarkerGPU>.offset(of: \.radius) == 12)
+        #expect(MemoryLayout<MarkerGPU>.offset(of: \.color) == 16)
     }
 
     @Test func colourPacksRedInTheLowByte() {

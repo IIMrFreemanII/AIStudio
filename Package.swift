@@ -436,6 +436,7 @@ let package = Package(
                 "CharacterCore",
                 "UIControl",
                 "CodeEditing",
+                "Render3D",
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],

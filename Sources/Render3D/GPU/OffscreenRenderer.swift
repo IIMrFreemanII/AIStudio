@@ -26,6 +26,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
     private let allocator: any MTL4CommandAllocator
     private let commandBuffer: any MTL4CommandBuffer
     private let scene: SceneEncoder
+    /// The marker instance table (grow-only) and what it currently holds, so unchanged markers aren't re-uploaded.
+    private let markerInstances: MarkerInstances
+    private var uploadedMarkers: [Marker3D] = []
+    private var uploadedMarkerRadius: Float = 0
     private let event: any MTLSharedEvent
     private var eventValue: UInt64 = 0
 
@@ -51,6 +55,13 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
     private static let finalFormat = MTLPixelFormat.rgba8Unorm_srgb
 
+    /// Marker draw calls and instances drawn so far (for tests: 1000 markers are one draw call).
+    var markerStats: (drawCalls: Int, instances: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (scene.markerDrawCalls, scene.markerInstancesDrawn)
+    }
+
     /// How many render-target sets are cached (for tests).
     var cachedTargetCount: Int {
         lock.lock()
@@ -70,6 +81,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
         self.event = event
 
         scene = try SceneEncoder(device: device)
+        markerInstances = MarkerInstances(device: device)
 
         guard let u = device.device.makeBuffer(length: Self.uniformSlot * uniformCapacity,
                                                options: .storageModeShared) else {
@@ -84,16 +96,19 @@ public final class OffscreenRenderer: @unchecked Sendable {
     /// One view (a wrapper over the array form). `environment` nil bakes (or reuses) `EnvironmentMap.bundled(settings.environment)`.
     public func render(_ model: GPUModel, camera: Camera3D, width: Int, height: Int,
                        settings: RenderSettings = .init(), environment: EnvironmentMap? = nil,
-                       sampleCount: Int = 4) throws -> CGImage {
+                       sampleCount: Int = 4, markers: [Marker3D] = [], markerRadius: Float? = nil) throws -> CGImage {
         let views = [OffscreenView(camera: camera, width: width, height: height)]
         return try render(model, views: views, settings: settings, environment: environment,
-                          sampleCount: sampleCount)[0]
+                          sampleCount: sampleCount, markers: markers, markerRadius: markerRadius)[0]
     }
 
     /// Renders every view in one command buffer (two passes each) and returns the images in order (sRGB-encoded
     /// bytes, premultiplied alpha). Blocks until the GPU finishes (timeout 10 s → Render3DError.timeout).
+    /// `markers` are drawn in every view as one instanced draw each, `markerRadius` replacing the default size
+    /// (the model's bounds radius × 0.018).
     public func render(_ model: GPUModel, views: [OffscreenView], settings: RenderSettings = .init(),
-                       environment: EnvironmentMap? = nil, sampleCount: Int = 4) throws -> [CGImage] {
+                       environment: EnvironmentMap? = nil, sampleCount: Int = 4, markers: [Marker3D] = [],
+                       markerRadius: Float? = nil) throws -> [CGImage] {
         guard !views.isEmpty else { return [] }
         for v in views where v.width <= 0 || v.height <= 0 {
             throw Render3DError.resource("image size \(v.width)x\(v.height)")
@@ -137,6 +152,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
         }
         if residencyChanged { residency.commit() }
 
+        // Markers: the previous render has finished (it blocks), so the table can be rewritten in place.
+        let radius = markerRadius ?? Marker3D.defaultRadius(boundsRadius: model.bounds.radius)
+        if markers != uploadedMarkers || radius != uploadedMarkerRadius {
+            try markerInstances.update(markers, radius: radius)
+            uploadedMarkers = markers
+            uploadedMarkerRadius = radius
+        }
+
         // Per-view frame data into the renderer's buffer.
         let base = uniforms.contents()
         for (i, v) in views.enumerated() {
@@ -156,7 +179,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 throw Render3DError.resource("render encoder")
             }
             do {
-                try scene.encodeScene(model, frame: address,
+                try scene.encodeScene(model, markers: markerInstances, frame: address,
                                       drawBackground: SceneEncoder.drawsBackground(settings),
                                       sampleCount: samples, width: v.width, height: v.height, into: sceneEncoder)
             } catch {

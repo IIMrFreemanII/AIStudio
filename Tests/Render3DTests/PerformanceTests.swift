@@ -105,4 +105,51 @@ struct PerformanceTests {
         print("[perf] 1024x1024 full-PBR grid frame (clearcoat, sheen, transmission, AgX), average of 20: \(String(format: "%.2f", average)) ms")
         #expect(average < 30)
     }
+
+    /// Picking: the BVH over the 524k-triangle grid, then 10,000 rays from above.
+    @Test func bvhBuildAndRays() {
+        let asset = Self.gridAsset(cells: 512)
+        var mesh = PickingMesh(Model3DAsset())
+        let build = ms { mesh = PickingMesh(asset) }
+        print("[perf] PickingMesh build, \(asset.faceCount) triangles: \(String(format: "%.0f", build)) ms (\(mesh.nodeCount) nodes)")
+        #expect(build < 2000)
+        var rng = SeededRandom(seed: 7)
+        var rays = [(SIMD3<Float>, SIMD3<Float>)]()
+        for _ in 0..<10_000 {
+            rays.append((SIMD3(rng.unit(), rng.unit(), 1), SIMD3(rng.unit() * 0.2, rng.unit() * 0.2, -1)))
+        }
+        var hits = 0
+        let query = ms { for (o, d) in rays where mesh.intersect(origin: o, direction: d) != nil { hits += 1 } }
+        print("[perf] PickingMesh 10000 rays: \(String(format: "%.1f", query)) ms, \(hits) hits")
+        #expect(query < 1000)
+        #expect(hits > 8000)
+    }
+
+    /// A frame with 1000 markers: one instanced draw on top of a small model, through the full path.
+    @Test(.enabled(if: RenderDevice.shared != nil)) func thousandMarkersFrame() throws {
+        let device = try #require(RenderDevice.shared)
+        let asset = Self.gridAsset(cells: 64)
+        let model = try GPUModel(asset, device: device)
+        let env = try EnvironmentMap.bundled(.studio, device: device)
+        let renderer = try OffscreenRenderer(device: device)
+        let camera = Camera3D.framing(asset.bounds)
+        var rng = SeededRandom(seed: 3)
+        let markers = (0..<1000).map { _ in
+            Marker3D(position: SIMD3(rng.unit(), rng.unit(), 0), normal: SIMD3(0, 0, 1), color: SIMD4(1, 0.2, 0.1, 1))
+        }
+        func average(_ markers: [Marker3D]) throws -> Double {
+            _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, environment: env,
+                                    markers: markers)   // warm up (and the one upload)
+            return try ms {
+                for _ in 0..<20 {
+                    _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, environment: env,
+                                            markers: markers)
+                }
+            } / 20
+        }
+        let without = try average([])
+        let with = try average(markers)
+        print("[perf] 1024x1024 frame, no markers \(String(format: "%.2f", without)) ms, 1000 markers \(String(format: "%.2f", with)) ms")
+        #expect(with < 30)
+    }
 }

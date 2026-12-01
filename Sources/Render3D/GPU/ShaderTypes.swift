@@ -204,7 +204,10 @@ enum ShaderSlot {
     static let materials = 3
     static let draws = 4
     static let textureTransforms = 5
-    static let count = 6
+    /// The marker sphere's positions (`packed_float3`) and the marker instance table (`MarkerGPU`).
+    static let markerMesh = 6
+    static let markerInstances = 7
+    static let count = 8
     /// The tone-map pass reads the resolved HDR image from texture 0.
     static let hdrTexture = 0
 }

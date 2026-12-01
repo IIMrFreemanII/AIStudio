@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import AppKit
 import AVFoundation
+import Render3D
 import SceneKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -194,6 +195,7 @@ struct Model3DView: View {
 
     @Environment(MGPresenter.self) private var presenter: MGPresenter?
     @State private var loaded: Model3DLoaded?
+    @State private var live: LiveModel3D?
     @State private var loading = true
     @State private var mode: Model3DViewMode = .textured
     @State private var turntable: String?
@@ -205,32 +207,45 @@ struct Model3DView: View {
         return FileManager.default.fileExists(atPath: sibling.path) ? sibling : nil
     }
 
+    /// The live Metal viewer takes a GLB when there's a Metal 4 GPU; else the SceneKit viewer takes the USDZ.
+    private var wantsLive: Bool { glb != nil && RenderDevice.shared != nil }
+    private var faces: (faces: Int, vertices: Int)? {
+        if let live { return (live.faces, live.vertices) }
+        return loaded.map { ($0.faces, $0.vertices) }
+    }
+
     var body: some View {
-        if let usdz {
+        if usdz != nil || wantsLive {
             VStack(spacing: 0) {
                 ZStack {
-                    if let loaded {
+                    if let live {
+                        Model3DLiveView(model: live, mode: mode)
+                    } else if let loaded {
                         Model3DSceneView(model: loaded, mode: mode)
                     }
                     if loading { ProgressView().controlSize(.small) }
-                    if !loading && loaded == nil {
+                    if !loading && live == nil && loaded == nil {
                         MGEmptyState(symbol: "exclamationmark.triangle", title: "Couldn't load the model",
-                                     message: "\(usdz.lastPathComponent) can't be read.")
+                                     message: "\((glb ?? usdz)?.lastPathComponent ?? url.lastPathComponent) can't be read.")
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if controls { bar(usdz) }
+                if controls { bar }
             }
-            .task(id: usdz) {
+            .task(id: url) {
                 loading = true
                 loaded = nil
-                loaded = await Task.detached(priority: .userInitiated) { Model3DScene.load(usdz) }.value
+                live = nil
+                if wantsLive, let glb { live = await Model3DLiveCache.load(glb) }
+                if live == nil, let usdz {
+                    loaded = await Task.detached(priority: .userInitiated) { Model3DScene.load(usdz) }.value
+                }
                 loading = false
             }
         } else {
             VStack(spacing: 0) {
-                MGEmptyState(symbol: "cube", title: "No USDZ to show",
-                             message: "This model has no USDZ beside it, and the GLB alone can't be displayed.")
+                MGEmptyState(symbol: "cube", title: "No model to show",
+                             message: "This model has no GLB or USDZ beside it.")
                 if controls {
                     HStack { Spacer(); revealButton }.padding(8)
                 }
@@ -243,27 +258,29 @@ struct Model3DView: View {
             .buttonStyle(.mg(.bordered)).controlSize(.small).mgHelp("Show in Finder")
     }
 
-    private func bar(_ usdz: URL) -> some View {
+    private var bar: some View {
         HStack(spacing: 10) {
             MGSegmentedPicker(selection: $mode, options: Model3DViewMode.allCases.map { ($0, $0.title) })
                 .frame(width: 280)
             if let turntable {
                 Text(turntable).font(.mgCallout).foregroundStyle(MG.secondaryLabel).lineLimit(1)
-            } else if let loaded {
-                Text("\(loaded.faces.formatted()) faces · \(loaded.vertices.formatted()) vertices")
+            } else if let size = faces {
+                Text("\(size.faces.formatted()) faces · \(size.vertices.formatted()) vertices")
                     .font(.mgCallout).foregroundStyle(MG.secondaryLabel).lineLimit(1)
             }
             Spacer(minLength: 8)
             Group {
-                Button("Turntable…") { exportTurntable(usdz) }
-                    .disabled(turntable != nil || loaded == nil)
+                Button("Turntable…") { if let usdz { exportTurntable(usdz) } }
+                    .disabled(turntable != nil || usdz == nil || faces == nil)
                     .mgHelp("Save a 4 second MP4 of the model turning around")
                 if let glb {
                     Button("Export GLB…") { save(glb, type: UTType(filenameExtension: "glb")) }
                 }
-                Button("Export USDZ…") { save(usdz, type: .usdz) }
-                Button("Open USDZ") { NSWorkspace.shared.open(usdz) }
-                    .mgHelp("Open in Preview / Quick Look")
+                if let usdz {
+                    Button("Export USDZ…") { save(usdz, type: .usdz) }
+                    Button("Open USDZ") { NSWorkspace.shared.open(usdz) }
+                        .mgHelp("Open in Preview / Quick Look")
+                }
                 revealButton
             }
             .buttonStyle(.mg(.bordered)).controlSize(.small)
