@@ -433,6 +433,17 @@ extension AppModel {
         return pressed.run
     }
 
+    /// When the object's agent chat has its language model running: it stays up (and billed) while the job runs,
+    /// since the agent waits for the result. The real run on 2026-12-01 spent more on that H100 than on the 3D work.
+    func objectLLMNotes(_ doc: Object3DDocument) -> [String] {
+        guard let key = doc.chat?.modelKey, let s = llm.status(key), s.isActive else { return [] }
+        let name = llm.model(key)?.name ?? key.modelID
+        var note = "The agent's language model (\(name)\(s.gpu.map { ", \($0)" } ?? "")) stays up while this runs"
+        if let p = s.usdPerSecond, p > 0 { note += ", about \(CostEstimate.format(p * 60)) a minute, not counted above" }
+        if let c = s.costUSD, c > 0 { note += "; it has used \(CostEstimate.format(c)) so far" }
+        return [note + "."]
+    }
+
     private func preflightObjectJob(_ doc: Object3DDocument) throws {
         if doc.isBusy { throw Object3DError("Wait for \(doc.job?.title.lowercased() ?? "the job") to finish.") }
         guard !connections.gpuServers.isEmpty else { throw Object3DError("Connect a GPU server first (the Servers panel).") }
@@ -468,7 +479,7 @@ extension AppModel {
         let work = Task<T?, Error> { @MainActor [self] in
             let e = await workflowRunEstimate(tasks: tasks, workflow: doc.project.name)
             try Task.checkCancellation()
-            let estimate = CostEstimate(title: title, lines: e.lines, notes: e.notes)
+            let estimate = CostEstimate(title: title, lines: e.lines, notes: e.notes + objectLLMNotes(doc))
             guard try await approveObjectJob(doc, estimate) else { return nil }
             // Stopped while the sheet was up (Stop clears the job).
             guard doc.job?.id == job.id else { throw CancellationError() }

@@ -291,3 +291,13 @@ def test_job_through_the_api_with_fake_models(tmp_path, monkeypatch):
             assert sorted(z.namelist()) == sorted(mesh3d.BUNDLE_FILES)
             with Image.open(io.BytesIO(z.read("input.png"))) as cut:  # the picture, as RGBA
                 assert cut.size == (24, 24) and cut.mode == "RGBA"
+
+
+def test_hunyuan3d_falls_back_to_an_h100():
+    """No free L40S (10+ minute queues were seen) → an H100, priced as one when the worker says it got one."""
+    from aistudio_gpu.tasks import GPU_PRICES, TASKS, container_price
+
+    spec = TASKS["hunyuan3d"]
+    d = spec.describe(installed=True)
+    assert d["gpu"] == "L40S" and d["fallbackGpu"] == "H100"
+    assert spec.price_on("H100") == GPU_PRICES["H100"] + container_price("hunyuan3d")
