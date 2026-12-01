@@ -18,6 +18,8 @@ Layout:
 - ``SD35`` (Stable Diffusion 3.5 Large, with its Turbo mode) and ``SDXL`` (L40S): the same, for the Stable Diffusion
   family. SD 3.5 is gated: accept the licences of both repos (``stable-diffusion-3.5-large`` and ``…-large-turbo``)
   with the Hugging Face account of the ``huggingface`` secret.
+- ``Hunyuan3D`` (Hunyuan3D 2.1, a picture to a textured 3D model; the repo's own code and CUDA rasterizer in its own
+  image, L40S).
 - ``Music`` (ACE-Step 1.5 XL), ``Sound`` (Stable Audio 3), ``Speech`` (Qwen3-TTS) and ``Breeze`` (Breeze TTS 2,
   non-commercial), on L40S: the same, for audio.
   ACE-Step and Qwen3-TTS pin their own torch and transformers versions, so each has its own container image.
@@ -29,7 +31,7 @@ Layout:
   up to ``AISTUDIO_UPLOADS_GB`` (default 50; least recently used go first). Workers copy inputs straight from it.
 
 Environment variables at deploy time: ``AISTUDIO_IDLE``, ``AISTUDIO_GPU_WAN`` (default H100),
-``AISTUDIO_GPU_FLUX`` (default L40S), ``AISTUDIO_GPU_AVATAR`` (LongCat Avatar and InfiniteTalk, default H100), ``AISTUDIO_GPU_H3`` (MiniMax H3,
+``AISTUDIO_GPU_FLUX`` (default L40S), ``AISTUDIO_GPU_AVATAR`` (LongCat Avatar and InfiniteTalk, default H100), ``AISTUDIO_GPU_HUNYUAN3D`` (Hunyuan3D 2.1 picture to 3D, default L40S), ``AISTUDIO_GPU_H3`` (MiniMax H3,
 default B200) and ``AISTUDIO_GPU_H3_FALLBACK`` (the GPUs to take when none is free, comma-separated, default none: a smaller card swaps the models), ``AISTUDIO_GPU_H3_IMAGE`` (MiniMax H3 Image, default B200, fallback ``AISTUDIO_GPU_H3_IMAGE_FALLBACK``), ``AISTUDIO_GPU_LTX`` (LTX-2.3 with its distilled transformer resident, default B200) and ``AISTUDIO_GPU_LTX_FALLBACK`` (default none), ``AISTUDIO_GPU_QWEN`` (Qwen-Image and Qwen-Image-Edit, default H100; on a 48 GB
 L40S their weights are stored in fp8), ``AISTUDIO_GPU_SD`` (SDXL, default L40S), ``AISTUDIO_GPU_SD35`` (SD 3.5 Large with Turbo resident beside it, default H100), ``AISTUDIO_GPU_ANIMA`` (Anima, default L40S), ``AISTUDIO_GPU_CHROMA`` (Chroma1-HD with Flash resident beside it, default H100), ``AISTUDIO_GPU_AUDIO`` (default L40S),
 ``AISTUDIO_UPLOADS_GB`` (default 50), ``AISTUDIO_LLM_IDLE`` (default 180),
@@ -81,6 +83,7 @@ GPU_SD35 = os.environ.get("AISTUDIO_GPU_SD35", "H100")
 GPU_ANIMA = os.environ.get("AISTUDIO_GPU_ANIMA", "L40S")
 GPU_CHROMA = os.environ.get("AISTUDIO_GPU_CHROMA", "H100")
 GPU_AVATAR = os.environ.get("AISTUDIO_GPU_AVATAR", "H100")
+GPU_HUNYUAN3D = os.environ.get("AISTUDIO_GPU_HUNYUAN3D", "L40S")
 MODELS = Path("/models")
 UPLOADS = Path("/uploads")
 UPLOADS_GB = float(os.environ.get("AISTUDIO_UPLOADS_GB", "50"))
@@ -143,7 +146,7 @@ TORCH_DEPS = ["torch==2.15.0", "diffusers==0.42.1", "transformers==5.22.2", "acc
               "sentencepiece", "ftfy", "safetensors", "huggingface_hub"]
 # Also inside the containers, so the module defines the same things there as here.
 env = {"AISTUDIO_GPU_WAN": GPU_WAN, "AISTUDIO_GPU_FLUX": GPU_FLUX, "AISTUDIO_GPU_AUDIO": GPU_AUDIO,
-       "AISTUDIO_GPU_QWEN": GPU_QWEN, "AISTUDIO_GPU_SD": GPU_SD, "AISTUDIO_GPU_SD35": GPU_SD35, "AISTUDIO_GPU_ANIMA": GPU_ANIMA, "AISTUDIO_GPU_CHROMA": GPU_CHROMA, "AISTUDIO_GPU_AVATAR": GPU_AVATAR, "AISTUDIO_GPU_H3": GPU_H3, "AISTUDIO_GPU_H3_FALLBACK": GPU_H3_FALLBACK,
+       "AISTUDIO_GPU_QWEN": GPU_QWEN, "AISTUDIO_GPU_SD": GPU_SD, "AISTUDIO_GPU_SD35": GPU_SD35, "AISTUDIO_GPU_ANIMA": GPU_ANIMA, "AISTUDIO_GPU_CHROMA": GPU_CHROMA, "AISTUDIO_GPU_AVATAR": GPU_AVATAR, "AISTUDIO_GPU_HUNYUAN3D": GPU_HUNYUAN3D, "AISTUDIO_GPU_H3": GPU_H3, "AISTUDIO_GPU_H3_FALLBACK": GPU_H3_FALLBACK,
        "AISTUDIO_GPU_LTX": GPU_LTX, "AISTUDIO_GPU_LTX_FALLBACK": GPU_LTX_FALLBACK,
        "AISTUDIO_GPU_H3_IMAGE": GPU_H3_IMAGE, "AISTUDIO_GPU_H3_IMAGE_FALLBACK": GPU_H3_IMAGE_FALLBACK,
        "AISTUDIO_GPU_ANIMATE2": GPU_ANIMATE2, "AISTUDIO_GPU_ANIMATE2_FALLBACK": GPU_ANIMATE2_FALLBACK,
@@ -379,6 +382,58 @@ infinitetalk_image = (
                   gpu="T4")
     .add_local_python_source("aistudio_gpu"))
 
+
+# Hunyuan3D 2.1: the official repo at a pinned commit on CUDA 12.4's devel image (nvcc builds its rasterizer for Ampere,
+# Ada and Hopper without a GPU), with its requirements.txt pins (torch 2.5.1, diffusers 0.30.0, transformers 4.46.0)
+# minus the demo's web server, Blender (mesh3d writes the GLB), deepspeed and the training tools; usd-core for the USDZ.
+# basicsr and realesrgan import torch in their setup.py, so they install without build isolation. Real-ESRGAN's
+# weights and rembg's u2net come from their GitHub releases, checked by hash. Python 3.11 (the repo targets 3.10,
+# which Modal's builder no longer has). The last step imports everything the worker does, so a missing piece fails
+# the build rather than a GPU container.
+HUNYUAN3D_COMMIT = "82920d643c0dc2f7bfd7255f45f62d386edfe60c"
+REALESRGAN = ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",
+              "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1")
+U2NET = ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx",
+         "8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491")
+HY3D = "/opt/hunyuan3d"
+hunyuan3d_image = (
+    modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11").entrypoint([])
+    .apt_install("git", "curl", "build-essential", "libgl1", "libglib2.0-0", "libegl1", "libgomp1")
+    .run_commands(f"git init -q {HY3D} && cd {HY3D} && git remote add origin "
+                  f"https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1 && git fetch -q --depth 1 origin {HUNYUAN3D_COMMIT} "
+                  "&& git checkout -q FETCH_HEAD")
+    .uv_pip_install("torch==2.5.1", "torchvision==0.20.1", index_url="https://download.pytorch.org/whl/cu124")
+    .uv_pip_install("numpy==1.24.4", "ninja==1.11.1.1", "pybind11==2.13.4", "setuptools<72", "wheel",
+                    "transformers==4.46.0", "diffusers==0.30.0", "accelerate==1.1.1", "pytorch-lightning==1.9.5",
+                    "huggingface-hub==0.30.2", "safetensors==0.4.4", "scipy==1.14.1", "einops==0.8.0",
+                    "pandas==2.2.2", "opencv-python-headless==4.10.0.84", "imageio==2.36.0", "scikit-image==0.24.0",
+                    "rembg==2.0.65", "onnxruntime==1.16.3", "trimesh==4.4.7", "pymeshlab==2022.2.post3",
+                    "xatlas==0.0.9", "omegaconf==2.3.0", "pyyaml==6.0.2", "configargparse==1.7", "tqdm==4.66.5",
+                    "psutil==6.0.0", "torchmetrics==1.6.0", "timm==1.0.11", "torchdiffeq==0.2.5", "usd-core==26.11",
+                    "fastapi==0.162.2", "pillow", "httpx==0.28.1", "imageio-ffmpeg")
+    .run_commands("python -m pip install -q --no-build-isolation basicsr==1.4.2 realesrgan==0.3.0 numpy==1.24.4")
+    # Modal's added Python was built with clang, so its sysconfig would link extensions with clang++, which the CUDA
+    # image doesn't have: gcc for both.
+    .env({"TORCH_CUDA_ARCH_LIST": "8.0;8.6;8.9;9.0", "CC": "gcc", "CXX": "g++", "LDSHARED": "gcc -pthread -shared",
+          "LDCXXSHARED": "g++ -pthread -shared"})
+    .run_commands(f"cd {HY3D}/hy3dpaint/custom_rasterizer && python -m pip install -q --no-build-isolation .",
+                  f"cd {HY3D}/hy3dpaint/DifferentiableRenderer && c++ -O3 -Wall -shared -std=c++11 -fPIC "
+                  "$(python -m pybind11 --includes) mesh_inpaint_processor.cpp -o mesh_inpaint_processor"
+                  "$(python -c 'import sysconfig; print(sysconfig.get_config_var(\"EXT_SUFFIX\"))')",
+                  f"mkdir -p {HY3D}/hy3dpaint/ckpt {HY3D}/u2net",
+                  f"curl -fsSL -o {HY3D}/hy3dpaint/ckpt/RealESRGAN_x4plus.pth {REALESRGAN[0]} && "
+                  f"echo '{REALESRGAN[1]}  {HY3D}/hy3dpaint/ckpt/RealESRGAN_x4plus.pth' | sha256sum -c -",
+                  f"curl -fsSL -o {HY3D}/u2net/u2net.onnx {U2NET[0]} && "
+                  f"echo '{U2NET[1]}  {HY3D}/u2net/u2net.onnx' | sha256sum -c -")
+    .env({**env, "AISTUDIO_HUNYUAN3D_REPO": HY3D, "U2NET_HOME": f"{HY3D}/u2net"})
+    .run_commands(f"cd {HY3D} && python -c \"import sys, types; "
+                  f"sys.path[:0] = ['{HY3D}/hy3dshape', '{HY3D}/hy3dpaint', '{HY3D}']; "
+                  "sys.modules['bpy'] = types.ModuleType('bpy'); "
+                  "from torchvision_fix import apply_fix; apply_fix(); "
+                  "import custom_rasterizer, rembg, realesrgan, xatlas, pymeshlab, pxr.UsdUtils; "
+                  "import hy3dshape.pipelines, hy3dshape.postprocessors, textureGenPipeline, utils.uvwrap_utils; "
+                  "from DifferentiableRenderer import mesh_inpaint_processor\"")
+    .add_local_python_source("aistudio_gpu"))
 
 def _imports():
     # Captured in the memory snapshot, so a cold container skips importing torch and diffusers.
@@ -940,6 +995,27 @@ class Breeze:
         return run_job(self.state, events, cancels, job_id, task, params, inputs, uploads=(uploads, UPLOADS),
                        models=(volume, MODELS))
 
+
+# Hunyuan3D 2.1 (picture to 3D): shape and paint models resident on an L40S; four CPUs for the unwrapping, clean-up and
+# texture inpainting between the GPU steps.
+@_gpu_class(image=hunyuan3d_image, gpu=GPU_HUNYUAN3D, **_container("hunyuan3d"))
+class Hunyuan3D:
+    @modal.enter(snap=True)
+    def imports(self):
+        _repo_imports()
+
+    @modal.enter(snap=False)
+    def load(self):
+        from aistudio_gpu.modal_runner import WorkerState
+
+        self.state = WorkerState("hunyuan3d", MODELS)
+
+    @modal.method()
+    def run(self, job_id: str, task: str, params: dict, inputs: dict) -> dict:
+        from aistudio_gpu.modal_runner import run_job
+
+        return run_job(self.state, events, cancels, job_id, task, params, inputs, uploads=(uploads, UPLOADS),
+                       models=(volume, MODELS))
 
 @app.function(image=import_image, cpu=4, memory=(32768, 98304), volumes={MODELS: volume}, timeout=3 * 60 * 60,
               secrets=[modal.Secret.from_name(n) for n in (HF_SECRET, CIVITAI_SECRET) if n])
@@ -1751,7 +1827,7 @@ def api():
                           "sound": Sound, "speech": Speech, "breeze": Breeze,
                           "h3-video": H3Video, "h3-references": H3References, "ltx23": LTX23,
                           "h3-image": H3Image, "wan-animate2": WanAnimate2,
-                          "wan-animate-replace": WanAnimateReplace}, events, cancels, volume, MODELS, uploads_volume=uploads,
+                          "wan-animate-replace": WanAnimateReplace, "hunyuan3d": Hunyuan3D}, events, cancels, volume, MODELS, uploads_volume=uploads,
                          parallel_jobs=GPU_CONTAINERS)
     # Uploads live on a Volume (kept across sessions, pruned past the cap); committed as each one completes, so the
     # GPU worker sees it.

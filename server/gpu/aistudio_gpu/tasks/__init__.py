@@ -39,6 +39,8 @@ CONTAINERS: dict[str, tuple[int, int, float]] = {
     "h3-image-train": (163840, 262144, 8),
     "sd35-large": (16384, 65536, MIN_CPU), "sdxl": (8192, 32768, MIN_CPU), "sdxl-train": (16384, 65536, MIN_CPU), "anima": (8192, 32768, MIN_CPU), "chroma": (16384, 65536, MIN_CPU), "music": (16384, 65536, MIN_CPU),
     "sound": (8192, 32768, MIN_CPU), "speech": (8192, 32768, MIN_CPU), "breeze": (8192, 32768, MIN_CPU),
+    # Hunyuan3D 2.1: xatlas unwrapping, mesh clean-up and texture inpainting run on the CPU between the GPU steps.
+    "hunyuan3d": (16384, 65536, 4),
 }
 
 
@@ -99,7 +101,7 @@ class Param:
 class TaskSpec:
     id: str
     title: str
-    kind: str  # "video", "image" or "audio": what the job returns
+    kind: str  # "video", "image", "audio", "train" (a file) or "model3d" (a 3D bundle): what the job returns
     family: str  # the worker that runs it (one GPU container type per family)
     gpu: str  # Modal GPU type
     params: dict[str, Param]
@@ -212,6 +214,9 @@ ANIMATE_REPLACE_FALLBACKS = tuple(g for g in (x.strip() for x in GPU_ANIMATE_REP
                                   if g and g != GPU_WAN)
 # The lip-sync models (LongCat-Video-Avatar's 15.8B DiT, InfiniteTalk on Wan 2.1's 14B), bf16 on an 80 GB card.
 GPU_AVATAR = os.environ.get("AISTUDIO_GPU_AVATAR", "H100")
+# Hunyuan3D 2.1: the shape DiT, the paint model, DINOv2-giant and Real-ESRGAN, ≈ 29 GB with working memory, all
+# resident on a 48 GB L40S.
+GPU_HUNYUAN3D = os.environ.get("AISTUDIO_GPU_HUNYUAN3D", "L40S")
 
 # ACE-Step's planner and DiT: keys as "C major" … "B minor", time signatures as beats per bar, ISO 639-1 languages
 # (the same lists as the app's local Text to Music node; "auto" lets the planner choose).
@@ -504,6 +509,23 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "resolution": Param("int", 1024, min=1024, max=2048, multiple=32),  # the pictures' short edge
         "seed": Param("int", 0, min=0, max=2**32 - 1),
     }, inputs=("dataset",), models=("minimax-h3-image", "minimax-h3")),
+    # Hunyuan3D 2.1 (Tencent Hunyuan 3D 2.1 Community Licence: not the EU, UK or South Korea): a picture of an object
+    # → a 3D model (tasks/hunyuan3d.py). Returns a "model3d" bundle: a stored ZIP of model.glb (PBR textures
+    # embedded), model.usdz, input.png (the cut-out picture) and info.json. With a `mesh` (GLB/OBJ/PLY) only its
+    # texture is made.
+    TaskSpec("hunyuan3d", "Hunyuan3D 2.1 picture to 3D (licence: not EU/UK/South Korea)", "model3d", "hunyuan3d",
+             GPU_HUNYUAN3D, {
+        "seed": SEED,
+        "steps": Param("int", 30, min=1, max=100),  # the shape model's flow-matching steps (the demo's 30)
+        "guidance": Param("float", 5.0, min=0.0, max=15.0),
+        "resolution": Param("int", 256, min=128, max=512, multiple=32),  # marching-cubes octree: detail and time
+        "faces": Param("int", 40000, min=1000, max=300000),  # the mesh is reduced to at most this many triangles
+        "remove_background": Param("bool", True),  # rembg, unless the picture already has transparency
+        "texture": Param("bool", True),  # off: the shape alone, grey (about a third of the time)
+        "texture_size": Param("string", "2048", choices=("2048", "4096")),
+        "views": Param("int", 6, min=6, max=9),  # views the paint model draws (more: fewer unseen patches)
+        "view_size": Param("string", "512", choices=("512", "768")),
+    }, inputs=("image",), optional_inputs=("mesh",), models=("hunyuan3d-21",)),
     # Breeze TTS 2: English and Chinese; research and non-commercial use only (its weights and what it makes).
     TaskSpec("breeze-tts", "Breeze TTS 2 speech (non-commercial)", "audio", "breeze", GPU_AUDIO, {
         "text": Param("string", ""),  # vocal events inline: (laugh), (sigh), (clears throat); in Chinese [笑]
@@ -561,7 +583,7 @@ class Sink(Protocol):
 @dataclass
 class Output:
     path: Path
-    kind: str  # "video" | "image" | "audio"
+    kind: str  # "video" | "image" | "audio" | "file" | "model3d"
     content_type: str
     load_seconds: float = 0.0  # time this container spent loading models before its first job (cold start)
     extra: dict = field(default_factory=dict)
@@ -649,6 +671,9 @@ def make_worker(family: str) -> Worker:
     if family == "h3-image-train":
         from .train_h3_image import H3ImageTrainWorker
         return H3ImageTrainWorker()
+    if family == "hunyuan3d":
+        from .hunyuan3d import Hunyuan3DWorker
+        return Hunyuan3DWorker()
     raise KeyError(family)
 
 

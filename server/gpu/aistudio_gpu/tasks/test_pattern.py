@@ -152,6 +152,8 @@ class FakeModelWorker:
             path = out_dir / "pytorch_lora_weights.safetensors"
             path.write_bytes(b"fake lora for " + str(len(samples)).encode() + b" pictures")
             return Output(path, "file", "application/octet-stream", extra={"pictures": len(samples), "steps": 4})
+        if task.kind == "model3d":
+            return _model3d(task, params, inputs, sink, out_dir)
         speech_seconds = None
         fps = TALKING_FPS.get(task.id, 16)
         if task.id in TALKING_FPS:  # as the real workers: the clip is as long as the audio, within its limit
@@ -254,3 +256,44 @@ def _audio(seconds: float, rate: int, channels: int, seed: int, inputs: dict[str
     path = out_dir / "result.wav"
     write_wav(samples, rate, path)
     return Output(path, "audio", "audio/wav", extra={"sampleRate": rate, "channels": channels})
+
+
+def _model3d(task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out_dir: Path) -> Output:
+    """A 3D job's stand-in: the real worker's checks, its steps, then a cube bundle (``mesh3d.export_model``) textured
+    with the uploaded picture (grey without ``texture``), the picture as ``input.png``, the job's settings in
+    ``info.json``. An uploaded ``mesh`` sets the cube's size (its file length in bytes / 1000, at least 0.5), so a
+    client can check it arrived."""
+    import io
+
+    from PIL import Image
+
+    from ..mesh3d import cube, export_model
+    from .hunyuan3d import check
+
+    check(task, params, inputs)
+    steps = 0 if "mesh" in inputs else params["steps"]
+    sink.status("Making the shape")
+    for step in range(1, steps + 1):
+        sink.check()
+        time.sleep(0.01)
+        sink.progress(step, steps)
+    picture = Image.open(inputs["image"]).convert("RGBA")
+    png = io.BytesIO()
+    picture.save(png, "PNG")
+    size = max(0.5, Path(inputs["mesh"]).stat().st_size / 1000) if "mesh" in inputs else 1.0
+    positions, faces, uvs, uv_faces = cube(size)
+    albedo = metallic = roughness = None
+    info = {"seed": params["seed"], "steps": params["steps"], "facesTarget": params["faces"], "fromMesh": "mesh" in inputs,
+            "fake": True}
+    if params["texture"]:
+        sink.status("Painting the views")
+        side = 64
+        albedo = np.asarray(picture.convert("RGB").resize((side, side)), np.uint8)
+        metallic = np.zeros((side, side), np.uint8)
+        roughness = np.full((side, side), 200, np.uint8)
+        info["textureSize"] = int(params["texture_size"])
+    sink.status("Saving the model")
+    bundle = export_model(out_dir, positions, faces, uvs if albedo is not None else None,
+                          uv_faces if albedo is not None else None, albedo, metallic, roughness,
+                          picture_png=png.getvalue(), info=info)
+    return Output(bundle, "model3d", "application/zip", extra=info)

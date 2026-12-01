@@ -19,6 +19,7 @@ measured times and the cost. For checking a deployment and measuring cold and wa
     python server/gpu/modal_check.py h3-video --input image=start.png --prompt "…" [--set seconds=5 --set fast=false]
     python server/gpu/modal_check.py ltx23-video --prompt "…" [--input image=start.png] [--full] [--set seconds=5] [--set model=<fine-tune id>]
     python server/gpu/modal_check.py breeze-tts --set text="(sigh) Hello." --set instruction="a calm older man"
+    python server/gpu/modal_check.py hunyuan3d --image chair.png [--set texture=false] [--input mesh=old.glb]
 
 ``--prompt`` fills the task's text (prompt, tags or text); ``--set name=value`` any other parameter (``@file`` reads
 the value from a file); ``--input name=path`` uploads a file input.
@@ -49,7 +50,7 @@ CLASSES = {"wan22-t2v": "WanT2V", "wan22-i2v": "WanI2V", "wan22-s2v": "WanS2V", 
            "breeze-tts": "Breeze", "h3-video": "H3Video", "h3-references": "H3References",
            "ltx23-video": "LTX23", "h3-image": "H3Image", "wan-animate2": "WanAnimate2",
            "wan-animate-replace": "WanAnimateReplace", "train-sdxl-lora": "SDXLTrain",
-           "train-h3-image-lora": "H3ImageTrain"}
+           "train-h3-image-lora": "H3ImageTrain", "hunyuan3d": "Hunyuan3D"}
 
 
 def main() -> int:

@@ -493,6 +493,30 @@ In Movie Studio, the Shots page's engine menu switches a movie to H3. Each clip 
 - the Voices stage makes only the voices, and the Sound stage only the music;
 - the edit plays each clip's own sound for its shot's length, with the lines as subtitles.
 
+### Picture to 3D: Hunyuan3D 2.1
+
+**`hunyuan3d`**: Tencent's Hunyuan3D 2.1 (Tencent Hunyuan 3D 2.1 Community Licence: not for the EU, UK or South
+Korea), with the official repo's code in its own image (`Hunyuan3D` in Modal). Its CUDA rasterizer and mesh
+inpainter are built into the image.
+- One picture of an object (`image`) becomes a 3D model. First the shape: the background is removed, a 3.3B
+  flow-matching model makes the shape, then floaters are removed and the faces reduced to `faces`. Then the texture:
+  the mesh is unwrapped, a multiview model paints albedo and metallic-roughness views, and they are baked into
+  textures.
+- With a `mesh` (GLB, glTF, OBJ or PLY), the shape step is skipped and only its texture is made from the picture.
+- Parameters:
+  - `seed`, `steps` (default 30), `guidance` (5.0);
+  - `resolution` (the marching-cubes octree, 128–512, default 256: more is finer and slower);
+  - `faces` (at most this many triangles, default 40 000: game-ready);
+  - `remove_background` (skipped when the picture already has transparency), `texture` (off: a grey shape only);
+  - `texture_size` (`2048` or `4096`), `views` (6–9 painted views), `view_size` (`512` or `768`).
+- The result is a stored ZIP (task kind `model3d`): `model.glb` with the PBR textures embedded (for Unreal and other
+  engines), `model.usdz` (for the app's viewer and Quick Look), `input.png` (the picture without its background) and
+  `info.json` (faces, vertices, size, timings).
+- Everything stays on the GPU: the shape and paint models, DINOv2-giant and Real-ESRGAN, about 29 GB with working
+  memory, on an L40S (`AISTUDIO_GPU_HUNYUAN3D`).
+- Download it with `--models hunyuan3d` (≈ 18.8 GB).
+- Check it with `python server/gpu/modal_check.py hunyuan3d --image chair.png`.
+
 ### Music, sound and speech
 
 | Node | Model | Licence | What it makes |
