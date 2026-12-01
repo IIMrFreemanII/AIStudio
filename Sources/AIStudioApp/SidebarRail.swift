@@ -445,8 +445,8 @@ struct AssetsPanel: View {
     func importPanel() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.image, .movie, .audio]
-        panel.message = "Choose images, videos or sounds to copy into the input folder."
+        panel.allowedContentTypes = [.image, .movie, .audio] + [UTType(filenameExtension: "glb")].compactMap { $0 }
+        panel.message = "Choose images, videos, sounds or 3D models to copy into the input folder."
         if panel.runModal() == .OK { model.importAssets(panel.urls) }
     }
 }
@@ -465,7 +465,8 @@ struct InputAssetsView: View {
                 MGSearchField(prompt: "Search files", text: $query)
                 MGPicker(selection: $filter, options: [(AssetKind?.none, "All"), (AssetKind?.some(.image), "Images"),
                                                       (AssetKind?.some(.mask), "Masks"), (AssetKind?.some(.video), "Videos"),
-                                                      (AssetKind?.some(.audio), "Sounds")])
+                                                      (AssetKind?.some(.audio), "Sounds"),
+                                                      (AssetKind?.some(.model3d), "3D Models")])
                     .mgTestAnchor("assets-filter")
             }
             .padding(.horizontal, 12)
@@ -561,6 +562,8 @@ struct AssetThumb: View {
                     Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: kind == .mask ? .fit : .fill)
                 } else if kind == .audio {
                     AudioThumb(url: url)
+                } else if kind == .model3d {
+                    Model3DThumb(url: url)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -573,7 +576,7 @@ struct AssetThumb: View {
             .task(id: url) {
                 switch kind {
                 case .video: image = await MediaIO.posterFrame(url, maxSize: 240)
-                case .audio: break
+                case .audio, .model3d: break
                 case .image, .mask:
                     let u = url
                     image = await Task.detached(priority: .utility) { () -> CGImage? in

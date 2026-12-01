@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 /// What kind of viewer a file gets.
 enum PreviewKind: Equatable {
-    case image, video, audio, pdf, markdown, text, other
+    case image, video, audio, model3d, pdf, markdown, text, other
 
     static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "avi", "mkv"]
 
@@ -17,6 +17,7 @@ enum PreviewKind: Equatable {
         let ext = url.pathExtension.lowercased()
         if ["md", "markdown", "mdown"].contains(ext) { return .markdown }
         if videoExtensions.contains(ext) { return .video }
+        if ["glb", "usdz"].contains(ext) { return .model3d }
         // Extensions TypeScript shares with MPEG transport streams (which the system calls video): text is code.
         if ["ts", "mts", "cts"].contains(ext), looksLikeText(url) { return .text }
         if let t = UTType(filenameExtension: ext) {
@@ -77,6 +78,7 @@ struct FilePreview: View {
                     case .image: ImagePreview(url: url, revision: revision)
                     case .video: ChatVideoPlayer(url: url, autoplay: autoplay, start: videoStart).padding(8)
                     case .audio: AudioResultView(url: url)
+                    case .model3d: Model3DView(url: url)
                     case .pdf: PDFPreview(url: url, revision: revision)
                     case .markdown:
                         if source { TextFilePreview(url: url, line: line, revision: revision, external: buffer) } else if let buffer {

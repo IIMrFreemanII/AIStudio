@@ -45,7 +45,7 @@ enum NodeLayout {
     /// Output nodes that show their result inside the card.
     static let resultTypes: [String: MediaKind] = [
         "SaveImage": .image, "PreviewImage": .image, "SaveVideo": .video, "PreviewVideo": .video,
-        "SaveAudio": .audio, "PreviewAudio": .audio,
+        "SaveAudio": .audio, "PreviewAudio": .audio, "SaveModel3D": .model3d, "PreviewModel3D": .model3d,
     ]
     static let resultHeight: CGFloat = 170
 

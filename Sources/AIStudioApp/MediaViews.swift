@@ -14,6 +14,7 @@ struct MediaCanvas: View {
         switch kind {
         case .video: VideoResultView(url: url)
         case .audio: AudioResultView(url: url)
+        case .model3d: Model3DView(url: url)
         case .image: EmptyView()
         }
     }

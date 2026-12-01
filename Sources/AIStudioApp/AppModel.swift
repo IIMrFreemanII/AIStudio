@@ -487,7 +487,7 @@ final class AppModel {
             if let d = spec.defaultValue { inputs[spec.name] = .value(d) }
         }
         if type == "LoadModel" { inputs["path"] = .value(.string(modelPath)) }
-        if type == "SaveImage" { inputs["directory"] = .value(.string(outputDirectory)) }
+        if type == "SaveImage" || type == "SaveModel3D" { inputs["directory"] = .value(.string(outputDirectory)) }
         // Auto-wire a MODEL input to the first model loader, the common case.
         if schema.inputs.contains(where: { $0.type == .model }),
            let m = editorGraph.nodes.first(where: { $0.type == "LoadModel" }) {
@@ -808,6 +808,7 @@ final class AppModel {
             if ext == "png" { kind = .image }
             else if MediaIO.videoExtensions.contains(ext) { kind = .video }
             else if MediaIO.audioExtensions.contains(ext) { kind = .audio }
+            else if ext == "glb" { kind = .model3d }
             else { return nil }
             let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
                 ?? .distantPast
@@ -838,8 +839,12 @@ final class AppModel {
         }
     }
 
-    /// Graph embedded in a PNG saved by SaveImage.
+    /// Graph embedded in a PNG saved by SaveImage, or in a GLB saved by SaveModel3D (its asset extras).
     nonisolated static func embeddedGraph(in url: URL) -> Graph? {
+        if url.pathExtension.lowercased() == "glb" {
+            guard let json = GLBFile.extras(of: url)[GLBFile.graphKey] else { return nil }
+            return try? JSONDecoder().decode(Graph.self, from: Data(json.utf8))
+        }
         guard let json = StandardNodes.embeddedGraph(ImageArray.readPNGText(url)) else { return nil }
         return try? JSONDecoder().decode(Graph.self, from: Data(json.utf8))
     }

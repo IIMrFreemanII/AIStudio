@@ -141,6 +141,8 @@ struct ResultThumb: View {
                     Image(decorative: img, scale: 1).resizable().aspectRatio(contentMode: .fill)
                 } else if result.kind == .audio, let url = result.url {
                     AudioThumb(url: url)
+                } else if result.kind == .model3d, let url = result.url {
+                    Model3DThumb(url: url)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -248,7 +250,7 @@ struct ResultViewer: View {
 
     @ViewBuilder func content(_ r: NodeResult) -> some View {
         switch r.kind {
-        case .video, .audio:
+        case .video, .audio, .model3d:
             if let url = r.url { MediaCanvas(url: url, kind: r.kind).id(url).padding(40) }
         case .image:
             if let a = image, let b = model.compareImage, showsCompare(r) {

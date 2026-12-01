@@ -412,9 +412,12 @@ struct NodeResultView: View {
                         .padding(9).background(.black.opacity(0.55), in: Circle())
                 case .audio:
                     if let url = result.url { AudioThumb(url: url).padding(6) }
+                case .model3d:
+                    // A poster, not the orbiting viewer: that would fight the canvas gestures.
+                    if let url = result.url { Model3DThumb(url: url) }
                 }
             } else {
-                Image(systemName: kind == .video ? "film" : kind == .audio ? "waveform" : "photo")
+                Image(systemName: kind == .video ? "film" : kind == .audio ? "waveform" : kind == .model3d ? "cube" : "photo")
                     .font(.mg(size: 22, weight: .light)).foregroundStyle(MG.tertiaryLabel)
             }
         }

@@ -505,7 +505,7 @@ extension AppModel {
                 openTab(g, name: name)
             }
         }
-        if url.pathExtension.lowercased() == "png" {
+        if ["png", "glb"].contains(url.pathExtension.lowercased()) {
             guard let g = Self.embeddedGraph(in: url) else { _ = self.open(url); return }
             show(g)
             return

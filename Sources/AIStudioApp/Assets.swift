@@ -60,6 +60,7 @@ extension AppModel {
         case .mask: return ["LoadMask", "LoadImage"]
         case .video: return ["LoadVideo"]
         case .audio: return ["LoadAudio"]
+        case .model3d: return ["LoadModel3D"]
         }
     }
 
@@ -86,8 +87,12 @@ extension AppModel {
                history.contains(where: { $0.url == url.standardizedFileURL }) {
                 open(url); continue  // our own video/sound: restore its graph
             }
+            if !forceAsInput, node == nil, ext == "glb", history.contains(where: { $0.url == url.standardizedFileURL }),
+               Self.embeddedGraph(in: url) != nil {
+                open(url); continue  // our own 3D model: restore its graph
+            }
             guard let kind = AssetStore.kind(of: url) else {
-                lastError = "\(url.lastPathComponent) isn't an image, video or sound file."
+                lastError = "\(url.lastPathComponent) isn't an image, video, sound or 3D model file."
                 NSSound.beep()
                 continue
             }
@@ -110,7 +115,7 @@ extension AppModel {
 extension AppModel {
     /// Shows a file (an input asset) in the results pane.
     func showFile(_ url: URL, kind: AssetKind) {
-        let media: MediaKind = kind == .video ? .video : kind == .audio ? .audio : .image
+        let media: MediaKind = kind == .video ? .video : kind == .audio ? .audio : kind == .model3d ? .model3d : .image
         endCompare()
         show(HistoryItem(url: url, date: Date(), kind: media))
         showResultsPane = true

@@ -23,6 +23,7 @@ public enum StandardNodes {
         AddAudioToVideoNode.self, LastFrameNode.self, SaveVideoNode.self, SaveAudioNode.self, PreviewVideoNode.self, PreviewAudioNode.self,
         EmptyVideoLatentNode.self, VideoSamplerNode.self, VideoDecodeNode.self, TextToAudioNode.self,
         TextToMusicNode.self, TextToSpeechNode.self,
+        SaveModel3DNode.self, PreviewModel3DNode.self, LoadModel3DNode.self,
     ]
 
     /// Registry with every standard node; also registers the bundled model loaders.

@@ -33,7 +33,7 @@ enum PresetExport {
             x = 340
         }
         nodes.append(GraphNode(id: "cloud", type: type, inputs: remote, position: GraphPoint(x: x, y: 60)))
-        let save = ["video": "SaveVideo", "image": "SaveImage", "audio": "SaveAudio"][output]!
+        let save = ["video": "SaveVideo", "image": "SaveImage", "audio": "SaveAudio", "model": "SaveModel3D"][output]!
         var inputs: [String: NodeInput] = [output: .link(node: "cloud", output: output), "directory": .value(.string(out)),
                                            "filename_prefix": .value(.string(prefix ?? output))]
         if output == "audio" { inputs["format"] = .value(.string("wav")) }
@@ -463,6 +463,34 @@ enum PresetExport {
                         "prompt": .string("masterpiece, best quality, score_7, safe, 1girl, solo, silver hair, red eyes, school uniform, cherry blossoms, park, smile, looking at viewer, upper body"),
                         "negative": .string("worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration"),
                      ], output: "image", outputDirectory: out)
+                 }),
+            Spec(id: "cloud-hunyuan3d", name: "Hunyuan3D · Picture to 3D · Cloud GPU", category: .model3d, models: [],
+                 modelName: "Hunyuan3D 2.1 on a GPU server",
+                 summary: "Hunyuan3D 2.1 on an NVIDIA L40S: one picture of an object becomes a textured 3D model (GLB for Unreal and other engines, USDZ for viewing), in about a minute. Works best with a single object on a plain background. Its licence excludes the EU, UK and South Korea.",
+                 symbol: "cloud", needsServer: "gpu", build: { _ in
+                     cloudGraph(node: "RemoteHunyuan3D", literals: [:], startImage: true, imageInput: "image",
+                                output: "model", prefix: "model", outputDirectory: out)
+                 }),
+            Spec(id: "cloud-text-to-3d", name: "Text to 3D · Cloud GPU", category: .model3d, models: [],
+                 modelName: "Qwen-Image and Hunyuan3D 2.1 on a GPU server",
+                 summary: "Describe an object: Qwen-Image draws it alone on a white background, then Hunyuan3D 2.1 turns the picture into a textured 3D model. Change the object in the prompt and keep the rest of the description for clean results.",
+                 symbol: "cloud", needsServer: "gpu", build: { _ in
+                     Graph(nodes: [
+                        GraphNode(id: "picture", type: "RemoteQwenImage", inputs: [
+                            "prompt": .value(.string("A wooden treasure chest with iron bands and a brass lock, a single object centered on a plain white background, three-quarter view from slightly above, soft even studio lighting, no shadows, product render, the whole object in frame")),
+                            "width": .value(.int(1024)),
+                            "height": .value(.int(1024)),
+                        ], position: GraphPoint(x: 40, y: 60)),
+                        GraphNode(id: "show_picture", type: "PreviewImage", inputs: [
+                            "image": .link(node: "picture", output: "image")], position: GraphPoint(x: 400, y: -120)),
+                        GraphNode(id: "cloud", type: "RemoteHunyuan3D", inputs: [
+                            "image": .link(node: "picture", output: "image")], position: GraphPoint(x: 400, y: 60)),
+                        GraphNode(id: "save", type: "SaveModel3D", inputs: [
+                            "model": .link(node: "cloud", output: "model"),
+                            "filename_prefix": .value(.string("model")),
+                            "directory": .value(.string(out)),
+                        ], position: GraphPoint(x: 760, y: 120)),
+                     ])
                  }),
         ]
 

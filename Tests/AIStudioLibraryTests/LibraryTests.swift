@@ -189,6 +189,19 @@ private let sample = Graph(nodes: [GraphNode(id: "n", type: "Note", inputs: ["te
         #expect(store.list().count == 3)
     }
 
+    @Test func importsA3DModel() throws {
+        let outside = try tempDir()
+        let glb = outside.appendingPathComponent("chair.glb")
+        try Data([0x67, 0x6C, 0x54, 0x46]).write(to: glb)
+        let store = AssetStore(root: try tempDir(), useTrash: false)
+        let copy = try store.importFile(glb)
+        #expect(AssetStore.kind(of: copy) == .model3d)
+        #expect(AssetKind.model3d.loadNodeType == "LoadModel3D")
+        let item = store.list().first { $0.relativePath == "chair.glb" }
+        #expect(item?.kind == .model3d)
+        #expect(AssetKind.allCases.contains(.model3d))
+    }
+
     @Test func loadPathsLookInTheInputFolderFirst() throws {
         let input = try tempDir()
         try Data([1]).write(to: input.appendingPathComponent("only-in-input.png"))

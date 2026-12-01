@@ -9,7 +9,7 @@ import GraphRuntime
 /// fills both in for this Mac.
 public struct Preset: Codable, Identifiable, Equatable, Sendable {
     public enum Category: String, Codable, CaseIterable, Sendable, Identifiable {
-        case image, video, sound, music, speech
+        case image, video, sound, music, speech, model3d
         public var id: String { rawValue }
 
         public var title: String {
@@ -19,6 +19,7 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
             case .sound: return "Sound"
             case .music: return "Music"
             case .speech: return "Speech"
+            case .model3d: return "3D"
             }
         }
 
@@ -29,6 +30,7 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
             case .sound: return "speaker.wave.2"
             case .music: return "music.note"
             case .speech: return "waveform"
+            case .model3d: return "cube"
             }
         }
     }

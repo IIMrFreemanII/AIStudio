@@ -2,12 +2,13 @@ import Foundation
 
 /// What an input asset is, from its extension (and masks from the `masks/` folder).
 public enum AssetKind: String, CaseIterable, Sendable, Identifiable {
-    case image, mask, video, audio
+    case image, mask, video, audio, model3d
     public var id: String { rawValue }
 
     public static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "tif", "tiff", "webp", "bmp", "gif"]
     public static let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
     public static let audioExtensions: Set<String> = ["wav", "m4a", "mp3", "aif", "aiff", "caf", "flac", "aac"]
+    public static let model3dExtensions: Set<String> = ["glb"]
 
     /// The Load node that reads this kind.
     public var loadNodeType: String {
@@ -16,6 +17,7 @@ public enum AssetKind: String, CaseIterable, Sendable, Identifiable {
         case .mask: return "LoadMask"
         case .video: return "LoadVideo"
         case .audio: return "LoadAudio"
+        case .model3d: return "LoadModel3D"
         }
     }
 }
@@ -51,6 +53,7 @@ public struct AssetStore: Sendable {
         }
         if AssetKind.videoExtensions.contains(ext) { return .video }
         if AssetKind.audioExtensions.contains(ext) { return .audio }
+        if AssetKind.model3dExtensions.contains(ext) { return .model3d }
         return nil
     }
 
