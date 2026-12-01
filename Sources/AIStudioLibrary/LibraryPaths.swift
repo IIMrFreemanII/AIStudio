@@ -16,6 +16,9 @@ public struct LibraryPaths: Sendable, Equatable {
     /// Movies: `<id>/movie.json` and the files generated for it.
     public var movies: URL { root.appendingPathComponent("movies", isDirectory: true) }
 
+    /// 3D objects: `<id>/object.json`, references/, concepts/, v1/, v2/…
+    public var objects: URL { root.appendingPathComponent("3d", isDirectory: true) }
+
     public static var defaultRoot: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AIStudio", isDirectory: true)
@@ -37,7 +40,7 @@ public struct LibraryPaths: Sendable, Equatable {
 
     /// Creates the folders that don't exist yet.
     public func ensure() {
-        for dir in [workflows, presets, input, chats, movies, sessionDirectory] {
+        for dir in [workflows, presets, input, chats, movies, objects, sessionDirectory] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }

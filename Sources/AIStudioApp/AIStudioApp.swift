@@ -202,6 +202,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(ok ? 0 : 1)
             }
         }
+        if let url = SmokeTest.argument("--smoke-object3d") {
+            Task { @MainActor in
+                while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+                let ok = await SmokeTest.runObject3D(AppDelegate.model!, url: url)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-welcome") {
             Task { @MainActor in
                 while AppDelegate.model == nil || AppDelegate.model?.store == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
@@ -476,10 +483,11 @@ struct AppCommands: Commands {
                 .keyboardShortcut("p", modifiers: [.command, .control, .option])
             Button("New Movie") { model.newMovie() }
                 .keyboardShortcut("n", modifiers: [.command, .control])
+            Button("New 3D Object") { model.newObject3D() }
             Button("Open…") { Self.openPanel(model: model) }
                 .keyboardShortcut("o")
             Divider()
-            Button(model.welcomeInFront ? "Close" : model.activeMovie != nil ? "Close Movie" : model.activeChat == nil ? "Close Workflow" : "Close Chat") {
+            Button(model.welcomeInFront ? "Close" : model.activeMovie != nil ? "Close Movie" : model.activeObject != nil ? "Close 3D Object" : model.activeChat == nil ? "Close Workflow" : "Close Chat") {
                 // With another window in front (Models, Settings), ⌘W closes that window: the main window's question
                 // would open behind it.
                 if let key = NSApp.keyWindow, key.identifier?.rawValue.hasPrefix("main") != true, key.styleMask.contains(.closable) {
@@ -487,6 +495,7 @@ struct AppCommands: Commands {
                 } else if model.welcomeInFront {
                     // Nothing to close: the workflow behind the page isn't in sight.
                 } else if let movie = model.activeMovie { model.closeMovie(movie.id)
+                } else if let object = model.activeObject { model.closeObject3D(object.id)
                 } else if let chat = model.activeChat { model.closeChat(chat.id) } else { TabCommands.close(model.active, model: model) }
             }
             .keyboardShortcut("w")

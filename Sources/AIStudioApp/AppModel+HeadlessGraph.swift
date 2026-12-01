@@ -19,6 +19,13 @@ extension AppModel {
         async throws -> (outputs: [EngineOutput], jobs: [RemoteJobRecord])
     {
         let graph = try template.bind(render.values, optional: Set(render.values.keys), remove: render.unusedPictures)
+        return try await runHeadlessGraph(graph: graph, title: title, progress: progress)
+    }
+
+    /// Runs a ready graph the same way (see the template version).
+    func runHeadlessGraph(graph: Graph, title: String, progress: @escaping @MainActor (String) -> Void = { _ in })
+        async throws -> (outputs: [EngineOutput], jobs: [RemoteJobRecord])
+    {
         // Only this graph's GPU jobs (others may run at the same time).
         let jobs = JobRecords()
         let scope = UUID()

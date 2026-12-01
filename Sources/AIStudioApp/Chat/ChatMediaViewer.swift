@@ -88,6 +88,7 @@ struct ChatMediaViewer: View {
         switch source {
         case .chat: "Open the chat it was made in"
         case .movie: "Open the movie it was made for"
+        case .object3d: "Open the 3D object it was made for"
         case .workflowFile, .workflowOutput: "Open the workflow that made it"
         }
     }

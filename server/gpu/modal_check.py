@@ -50,7 +50,8 @@ CLASSES = {"wan22-t2v": "WanT2V", "wan22-i2v": "WanI2V", "wan22-s2v": "WanS2V", 
            "breeze-tts": "Breeze", "h3-video": "H3Video", "h3-references": "H3References",
            "ltx23-video": "LTX23", "h3-image": "H3Image", "wan-animate2": "WanAnimate2",
            "wan-animate-replace": "WanAnimateReplace", "train-sdxl-lora": "SDXLTrain",
-           "train-h3-image-lora": "H3ImageTrain", "hunyuan3d": "Hunyuan3D"}
+           "train-h3-image-lora": "H3ImageTrain", "hunyuan3d": "Hunyuan3D",
+           "mesh-ops": "MeshOps"}
 
 
 def main() -> int:

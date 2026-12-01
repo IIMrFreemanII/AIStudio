@@ -390,7 +390,7 @@ final class StudioController {
         switch model.frontItem {
         case .movie(let id): return .movie(id, model.activeMovie?.stage)
         case .workflow(let id): return .workflow(id)
-        case .chat, .welcome: return .none
+        case .chat, .welcome, .object3d: return .none
         }
     }
 

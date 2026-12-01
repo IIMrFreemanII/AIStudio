@@ -396,6 +396,10 @@ REALESRGAN = ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/R
 U2NET = ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx",
          "8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491")
 HY3D = "/opt/hunyuan3d"
+# mesh-ops (CPU only): trimesh reads the GLB, pymeshlab reduces its faces, usd-core writes the USDZ.
+mesh_image = (modal.Image.debian_slim(python_version="3.11").apt_install("libgl1", "libglib2.0-0", "libgomp1")
+              .uv_pip_install(*SERVER_DEPS, "trimesh==5.2.2", "pymeshlab==2025.7.post1", "usd-core==26.11")
+              .env(env).add_local_python_source("aistudio_gpu"))
 hunyuan3d_image = (
     modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11").entrypoint([])
     .apt_install("git", "curl", "build-essential", "libgl1", "libglib2.0-0", "libegl1", "libgomp1")
@@ -987,6 +991,24 @@ class Breeze:
         from aistudio_gpu.modal_runner import WorkerState
 
         self.state = WorkerState("breeze", MODELS)
+
+    @modal.method()
+    def run(self, job_id: str, task: str, params: dict, inputs: dict) -> dict:
+        from aistudio_gpu.modal_runner import run_job
+
+        return run_job(self.state, events, cancels, job_id, task, params, inputs, uploads=(uploads, UPLOADS),
+                       models=(volume, MODELS))
+
+
+# Mesh tools (rotate, resize, pivot, fewer faces): a CPU-only class, no GPU and no memory snapshot (nothing to
+# snapshot). Sized by CONTAINERS["mesh-ops"].
+@_gpu_class(image=mesh_image, snapshot=False, **_container("mesh-ops"))
+class MeshOps:
+    @modal.enter()
+    def load(self):
+        from aistudio_gpu.modal_runner import WorkerState
+
+        self.state = WorkerState("mesh-ops", MODELS)
 
     @modal.method()
     def run(self, job_id: str, task: str, params: dict, inputs: dict) -> dict:
@@ -1827,7 +1849,8 @@ def api():
                           "sound": Sound, "speech": Speech, "breeze": Breeze,
                           "h3-video": H3Video, "h3-references": H3References, "ltx23": LTX23,
                           "h3-image": H3Image, "wan-animate2": WanAnimate2,
-                          "wan-animate-replace": WanAnimateReplace, "hunyuan3d": Hunyuan3D}, events, cancels, volume, MODELS, uploads_volume=uploads,
+                          "wan-animate-replace": WanAnimateReplace, "hunyuan3d": Hunyuan3D,
+                          "mesh-ops": MeshOps}, events, cancels, volume, MODELS, uploads_volume=uploads,
                          parallel_jobs=GPU_CONTAINERS)
     # Uploads live on a Volume (kept across sessions, pruned past the cap); committed as each one completes, so the
     # GPU worker sees it.

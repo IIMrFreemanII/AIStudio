@@ -517,6 +517,16 @@ inpainter are built into the image.
 - Download it with `--models hunyuan3d` (≈ 18.8 GB).
 - Check it with `python server/gpu/modal_check.py hunyuan3d --image chair.png`.
 
+**`mesh-ops`**: mesh tools for the 3D workspace, on the CPU (`MeshOps` in Modal: its own small container of 2 cores
+and 4 GiB, no GPU).
+- A `mesh` (GLB) goes in; the same `model3d` bundle comes out, without `input.png`. Every run re-exports the model
+  (GLB, USDZ, `info.json` with the applied `ops` and the final `min`/`max` corners), so an imported GLB gets its USDZ.
+- Applied in this order (glTF space: metres, Y up): `rotate_x`, `rotate_y`, `rotate_z` (degrees, about the origin);
+  `size` (metres along `size_axis`: `height`, `width`, `depth` or `longest`, uniform scale; 0 keeps the scale);
+  `pivot` (`keep`, `bottom` centre of the base to the origin, `center`, `ground` only y = 0); `faces` (at most this
+  many triangles by quadric edge collapse with the texture kept; 0 keeps them all).
+- It costs the container's price per second (about $0.00004), nothing for a GPU.
+
 ### Music, sound and speech
 
 | Node | Model | Licence | What it makes |

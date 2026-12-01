@@ -1,0 +1,100 @@
+import AIStudioLibrary
+import Foundation
+import Observation
+
+/// An open 3D object: the project as edited, the job running for it, and what the workspace shows.
+@MainActor @Observable
+final class Object3DDocument: Identifiable {
+    let id: UUID
+    var project: Object3DProject
+    /// What was last written to disk.
+    @ObservationIgnored var saved: Object3DProject?
+    /// The object's folder (files in the project are relative to it).
+    let folder: URL
+    /// One job at a time (making, adjusting, importing).
+    var job: Object3DJob?
+    var error: String?
+    /// Work waiting for the user's OK on its cost.
+    var pendingGate: CostGate?
+    /// The version shown beside the current one (Compare); nil when not comparing.
+    var compareWith: Int?
+    /// Clicking the model adds a pin.
+    var pinMode = false
+    var viewMode: Model3DViewMode = .textured
+
+    init(project: Object3DProject, saved: Object3DProject? = nil, folder: URL) {
+        id = project.id
+        self.project = project
+        self.saved = saved
+        self.folder = folder
+    }
+
+    func url(_ relative: String) -> URL { folder.appendingPathComponent(relative) }
+    func glbURL(_ v: Object3DVersion) -> URL { url(v.glb) }
+    func usdzURL(_ v: Object3DVersion) -> URL? { v.usdz.map { url($0) } }
+
+    /// Changed since it was written (the modification date set on save doesn't count).
+    var isDirty: Bool {
+        guard var s = saved else { return true }
+        s.modified = project.modified
+        return s != project
+    }
+    var isBusy: Bool { job != nil }
+}
+
+/// Work running for an object: what it is, its latest status line, and its task (for Stop).
+struct Object3DJob {
+    var title: String
+    var detail: String = ""
+    var task: Task<Void, Never>?
+}
+
+/// Hunyuan3D settings for making a model from a picture.
+struct Object3DMakeSettings: Equatable {
+    var faces = 40000
+    var texture = true
+    var textureSize = "2048"   // "2048" | "4096"
+    var seed = 0
+}
+
+/// One mesh-ops change (all fields at once make one new version).
+struct Object3DAdjust: Equatable {
+    var rotate: [Double] = [0, 0, 0]   // degrees about X, Y, Z
+    var size: Double = 0               // metres along sizeAxis; 0 keeps
+    var sizeAxis = "height"            // height | width | depth | longest
+    var pivot = "keep"                 // keep | bottom | center | ground
+    var faces = 0                      // 0 keeps
+
+    /// Nothing would change.
+    var isEmpty: Bool {
+        rotate.allSatisfy { $0 == 0 } && size <= 0 && pivot == "keep" && faces <= 0
+    }
+
+    /// "Rotated X 90° · height 120 cm · pivot at the bottom · 20,000 faces": only the parts that change.
+    var summary: String {
+        var parts: [String] = []
+        func num(_ v: Double) -> String {
+            v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+        }
+        let axes = ["X", "Y", "Z"]
+        let turned = (0..<min(3, rotate.count)).filter { rotate[$0] != 0 }.map { "\(axes[$0]) \(num(rotate[$0]))°" }
+        if !turned.isEmpty { parts.append("Rotated " + turned.joined(separator: ", ")) }
+        if size > 0 {
+            let cm = (size * 100 * 10).rounded() / 10
+            parts.append("\(sizeAxis) \(num(cm)) cm")
+        }
+        switch pivot {
+        case "bottom": parts.append("pivot at the bottom")
+        case "center": parts.append("pivot at the centre")
+        case "ground": parts.append("on the ground")
+        default: break
+        }
+        if faces > 0 {
+            let f = NumberFormatter()
+            f.numberStyle = .decimal
+            f.locale = Locale(identifier: "en_US")
+            parts.append("\(f.string(from: NSNumber(value: faces)) ?? "\(faces)") faces")
+        }
+        return parts.joined(separator: " · ")
+    }
+}

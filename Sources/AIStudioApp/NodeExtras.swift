@@ -212,6 +212,12 @@ struct NodeExtras: View {
                      + "to mesh to redo only its texture. Licence: not for the EU, UK or South Korea.")
                     .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
             }
+            if node.type == "RemoteMeshOps" {
+                Text("Rotates, resizes, moves the pivot and cuts the faces of a 3D model on the server's CPU (no GPU; a "
+                     + "fraction of a cent). Size is in metres along the chosen axis; 0 keeps it, and so does 0 faces. "
+                     + "Every run writes a new GLB and USDZ, so a GLB without a USDZ gets one.")
+                    .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
+            }
             if node.type == "RemoteH3Video" || node.type == "RemoteH3References" {
                 Text((node.type == "RemoteH3Video"
                       ? "A clip with its own sound (dialogue, effects, ambience), 5–15 s at 24 fps: from the prompt "
