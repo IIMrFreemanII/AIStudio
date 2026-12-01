@@ -94,6 +94,35 @@ struct MarkerGPU {
 static_assert(sizeof(MarkerGPU) == 32, "MarkerGPU must match Swift's 32 bytes");
 static_assert(__builtin_offsetof(MarkerGPU, color) == 16, "MarkerGPU.color offset");
 
+/// One direct light. Mirrors `LightGPU` in GPU/ShaderTypes.swift.
+struct LightGPU {
+    float4 directionTan;    // xyz: unit vector toward the light, w: tan(softness)
+    float4 radianceLayer;   // rgb: colour * intensity, w: shadow layer (0, 1) or -1
+};
+static_assert(sizeof(LightGPU) == 32, "LightGPU must match Swift's 32 bytes");
+
+/// The lighting table (buffer 9). Mirrors `LightingGPU` in GPU/ShaderTypes.swift.
+struct LightingGPU {
+    LightGPU lights[4];                 // 0
+    float4x4 shadowMatrix[2];           // 128: world -> shadow clip (xy -1...1, z 0...1)
+    float4 ground;                      // 256: x plane height, y fade radius, z shadow opacity, w contact shadow
+    float4 contactRect;                 // 272: xy world xz of the map's min corner, z 1 / world size, w max height
+    float4 shadowParams;                // 288: x 1 / map size, y box world size, z depth range, w near offset
+    uint lightCount;                    // 304
+    uint shadowCount;
+    uint groundEnabled;
+    uint litModes;
+    depth2d_array<float> shadowMap;     // 320
+    texture2d<float> contactMap;        // 328
+    sampler shadowSampler;              // 336: compare (less or equal), border = depth 1
+    sampler linearClampSampler;         // 344
+};
+static_assert(sizeof(LightingGPU) == 352, "LightingGPU must match Swift's 352 bytes");
+static_assert(__builtin_offsetof(LightingGPU, shadowMatrix) == 128, "LightingGPU.shadowMatrix offset");
+static_assert(__builtin_offsetof(LightingGPU, ground) == 256, "LightingGPU.ground offset");
+static_assert(__builtin_offsetof(LightingGPU, lightCount) == 304, "LightingGPU.lightCount offset");
+static_assert(__builtin_offsetof(LightingGPU, shadowMap) == 320, "LightingGPU.shadowMap offset");
+
 // Material flag bits.
 constant uint kAlphaMask = 1u << 0;
 constant uint kAlphaBlend = 1u << 1;
@@ -168,6 +197,85 @@ fragment float4 backgroundFragment(BackgroundOut in [[stage_in]], constant Frame
     float3 dir = normalize(world.xyz / world.w - frame.cameraPosition.xyz);
     float mip = clamp(frame.backgroundBlur, 0.0f, 1.0f) * (frame.specularMipCount - 1.0f);
     return float4(environmentRadiance(frame, dir, mip), 1.0f);
+}
+
+// MARK: Direct lighting
+
+/// Interleaved gradient noise in 0...1 (a stable per-pixel rotation for the shadow taps).
+static float interleavedGradientNoise(float2 pixel) {
+    return fract(52.9829189f * fract(dot(pixel, float2(0.06711056f, 0.00583715f))));
+}
+
+/// Tap `k` of `count` on a unit disc (a golden-angle spiral), rotated by `rotation`.
+static float2 diskTap(uint k, uint count, float rotation) {
+    float r = sqrt((float(k) + 0.5f) / float(count));
+    float a = float(k) * 2.39996323f + rotation;
+    return float2(cos(a), sin(a)) * r;
+}
+
+/// Soft shadow (PCSS) of shadow-casting light layer `layer` at world position `p` with geometric normal `n`: 1 lit,
+/// 0 shadowed. A 16-tap blocker search finds the average blocker depth, the penumbra width follows from the
+/// receiver-blocker distance and the light's size, and a 32-tap PCF with hardware compare filters it. Outside the
+/// shadow box the point is lit.
+static float shadowVisibility(constant LightingGPU& L, uint layer, float tanSoftness, float3 p, float3 n, float2 pixel) {
+    const float texel = L.shadowParams.x;
+    const float box = L.shadowParams.y;
+    const float range = L.shadowParams.z;
+    float3 offsetP = p + n * (1.5f * texel * box);   // normal offset against acne
+    float4 clip = L.shadowMatrix[layer] * float4(offsetP, 1.0f);
+    float2 uv = float2(clip.x * 0.5f + 0.5f, 0.5f - clip.y * 0.5f);
+    float zr = clip.z;
+    if (any(uv < 0.0f) || any(uv > 1.0f) || zr > 1.0f || zr < 0.0f) { return 1.0f; }
+    const float mapSize = 1.0f / texel;
+    const float rotation = 6.2831853f * interleavedGradientNoise(pixel);
+    const float bias = 1.5f * texel * box / range;   // about one and a half texels, in clip depth
+
+    // Blocker search: radius from the light's size and the distance behind the model's near side.
+    float front = max(zr * range - L.shadowParams.w, 0.0f);
+    float searchRadius = clamp(tanSoftness * front / box, 2.0f * texel, 0.12f);
+    float blockerSum = 0.0f;
+    uint blockers = 0;
+    for (uint k = 0; k < 16; ++k) {
+        float2 tap = uv + diskTap(k, 16, rotation) * searchRadius;
+        uint2 px = uint2(clamp(tap * mapSize, 0.0f, mapSize - 1.0f));
+        float d = L.shadowMap.read(px, layer);
+        if (d < zr - bias) { blockerSum += d; blockers += 1; }
+    }
+    if (blockers == 0) { return 1.0f; }
+    float blocker = blockerSum / float(blockers);
+    float penumbra = clamp((zr - blocker) * range * tanSoftness / box, 1.5f * texel, 0.15f);
+
+    // 32 filter taps: 16 left visible grain in wide penumbrae on the ground.
+    float lit = 0.0f;
+    for (uint k = 0; k < 32; ++k) {
+        float2 tap = uv + diskTap(k, 32, rotation + 1.7f) * penumbra;
+        lit += L.shadowMap.sample_compare(L.shadowSampler, tap, layer, zr - bias, level(0));
+    }
+    return lit / 32.0f;
+}
+
+static float D_GGX(float NoH, float a) {
+    float a2 = a * a;
+    float f = (NoH * NoH) * (a2 - 1.0f) + 1.0f;
+    return a2 / (M_PI_F * f * f);
+}
+
+static float V_SmithGGXCorrelated(float NoV, float NoL, float a) {
+    float a2 = a * a;
+    float ggxV = NoL * sqrt((NoV - a2 * NoV) * NoV + a2);
+    float ggxL = NoV * sqrt((NoL - a2 * NoL) * NoL + a2);
+    return 0.5f / max(ggxV + ggxL, 1e-5f);
+}
+
+/// Charlie sheen distribution (`a` = sheen roughness squared) and the Neubelt visibility.
+static float D_Charlie(float NoH, float a) {
+    float invA = 1.0f / max(a, 1e-3f);
+    float sin2 = max(1.0f - NoH * NoH, 1e-4f);
+    return (2.0f + invA) * pow(sin2, invA * 0.5f) / (2.0f * M_PI_F);
+}
+
+static float V_Neubelt(float NoV, float NoL) {
+    return 1.0f / (4.0f * (NoL + NoV - NoL * NoV));
 }
 
 // MARK: Scene
@@ -251,7 +359,8 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
                             constant FrameUniforms& frame [[buffer(2)]],
                             const device MaterialGPU* materials [[buffer(3)]],
                             const device DrawGPU* draws [[buffer(4)]],
-                            const device TextureTransformGPU* transforms [[buffer(5)]]) {
+                            const device TextureTransformGPU* transforms [[buffer(5)]],
+                            constant LightingGPU& lighting [[buffer(9)]]) {
     const device MaterialGPU& m = materials[draws[in.draw].material];
     const uint mode = frame.viewMode;
     const bool clay = mode == kModeClay || mode == kModeWireframe;
@@ -391,47 +500,104 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
     }
     float3 color = diffuse * (1.0f - metallic) * (1.0f - specularEnergy) + specular + emissive;
 
+    // What the sheen and coat blocks below decide, kept for the direct lights.
+    float3 sheenColor = float3(0.0f);
+    float sheenRoughness = 0.0f;
+    float sheenAtten = 1.0f;
+    float coatFactor = 0.0f, coatRoughness = 0.0f, coatAtten = 1.0f;
+    float3 nc = ng;
+    float NoVc = NoV;
+
     // Sheen: Charlie IBL approximation (the cube at the sheen roughness, scaled by the LUT's directional albedo),
     // darkening what is below by the albedo the sheen takes.
     if (sheen) {
-        float3 sheenColor = m.sheen.rgb;
+        sheenColor = m.sheen.rgb;
         if (hasSlot(m, kSlotSheenColor)) {
             sheenColor *= sampleSlot(m, kSlotSheenColor, slotUV(m, kSlotSheenColor, in.uv, transforms)).rgb;
         }
-        float sheenRoughness = m.sheen.w;
+        sheenRoughness = m.sheen.w;
         if (hasSlot(m, kSlotSheenRoughness)) {
             sheenRoughness *= sampleSlot(m, kSlotSheenRoughness, slotUV(m, kSlotSheenRoughness, in.uv, transforms)).a;
         }
         sheenRoughness = clamp(sheenRoughness, kMinRoughness, 1.0f);
         float albedo = frame.brdfLUT.sample(frame.environmentSampler, float2(NoV, sheenRoughness)).b;
-        color = color * (1.0f - maxComponent3(sheenColor) * albedo)
+        sheenAtten = 1.0f - maxComponent3(sheenColor).x * albedo;
+        color = color * sheenAtten
             + environmentRadiance(frame, R, sheenRoughness * lastMip) * sheenColor * albedo;
     }
 
     // Clearcoat: a second GGX lobe (F0 0.04) on the coat normal over everything below.
     if (coat) {
-        float coatFactor = m.clearcoat;
+        coatFactor = m.clearcoat;
         if (hasSlot(m, kSlotClearcoat)) {
             coatFactor *= sampleSlot(m, kSlotClearcoat, slotUV(m, kSlotClearcoat, in.uv, transforms)).r;
         }
-        float coatRoughness = m.clearcoatRoughness;
+        coatRoughness = m.clearcoatRoughness;
         if (hasSlot(m, kSlotClearcoatRoughness)) {
             coatRoughness *= sampleSlot(m, kSlotClearcoatRoughness, slotUV(m, kSlotClearcoatRoughness, in.uv, transforms)).g;
         }
         coatRoughness = clamp(coatRoughness, kMinRoughness, 1.0f);
-        float3 nc = ng;
         if (hasSlot(m, kSlotClearcoatNormal)) {
             float2 uv = slotUV(m, kSlotClearcoatNormal, in.uv, transforms);
             float3 ts = sampleSlot(m, kSlotClearcoatNormal, uv).xyz * 2.0f - 1.0f;
             float3x3 tbn = tangentFrame(ngRaw, in.tangent, in.worldPosition, uv);
             nc = normalize((tbn[0] * ts.x + tbn[1] * ts.y + tbn[2] * ts.z) * flip);
         }
-        float NoVc = clamp(dot(nc, V), 1e-4f, 1.0f);
+        NoVc = clamp(dot(nc, V), 1e-4f, 1.0f);
         float2 abc = frame.brdfLUT.sample(frame.environmentSampler, float2(NoVc, coatRoughness)).rg;
         float fresnelCoat = 0.04f + 0.96f * pow(1.0f - NoVc, 5.0f);
         float3 coatSpecular = environmentRadiance(frame, reflect(-V, nc), coatRoughness * lastMip)
             * (0.04f * abc.x + abc.y);
-        color = color * (1.0f - coatFactor * fresnelCoat) + coatSpecular * coatFactor;
+        coatAtten = 1.0f - coatFactor * fresnelCoat;
+        color = color * coatAtten + coatSpecular * coatFactor;
+    }
+
+    // Direct lights on top of the environment: Lambert diffuse (intensity 1 on a white matte surface facing the light
+    // gives 1.0, with the weighting the IBL diffuse uses), GGX specular (widened by the light's size), a clearcoat
+    // GGX lobe and a Charlie sheen lobe, each scaled by the PCSS shadow. No direct transmission.
+    if (lighting.litModes != 0u && lighting.lightCount > 0u) {
+        const float alpha0 = rough * rough;
+        const float coatAlpha0 = coatRoughness * coatRoughness;
+        const float sheenAlpha = sheenRoughness * sheenRoughness;
+        const float3 diffuseWeight = baseColor * (1.0f - metallic) * (1.0f - specularEnergy)
+            * (1.0f - saturate(transmission));
+        float3 directBase = float3(0.0f), directSheen = float3(0.0f), directCoat = float3(0.0f);
+        for (uint i = 0; i < lighting.lightCount; ++i) {
+            const LightGPU light = lighting.lights[i];
+            const float3 L = light.directionTan.xyz;
+            const float tanSoftness = light.directionTan.w;
+            const float3 radiance = light.radianceLayer.xyz;
+            const float NoL = saturate(dot(n, L));
+            const float NoLc = coat ? saturate(dot(nc, L)) : 0.0f;
+            if (max(NoL, NoLc) <= 0.0f) { continue; }
+            float visibility = 1.0f;
+            if (light.radianceLayer.w >= 0.0f) {
+                visibility = shadowVisibility(lighting, uint(light.radianceLayer.w), tanSoftness, in.worldPosition, ng,
+                                              in.position.xy);
+            }
+            const float3 lit = radiance * visibility;
+            const float3 H = normalize(L + V);
+            const float VoH = saturate(dot(V, H));
+            const float fresnel = pow(1.0f - VoH, 5.0f);
+            if (NoL > 0.0f) {
+                const float NoH = saturate(dot(n, H));
+                const float a = saturate(alpha0 + 0.5f * tanSoftness);
+                const float3 F = F0 + (float3(F90) - F0) * fresnel;
+                const float3 spec = F * (D_GGX(NoH, a) * V_SmithGGXCorrelated(NoV, NoL, a) * M_PI_F);
+                directBase += (diffuseWeight + spec) * lit * NoL;
+                if (sheen) {
+                    directSheen += sheenColor * (D_Charlie(NoH, sheenAlpha) * V_Neubelt(NoV, NoL) * M_PI_F) * lit * NoL;
+                }
+            }
+            if (NoLc > 0.0f) {
+                const float NoHc = saturate(dot(nc, H));
+                const float a = saturate(coatAlpha0 + 0.5f * tanSoftness);
+                const float Fc = 0.04f + 0.96f * fresnel;
+                directCoat += lit * (coatFactor * Fc * D_GGX(NoHc, a) * V_SmithGGXCorrelated(NoVc, NoLc, a)
+                                     * M_PI_F * NoLc);
+            }
+        }
+        color += (directBase * sheenAtten + directSheen) * coatAtten + directCoat;
     }
 
     // Wireframe: clay with the triangle edges, about one pixel wide.
@@ -467,4 +633,55 @@ vertex MarkerOut markerVertex(uint vid [[vertex_id]],
 /// Unlit: the marker's HDR colour as is (before exposure and tone mapping; not scaled by the environment).
 fragment float4 markerFragment(MarkerOut in [[stage_in]]) {
     return float4(in.color, 1.0f);
+}
+
+// MARK: Ground
+
+struct GroundOut {
+    float4 position [[position]];
+    float3 world;
+};
+
+/// The shadow catcher's quad on the ground plane (buffer 9: plane height, fade radius, and the centre from the contact
+/// map's placement), as a triangle strip generated from the vertex id.
+vertex GroundOut groundVertex(uint vid [[vertex_id]],
+                              constant FrameUniforms& frame [[buffer(2)]],
+                              constant LightingGPU& lighting [[buffer(9)]]) {
+    float2 c = float2(vid & 1u, vid >> 1) * 2.0f - 1.0f;
+    float2 centre = lighting.contactRect.xy + 0.5f / lighting.contactRect.z;
+    float radius = lighting.ground.y;
+    float3 world = float3(centre.x + c.x * radius, lighting.ground.x, centre.y + c.y * radius);
+    GroundOut out;
+    out.position = frame.viewProjection * float4(world, 1.0f);
+    out.world = world;
+    return out;
+}
+
+/// Only darkens what is behind it: black with alpha = the lights' shadows (weighted by how much each light
+/// contributes) combined with the contact shadow, faded out toward the plane's edge. Draws nothing from below.
+fragment float4 groundFragment(GroundOut in [[stage_in]],
+                               constant FrameUniforms& frame [[buffer(2)]],
+                               constant LightingGPU& lighting [[buffer(9)]]) {
+    if (frame.cameraPosition.y < lighting.ground.x) { discard_fragment(); }
+    float2 centre = lighting.contactRect.xy + 0.5f / lighting.contactRect.z;
+    float distance = length(in.world.xz - centre) / lighting.ground.y;
+    float fade = 1.0f - smoothstep(0.35f, 1.0f, distance);
+    if (fade <= 0.0f) { discard_fragment(); }
+
+    float total = 0.0f, shadowed = 0.0f;
+    for (uint i = 0; i < lighting.lightCount; ++i) {
+        const LightGPU light = lighting.lights[i];
+        float lum = dot(light.radianceLayer.xyz, float3(0.2126f, 0.7152f, 0.0722f));
+        total += lum;
+        if (light.radianceLayer.w >= 0.0f) {
+            float visibility = shadowVisibility(lighting, uint(light.radianceLayer.w), light.directionTan.w, in.world,
+                                                float3(0.0f, 1.0f, 0.0f), in.position.xy);
+            shadowed += (1.0f - visibility) * lum;
+        }
+    }
+    float directional = total > 0.0f ? shadowed / total : 0.0f;
+    float2 uv = (in.world.xz - lighting.contactRect.xy) * lighting.contactRect.z;
+    float occlusion = lighting.contactMap.sample(lighting.linearClampSampler, uv, level(0)).r;
+    float darkness = 1.0f - (1.0f - directional * lighting.ground.z) * (1.0f - occlusion * lighting.ground.w);
+    return float4(0.0f, 0.0f, 0.0f, darkness * fade);
 }

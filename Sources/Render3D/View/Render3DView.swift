@@ -413,6 +413,11 @@ public final class Render3DView: NSView {
         allocator.reset()
         commandBuffer.beginCommandBuffer(allocator: allocator)
         commandBuffer.useResidencySet(t.residency)
+        do { try scene.prepareLighting(model, settings: settings, into: commandBuffer) } catch {
+            commandBuffer.endCommandBuffer()
+            frameCount -= 1
+            throw error
+        }
         guard let sceneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.hdr.pass) else {
             commandBuffer.endCommandBuffer()
             throw Render3DError.resource("render encoder")

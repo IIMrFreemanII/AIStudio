@@ -35,18 +35,22 @@ final class SceneEncoder {
     private let device: RenderDevice
     private let resources: PBRResources
     private let brdf: BRDFTables
+    /// The light rig's shadow maps, contact shadow and table (built by `prepareLighting`, bound by `encodeScene`).
+    let lighting: LightingResources
     /// Bound once per pass; its buffer slots are the `ShaderSlot` indices, texture 0 the HDR image.
     private let argumentTable: any MTL4ArgumentTable
     /// Reversed Z: nearer fragments have the larger depth (`greater`).
     private let depthWrite: any MTLDepthStencilState
     private let depthReadOnly: any MTLDepthStencilState
     private let depthOff: any MTLDepthStencilState
+    /// Ordinary Z for the shadow and contact passes: nearer fragments have the smaller depth (`less`).
+    private let depthLess: any MTLDepthStencilState
 
     /// Marker draws encoded and instances drawn since creation (for tests: 1000 markers are one draw).
     private(set) var markerDrawCalls = 0
     private(set) var markerInstancesDrawn = 0
 
-    private enum Kind: Hashable { case opaque, blend, background, tonemap, marker }
+    private enum Kind: Hashable { case opaque, blend, background, tonemap, marker, shadow, contact, blur, ground }
     private struct PipelineKey: Hashable {
         var device: ObjectIdentifier
         var kind: Kind
@@ -60,6 +64,7 @@ final class SceneEncoder {
         self.device = device
         resources = try PBRResources.shared(device)
         brdf = try BRDFTables.shared(device)
+        lighting = try LightingResources(device: device)
         let td = MTL4ArgumentTableDescriptor()
         td.maxBufferBindCount = ShaderSlot.count
         td.maxTextureBindCount = 1
@@ -80,6 +85,12 @@ final class SceneEncoder {
         guard let o = device.device.makeDepthStencilState(descriptor: dd) else {
             throw Render3DError.resource("depth state")
         }
+        dd.depthCompareFunction = .less
+        dd.isDepthWriteEnabled = true
+        guard let ls = device.device.makeDepthStencilState(descriptor: dd) else {
+            throw Render3DError.resource("depth state")
+        }
+        depthLess = ls
         depthWrite = w
         depthReadOnly = r
         depthOff = o
@@ -99,9 +110,15 @@ final class SceneEncoder {
         case .background: ("backgroundVertex", "backgroundFragment")
         case .tonemap: ("tonemapVertex", "tonemapFragment")
         case .marker: ("markerVertex", "markerFragment")
+        case .shadow: ("shadowVertex", "")
+        case .contact: ("contactVertex", "contactFragment")
+        case .blur: ("blurVertex", "blurFragment")
+        case .ground: ("groundVertex", "groundFragment")
         }
-        let p = try device.makeRenderPipeline(vertex: vertex, fragment: fragment, colorFormat: colorFormat,
-                                              sampleCount: sampleCount, blending: kind == .blend)
+        let p = kind == .shadow
+            ? try device.makeDepthOnlyPipeline(vertex: vertex)
+            : try device.makeRenderPipeline(vertex: vertex, fragment: fragment, colorFormat: colorFormat,
+                                            sampleCount: sampleCount, blending: kind == .blend || kind == .ground)
         Self.pipelineCache[key] = p
         return p
     }
@@ -178,6 +195,7 @@ final class SceneEncoder {
                                         znear: 0, zfar: 1))
         encoder.setFrontFacing(.counterClockwise)
         argumentTable.setAddress(frame, index: ShaderSlot.frame)
+        argumentTable.setAddress(lighting.currentAddress, index: ShaderSlot.lighting)
         if let model { bindModel(model) }
         var drawnMarkers: MarkerInstances?
         if let markers, markers.count > 0, let buffer = markers.buffer {
@@ -227,6 +245,13 @@ final class SceneEncoder {
             walk(0..<list.blendStart)
         }
         if let markers { try encodeMarkers(markers, sampleCount: sampleCount, into: encoder) }
+        if let table = lighting.key, table.viewModeLit, table.ground.enabled, table.model == model.generation {
+            // The shadow catcher: a quad on the ground plane that only darkens what is behind it.
+            encoder.setRenderPipelineState(try pipeline(.ground, colorFormat: Self.hdrFormat, sampleCount: sampleCount))
+            encoder.setDepthStencilState(depthReadOnly)
+            encoder.setCullMode(.none)
+            encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
         if list.blendStart < list.count {
             encoder.setRenderPipelineState(try pipeline(.blend, colorFormat: Self.hdrFormat, sampleCount: sampleCount))
             encoder.setDepthStencilState(depthReadOnly)
@@ -272,6 +297,121 @@ final class SceneEncoder {
         argumentTable.setAddress(model.materials.gpuAddress, index: ShaderSlot.materials)
         argumentTable.setAddress(model.draws.gpuAddress, index: ShaderSlot.draws)
         argumentTable.setAddress(model.textureTransforms.gpuAddress, index: ShaderSlot.textureTransforms)
+    }
+
+    // MARK: Lighting
+
+    /// Builds what the light rig and the ground need for `model` and `settings` into `commandBuffer`, when that
+    /// changed since the last call (the shadow maps, the contact shadow and the lighting table depend only on the
+    /// model, the lights and the ground, never on the camera). Call once per command buffer, before the HDR scene
+    /// pass encoder is created. Unchanged: nothing is encoded (the scene pass binds the current table).
+    ///
+    /// Each pass is its own render pass: one depth-only pass per shadow caster, then the contact shadow (a top-down
+    /// height pass and two blur passes that also turn height into occlusion).
+    func prepareLighting(_ model: GPUModel?, settings: RenderSettings,
+                         into commandBuffer: any MTL4CommandBuffer) throws {
+        guard let model else { return }
+        let lit = settings.viewMode == .lit || settings.viewMode == .clay || settings.viewMode == .wireframe
+        let key = LightingKey(model: model.generation, lights: lit ? settings.lights : [],
+                              ground: lit ? settings.ground : Ground(), viewModeLit: lit)
+        if key == lighting.key { return }
+        let start = DispatchTime.now().uptimeNanoseconds
+        lighting.invalidate()
+        let (slot, casters) = try lighting.write(key, bounds: model.bounds)
+        do {
+            if casters > 0 { try encodeShadowPasses(model, slot: slot, casters: casters, into: commandBuffer) }
+            if key.ground.enabled { try encodeContactPasses(model, slot: slot, into: commandBuffer) }
+        } catch {
+            lighting.invalidate()
+            throw error
+        }
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+        lighting.commit(key, slot: slot, milliseconds: ms)
+    }
+
+    /// One depth-only pass per shadow caster into its layer of the shadow map: positions only, solid casters (mask
+    /// and blend materials cast solid shadows, a deliberate simplification), cull none, depth bias against acne.
+    private func encodeShadowPasses(_ model: GPUModel, slot: Int, casters: Int,
+                                    into commandBuffer: any MTL4CommandBuffer) throws {
+        let list = model.drawList
+        let indexBase = model.indices.gpuAddress
+        let size = Double(LightingResources.shadowSize)
+        let pipeline = try pipeline(.shadow, colorFormat: .invalid, sampleCount: 1)
+        argumentTable.setAddress(model.positions.gpuAddress, index: ShaderSlot.positions)
+        for c in 0..<casters {
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: lighting.shadowPasses[c]) else {
+                throw Render3DError.resource("shadow encoder")
+            }
+            // Earlier frames may still be reading the shadow map this pass clears.
+            encoder.barrier(afterQueueStages: .fragment, beforeStages: .vertex, visibilityOptions: .device)
+            encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: size, height: size, znear: 0, zfar: 1))
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setDepthStencilState(depthLess)
+            encoder.setCullMode(.none)
+            encoder.setFrontFacing(.counterClockwise)
+            encoder.setDepthClipMode(.clamp)
+            encoder.setDepthBias(2, slopeScale: 2, clamp: 0)
+            argumentTable.setAddress(lighting.passAddress(slot: slot, row: c), index: ShaderSlot.pass)
+            encoder.setArgumentTable(argumentTable, stages: [.vertex, .fragment])
+            for d in 0..<list.count {
+                let first = Int(list.firstIndex[d])
+                encoder.drawIndexedPrimitives(primitiveType: .triangle, indexCount: Int(list.indexCount[d]),
+                                              indexType: .uint32, indexBuffer: indexBase + UInt64(first * 4),
+                                              indexBufferLength: model.indexByteCount - first * 4,
+                                              instanceCount: 1, baseVertex: 0, baseInstance: 0)
+            }
+            encoder.endEncoding()
+        }
+    }
+
+    /// The contact shadow: the model's height above the ground seen from below (the lowest surface wins), then a
+    /// horizontal and a vertical Gaussian that turn the height into occlusion.
+    private func encodeContactPasses(_ model: GPUModel, slot: Int, into commandBuffer: any MTL4CommandBuffer) throws {
+        let list = model.drawList
+        let indexBase = model.indices.gpuAddress
+        let size = Double(LightingResources.contactSize)
+        let viewport = MTLViewport(originX: 0, originY: 0, width: size, height: size, znear: 0, zfar: 1)
+
+        guard let height = commandBuffer.makeRenderCommandEncoder(descriptor: lighting.contactPass) else {
+            throw Render3DError.resource("contact encoder")
+        }
+        height.barrier(afterQueueStages: .fragment, beforeStages: .vertex, visibilityOptions: .device)
+        height.setViewport(viewport)
+        height.setRenderPipelineState(try pipeline(.contact, colorFormat: .r16Float, sampleCount: 1))
+        height.setDepthStencilState(depthLess)
+        height.setCullMode(.none)
+        height.setFrontFacing(.counterClockwise)
+        argumentTable.setAddress(model.positions.gpuAddress, index: ShaderSlot.positions)
+        argumentTable.setAddress(lighting.passAddress(slot: slot, row: 2), index: ShaderSlot.pass)
+        height.setArgumentTable(argumentTable, stages: [.vertex, .fragment])
+        for d in 0..<list.count {
+            let first = Int(list.firstIndex[d])
+            height.drawIndexedPrimitives(primitiveType: .triangle, indexCount: Int(list.indexCount[d]),
+                                         indexType: .uint32, indexBuffer: indexBase + UInt64(first * 4),
+                                         indexBufferLength: model.indexByteCount - first * 4,
+                                         instanceCount: 1, baseVertex: 0, baseInstance: 0)
+        }
+        height.endEncoding()
+
+        let blurPipeline = try pipeline(.blur, colorFormat: .r16Float, sampleCount: 1)
+        let blurs: [(MTL4RenderPassDescriptor, any MTLTexture, Int)] = [
+            (lighting.blurPassH, lighting.contactHeight, 3), (lighting.blurPassV, lighting.contactA, 4)]
+        for (pass, source, row) in blurs {
+            guard let blur = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+                throw Render3DError.resource("contact blur encoder")
+            }
+            // Wait for the previous pass's writes (and for earlier frames still reading the target).
+            blur.barrier(afterQueueStages: .fragment, beforeStages: [.vertex, .fragment], visibilityOptions: .device)
+            blur.setViewport(viewport)
+            blur.setRenderPipelineState(blurPipeline)
+            blur.setDepthStencilState(depthOff)
+            blur.setCullMode(.none)
+            argumentTable.setTexture(source.gpuResourceID, index: ShaderSlot.hdrTexture)
+            argumentTable.setAddress(lighting.passAddress(slot: slot, row: row), index: ShaderSlot.pass)
+            blur.setArgumentTable(argumentTable, stages: [.vertex, .fragment])
+            blur.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3)
+            blur.endEncoding()
+        }
     }
 
     // MARK: Uniforms

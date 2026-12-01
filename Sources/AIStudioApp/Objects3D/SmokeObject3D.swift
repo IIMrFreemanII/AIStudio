@@ -237,6 +237,60 @@ extension SmokeTest {
         let pin = Object3DPin(position: [Double(top.x), Double(top.y), Double(top.z)], normal: [0, 1, 0], note: "top")
         let close = await timed("agent pin picture 768") { Object3DRender.pin(glb: glb, pin: pin) }
         check(close?.width == 768 && close?.height == 768, "the agent's pin picture is 768×768 (\(close?.width ?? 0)×\(close?.height ?? 0))")
+
+        // Lighting: the ground shadow in front of the model's base, and the rig's effect on the picture.
+        let camera = Camera3D.framing(bounds)
+        let lit = Model3DOffscreen.settings(.textured)
+        let noGround = Model3DOffscreen.settings(.textured, lighting: Model3DLighting(ground: false))
+        var plain = Model3DOffscreen.settings(.textured, lighting: Model3DLighting(rig: .none, ground: false))
+        plain.background = .transparent
+        do {
+            let (gpu, _) = try Model3DOffscreen.load(glb)
+            func render512(_ settings: RenderSettings, size: Int) throws -> CGImage {
+                var out: CGImage?
+                try Model3DOffscreen.render(gpu, views: [OffscreenView(camera: camera, width: size, height: size)],
+                                            settings: settings) { _, image in out = image }
+                guard let out else { throw Model3DOffscreen.Failure(errorDescription: "no image") }
+                return out
+            }
+            let (withGround, without) = try await timed("lighting: ground and no-ground 512²") {
+                (pixels(try render512(lit, size: 512)), pixels(try render512(noGround, size: 512)))
+            }
+            func maxAlpha(_ px: (bytes: [UInt8], width: Int, height: Int), _ p: SIMD2<Float>) -> Int {
+                let cx = Int(p.x * Float(px.width)), cy = Int((1 - p.y) * Float(px.height))
+                var m = 0
+                for y in (cy - 1)...(cy + 1) {
+                    for x in (cx - 1)...(cx + 1) where x >= 0 && y >= 0 && x < px.width && y < px.height {
+                        m = max(m, Int(px.bytes[(y * px.width + x) * 4 + 3]))
+                    }
+                }
+                return m
+            }
+            var shadowA = -1, bareA = -1
+            for step in 0..<4 {
+                let point = SIMD3(bounds.center.x, bounds.min.y,
+                                  bounds.center.z + 0.9 * (bounds.max.z - bounds.center.z)
+                                  + (0.15 + 0.15 * Float(step)) * bounds.radius)
+                guard let p = camera.project(point, aspect: 1) else { continue }
+                shadowA = maxAlpha(withGround, p)
+                bareA = maxAlpha(without, p)
+                if bareA == 0 { break }
+            }
+            check(shadowA > 12 && bareA == 0,
+                  "the ground shadow shows in front of the model's base: α \(shadowA) with the ground, \(bareA) without")
+
+            let (a, b) = try await timed("lighting: rig comparison 256²") {
+                (pixels(try render512(lit, size: 256)), pixels(try render512(plain, size: 256)))
+            }
+            var sum = 0, n = 0
+            for i in 0..<(a.width * a.height) {
+                for c in 0..<3 { sum += abs(Int(a.bytes[i * 4 + c]) - Int(b.bytes[i * 4 + c])); n += 1 }
+            }
+            let mean = Double(sum) / Double(max(n, 1))
+            check(mean > 1, "the studio rig and ground change the picture (mean difference \(String(format: "%.2f", mean))/255)")
+        } catch {
+            check(false, "the lighting renders: \(error.localizedDescription)")
+        }
     }
 
     /// `--smoke-object3d <gpu server url>`: the 3D object workspace against the local fake GPU server (fake Hunyuan3D
@@ -373,7 +427,17 @@ extension SmokeTest {
                 let r = l.ray(through: c)
                 check(l.picking?.intersect(origin: r.origin, direction: r.direction) != nil,
                       "a ray through the view centre hits the model")
+                let d = l.settings
+                check(d.lightRig == .studio && d.ground.enabled && d.environment == .studio,
+                      "the workspace viewer starts with the studio rig, the ground and the studio environment")
+                doc.lighting.rig = .dramatic
+                await settle(300)
+                check(l.settings.lightRig == .dramatic, "choosing the Dramatic rig reaches the viewer (\(l.settings.lightRig))")
+                doc.lighting.rig = .studio
+                await settle(300)
+                check(l.settings.lightRig == .studio, "choosing Studio again reaches the viewer")
             }
+            check(onScreen("model3d-lighting"), "the Lighting menu is on screen")
         }
 
         // 8. Import a GLB without its USDZ.

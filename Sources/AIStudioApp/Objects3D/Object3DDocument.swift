@@ -21,6 +21,7 @@ final class Object3DDocument: Identifiable {
     /// Clicking the model adds a pin.
     var pinMode = false
     var viewMode: Model3DViewMode = .textured
+    var lighting = Model3DLighting()
     /// The object's agent chat (also in `AppModel.helperChats` while the object is open).
     var chat: ChatDocument?
 

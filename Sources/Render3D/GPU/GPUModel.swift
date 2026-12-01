@@ -8,6 +8,8 @@ import simd
 /// because it owns those GPU lifetimes.
 public final class GPUModel: @unchecked Sendable {
     public let bounds: Bounds3D
+    /// A process-unique id (never reused, unlike an object's address), so caches can tell models apart.
+    let generation: UInt64
 
     let positions: any MTLBuffer
     let attributes: any MTLBuffer
@@ -37,6 +39,7 @@ public final class GPUModel: @unchecked Sendable {
     public init(_ asset: Model3DAsset, device: RenderDevice) throws {
         self.device = device
         bounds = asset.bounds
+        generation = Self.nextGeneration()
         let mesh = asset.mesh
         let vertexCount = mesh.positions.count
 
@@ -219,6 +222,16 @@ public final class GPUModel: @unchecked Sendable {
 
     deinit {
         device.evict(allocations)
+    }
+
+    private static let generationLock = NSLock()
+    nonisolated(unsafe) private static var generationCounter: UInt64 = 0
+
+    private static func nextGeneration() -> UInt64 {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        generationCounter += 1
+        return generationCounter
     }
 
     /// The material's texture for `slot` (the `MaterialSlot` order).

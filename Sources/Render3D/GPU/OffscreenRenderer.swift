@@ -65,6 +65,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
         return (scene.markerDrawCalls, scene.markerInstancesDrawn)
     }
 
+    /// Lighting rebuilds (shadow maps, contact shadow, table) since creation, and the last one's CPU encode time in
+    /// milliseconds (for tests and timing).
+    var lightingStats: (rebuilds: Int, lastBuildMilliseconds: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (scene.lighting.rebuilds, scene.lighting.lastBuildMilliseconds)
+    }
+
     /// How many render-target sets are cached (for tests).
     var cachedTargetCount: Int {
         lock.lock()
@@ -156,6 +164,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
         allocator.reset()
         commandBuffer.beginCommandBuffer(allocator: allocator)
         commandBuffer.useResidencySet(residency)
+        do { try scene.prepareLighting(model, settings: settings, into: commandBuffer) } catch {
+            commandBuffer.endCommandBuffer()
+            throw error
+        }
         for (i, v) in views.enumerated() {
             let t = targets[keys[i]]!
             let address = uniforms.gpuAddress + UInt64(i * Self.uniformSlot)
@@ -251,6 +263,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
         allocator.reset()
         commandBuffer.beginCommandBuffer(allocator: allocator)
         commandBuffer.useResidencySet(residency)
+        do { try scene.prepareLighting(model, settings: settings, into: commandBuffer) } catch {
+            commandBuffer.endCommandBuffer()
+            throw error
+        }
         for (i, v) in views.enumerated() {
             let t = targets[keys[i]]!
             let address = uniforms.gpuAddress + UInt64(i * Self.uniformSlot)

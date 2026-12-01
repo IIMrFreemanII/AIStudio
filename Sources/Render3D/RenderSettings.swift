@@ -42,7 +42,107 @@ public struct RenderSettings: Sendable, Equatable, Codable {
     public var exposure: Float = 0
     public var tonemap: Tonemap = .agx
 
+    /// Direct lights on top of the environment (`.none` = environment only). `customLights`, when set, replaces the
+    /// preset's lights (for agent tools).
+    public var lightRig: LightRig = .none
+    public var customLights: [Light3D]?
+    /// A shadow catcher under the model (off by default).
+    public var ground = Ground()
+
+    /// The lights actually drawn: `customLights`, else the rig's preset (at most `Light3D.maxCount`, first ones win).
+    public var lights: [Light3D] { Array((customLights ?? lightRig.lights).prefix(Light3D.maxCount)) }
+
     public init() {}
+}
+
+/// A directional light, fixed in world space (it doesn't follow the camera), so its shadows are built once per
+/// model and rig, not per frame.
+public struct Light3D: Sendable, Equatable, Codable {
+    public static let maxCount = 4
+    /// At most this many lights cast shadows (a 2D-array shadow map layer each); later casters don't.
+    public static let maxShadowCasters = 2
+
+    /// Where the light comes from: radians right of the front (+Z, the default camera side), and radians up.
+    public var azimuth: Float
+    public var elevation: Float
+    /// Linear RGB.
+    public var color: SIMD3<Float>
+    /// 1 lights a white matte surface facing it to 1.0, like a uniform environment of 1.
+    public var intensity: Float
+    /// The light's angular radius in radians: 0 is hard, larger gives softer shadows and highlights.
+    public var softness: Float
+    public var castsShadow: Bool
+
+    public init(azimuth: Float, elevation: Float, color: SIMD3<Float> = SIMD3(1, 1, 1), intensity: Float,
+                softness: Float = 0.05, castsShadow: Bool = false) {
+        self.azimuth = azimuth
+        self.elevation = elevation
+        self.color = color
+        self.intensity = intensity
+        self.softness = softness
+        self.castsShadow = castsShadow
+    }
+
+    /// Unit vector from the model toward the light (glTF space: +Y up, +Z front).
+    public var direction: SIMD3<Float> {
+        SIMD3(cos(elevation) * sin(azimuth), sin(elevation), cos(elevation) * cos(azimuth))
+    }
+}
+
+/// Light presets. Starting values, tuned by eye on Hunyuan3D results.
+public enum LightRig: String, CaseIterable, Sendable, Codable {
+    case none, studio, soft, dramatic
+
+    public var title: String {
+        switch self {
+        case .none: "Environment only"
+        case .studio: "Studio"
+        case .soft: "Soft"
+        case .dramatic: "Dramatic"
+        }
+    }
+
+    private static func deg(_ d: Float) -> Float { d * .pi / 180 }
+
+    public var lights: [Light3D] {
+        switch self {
+        case .none:
+            return []
+        case .studio:
+            // Three-point: a warm key front-left and high (shadows), a cool fill right, a rim from behind.
+            return [Light3D(azimuth: Self.deg(-40), elevation: Self.deg(50), color: SIMD3(1, 0.96, 0.9), intensity: 2.2,
+                            softness: Self.deg(4), castsShadow: true),
+                    Light3D(azimuth: Self.deg(70), elevation: Self.deg(20), color: SIMD3(0.9, 0.95, 1), intensity: 0.6),
+                    Light3D(azimuth: Self.deg(160), elevation: Self.deg(35), intensity: 1.4, softness: Self.deg(2))]
+        case .soft:
+            // One big soft key from above-front, nearly shadowless.
+            return [Light3D(azimuth: Self.deg(-20), elevation: Self.deg(65), intensity: 1.5, softness: Self.deg(14),
+                            castsShadow: true)]
+        case .dramatic:
+            // A hard low side key and a strong rim.
+            return [Light3D(azimuth: Self.deg(-80), elevation: Self.deg(25), color: SIMD3(1, 0.92, 0.82), intensity: 3.0,
+                            softness: Self.deg(1.5), castsShadow: true),
+                    Light3D(azimuth: Self.deg(150), elevation: Self.deg(30), color: SIMD3(0.85, 0.9, 1), intensity: 2.0,
+                            softness: Self.deg(1.5))]
+        }
+    }
+}
+
+/// A shadow catcher: an invisible plane at the bottom of the model's bounds that only darkens what's behind it
+/// (the background, or nothing in a transparent image) with the lights' shadows and a soft contact shadow.
+public struct Ground: Sendable, Equatable, Codable {
+    public var enabled = false
+    /// How dark the shadow-casting lights' shadows get (0…1).
+    public var shadowOpacity: Float = 0.75
+    /// How dark the soft contact shadow right under the model gets (0…1); it stands in for the environment's
+    /// occlusion.
+    public var contactShadow: Float = 0.6
+
+    public init(enabled: Bool = false, shadowOpacity: Float = 0.75, contactShadow: Float = 0.6) {
+        self.enabled = enabled
+        self.shadowOpacity = shadowOpacity
+        self.contactShadow = contactShadow
+    }
 }
 
 /// The HDR environments bundled with the app (Poly Haven, CC0), 2K equirectangular Radiance files in

@@ -29,12 +29,12 @@ enum Model3DOffscreen {
         return (gpu, asset.bounds)
     }
 
-    /// Studio environment, transparent background, `mode`'s view mode. Pictures are composited onto their backdrop
+    /// `lighting` (studio environment, studio rig and ground by default), transparent background, `mode`'s view mode. Pictures are composited onto their backdrop
     /// with CoreGraphics, so backgrounds are exact colours, untouched by tone mapping.
-    static func settings(_ mode: Model3DViewMode) -> RenderSettings {
+    static func settings(_ mode: Model3DViewMode, lighting: Model3DLighting = .init()) -> RenderSettings {
         var s = RenderSettings()
         s.viewMode = mode.renderMode
-        s.environment = .studio
+        lighting.apply(to: &s)
         s.background = .transparent
         return s
     }

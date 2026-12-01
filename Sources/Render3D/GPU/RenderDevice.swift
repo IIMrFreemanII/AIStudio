@@ -101,6 +101,22 @@ public final class RenderDevice: @unchecked Sendable {
         }
     }
 
+    /// A depth-only render pipeline (a vertex function, no fragment function, no colour attachment) for shadow
+    /// passes; the depth format comes from the render pass.
+    public func makeDepthOnlyPipeline(vertex: String) throws -> any MTLRenderPipelineState {
+        let desc = MTL4RenderPipelineDescriptor()
+        let vf = MTL4LibraryFunctionDescriptor()
+        vf.name = vertex
+        vf.library = library
+        desc.vertexFunctionDescriptor = vf
+        desc.rasterSampleCount = 1
+        do {
+            return try compiler.makeRenderPipelineState(descriptor: desc)
+        } catch {
+            throw Render3DError.pipeline(error.localizedDescription)
+        }
+    }
+
     /// One sampler per distinct `SamplerDesc` (cached; supportArgumentBuffers = true, anisotropy 8 when mipmapped).
     public func sampler(_ desc: SamplerDesc) -> any MTLSamplerState {
         lock.lock()

@@ -207,7 +207,59 @@ enum ShaderSlot {
     /// The marker sphere's positions (`packed_float3`) and the marker instance table (`MarkerGPU`).
     static let markerMesh = 6
     static let markerInstances = 7
-    static let count = 8
+    /// The light-building passes' own uniforms (`PassGPU`: one row per pass).
+    static let pass = 8
+    /// The `LightingGPU` table of the current lights (shadow maps, contact map, ground).
+    static let lighting = 9
+    static let count = 10
     /// The tone-map pass reads the resolved HDR image from texture 0.
     static let hdrTexture = 0
+}
+
+
+// MARK: Lighting
+
+/// One direct light, 32 bytes. Mirrors `LightGPU` in Shaders/PBR.metal.
+struct LightGPU {
+    /// xyz: unit vector toward the light; w: tan(softness) (the angular radius).
+    var directionTan: SIMD4<Float>
+    /// rgb: colour × intensity; w: the shadow-map layer (0, 1) or -1 for no shadow.
+    var radianceLayer: SIMD4<Float>
+}
+
+typealias LightGPUs = (LightGPU, LightGPU, LightGPU, LightGPU)
+typealias ShadowMatrices = (simd_float4x4, simd_float4x4)
+
+/// The lighting table, 352 bytes (one per renderer, three slots so frames in flight never see a rewrite): up to four
+/// lights, the world → shadow-clip matrices of the two shadow casters, the ground and the contact map's placement,
+/// the shadow-map parameters, counts and flags, and the bindless shadow map, contact map and samplers. Mirrors
+/// `LightingGPU` in Shaders/PBR.metal. Offsets: lights 0, shadow matrices 128, ground 256, contact rect 272, shadow
+/// params 288, counts 304, shadow map 320, contact map 328, shadow sampler 336, linear sampler 344.
+struct LightingGPU {
+    var lights: LightGPUs
+    /// World → shadow clip: xy in -1…1, z in 0…1 (ordinary Z: near 0, far 1).
+    var shadowMatrix: ShadowMatrices
+    /// x: plane height, y: fade radius, z: shadow opacity, w: contact shadow strength.
+    var ground: SIMD4<Float>
+    /// xy: world xz of the contact map's min corner, z: 1 / its world size, w: the height that is fully unoccluded.
+    var contactRect: SIMD4<Float>
+    /// x: 1 / shadow map size, y: world size of the shadow box, z: its depth range in world units, w: the world
+    /// distance from clip z 0 to the model's near side (for the PCSS search).
+    var shadowParams: SIMD4<Float>
+    var lightCount: UInt32
+    var shadowCount: UInt32
+    var groundEnabled: UInt32
+    /// 1 when the view mode is a lit one (lit, clay, wireframe).
+    var litModes: UInt32
+    var shadowMap: MTLResourceID
+    var contactMap: MTLResourceID
+    var shadowSampler: MTLResourceID
+    var linearClampSampler: MTLResourceID
+}
+
+/// One row of the light-building passes' uniforms, 80 bytes (rows 256 bytes apart): a view-projection and four floats.
+/// Mirrors `PassGPU` in Shaders/Lighting.metal.
+struct PassGPU {
+    var viewProjection: simd_float4x4
+    var params: SIMD4<Float>
 }

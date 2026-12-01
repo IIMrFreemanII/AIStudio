@@ -179,4 +179,49 @@ struct PerformanceTests {
         print("[perf] 1024x1024 frame, no markers \(String(format: "%.2f", without)) ms, 1000 markers \(String(format: "%.2f", with)) ms")
         #expect(with < 30)
     }
+
+    /// The light rig and the ground on the 524k-triangle grid: the frame with the rig and ground (lighting already
+    /// built) against the plain one, and the rebuild itself (two shadow passes, the contact height pass and two blurs).
+    @Test(.enabled(if: RenderDevice.shared != nil)) func lightingFrameAndRebuild() throws {
+        let device = try #require(RenderDevice.shared)
+        let asset = Self.gridAsset(cells: 512)
+        let model = try GPUModel(asset, device: device)
+        let env = try EnvironmentMap.bundled(.studio, device: device)
+        let renderer = try OffscreenRenderer(device: device)
+        let camera = Camera3D.framing(asset.bounds)
+        var plain = RenderSettings()
+        var rig = RenderSettings()
+        rig.lightRig = .studio
+        rig.ground.enabled = true
+        func average(_ s: RenderSettings) throws -> Double {
+            _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, settings: s, environment: env)
+            return try ms {
+                for _ in 0..<20 {
+                    _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, settings: s,
+                                            environment: env)
+                }
+            } / 20
+        }
+        plain.lightRig = .none
+        let without = try average(plain)
+        let with = try average(rig)
+        print("[perf] 1024x1024 grid frame, rig none + no ground \(String(format: "%.2f", without)) ms, studio + ground (built) \(String(format: "%.2f", with)) ms")
+        #expect(with < 100)
+
+        // A rebuild: a changed light (new key) renders the frame with the shadow and contact passes in front of it.
+        var changed = rig
+        var rebuildTotal = 0.0, cpuTotal = 0.0
+        for i in 0..<10 {
+            changed.customLights = [Light3D(azimuth: 0.3 + Float(i) * 0.1, elevation: 0.8, intensity: 2,
+                                            softness: 0.05, castsShadow: true)]
+            rebuildTotal += try ms {
+                _ = try renderer.render(model, camera: camera, width: 1024, height: 1024, settings: changed,
+                                        environment: env)
+            }
+            cpuTotal += renderer.lightingStats.lastBuildMilliseconds
+        }
+        let rebuild = rebuildTotal / 10 - with
+        print("[perf] lighting rebuild (1 shadow map + contact shadow): frame with rebuild \(String(format: "%.2f", rebuildTotal / 10)) ms, rebuild alone about \(String(format: "%.2f", rebuild)) ms, CPU encode \(String(format: "%.2f", cpuTotal / 10)) ms")
+        #expect(rebuildTotal / 10 < 200)
+    }
 }
