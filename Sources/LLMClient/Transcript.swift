@@ -330,6 +330,8 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
     public var promptCharacterID: UUID?
     public var promptModel: String?
     public var promptAspect: String?
+    /// A prompt chat's pinned LoRAs: every draft on a model they fit uses them.
+    public var promptLoRAs: [PromptLoRAPin]?
     /// A prompt chat's record (CharacterCore's `PromptChatState` as JSON): checklist, tries, verdicts, spend.
     public var promptState: JSONValue?
     /// "Always allow" for a graph helper's workflow runs.
@@ -577,6 +579,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         copy.promptCharacterID = promptCharacterID
         copy.promptModel = promptModel
         copy.promptAspect = promptAspect
+        copy.promptLoRAs = promptLoRAs
         copy.promptState = promptState
         copy.allowRuns = allowRuns
         copy.brief = brief
@@ -614,7 +617,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         case allowObserveApps, allowControlApps
         case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL
         case openFiles, activeFile
-        case promptChat, promptCharacterID, promptModel, promptAspect, promptState
+        case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptState
     }
 
     public init(from decoder: Decoder) throws {
@@ -639,6 +642,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         promptCharacterID = try c.decodeIfPresent(UUID.self, forKey: .promptCharacterID)
         promptModel = try c.decodeIfPresent(String.self, forKey: .promptModel)
         promptAspect = try c.decodeIfPresent(String.self, forKey: .promptAspect)
+        promptLoRAs = try c.decodeIfPresent([PromptLoRAPin].self, forKey: .promptLoRAs)
         promptState = try c.decodeIfPresent(JSONValue.self, forKey: .promptState)
         allowRuns = try c.decodeIfPresent(Bool.self, forKey: .allowRuns)
         allowDomains = try c.decodeIfPresent([String].self, forKey: .allowDomains)
@@ -690,6 +694,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(promptCharacterID, forKey: .promptCharacterID)
         try c.encodeIfPresent(promptModel, forKey: .promptModel)
         try c.encodeIfPresent(promptAspect, forKey: .promptAspect)
+        try c.encodeIfPresent(promptLoRAs, forKey: .promptLoRAs)
         try c.encodeIfPresent(promptState, forKey: .promptState)
         try c.encodeIfPresent(allowRuns, forKey: .allowRuns)
         try c.encodeIfPresent(allowDomains, forKey: .allowDomains)
@@ -710,5 +715,16 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encode(nodes, forKey: .nodes)
         try c.encodeIfPresent(activeLeaf, forKey: .activeLeaf)
         try c.encode(choices, forKey: .choices)
+    }
+}
+
+/// A library LoRA a prompt chat pins (its header's LoRA menu), with the strength drafts use it at.
+public struct PromptLoRAPin: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var strength: Double
+
+    public init(id: String, strength: Double = 0.8) {
+        self.id = id
+        self.strength = strength
     }
 }

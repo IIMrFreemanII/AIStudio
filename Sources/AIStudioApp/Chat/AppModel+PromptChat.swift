@@ -56,6 +56,8 @@ extension AppModel {
     /// become the chat's settings, and its prompt waits in the composer for what to change.
     func refineInChat(_ draft: PromptBuilderDraft, written: WrittenPrompt) {
         let doc = newPromptChat(characterID: draft.characterID, fixedModel: draft.model, aspect: draft.aspect)
+        // The Builder's LoRAs are pinned: every draft keeps them.
+        if !draft.loras.isEmpty { doc.transcript.promptLoRAs = draft.loras.map { PromptLoRAPin(id: $0.id, strength: $0.strength) } }
         doc.draft = Self.refineMessage(draft, written: written)
         studio.mainWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -64,9 +66,6 @@ extension AppModel {
     static func refineMessage(_ draft: PromptBuilderDraft, written: WrittenPrompt) -> String {
         var s = "Start from this \(draft.model.title) prompt from the Prompt Builder, draft it and check it:\n\nPrompt: \(written.prompt)"
         if !written.negative.isEmpty { s += "\nNegative: \(written.negative)" }
-        if !draft.loras.isEmpty {
-            s += "\nLoRAs: " + draft.loras.map { "\($0.id) (\(String(format: "%.2g", $0.strength)))" }.joined(separator: ", ")
-        }
         return s + "\n\nWhat I want changed: "
     }
 
@@ -128,14 +127,25 @@ extension AppModel {
         }
     }
 
+    /// The pinned LoRAs for the agent's instructions: title, id, family, strength and trigger words.
+    func pinnedLoRALines(_ pins: [PromptLoRAPin]) -> [String] {
+        pins.compactMap { p in
+            guard let e = store?.library.item(p.id) else { return nil }
+            var line = "\(e.title) (id \(e.id)\(e.family.map { ", for \($0)" } ?? "")), strength \(String(format: "%.2g", p.strength))"
+            if !e.triggerWords.isEmpty { line += ", trigger words: \(e.triggerWords.prefix(8).joined(separator: ", "))" }
+            return line
+        }
+    }
+
     func promptReply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void) {
         let host = ChatPromptHost(app: self, doc: doc)
         doc.promptRecord = host.record
         let state = doc.promptState
         let fixed = host.fixedModel, aspect = host.aspect
         let character = host.characterID.flatMap { self.character($0)?.name }
+        let loras = pinnedLoRALines(host.pinnedLoRAs)
         var setup = AgentSetup(tools: PromptTools.tools(host, finish: false), root: library.root) {
-            PromptEngine.chatPrompt(fixed: fixed, character: character, aspect: aspect?.rawValue, state: state)
+            PromptEngine.chatPrompt(fixed: fixed, character: character, aspect: aspect?.rawValue, state: state, loras: loras)
         }
         setup.saveImages = true
         setup.chatOverride = promptChatClient
@@ -194,6 +204,7 @@ final class ChatPromptHost: PromptToolHost {
     let fixedModel: PromptModel?
     let characterID: UUID?
     let aspect: PromptPreview.Aspect?
+    let pinnedLoRAs: [PromptLoRAPin]
     var usesFinish: Bool { false }
 
     init(app: AppModel, doc: ChatDocument) {
@@ -202,6 +213,7 @@ final class ChatPromptHost: PromptToolHost {
         fixedModel = doc.promptFixedModel
         characterID = doc.transcript.promptCharacterID.flatMap { app.character($0) != nil ? $0 : nil }
         aspect = doc.promptAspect
+        pinnedLoRAs = doc.transcript.promptLoRAs ?? []
         let s = doc.promptState
         record.checklist = s.checklist
         record.tries = s.tries

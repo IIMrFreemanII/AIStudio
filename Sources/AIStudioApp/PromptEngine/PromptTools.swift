@@ -46,11 +46,14 @@ protocol PromptToolHost: AnyObject {
     var aspect: PromptPreview.Aspect? { get }
     /// The run ends with `finish` (the headless engine); false: the agent ends its reply instead (chats, Studio).
     var usesFinish: Bool { get }
+    /// LoRAs every draft uses on the models they fit (a prompt chat's header), before the agent's own.
+    var pinnedLoRAs: [PromptLoRAPin] { get }
 }
 
 extension PromptToolHost {
     var aspect: PromptPreview.Aspect? { nil }
     var usesFinish: Bool { true }
+    var pinnedLoRAs: [PromptLoRAPin] { [] }
 }
 
 /// The prompt tools: the rule book, writing and checking a prompt, drafting it on the GPU behind a cost sheet, and
@@ -130,7 +133,7 @@ enum PromptTools {
                            let m = try model(args)
                            try await MainActor.run { try checkFixed(host, m) }
                            await MainActor.run { host.record.lastWritten = m }
-                           let words = await MainActor.run { triggerWords(host, loraArgs(args)) }
+                           let words = await MainActor.run { triggerWords(host, draftLoRAs(host, args, model: m).loras) }
                            let written = try write(args, model: m, triggerWords: words)
                            let warnings = PromptEngine.warnings(prompt: written.prompt, negative: written.negative, model: m,
                                                                 fast: args.bool("fast"), triggerWords: words)
@@ -215,6 +218,51 @@ enum PromptTools {
             let s = (d["strength"] as? Double) ?? (d["strength"] as? Int).map(Double.init) ?? 0.8
             return (id, min(max(s, 0), 1.5))
         }
+    }
+
+    /// The LoRAs a draft on `m` uses: the host's pinned ones that fit its family first, then the agent's own (a LoRA in
+    /// both keeps the agent's strength), at most `PromptPreview.maxLoRAs`; and the pinned ones left out, with why.
+    @MainActor
+    static func draftLoRAs(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel)
+        -> (loras: [(id: String, strength: Double)], pinned: [String], skipped: [String]) {
+        let lib = host.app?.store?.library
+        let own = loraArgs(args)
+        var out: [(id: String, strength: Double)] = []
+        var pinned: [String] = []
+        var skipped: [String] = []
+        let family = PromptBuilderDraft.loraFamily(m)
+        for p in host.pinnedLoRAs {
+            guard let item = lib?.item(p.id) else { skipped.append("\(p.id) (not in the library any more)"); continue }
+            guard let family, item.family.map({ LinkLibrary.fits($0, family) }) ?? true else {
+                skipped.append("\(item.title) (not a \(m.title) LoRA)")
+                continue
+            }
+            out.append((p.id, own.first { $0.id == p.id }?.strength ?? p.strength))
+            pinned.append(item.title)
+        }
+        for l in own where !out.contains(where: { $0.id == l.id }) { out.append(l) }
+        if out.count > PromptPreview.maxLoRAs {
+            skipped += out[PromptPreview.maxLoRAs...].map { "\(lib?.item($0.id)?.title ?? $0.id) (past \(PromptPreview.maxLoRAs) LoRAs)" }
+            out = Array(out.prefix(PromptPreview.maxLoRAs))
+        }
+        return (out, pinned, skipped)
+    }
+
+    /// The prompt with the pinned LoRAs' trigger words it lacks put first (the agent usually writes them in itself).
+    @MainActor
+    static func withPinnedTriggers(_ prompt: String, _ host: PromptToolHost, pinned loras: [(id: String, strength: Double)]) -> String {
+        let pinnedIDs = Set(host.pinnedLoRAs.map(\.id))
+        let lower = prompt.lowercased()
+        let missing = triggerWords(host, loras.filter { pinnedIDs.contains($0.id) }).filter { !lower.contains($0.lowercased()) }
+        return missing.isEmpty ? prompt : missing.joined(separator: ", ") + ", " + prompt
+    }
+
+    /// What a draft's result says about the pinned LoRAs.
+    static func pinnedNote(_ used: [String], _ skipped: [String]) -> String {
+        var s = ""
+        if !used.isEmpty { s += " The chat's pinned LoRAs: \(used.joined(separator: ", "))." }
+        if !skipped.isEmpty { s += " Left out: \(skipped.joined(separator: "; "))." }
+        return s
     }
 
     /// The picked LoRAs' trigger words, from the library.
@@ -341,8 +389,10 @@ enum PromptTools {
     static func videoDraft(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel,
                            uploadVideo: (@Sendable (URL) async throws -> String)? = nil) async throws -> ToolOutput {
         guard let app = host.app else { throw ToolError("the app isn't available") }
-        guard let prompt = args.string("prompt"), !prompt.isEmpty else { throw ToolError("missing \"prompt\"") }
-        if let why = PromptEngine.refusal([prompt]) { throw ToolError("Refused: \(why).") }
+        guard let asked = args.string("prompt"), !asked.isEmpty else { throw ToolError("missing \"prompt\"") }
+        if let why = PromptEngine.refusal([asked]) { throw ToolError("Refused: \(why).") }
+        let chosen = draftLoRAs(host, args, model: m)
+        let prompt = withPinnedTriggers(asked, host, pinned: chosen.loras)
         let written = WrittenPrompt(prompt: prompt, negative: m.takesNegative
                                     ? PromptEngine.guardedNegative(args.string("negative") ?? "", model: m) : "")
         guard let server = app.connections.gpuServers.first?.id else { throw ToolError("no GPU server") }
@@ -357,7 +407,7 @@ enum PromptTools {
         }
         let start = startTry != nil
         guard let task = PromptPreview.videoTask(m, start: start) else { throw ToolError("\(m.title) isn't a video model") }
-        let picked = Array(loraArgs(args).prefix(PromptPreview.maxLoRAs))
+        let picked = chosen.loras
         for l in picked where app.store?.library.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
         let aspect = host.aspect ?? args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? startTry?.aspect ?? .landscape
         let seconds = PromptPreview.videoSeconds(m, asked: (args.raw["seconds"] as? Double) ?? (args.raw["seconds"] as? Int).map(Double.init))
@@ -417,6 +467,7 @@ enum PromptTools {
         record.status = "Try \(n): looking"
         let length = await MovieComposer.duration(of: url).map { String(format: "%.1f s", $0) } ?? Self.secondsText(seconds)
         var text = "Try \(n): a \(length) clip, seed \(seed), \(CostEstimate.format(cost ?? 0)), saved as \(url.path)."
+            + pinnedNote(chosen.pinned, chosen.skipped)
         var videos: [String] = []
         var frames: [String] = []
         var unsent: String?
@@ -454,8 +505,10 @@ enum PromptTools {
         try checkFixed(host, m)
         if m.isVideo { return try await videoDraft(host, args, model: m, uploadVideo: uploadVideo) }
         guard PromptPreview.nodeType(m) != nil else { throw ToolError("\(m.title) can't be drafted") }
-        guard let prompt = args.string("prompt"), !prompt.isEmpty else { throw ToolError("missing \"prompt\"") }
-        if let why = PromptEngine.refusal([prompt]) { throw ToolError("Refused: \(why).") }
+        guard let asked = args.string("prompt"), !asked.isEmpty else { throw ToolError("missing \"prompt\"") }
+        if let why = PromptEngine.refusal([asked]) { throw ToolError("Refused: \(why).") }
+        let chosen = draftLoRAs(host, args, model: m)
+        let prompt = withPinnedTriggers(asked, host, pinned: chosen.loras)
         let written = WrittenPrompt(prompt: prompt, negative: PromptEngine.guardedNegative(args.string("negative") ?? "", model: m))
         guard let server = app.connections.gpuServers.first?.id else { throw ToolError("no GPU server") }
 
@@ -463,7 +516,7 @@ enum PromptTools {
         d.model = m
         d.isPerson = false
         d.characterID = try host.characterID ?? character(app, args.string("character"), model: m)?.id
-        d.loras = loraArgs(args).prefix(PromptPreview.maxLoRAs).map {
+        d.loras = chosen.loras.map {
             PromptBuilderLoRA(id: $0.id, strength: $0.strength, triggerWords: app.store?.library.item($0.id)?.triggerWords ?? [])
         }
         d.variant = args.string("variant") ?? ""
@@ -514,7 +567,7 @@ enum PromptTools {
             return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its picture couldn't be read.", isError: true)
         }
         let checklist = record.checklist.isEmpty ? "" : "\nCheck it against the checklist:\n" + record.checklist.map { "- \($0)" }.joined(separator: "\n")
-        return ToolOutput("Try \(n): seed \(d.seed), \(CostEstimate.format(shot.costUSD ?? 0)), saved as \(url.path). The picture follows. Look at it closely, then call verdict." + checklist,
+        return ToolOutput("Try \(n): seed \(d.seed), \(CostEstimate.format(shot.costUSD ?? 0)), saved as \(url.path).\(pinnedNote(chosen.pinned, chosen.skipped)) The picture follows. Look at it closely, then call verdict." + checklist,
                           images: [data])
     }
 }

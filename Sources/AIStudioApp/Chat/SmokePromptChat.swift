@@ -4,6 +4,8 @@ import CharacterCore
 import Foundation
 import LLMClient
 import MovieCore
+import MLXDiffusionCore
+import NodesStandard
 
 extension SmokeTest {
     /// `--smoke-prompt-chat <url>`: a prompt chat against the fake GPU server (`AISTUDIO_FAKE_LLM=1
@@ -178,19 +180,67 @@ extension SmokeTest {
               "a draft under \(CostEstimate.format(AppModel.promptAskOverDefault)) runs without a card (\(seen.cards.map(\.usd)))")
         check(cheap?.seed == 5_512_098_734 & PromptTools.maxSeed && draftTurns().last?.text.contains("draft failed") == false,
               "a seed past 32 bits is folded into the server's range and draws (\(cheap.map { String($0.seed) } ?? "no try"))")
+
+        // 4c. Pinned LoRAs (the header's LoRA menu): every draft on a model they fit uses them, before the agent's own;
+        // one for another model is left out and said so; missing trigger words go first; the agent is told.
+        let lib = model.store?.library
+        let grain = LibraryEntry(id: "smoke-grain", kind: .lora, family: "sdxl", title: "Smoke Grain", link: nil, source: nil,
+                                 fileName: "smoke-grain.safetensors", sha256: nil, bytes: nil, baseModel: nil, triggerWords: ["grainy film"])
+        let glow = LibraryEntry(id: "smoke-glow", kind: .lora, family: "flux.1", title: "Smoke Glow", link: nil, source: nil,
+                                fileName: "smoke-glow.safetensors", sha256: nil, bytes: nil, baseModel: nil, triggerWords: [])
+        let extra = LibraryEntry(id: "smoke-extra", kind: .lora, family: "sdxl", title: "Smoke Extra", link: nil, source: nil,
+                                 fileName: "smoke-extra.safetensors", sha256: nil, bytes: nil, baseModel: nil, triggerWords: [])
+        // A stand-in file on this Mac, uploaded with the job as a library LoRA without a link is (the fake server takes it).
+        let loraFile = ModelPaths.directory.appendingPathComponent("loras/smoke-grain.safetensors")
+        try? FileManager.default.createDirectory(at: loraFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data("smoke".utf8).write(to: loraFile)
+        var grainHere = grain
+        grainHere.localFile = "loras/smoke-grain.safetensors"
+        for e in [grainHere, glow, extra] { lib?.insert(e) }
+        defer {
+            for e in [grain, glow, extra] { lib?.remove(e.id) }
+            try? FileManager.default.removeItem(at: loraFile)
+        }
+        doc.transcript.promptLoRAs = [PromptLoRAPin(id: "smoke-grain", strength: 0.6), PromptLoRAPin(id: "smoke-glow")]
+        let pinHost = ChatPromptHost(app: model, doc: doc)
+        let chosen = PromptTools.draftLoRAs(pinHost, ToolArgs(["loras": [["id": "smoke-extra", "strength": 1.0]]]), model: .sdxl)
+        check(chosen.loras.map(\.id) == ["smoke-grain", "smoke-extra"] && chosen.loras.first?.strength == 0.6
+              && chosen.pinned == ["Smoke Grain"] && chosen.skipped.first?.contains("Smoke Glow") == true,
+              "an SDXL draft takes the pinned SDXL LoRA first, then the agent's, and leaves out the FLUX one (\(chosen))")
+        check(PromptTools.withPinnedTriggers("a red fox", pinHost, pinned: chosen.loras) == "grainy film, a red fox"
+              && PromptTools.withPinnedTriggers("grainy film, a fox", pinHost, pinned: chosen.loras) == "grainy film, a fox",
+              "a pinned LoRA's missing trigger words go first, once")
+        let flux = PromptTools.draftLoRAs(pinHost, ToolArgs([:]), model: .flux)
+        check(flux.loras.map(\.id) == ["smoke-glow"] && flux.skipped.first?.contains("Smoke Grain") == true,
+              "a FLUX draft takes the FLUX one instead")
+        defaults.set(AppModel.promptAskOverDefault, forKey: AppModel.promptAskOverKey)
+        seen = await send("with the grain", answers: [])
+        let grained = doc.promptState.tries.last
+        check(grained?.loras.map(\.id) == ["smoke-grain"] && grained?.loras.first?.strength == 0.6
+              && grained?.prompt.hasPrefix("grainy film, ") == true,
+              "the draft drew with the pinned LoRA and its trigger words (\(grained?.loras.map(\.id) ?? []), \(grained?.prompt.prefix(40) ?? ""); \(draftTurns().last?.text.prefix(200) ?? "no draft"))")
+        check(draftTurns().last?.text.contains("The chat's pinned LoRAs: Smoke Grain") == true
+              && draftTurns().last?.text.contains("Left out: Smoke Glow") == true,
+              "its result names the pinned LoRA used and the one left out")
+        check(script.systemPrompt.contains("The user pinned these LoRAs") && script.systemPrompt.contains("Smoke Grain (id smoke-grain, for sdxl), strength 0.6, trigger words: grainy film"),
+              "the agent's instructions list the pinned LoRAs")
         defaults.set(0.0, forKey: AppModel.promptAskOverKey)
+        doc.transcript.promptLoRAs = nil
 
         // 5. The Builder's Refine in Chat: a new prompt chat with the Builder's settings, its prompt in the composer.
         var bd = PromptBuilderDraft()
         bd.model = .flux
         bd.aspect = .square
         bd.characterID = mia.id
+        bd.loras = [PromptBuilderLoRA(id: "smoke-grain", strength: 0.7, triggerWords: ["grainy film"])]
         model.refineInChat(bd, written: WrittenPrompt(prompt: "a red fox, snow", negative: ""))
         if let refined = model.chats.first(where: { $0.id == model.activeChatID }) {
             check(refined.isPrompt && refined.id != doc.id && refined.promptFixedModel == .flux && refined.promptAspect == .square
                   && refined.transcript.promptCharacterID == mia.id, "Refine in Chat opens a prompt chat with the Builder's model, shape and character")
             check(refined.draft.contains("Prompt: a red fox, snow") && refined.transcript.turns.isEmpty,
                   "its prompt waits in the composer, nothing sent")
+            check(refined.transcript.promptLoRAs == [PromptLoRAPin(id: "smoke-grain", strength: 0.7)],
+                  "the Builder's LoRAs are pinned in the new chat")
             model.deleteChat(refined.id)
         } else {
             check(false, "Refine in Chat opens a chat")
@@ -254,6 +304,9 @@ final class ScriptedPromptChat: ChatStreaming, @unchecked Sendable {
             ("one more", [
                 ("draft", ["model": "sdxl", "prompt": "a red fox in snow", "negative": "", "seed": 3]),
             ], "Stopped."),
+            ("with the grain", [
+                ("draft", ["model": "sdxl", "prompt": "a red fox in snow, film look", "negative": "", "seed": 7]),
+            ], "Try 4 drew with the grain."),
             ("a cheap one", [
                 ("draft", ["model": "sdxl", "prompt": "a red fox in snow, close up", "negative": "", "seed": 5_512_098_734]),
             ], "Try 3 drew."),
