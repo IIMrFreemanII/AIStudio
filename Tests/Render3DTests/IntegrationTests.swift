@@ -12,7 +12,10 @@ struct IntegrationTests {
         let device = try #require(RenderDevice.shared)
         let model = try GPUModel(asset, device: device)
         let image = try OffscreenRenderer(device: device)
-            .render(model, camera: .framing(asset.bounds), width: 128, height: 128)
+            // PBR: a transparent background (the corner check) and no tone mapping; the textured cube is lit by
+            // the bundled studio environment.
+            .render(model, camera: .framing(asset.bounds), width: 128, height: 128,
+                    settings: PBRKit.settings(), environment: try EnvironmentMap.bundled(.studio, device: device))
         let data = try #require(image.dataProvider?.data) as Data
         var covered = 0, reddish = 0, bluish = 0
         for i in stride(from: 0, to: data.count, by: 4) where data[i + 3] == 255 {

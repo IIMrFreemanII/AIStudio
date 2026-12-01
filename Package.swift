@@ -533,7 +533,8 @@ let package = Package(
         ),
         // The Metal 4 PBR renderer: glTF/GLB loading, the GPU core and its shaders (default.metallib in the bundle).
         .target(
-            name: "Render3D"
+            name: "Render3D",
+            resources: [.copy("Environments")]
         ),
         .testTarget(
             name: "Render3DTests",

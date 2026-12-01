@@ -109,3 +109,7 @@ SOFTWARE.
 ## Terminal
 
 - **SwiftTerm**: MIT License, Copyright (c) 2019-2026 Miguel de Icaza (and the xterm.js, SourceLair and chjj copyrights listed in its LICENSE) (https://github.com/migueldeicaza/SwiftTerm).
+
+## 3D environments
+
+- **Poly Haven HDRIs** (CC0, public domain; https://polyhaven.com): `studio_small_09`, `kloofendal_48d_partly_cloudy_puresky`, `empty_warehouse_01` and `venice_sunset` at 2K, in `Sources/Render3D/Environments/`. No attribution is required; credited here with thanks.
