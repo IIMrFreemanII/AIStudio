@@ -229,8 +229,9 @@ public enum PromptEngine {
     /// A prompt chat's instructions: the engine's way of working, one request per message, with the chat's settings
     /// (`fixed` model, `character`, `aspect`) and the tries made so far (`state`), so "try 3" keeps its meaning.
     /// `loras`: the chat's pinned LoRAs, one line each ("Film Grain (sdxl), strength 0.8, trigger words: grainy").
+    /// `fineTune`: the chat's pinned fine-tune ("Juggernaut XL (id juggernaut-xl), on sdxl").
     public static func chatPrompt(fixed: PromptModel?, character: String?, aspect: String?, state: PromptChatState?,
-                                  loras: [String] = []) -> String {
+                                  loras: [String] = [], fineTune: String? = nil) -> String {
         var s = """
         You are AIStudio's prompt engine, in a chat. The user asks for pictures and short video clips, one request a \
         message, and you make each one look exactly right: you write the prompt the way the chosen model reads it, \
@@ -269,6 +270,10 @@ public enum PromptEngine {
                 + "in `loras`, except to change a strength for one try). Write their trigger words into the prompt; a draft "
                 + "puts missing ones first. A draft's result says which were used and which didn't fit its model.\n"
                 + loras.map { "  - \($0)" }.joined(separator: "\n")
+        }
+        if let fineTune {
+            s += "\n- The user pinned a fine-tune: \(fineTune). Every draft on that model uses it, in place of any `variant` "
+                + "you pass; prefer that model unless the request needs another. A draft's result says when it was left out."
         }
         if let character { s += "\n- Drafts draw \(character), with their face reference and LoRAs: don't describe a different face." }
         if let aspect { s += "\n\nEvery draft is \(aspect) (the chat's setting)." }

@@ -4,6 +4,7 @@ import Foundation
 import LLMClient
 import MovieCore
 import NodesRemote
+import NodesStandard
 
 /// What the prompt tools record and show while an agent works: the checklist, the drafts, the verdicts and the end.
 /// The headless engine shows it in the Prompt Builder; the Studio agent keeps one per reply.
@@ -48,12 +49,15 @@ protocol PromptToolHost: AnyObject {
     var usesFinish: Bool { get }
     /// LoRAs every draft uses on the models they fit (a prompt chat's header), before the agent's own.
     var pinnedLoRAs: [PromptLoRAPin] { get }
+    /// A library fine-tune every draft on the model it runs on uses, over the agent's own (a prompt chat's header).
+    var pinnedFineTune: String? { get }
 }
 
 extension PromptToolHost {
     var aspect: PromptPreview.Aspect? { nil }
     var usesFinish: Bool { true }
     var pinnedLoRAs: [PromptLoRAPin] { [] }
+    var pinnedFineTune: String? { nil }
 }
 
 /// The prompt tools: the rule book, writing and checking a prompt, drafting it on the GPU behind a cost sheet, and
@@ -255,6 +259,31 @@ enum PromptTools {
         let lower = prompt.lowercased()
         let missing = triggerWords(host, loras.filter { pinnedIDs.contains($0.id) }).filter { !lower.contains($0.lowercased()) }
         return missing.isEmpty ? prompt : missing.joined(separator: ", ") + ", " + prompt
+    }
+
+    /// Whether a library fine-tune runs on `m`: a whole model of its family, and for SDXL of its base (Pony and
+    /// Illustrious fine-tunes are models of their own).
+    static func fineTuneFits(_ e: LibraryEntry, _ m: PromptModel) -> Bool {
+        guard e.kind == .model, PromptPreview.takesFineTune(m), let type = PromptPreview.nodeType(m),
+              let family = RemoteNodes.libraryFamilies[type], e.family == family else { return false }
+        return [.sdxl, .sdxlPony, .sdxlIllustrious].contains(m) ? PromptModel.sdxl(baseModel: e.baseModel) == m : true
+    }
+
+    /// The picture models a fine-tune runs on (the first, for the agent's instructions).
+    static func fineTuneModels(_ e: LibraryEntry) -> [PromptModel] { PromptModel.allCases.filter { fineTuneFits(e, $0) } }
+
+    /// The fine-tune a picture draft on `m` uses: the host's pinned one when it runs on `m` (over the agent's), else
+    /// the agent's own; and what the result says about the pin.
+    @MainActor
+    static func draftVariant(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel) -> (variant: String, note: String) {
+        let own = args.string("variant") ?? ""
+        guard let id = host.pinnedFineTune else { return (own, "") }
+        guard let e = host.app?.store?.library.item(id) else { return (own, " The chat's pinned fine-tune \(id) isn't in the library any more.") }
+        guard fineTuneFits(e, m) else {
+            let on = fineTuneModels(e).map(\.rawValue).joined(separator: ", ")
+            return (own, " The chat's pinned fine-tune \(e.title) runs on \(on.isEmpty ? "no draft model" : on), not \(m.rawValue): left out.")
+        }
+        return (e.id, " The chat's pinned fine-tune: \(e.title)" + (own.isEmpty || own == e.id ? "." : " (in place of \(own))."))
     }
 
     /// What a draft's result says about the pinned LoRAs.
@@ -519,7 +548,8 @@ enum PromptTools {
         d.loras = chosen.loras.map {
             PromptBuilderLoRA(id: $0.id, strength: $0.strength, triggerWords: app.store?.library.item($0.id)?.triggerWords ?? [])
         }
-        d.variant = args.string("variant") ?? ""
+        let tune = draftVariant(host, args, model: m)
+        d.variant = tune.variant
         d.aspect = host.aspect ?? args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? .portrait
         d.seed = PromptTools.seed(args.int("seed"))
         d.fast = args.bool("fast")
@@ -567,7 +597,7 @@ enum PromptTools {
             return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its picture couldn't be read.", isError: true)
         }
         let checklist = record.checklist.isEmpty ? "" : "\nCheck it against the checklist:\n" + record.checklist.map { "- \($0)" }.joined(separator: "\n")
-        return ToolOutput("Try \(n): seed \(d.seed), \(CostEstimate.format(shot.costUSD ?? 0)), saved as \(url.path).\(pinnedNote(chosen.pinned, chosen.skipped)) The picture follows. Look at it closely, then call verdict." + checklist,
+        return ToolOutput("Try \(n): seed \(d.seed), \(CostEstimate.format(shot.costUSD ?? 0)), saved as \(url.path).\(pinnedNote(chosen.pinned, chosen.skipped))\(tune.note) The picture follows. Look at it closely, then call verdict." + checklist,
                           images: [data])
     }
 }
