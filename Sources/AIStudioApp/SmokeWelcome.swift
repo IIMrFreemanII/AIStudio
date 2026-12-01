@@ -4,6 +4,7 @@ import Foundation
 import GraphRuntime
 import LLMClient
 import MLXDiffusionCore
+import MovieCore
 import NodesStandard
 
 extension SmokeTest {
@@ -68,6 +69,9 @@ extension SmokeTest {
         check(model.activeChatID == chat.id && !model.welcomeInFront, "New Prompt Chat opens it in front of the page")
         chat.transcript.title = "Smoke welcome chat"
         chat.transcript.append(ChatTurn(role: .user, text: "a red fox"))
+        var draftTurn = ChatTurn(role: .tool, text: "Try 1", toolCallID: "smoke-draft")
+        draftTurn.images = ["draft-1.png"]
+        chat.transcript.append(draftTurn)
         picture(model.chatStore.filesFolder(chat.id).appendingPathComponent("draft-1.png"))
         cleanup.append { model.chatStore.delete(chat.id, useTrash: false); model.reloadChats() }
         model.closeChat(chat.id)
@@ -76,6 +80,9 @@ extension SmokeTest {
         let movie = model.newMovie()
         check(model.frontItem == .movie(movie.id), "New Movie opens it in front of the page")
         picture(model.movieStore.folder(movie.id).appendingPathComponent("keyframes/shot-1.png"))
+        var shot = Shot(scene: "s1")
+        shot.keyframes = [Take(file: "keyframes/shot-1.png", date: Date().addingTimeInterval(-30))]
+        movie.movie.shots = [shot]
         cleanup.append { model.deleteMovie(movie.id) }
         model.closeMovie(movie.id)
         check(model.frontItem == .welcome, "closing the only movie shows the welcome page")
@@ -106,6 +113,40 @@ extension SmokeTest {
         check(onScreen("welcome-recent:chat:\(chat.id)") && onScreen("welcome-recent:movie:\(movie.id)")
               && onScreen("welcome-recent:workflow:Smoke Run"), "the recents are on the page")
 
+        // 3b. Recent generations: workflow outputs, the chat's draft and the movie's keyframe, newest first, in the
+        // viewer with ← → and "Go to Source".
+        let made = r.made.map(\.generation.url.lastPathComponent)
+        check(Set(made) == ["1.png", "2.png", "draft-1.png", "shot-1.png"] && made.first == "2.png" && made.last == "1.png",
+              "recent generations: every output, draft and take, newest first: \(made)")
+        let draft = r.made.firstIndex { $0.generation.url.lastPathComponent == "draft-1.png" }
+        check(draft.map { r.made[$0].open } == .chat(chat.id)
+              && r.made.first { $0.generation.url == runOut }?.open == .workflowOutput(runOut, name: "Smoke Run")
+              && r.made.first { $0.generation.url == flowOut }?.open == flowFile.map { .workflowFile($0) }
+              && r.made.first { $0.generation.url.lastPathComponent == "shot-1.png" }?.open == .movie(movie.id),
+              "each generation goes to its chat, workflow (saved file or run) or movie")
+        check(r.made.first { $0.generation.url.lastPathComponent == "shot-1.png" }?.generation.title == "Untitled Movie · Shot 1 keyframe",
+              "a movie take is named after the movie and the take: \(r.made.map(\.generation.title))")
+        check(onScreen("welcome-made:draft-1.png") && onScreen("welcome-made:shot-1.png"), "the strip is on the page")
+        if let draft {
+            model.openWelcomeMade(r.made, at: draft)
+            await settle()
+            check(model.chatViewer?.urls.count == r.made.count && model.chatViewer?.source == .chat(chat.id)
+                  && onScreen("viewer-go-to-source"), "a click opens the viewer over the strip, with Go to Source")
+            if var item = model.chatViewer {
+                item.index = min(draft + 1, item.urls.count - 1)
+                model.chatViewer = item
+                check(model.chatViewer?.source == r.made[item.index].open, "→ steps to the next one and its source")
+                item.index = draft
+                model.chatViewer = item
+            }
+            if let source = model.chatViewer?.source {
+                model.chatViewer = nil  // what the button does
+                model.openRecent(source)
+            }
+            check(model.chatViewer == nil && model.activeChatID == chat.id, "Go to Source opens the chat it was made in")
+            model.closeChat(chat.id)
+        }
+
         // 4. Opening recents, and closing each lands back on the page.
         if let c { model.openRecent(c.open) }
         check(model.activeChatID == chat.id, "a recent chat opens in front")
@@ -117,6 +158,10 @@ extension SmokeTest {
         if let run { model.openRecent(run.open) }
         check(model.workflowInFront && model.active.name == "Smoke Run" && model.active.graph.nodes.map(\.id) == ["r"],
               "a run-only workflow opens its graph from the output, named after it")
+        let runTab = model.active.id, tabCount = model.tabs.count
+        model.show(.welcome)
+        if let run { model.openRecent(run.open) }
+        check(model.active.id == runTab && model.tabs.count == tabCount, "opening it again goes to its open tab (no copy)")
         model.closeTab(model.active.id)
         check(model.frontItem == .welcome && model.tabs.count == 1, "closing that workflow shows the page (the blank one stays behind)")
         if let flow { model.openRecent(flow.open) }

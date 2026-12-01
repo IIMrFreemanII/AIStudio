@@ -11,6 +11,10 @@ struct ChatViewerItem: Equatable {
     var titles: [String]? = nil
     /// Where the video at `index` starts, in seconds (an inline video opened full-window goes on from there).
     var startSeconds: Double? = nil
+    /// Where each was made (the welcome page's recent generations): "Go to Source" opens it.
+    var sources: [WelcomeRecents.Open]? = nil
+
+    var source: WelcomeRecents.Open? { sources.flatMap { $0.indices.contains(index) ? $0[index] : nil } }
 }
 
 /// A chat's attachments and media over the window: the file's preview, ← → between a message's files, Space plays
@@ -32,7 +36,10 @@ struct ChatMediaViewer: View {
                         FilePreview(url: url, title: item.titles.flatMap { $0.indices.contains(item.index) ? $0[item.index] : nil },
                                     onClose: { close() }, autoplay: true, videoStart: item.startSeconds)
                             .environment(\.viewerPlayback, playback)
-                        if item.urls.count > 1 {
+                        if let source = item.source {
+                            MGDivider()
+                            footer(item, source: source)
+                        } else if item.urls.count > 1 {
                             MGDivider()
                             Text("\(item.index + 1) of \(item.urls.count)").font(.mgFootnote.monospacedDigit())
                                 .foregroundStyle(MG.secondaryLabel).frame(height: 24)
@@ -54,6 +61,34 @@ struct ChatMediaViewer: View {
             .onKeyPress(.leftArrow) { step(-1); return .handled }
             .onKeyPress(.rightArrow) { step(1); return .handled }
             .onKeyPress(.space) { playback.toggle() ? .handled : .ignored }
+        }
+    }
+
+    /// "N of M" and the button that goes to where the file was made.
+    func footer(_ item: ChatViewerItem, source: WelcomeRecents.Open) -> some View {
+        HStack {
+            Text("\(item.index + 1) of \(item.urls.count)").font(.mgFootnote.monospacedDigit())
+                .foregroundStyle(MG.secondaryLabel)
+            Spacer()
+            Button {
+                close()
+                model.openRecent(source)
+            } label: {
+                Label("Go to Source", systemImage: "arrow.up.forward.square")
+            }
+            .buttonStyle(.mg(.borderless)).controlSize(.small)
+            .mgHelp(Self.sourceHelp(source))
+            .mgTestAnchor("viewer-go-to-source")
+        }
+        .padding(.horizontal, MGSpace.md)
+        .frame(height: 32)
+    }
+
+    static func sourceHelp(_ source: WelcomeRecents.Open) -> String {
+        switch source {
+        case .chat: "Open the chat it was made in"
+        case .movie: "Open the movie it was made for"
+        case .workflowFile, .workflowOutput: "Open the workflow that made it"
         }
     }
 

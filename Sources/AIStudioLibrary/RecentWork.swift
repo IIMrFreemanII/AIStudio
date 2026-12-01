@@ -52,6 +52,49 @@ public enum RecentWork {
         return Array(byName.values.sorted { $0.date != $1.date ? $0.date > $1.date : $0.name < $1.name }.prefix(limit))
     }
 
+    /// A picture or video made anywhere in the app, for the welcome page's recent generations.
+    public struct Generation: Sendable, Equatable, Identifiable {
+        /// Where it was made.
+        public enum Source: Sendable, Equatable, Hashable {
+            /// A workflow run: its output subfolder's name (nil: the output folder itself).
+            case workflow(String?)
+            case chat(UUID)
+            case movie(UUID)
+        }
+
+        public var url: URL
+        public var date: Date
+        public var isVideo: Bool
+        /// A still that stands for a video, when one was saved.
+        public var poster: URL?
+        /// What the viewer calls it ("Fox · Shot 3").
+        public var title: String
+        public var source: Source
+        public var id: URL { url }
+
+        public init(url: URL, date: Date, isVideo: Bool, poster: URL? = nil, title: String, source: Source) {
+            self.url = url
+            self.date = date
+            self.isVideo = isVideo
+            self.poster = poster
+            self.title = title
+            self.source = source
+        }
+    }
+
+    /// The newest `limit` generations, one per file, leaving out files that are gone.
+    public static func generations(_ items: [Generation], limit: Int = 40,
+                                   exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> [Generation] {
+        var seen = Set<String>()
+        var out: [Generation] = []
+        for g in items.sorted(by: { $0.date > $1.date }) {
+            guard seen.insert(g.url.standardizedFileURL.path).inserted, exists(g.url) else { continue }
+            out.append(g)
+            if out.count == limit { break }
+        }
+        return out
+    }
+
     static let pictureExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "heic"]
 
     /// The newest picture in `folders` (searched in order, two levels down); nil when they have none.
