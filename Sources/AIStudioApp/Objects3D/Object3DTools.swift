@@ -212,7 +212,7 @@ enum Object3DTools {
                        }),
 
             HelperTool(name: "make_views", effect: .studio,
-                       description: "Draws pictures of the object from other sides, from the chosen concept (else the first reference), into the Views slots (replacing what's there). With multi-view on, make_model and retexture send them to Hunyuan3D-2mv so the back and sides aren't guessed. method qwen (default, Qwen Edit with a camera-angle LoRA: clean and consistent, about a cent a view), h3_image (MiniMax H3 Image), mv_adapter (all views in one pass, about a cent for all, less clean)." + sideNote + cost,
+                       description: "Draws pictures of the object from other sides, from the chosen concept (else the first reference), into the Views slots (replacing what's there). With multi-view on, make_model and retexture send them to Hunyuan3D-2mv so the back and sides aren't guessed. method qwen (default, Qwen Edit with a camera-angle LoRA: clean and consistent; three views cost about $0.07 from cold, most of it the GPU starting), h3_image (MiniMax H3 Image), mv_adapter (all views in one pass, less clean)." + sideNote + cost,
                        parameters: obj([
                            "sides": .object(["type": .string("array"),
                                              "items": .object(["type": .string("string"), "enum": .array(sideNames.map { .string($0) })]),
@@ -791,11 +791,12 @@ enum Object3DTools {
         return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
-    /// "52 × 61 × 38 cm" (width, height, depth).
+    /// "61 cm high, 52 wide, 38 deep": height first and named, since on 2026-12-02 the agent read "105 × 199 × 123 cm"
+    /// as 105 cm tall.
     private static func sizeText(_ size: [Double]?) -> String {
         guard let s = size, s.count == 3 else { return "size unknown" }
         func cm(_ v: Double) -> String { v * 100 >= 100 ? String(Int((v * 100).rounded())) : String(format: "%.1f", v * 100) }
-        return "\(cm(s[0])) × \(cm(s[1])) × \(cm(s[2])) cm"
+        return "\(cm(s[1])) cm high, \(cm(s[0])) wide, \(cm(s[2])) deep"
     }
 
     private static func brief(_ s: String?, _ limit: Int = 80) -> String {
@@ -893,7 +894,7 @@ enum Object3DTools {
 
         Pins are the user's notes on spots of a version. For each open pin: \(n("look_at_pin")), fix it, then \(n("resolve_pin")) with a short note of what you did. Pins stay on the version they were put on, so name that version if you have moved on.
 
-        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent, a view is about a cent. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round (one draw call), one model, then judge. Don't add up a total spend in your replies: the tools' figures leave out your own language model's GPU time, which is often the larger part, and the app shows the real cost.
+        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent, a set of three views about $0.07 from cold. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round (one draw call), one model, then judge. Don't add up a total spend in your replies: the tools' figures leave out your own language model's GPU time, which is often the larger part, and the app shows the real cost.
         """
     }
 

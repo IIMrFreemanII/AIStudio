@@ -10,6 +10,8 @@ extension SmokeTest {
     /// (the prompt engine's vision LLM, MiniMax H3 Image, Hunyuan3D, mesh-ops). The test plays the user: it sends each
     /// message and waits for the reply. Without `--object-auto-run` the first cost sheet is printed and declined; with it,
     /// every sheet is pressed (only after the user approved the spend). The object stays in the library to look at.
+    /// Put `--object-auto-run` last: AppKit reads `-key value` pairs from the arguments, so a bare flag before another
+    /// flag swallows it, the value left over is taken as a file to open, and the launch then shows no window.
     static func runObject3DReal(_ model: AppModel, message: String) async -> Bool {
         func say(_ s: String) { print("[object3d-real] \(s)"); fflush(stdout) }
         let started = Date()
@@ -95,8 +97,11 @@ extension SmokeTest {
         for v in p.versions {
             let size = v.size.map { $0.map { String(format: "%.0f", $0 * 100) }.joined(separator: "×") + " cm" } ?? "?"
             say("v\(v.number) \(v.origin.rawValue)\(v.parent.map { " from v\($0)" } ?? ""): \(v.note) · \(v.faces ?? 0) faces · "
-                + "\(size) · textured \(v.textured ?? false) · \(CostEstimate.format(v.costUSD ?? 0)) · pins \(v.pins.count)")
+                + "\(size) · textured \(v.textured ?? false) · \(CostEstimate.format(v.costUSD ?? 0)) · pins \(v.pins.count)"
+                + (v.pictureViews.map { " · views \($0.joined(separator: ","))" } ?? ""))
         }
+        say("views: " + (p.views.isEmpty ? "none" : p.views.map { "\($0.side.rawValue) \($0.method.rawValue)" }.joined(separator: ", "))
+            + "; multi-view \(p.multiView ? "on" : "off")")
         if let e = doc.error { say("object error: \(e)") }
         let replies = chat.transcript.turns.compactMap { $0.stats?.costUSD }
         let llmSeconds = chat.transcript.turns.compactMap { $0.stats?.seconds }.reduce(0, +)
@@ -110,6 +115,10 @@ extension SmokeTest {
             for (i, c) in p.concepts.enumerated() {
                 let src = doc.url(c.file)
                 try? fm.copyItem(at: src, to: out.appendingPathComponent("concept-\(i + 1).\(src.pathExtension)"))
+            }
+            for view in p.views {
+                let src = doc.url(view.file)
+                try? fm.copyItem(at: src, to: out.appendingPathComponent("view-\(view.side.rawValue).\(src.pathExtension)"))
             }
             for v in p.versions {
                 try? fm.copyItem(at: doc.glbURL(v), to: out.appendingPathComponent("v\(v.number).glb"))
