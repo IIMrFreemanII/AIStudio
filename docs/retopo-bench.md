@@ -105,3 +105,44 @@ Findings (2026-12-02, 12 models, Release): hard sharp-edge constraints gave 2042
 soft edges at strength 1 give 1285 and 1775 with the field 6° off the creases on average (the chest: 102 → 10).
 The GPU solve takes ~0.01 s at 20k vertices and 0.04–0.08 s at 100k, against 0.06 s and 0.18 s on the CPU; at that
 size building the hierarchy on the CPU (0.17 s) costs more than the solve.
+
+## Our remesher (`--remesh`)
+
+`retopo-bench <dir> --remesh [--only a,b] [--remesh-targets 1500,5000]` runs `QuadRemesher.remesh` on every model
+and writes `results/ours/<model>-<target>.obj`, `times.json` and `remesh.json` (every stage's report); add `"ours"`
+to `bench.json`'s methods and run the normal scoring. The pipeline:
+- clean, and rebuild the surface when it's broken;
+- resample evenly at half the quad size;
+- direction field;
+- position field (Instant Meshes' 4-PoSy on the same hierarchy);
+- extraction (`QuadExtract`) at twice the quad size, then one split of every face into quads (pure quads, like
+  Instant Meshes' pure-quad mode), smoothing and projection onto the cleaned surface.
+
+Extraction:
+- merges vertices that share a lattice point (most confident first, refusing merges of clusters that drifted a
+  lattice step apart);
+- connects lattice neighbours and traces faces in angular order;
+- splits faces of 5–8 sides into quads and merges triangle pairs;
+- fills open loops of up to 24 edges.
+
+One calibration pass rescales the lattice when the face count misses the target by more than 3 %. Flags:
+`--remesh-mixed` keeps triangles (no subdivision), `--remesh-fill`, `--remesh-resolution`, `--remesh-method`.
+
+Findings (2026-12-02, 12 models, Release, means per target 1500 / 5000 / 15000):
+
+| | Instant Meshes | ours |
+|---|---|---|
+| holes (open edges) | 135 / 261 / 482 | 55 / 132 / 139 |
+| folds | 108 / 208 / 432 | 54 / 55 / 94 |
+| slivers % | 3.5 / 2.4 / 1.5 | 2.0 / 0.7 / 0.3 |
+| poles % | 11.5 / 7.7 / 5.0 | 9.8 / 7.1 / 5.4 |
+| mean / worst error % | 0.5 / 0.2 / 0.1 · 6.3 / 3.7 / 2.5 | 0.6 / 0.2 / 0.1 · 8.0 / 5.7 / 3.2 |
+| seconds | 0.1–0.2 | 0.9 / 2.3 / 8.8 |
+
+- **Holes:** what's left is almost all on parts thinner than a quad (the knight's tabard and arm plates, the
+  lantern), where both sides of a sheet land in one lattice cell.
+- **Triangles:** in mixed mode the triangles (3–10 %) sit at the ends of quad rows (dislocations of the position
+  field), each with a valence-5 neighbour; that's why pure quads is the default.
+- **Error:** the worst error is higher because the surface is cleaned and rebuilt first (the fox's fur flaps are
+  trimmed), and because thin parts collapse at 1500.
+- **Time:** goes mostly to the dense resample; the fields and extraction take 0.1–0.3 s.

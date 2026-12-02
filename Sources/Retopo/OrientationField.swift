@@ -10,11 +10,21 @@ public struct OrientationField: Sendable, Equatable {
 
     public static func solve(_ mesh: TriMesh, options: FieldOptions = .init()) -> (field: OrientationField, report: FieldReport) {
         let t0 = Date()
-        var report = FieldReport()
         var m = mesh
         if m.liveTriangleCount != m.triangleSlots || m.vertexCorner.contains(-1) { m = m.compacted() }
         let h = FieldHierarchy.build(m, options: options)
         let t1 = Date()
+        var (field, report) = solve(h, mesh: m, options: options)
+        report.hierarchySeconds = t1.timeIntervalSince(t0)
+        report.seconds = Date().timeIntervalSince(t0)
+        return (field, report)
+    }
+
+    /// The solve on a prebuilt hierarchy. `mesh` must be compact (no removed triangles or unused vertices) and the one `h`
+    /// was built from. `hierarchySeconds` stays 0 here; `seconds` covers this call only.
+    public static func solve(_ h: FieldHierarchy, mesh m: TriMesh, options: FieldOptions = .init()) -> (field: OrientationField, report: FieldReport) {
+        let t1 = Date()
+        var report = FieldReport()
         let top = h.levels[h.levels.count - 1]
         let initial = initialDirections(top, seed: options.seed)
         var directions: [Float]? = nil
@@ -48,9 +58,8 @@ public struct OrientationField: Sendable, Equatable {
         for s in sing { if s == 1 { report.positiveSingularities += 1 } else if s == 3 { report.negativeSingularities += 1 } }
         for w in base.guideWeight where w >= 0.02 { report.guidedVertices += 1 }
         report.meanEdgeAngle = meanEdgeAngle(base, q)
-        report.hierarchySeconds = t1.timeIntervalSince(t0)
         report.solveSeconds = t2.timeIntervalSince(t1)
-        report.seconds = Date().timeIntervalSince(t0)
+        report.seconds = Date().timeIntervalSince(t1)
         return (OrientationField(directions: q, singularity: sing), report)
     }
 
