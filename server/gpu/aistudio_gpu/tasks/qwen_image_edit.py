@@ -5,7 +5,9 @@ keyframes with it from the cast's reference sheets, so faces and clothes stay th
 It is Qwen-Image's 20B transformer trained for editing, with the same Qwen2.5-VL text encoder (which also reads the
 input pictures) and VAE, so memory is as for Qwen-Image: bf16 on an 80 GB card, fp8 storage on a smaller one. ``fast``
 uses its Lightning 8-step LoRA without guidance; otherwise the model card's 40 steps with true CFG at 4. LoRAs work as
-on Qwen-Image (edit LoRAs: Qwen-Image's own seldom fit).
+on Qwen-Image (edit LoRAs: Qwen-Image's own seldom fit). ``angles`` adds fal's multi-angle camera LoRA (resident when
+the ``qwen-image-edit-angles`` download is there, like Lightning): the 3D workspace turns a front concept into its
+left/back/right views with it.
 """
 
 from __future__ import annotations
@@ -24,7 +26,18 @@ from .qwen_image import PREVIEW_EVERY, QwenImageWorker
 FULL_STEPS, FULL_CFG = 40, 4.0
 FAST_STEPS = 8
 PICTURES = ("image1", "image2", "image3")
+ANGLES = ("qwen-image-edit-angles", "angles.safetensors")
 AUTO_AREA = 1024 * 1024  # width/height 0: picture 1's shape at about a megapixel
+
+
+def pinned_adapters(fast: bool, angles: float, has_angles: bool) -> dict[str, float] | None:
+    """The built-in adapters a run turns on beside the user's LoRAs: Lightning (``fast``) and the multi-angle LoRA."""
+    pinned = {"fast": 1.0} if fast else {}
+    if angles:
+        if not has_angles:
+            raise ValueError("the multi-angle LoRA isn't installed: download qwen-image-edit-angles")
+        pinned["angles"] = float(angles)
+    return pinned or None
 
 
 def auto_size(width: int, height: int, ratio: float) -> tuple[int, int]:
@@ -41,6 +54,16 @@ class QwenImageEditWorker(QwenImageWorker):
     pipeline_class = "QwenImageEditPlusPipeline"
     folder = "qwen-image-edit"
     lightning = ("qwen-image-edit-lightning", "8steps.safetensors")
+    has_angles = False
+
+    def load(self, models_root: Path, status) -> None:
+        super().load(models_root, status)
+        angles = models_root / ANGLES[0] / ANGLES[1]
+        if angles.exists():
+            status("Loading the multi-angle LoRA")
+            self.pipe.load_lora_weights(str(angles.parent), weight_name=angles.name, adapter_name="angles")
+            self.has_angles = True
+            status(None)
 
     def run(self, task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out_dir: Path) -> Output:
         import torch
@@ -55,7 +78,7 @@ class QwenImageEditWorker(QwenImageWorker):
         cfg = params["cfg"] or (1.0 if fast else FULL_CFG)
         width, height = auto_size(params["width"], params["height"], pictures[0].width / pictures[0].height)
 
-        loras = self._use_loras(params, inputs, sink, pinned={"fast": 1.0} if fast else None)
+        loras = self._use_loras(params, inputs, sink, pinned=pinned_adapters(fast, params["angles"], self.has_angles))
         pipe.scheduler = self.fast_scheduler if fast else self.full_scheduler
 
         def on_step(p, i, t, kwargs):
@@ -83,5 +106,5 @@ class QwenImageEditWorker(QwenImageWorker):
         write_png(np.asarray(image), path)
         return Output(path, "image", "image/png",
                       extra={"steps": steps, "cfg": cfg, "fast": fast, "negative": how, "loras": loras,
-                             "pictures": len(pictures), "width": width, "height": height, "fp8": self.fp8,
+                             "angles": float(params["angles"]), "pictures": len(pictures), "width": width, "height": height, "fp8": self.fp8,
                              "sampleSeconds": round(time.monotonic() - start, 2)})
