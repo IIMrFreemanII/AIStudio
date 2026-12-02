@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import Render3D
 import Retopo
+import RetopoIO
 import UniformTypeIdentifiers
 
 /// One baked result: the unwrap and bake reports (ours) or the server's stage times (modal), and the image scores.

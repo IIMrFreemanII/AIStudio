@@ -2,6 +2,7 @@ import AIStudioLibrary
 import AppKit
 import MLXDiffusionCore
 import Render3D
+import RetopoIO
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -137,8 +138,8 @@ struct Object3DViewer: View {
                 Button("Quads…") { showQuads.toggle() }
                     .buttonStyle(.mg(.bordered))
                     .disabled(doc.isBusy)
-                    .mgHelp("Remesh into an even grid of quads with the texture baked across: makes a new version")
-                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 300)) {
+                    .mgHelp("Remesh into clean quads on this Mac with the texture baked across: makes a new version")
+                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 340)) {
                         if let v = current {
                             Object3DQuadsForm(doc: doc, version: v) { showQuads = false }.environment(model)
                         }
@@ -484,47 +485,56 @@ struct Object3DAdjustForm: View {
     }
 }
 
-/// The Quads popover: remeshes the shown version into an even grid of quads.
+/// The Quads popover: remeshes the shown version into clean quads with our own retopology on this Mac.
 struct Object3DQuadsForm: View {
     let doc: Object3DDocument
     let version: Object3DVersion
     let done: () -> Void
     @Environment(AppModel.self) private var model
-    @State private var quads = 10_000
-    @State private var sharp = true
-    @State private var normalMap = true
+    @State private var settings = RetopoSettings()
 
     private static let targets = [1_000, 2_000, 5_000, 10_000, 20_000]
-
-    private var adjust: Object3DAdjust {
-        Object3DAdjust(quads: min(max(quads, 1_000), 100_000), sharpEdges: sharp, normalMap: normalMap)
-    }
+    private static let symmetries: [(SymmetryChoice, String, String)] = [
+        (.off, "Off", "Off"), (.auto, "Auto", "Auto"), (.x, "X (left–right)", "X"),
+        (.y, "Y (top–bottom)", "Y"), (.z, "Z (front–back)", "Z"),
+    ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Quads").font(.mgHeadline)
             HStack(spacing: 8) {
-                Text("Target").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 44, alignment: .leading)
+                Text("Target").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 64, alignment: .leading)
                 MGMenuButton(kind: .bordered) {
                     for t in Self.targets {
-                        MGMenuItem.button(t.formatted(), checked: t == quads) { quads = t }
+                        MGMenuItem.button(t.formatted(), checked: t == settings.targetQuads) { settings.targetQuads = t }
                     }
-                } label: { Text(quads.formatted()).frame(width: 70, alignment: .leading) }
-                TextField("", value: $quads, format: .number.grouping(.never))
-                    .textFieldStyle(MGTextFieldStyle()).frame(width: 80)
+                } label: { Text(settings.targetQuads.formatted()).frame(width: 60, alignment: .leading) }
+                TextField("", value: $settings.targetQuads, format: .number.grouping(.never))
+                    .textFieldStyle(MGTextFieldStyle()).frame(width: 70)
                 Spacer(minLength: 0)
             }
-            Toggle("Keep sharp edges", isOn: $sharp)
-            Toggle("Bake a normal map", isOn: $normalMap)
+            HStack(spacing: 8) {
+                Text("Symmetry").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 64, alignment: .leading)
+                MGMenuButton(kind: .bordered) {
+                    for (choice, title, _) in Self.symmetries {
+                        MGMenuItem.button(title, checked: choice == settings.symmetry) { settings.symmetry = choice }
+                    }
+                } label: {
+                    Text(Self.symmetries.first { $0.0 == settings.symmetry }?.2 ?? "Off").frame(width: 60, alignment: .leading)
+                }
+                Spacer(minLength: 0)
+            }
+            Toggle("Keep sharp edges", isOn: $settings.sharpEdges)
+            Toggle("Bake a normal map", isOn: $settings.normalMap)
                 .mgHelp("Puts the small details the quads can't hold back as shading")
-            Text("Above about 10,000 quads the shape stays close; below that, small details move into the normal map and very thin parts can be lost. The GLB stores each quad as two triangles; Export OBJ keeps real quads.")
+            Text("Runs on this Mac in a few seconds, free. Below about 5,000 quads small details move into the normal map and very thin parts can be lost. Symmetry remeshes one half and mirrors it. The GLB stores each quad as two triangles; Export OBJ keeps real quads.")
                 .font(.mgFootnote).foregroundStyle(MG.tertiaryLabel).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HStack {
                 Spacer()
-                Button("Remesh") { model.adjust(doc, adjust); done() }
+                Button("Remesh") { model.remesh(doc, settings); done() }
                     .buttonStyle(.mg(.prominent))
-                    .disabled(doc.isBusy || !(1_000...100_000).contains(quads))
+                    .disabled(doc.isBusy || !RetopoSettings.quadRange.contains(settings.targetQuads))
             }
         }
         .padding(16)
