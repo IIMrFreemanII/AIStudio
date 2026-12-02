@@ -71,6 +71,13 @@ public final class OffscreenRenderer: @unchecked Sendable {
         return (scene.markerDrawCalls, scene.markerInstancesDrawn)
     }
 
+    /// Mesh draws encoded so far (for tests: the opaque draws of a scene pass are at most two).
+    var meshletDrawCalls: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return scene.meshletDrawCalls
+    }
+
     /// Lighting rebuilds (shadow maps, contact shadow, table) since creation, and the last one's CPU encode time in
     /// milliseconds (for tests and timing).
     var lightingStats: (rebuilds: Int, lastBuildMilliseconds: Double) {
@@ -235,7 +242,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 // No marker table: zero markers are drawn.
                 try scene.encodeScene(model, markers: nil, frame: address,
                                       drawBackground: SceneEncoder.drawsBackground(settings),
-                                      sampleCount: samples, width: v.width, height: v.height, into: sceneEncoder)
+                                      sampleCount: samples, width: v.width, height: v.height, into: sceneEncoder,
+                                      meshlets: settings.meshletCulling)
             } catch {
                 sceneEncoder.endEncoding()
                 commandBuffer.endCommandBuffer()
@@ -373,7 +381,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
             do {
                 try scene.encodeScene(model, markers: markerInstances, frame: address,
                                       drawBackground: SceneEncoder.drawsBackground(settings),
-                                      sampleCount: samples, width: v.width, height: v.height, into: sceneEncoder)
+                                      sampleCount: samples, width: v.width, height: v.height, into: sceneEncoder,
+                                      meshlets: settings.meshletCulling)
             } catch {
                 sceneEncoder.endEncoding()
                 commandBuffer.endCommandBuffer()
@@ -473,7 +482,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                         try scene.encodeScene(model, markers: markers, frame: address,
                                               drawBackground: SceneEncoder.drawsBackground(settings),
                                               sampleCount: samples, width: v.width, height: v.height,
-                                              into: sceneEncoder)
+                                              into: sceneEncoder, meshlets: settings.meshletCulling)
                     } catch {
                         sceneEncoder.endEncoding()
                         throw error
@@ -575,7 +584,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
             do {
                 try scene.encodeScene(model, markers: markerInstances, frame: uniforms.gpuAddress,
                                       drawBackground: SceneEncoder.drawsBackground(settings), sampleCount: 1,
-                                      width: width, height: height, into: sceneEncoder, gbuffer: true)
+                                      width: width, height: height, into: sceneEncoder, gbuffer: true,
+                                      meshlets: settings.meshletCulling)
             } catch {
                 sceneEncoder.endEncoding()
                 throw error

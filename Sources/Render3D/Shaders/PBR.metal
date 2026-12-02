@@ -931,6 +931,108 @@ fragment SceneOut pbrFragment(VertexOut in [[stage_in]],
     return sceneOut(color, sd);
 }
 
+// MARK: Meshlets
+
+// The mesh-shader path of the opaque draws: an object threadgroup tests 32 meshlets against the view frustum and their
+// back-face cones and launches one mesh threadgroup per visible meshlet; the mesh threadgroup emits its vertices (the
+// same outputs as `pbrVertex`) and triangles for `pbrFragment`.
+
+// Mirrors `MeshletGPU` in GPU/Meshlets.swift.
+struct MeshletGPU {
+    float4 sphere;                      // centre xyz (model space), radius w
+    float4 cone;                        // unit axis xyz, cutoff w (> 1: never culled by the cone)
+    uint vertexOffset;
+    uint triangleOffset;
+    ushort vertexCount;
+    ushort triangleCount;
+    uint draw;
+};
+static_assert(sizeof(MeshletGPU) == 48, "MeshletGPU must match Swift's 48 bytes");
+
+// Mirrors `MeshletRangeGPU` in GPU/ShaderTypes.swift: the meshlets one mesh draw covers.
+struct MeshletRange {
+    uint first;
+    uint count;
+};
+
+constant uint kMeshletsPerObjectGroup = 32;    // one SIMD-group
+
+struct MeshletPayload {
+    uint meshlets[kMeshletsPerObjectGroup];
+};
+
+/// The frustum and cone test (the same as `MeshletCulling.visible` in Swift): visible unless the bounding sphere is
+/// outside a plane of the reversed-Z view-projection, or every triangle faces away from the camera.
+static bool meshletVisible(MeshletGPU m, constant FrameUniforms& frame) {
+    float4x4 vp = frame.viewProjection;
+    float4 r0 = float4(vp[0][0], vp[1][0], vp[2][0], vp[3][0]);
+    float4 r1 = float4(vp[0][1], vp[1][1], vp[2][1], vp[3][1]);
+    float4 r2 = float4(vp[0][2], vp[1][2], vp[2][2], vp[3][2]);
+    float4 r3 = float4(vp[0][3], vp[1][3], vp[2][3], vp[3][3]);
+    float4 planes[6] = { r3 + r0, r3 - r0, r3 + r1, r3 - r1, r3 - r2, r2 };
+    float3 c = m.sphere.xyz;
+    float r = m.sphere.w;
+    for (int i = 0; i < 6; i++) {
+        if (dot(planes[i].xyz, c) + planes[i].w < -r * length(planes[i].xyz)) { return false; }
+    }
+    if (m.cone.w <= 1.0f) {
+        float3 v = c - frame.cameraPosition.xyz;
+        if (dot(v, m.cone.xyz) >= m.cone.w * length(v) + r) { return false; }
+    }
+    return true;
+}
+
+[[object]] void meshletObject(object_data MeshletPayload& payload [[payload]],
+                              mesh_grid_properties grid,
+                              uint tid [[thread_index_in_threadgroup]],
+                              uint group [[threadgroup_position_in_grid]],
+                              constant FrameUniforms& frame [[buffer(2)]],
+                              const device MeshletGPU* meshlets [[buffer(10)]],
+                              constant MeshletRange& range [[buffer(13)]]) {
+    uint i = group * kMeshletsPerObjectGroup + tid;
+    bool visible = i < range.count && meshletVisible(meshlets[range.first + i], frame);
+    uint slot = simd_prefix_exclusive_sum(uint(visible));
+    if (visible) { payload.meshlets[slot] = range.first + i; }
+    uint total = simd_sum(uint(visible));
+    if (tid == 0) { grid.set_threadgroups_per_grid(uint3(total, 1, 1)); }
+}
+
+using MeshletMesh = metal::mesh<VertexOut, void, 64, 124, metal::topology::triangle>;
+
+[[mesh]] void meshletMesh(MeshletMesh output,
+                          const object_data MeshletPayload& payload [[payload]],
+                          uint tid [[thread_index_in_threadgroup]],
+                          uint group [[threadgroup_position_in_grid]],
+                          const device packed_float3* positions [[buffer(0)]],
+                          const device VertexAttributes* attributes [[buffer(1)]],
+                          constant FrameUniforms& frame [[buffer(2)]],
+                          const device MeshletGPU* meshlets [[buffer(10)]],
+                          const device uint* meshletVertices [[buffer(11)]],
+                          const device uint* meshletTriangles [[buffer(12)]]) {
+    MeshletGPU m = meshlets[payload.meshlets[group]];
+    if (tid == 0) { output.set_primitive_count(m.triangleCount); }
+    if (tid < m.vertexCount) {
+        uint vid = meshletVertices[m.vertexOffset + tid];
+        VertexAttributes a = attributes[vid];
+        float3 p = float3(positions[vid]);
+        VertexOut out;
+        out.position = frame.viewProjection * float4(p, 1.0f);
+        out.worldPosition = p;
+        out.normal = float3(a.normal);
+        out.tangent = a.tangent;
+        out.uv = float4(a.uv0, a.uv1);
+        out.color = unpack_unorm4x8_to_float(a.color);
+        out.draw = m.draw;
+        output.set_vertex(tid, out);
+    }
+    if (tid < m.triangleCount) {
+        uint packed = meshletTriangles[m.triangleOffset + tid];
+        output.set_index(tid * 3 + 0, packed & 0xffu);
+        output.set_index(tid * 3 + 1, (packed >> 8) & 0xffu);
+        output.set_index(tid * 3 + 2, (packed >> 16) & 0xffu);
+    }
+}
+
 // MARK: Markers
 
 struct MarkerOut {

@@ -20,6 +20,19 @@ public final class GPUModel: @unchecked Sendable {
     /// KHR_texture_transform rows, deduplicated; row 0 is the identity.
     let textureTransforms: any MTLBuffer
 
+    /// The opaque draws as meshlets for the mesh-shader path: the `MeshletGPU` table and its vertex and triangle
+    /// streams (see Meshlets.swift).
+    let meshlets: any MTLBuffer
+    let meshletVertices: any MTLBuffer
+    let meshletTriangles: any MTLBuffer
+    /// The two mesh draws: the single-sided opaque meshlets (back faces culled) and the double-sided ones. Each row
+    /// sits `meshletRangeStride` bytes apart in `meshletRangeTable`.
+    let meshletRanges: [MeshletRangeGPU]
+    let meshletRangeTable: any MTLBuffer
+    static let meshletRangeStride = 256
+    /// How long building the meshlets took, milliseconds.
+    let meshletBuildMilliseconds: Double
+
     /// The draw list, struct of arrays, in draw order (the index is `base_instance` and the row in `draws`).
     struct DrawList {
         var firstIndex: [UInt32] = []
@@ -194,6 +207,21 @@ public final class GPUModel: @unchecked Sendable {
         list.blendStart = blendStart
         drawList = list
 
+        // Meshlets of the opaque draws. The draw order puts single-sided draws before double-sided ones, so each kind
+        // is one contiguous meshlet range: one mesh draw per cull mode.
+        let buildStart = DispatchTime.now().uptimeNanoseconds
+        let opaque = 0..<list.blendStart
+        let meshletData = MeshletData.build(positions: mesh.positions, indices: mesh.indices,
+                                            firstIndex: Array(list.firstIndex[opaque]),
+                                            indexCount: Array(list.indexCount[opaque]),
+                                            doubleSided: Array(list.doubleSided[opaque]))
+        meshletBuildMilliseconds = Double(DispatchTime.now().uptimeNanoseconds - buildStart) / 1e6
+        let doubleStart = list.doubleSided[opaque].firstIndex(of: true) ?? list.blendStart
+        let meshletTotal = UInt32(meshletData.meshlets.count)
+        let split = doubleStart < list.blendStart ? meshletData.firstMeshlet[doubleStart] : meshletTotal
+        meshletRanges = [MeshletRangeGPU(first: 0, count: split),
+                         MeshletRangeGPU(first: split, count: meshletTotal - split)]
+
         // Vertex attributes packed in one pass over the streams.
         var packed = [VertexAttributes]()
         packed.reserveCapacity(vertexCount)
@@ -220,9 +248,21 @@ public final class GPUModel: @unchecked Sendable {
         materials = try buffer(rows, "materials")
         draws = try buffer(drawRows, "draws")
         textureTransforms = try buffer(transformTable, "texture transforms")
+        meshlets = try buffer(meshletData.meshlets, "meshlets")
+        meshletVertices = try buffer(meshletData.vertices, "meshlet vertices")
+        meshletTriangles = try buffer(meshletData.triangles, "meshlet triangles")
+        guard let rangeTable = device.device.makeBuffer(length: Self.meshletRangeStride * meshletRanges.count,
+                                                        options: .storageModeShared) else {
+            throw Render3DError.resource("meshlet range buffer")
+        }
+        for (i, r) in meshletRanges.enumerated() {
+            rangeTable.contents().advanced(by: i * Self.meshletRangeStride).storeBytes(of: r, as: MeshletRangeGPU.self)
+        }
+        meshletRangeTable = rangeTable
 
         textures = owned
-        allocations = [positions, attributes, indices, materials, draws, textureTransforms] + owned
+        allocations = [positions, attributes, indices, materials, draws, textureTransforms, meshlets, meshletVertices,
+                       meshletTriangles, rangeTable] + owned
         device.makeResident(allocations)
     }
 

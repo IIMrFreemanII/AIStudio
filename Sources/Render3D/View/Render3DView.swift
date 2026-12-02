@@ -121,8 +121,14 @@ public final class Render3DView: NSView {
     private let timestamps: (any MTL4CounterHeap)?
     private let timestampFrequency: Double
     private var measuredSlot = [Bool](repeating: false, count: 3)
+    /// Whether a slot's frame was a moving (denoised) one, the frames auto mode decides from.
+    private var movingSlot = [Bool](repeating: false, count: 3)
+    /// The GPU time of the last finished frame, milliseconds (tests and timing).
+    private(set) var lastFrameMilliseconds: Double?
 
     private let device: RenderDevice
+    /// The layer's drawables' residency set, added to the device's queue while the view lives.
+    nonisolated(unsafe) private var layerResidency: (any MTLResidencySet)!
     private let scene: SceneEncoder
     private var displayLink: CADisplayLink?
     private var needsFrame = true
@@ -242,7 +248,13 @@ public final class Render3DView: NSView {
         layer.framebufferOnly = true
         layer.isOpaque = false
         layer.maximumDrawableCount = Self.framesInFlight
+        layerResidency = layer.residencySet
         device.queue.addResidencySet(layer.residencySet)
+    }
+
+    /// The queue holds at most 32 residency sets: give the layer's back when the view goes.
+    deinit {
+        device.queue.removeResidencySet(layerResidency)
     }
 
     @available(*, unavailable)
@@ -559,8 +571,8 @@ public final class Render3DView: NSView {
         return p
     }
 
-    /// Feeds auto mode the GPU time of the frame that last used `slot`, if it was a moving (denoised) frame. Call
-    /// once that frame is done.
+    /// Reads the GPU time of the frame that last used `slot` into `lastFrameMilliseconds`, and feeds auto mode with
+    /// it when it was a moving (denoised) frame. Call once that frame is done.
     private func collectFrameTime(slot: Int) {
         guard measuredSlot[slot], let timestamps, timestampFrequency > 0 else { return }
         measuredSlot[slot] = false
@@ -568,8 +580,9 @@ public final class Render3DView: NSView {
         let (start, end) = data.withUnsafeBytes { ($0.load(fromByteOffset: 0, as: UInt64.self),
                                                    $0.load(fromByteOffset: 8, as: UInt64.self)) }
         guard end > start else { return }
-        interpolationPolicy.record(frameMilliseconds: Double(end - start) / timestampFrequency * 1000,
-                                   displayInterval: displayInterval)
+        let ms = Double(end - start) / timestampFrequency * 1000
+        lastFrameMilliseconds = ms
+        if movingSlot[slot] { interpolationPolicy.record(frameMilliseconds: ms, displayInterval: displayInterval) }
     }
 
     /// The accumulation targets of the current size, made on first use (waits for the GPU: the residency set grows).
@@ -723,7 +736,7 @@ public final class Render3DView: NSView {
                                   drawBackground: SceneEncoder.drawsBackground(settings),
                                   sampleCount: denoise == nil ? sampleCount : 1,
                                   width: denoise?.gbuffer.width ?? t.width, height: denoise?.gbuffer.height ?? t.height,
-                                  into: sceneEncoder, gbuffer: denoise != nil)
+                                  into: sceneEncoder, gbuffer: denoise != nil, meshlets: settings.meshletCulling)
         } catch { failure = error }
         if denoise != nil { sceneEncoder.updateFence(denoiseFence, afterEncoderStages: .fragment) }
         sceneEncoder.endEncoding()
@@ -833,7 +846,8 @@ public final class Render3DView: NSView {
         if let shownBetween { device.queue.signalDrawable(shownBetween) }
         if let drawable { device.queue.signalDrawable(drawable) }
         device.queue.signalEvent(event, value: n)
-        measuredSlot[slot] = denoise != nil
+        measuredSlot[slot] = true
+        movingSlot[slot] = denoise != nil
         if let shownBetween, let drawable {
             shownBetween.present()
             drawable.present(afterMinimumDuration: displayInterval)
