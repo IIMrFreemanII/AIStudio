@@ -279,6 +279,74 @@ public struct SurfaceIndex: Sendable {
         return (outTri, outBary)
     }
 
+    /// The ray parameters t ≥ 0 (point = origin + t × direction) of every triangle the ray crosses, both facings,
+    /// sorted ascending, at most `maxHits` of them (the nearest). Crossings of a shared edge count once. One
+    /// traversal that keeps the nearest hits in a small sorted buffer and culls boxes beyond the farthest kept one.
+    public func allHits(origin o: SIMD3<Float>, direction d: SIMD3<Float>, maxHits: Int = 8) -> [Float] {
+        let cap = max(0, maxHits)
+        if cap == 0 || triCount.isEmpty { return [] }
+        let inv = SIMD3<Float>(1 / (d.x == 0 ? 1e-30 : d.x), 1 / (d.y == 0 ? 1e-30 : d.y), 1 / (d.z == 0 ? 1e-30 : d.z))
+        var hits = [Float](repeating: 0, count: cap)
+        var n = 0
+        hits.withUnsafeMutableBufferPointer { hp in
+        nodeBounds.withUnsafeBufferPointer { nb in
+        leftOrFirst.withUnsafeBufferPointer { lf in
+        triCount.withUnsafeBufferPointer { tc in
+        corners.withUnsafeBufferPointer { cr in
+            withUnsafeTemporaryAllocation(of: Int32.self, capacity: 128) { stack in
+                var sp = 1
+                stack[0] = 0
+                while sp > 0 {
+                    sp -= 1
+                    let node = Int(stack[sp])
+                    let b = node * 6
+                    let t1 = (SIMD3<Float>(nb[b], nb[b + 1], nb[b + 2]) - o) * inv
+                    let t2 = (SIMD3<Float>(nb[b + 3], nb[b + 4], nb[b + 5]) - o) * inv
+                    let bound: Float = n == cap ? hp[cap - 1] : .infinity
+                    let near = max(pointwiseMin(t1, t2).max(), 0)
+                    let far = min(pointwiseMax(t1, t2).min(), bound)
+                    if near > far * (1 + 1e-6) + 1e-9 { continue }
+                    let cnt = Int(tc[node])
+                    if cnt == 0 {
+                        let l = Int(lf[node])
+                        stack[sp] = Int32(l + 1); stack[sp + 1] = Int32(l); sp += 2
+                        continue
+                    }
+                    let first = Int(lf[node])
+                    for t in first..<(first + cnt) {
+                        let c0 = t * 9
+                        let a = SIMD3<Float>(cr[c0], cr[c0 + 1], cr[c0 + 2])
+                        let e1 = SIMD3<Float>(cr[c0 + 3], cr[c0 + 4], cr[c0 + 5]) - a
+                        let e2 = SIMD3<Float>(cr[c0 + 6], cr[c0 + 7], cr[c0 + 8]) - a
+                        let pv = SIMD3<Float>(d.y * e2.z - d.z * e2.y, d.z * e2.x - d.x * e2.z, d.x * e2.y - d.y * e2.x)
+                        let det = (e1 * pv).sum()
+                        if abs(det) < 1e-20 { continue }
+                        let idet = 1 / det
+                        let sv = o - a
+                        let u = (sv * pv).sum() * idet
+                        if u < -1e-6 || u > 1 + 1e-6 { continue }
+                        let q = SIMD3<Float>(sv.y * e1.z - sv.z * e1.y, sv.z * e1.x - sv.x * e1.z, sv.x * e1.y - sv.y * e1.x)
+                        let v = (d * q).sum() * idet
+                        if v < -1e-6 || u + v > 1 + 1e-6 { continue }
+                        let tt = (e2 * q).sum() * idet
+                        if tt < 0 { continue }
+                        if n == cap && tt >= hp[cap - 1] { continue }
+                        // the same crossing seen through the other triangle of a shared edge
+                        let tol = 1e-5 * max(tt, 1)
+                        var dup = false
+                        for k in 0..<n where abs(hp[k] - tt) <= tol { dup = true; break }
+                        if dup { continue }
+                        var k = n == cap ? cap - 1 : n
+                        while k > 0 && hp[k - 1] > tt { hp[k] = hp[k - 1]; k -= 1 }
+                        hp[k] = tt
+                        if n < cap { n += 1 }
+                    }
+                }
+            }
+        }}}}}
+        return Array(hits[0..<n])
+    }
+
     @inline(__always)
     static func boxDist2(_ nb: UnsafePointer<Float>, _ b: Int, _ p: SIMD3<Float>) -> Float {
         let dx = max(max(nb[b] - p.x, p.x - nb[b + 3]), 0)

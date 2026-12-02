@@ -118,16 +118,37 @@ public struct FieldHierarchy: Sendable {
     public var levels: [FieldLevel]       // [0] = input, last = coarsest
     public var featureEdges = 0, boundaryEdges = 0, constrainedVertices = 0, featureVertices = 0   // level 0
     public var featureVertexIDs: [Int32] = []   // level-0 vertices guided by a sharp edge (cold: for the report)
+    public var guidedVertices = 0               // level-0 vertices steered by guide curves
 
     static let maxLevels = 32
 
-    public static func build(_ mesh: TriMesh, options: FieldOptions = .init()) -> FieldHierarchy {
+    /// Guide curves steering the field on level 0 (before coarsening, so coarse levels inherit them).
+    public struct Guides: Sendable {
+        public var lines: GuideLines
+        public var hardRadius: Float    // lock the direction this close
+        public var band: Float          // soft pull out to here
+        public var weight: Float
+        public init(lines: GuideLines, hardRadius: Float, band: Float, weight: Float) {
+            self.lines = lines; self.hardRadius = hardRadius; self.band = band; self.weight = weight
+        }
+    }
+
+    public static func build(_ mesh: TriMesh, options: FieldOptions = .init(), guides: Guides? = nil) -> FieldHierarchy {
         var m = mesh
         if m.liveTriangleCount != m.triangleSlots || m.vertexCorner.contains(-1) { m = m.compacted() }
-        let base = baseLevel(m, options: options)
+        var base = baseLevel(m, options: options)
+        var guided = 0
+        if let guides, !guides.lines.isEmpty {
+            var L = base.level
+            guided = guides.lines.fieldTargets(positions: L.positions, normals: L.normals, hardRadius: guides.hardRadius,
+                                               band: guides.band, weight: guides.weight, constraint: &L.constraint,
+                                               guide: &L.guide, guideWeight: &L.guideWeight)
+            base.level = L
+        }
         var h = FieldHierarchy(levels: [base.level], featureEdges: base.featureEdges,
                                boundaryEdges: base.boundaryEdges, constrainedVertices: base.constrained,
-                               featureVertices: base.featureVertices.count, featureVertexIDs: base.featureVertices)
+                               featureVertices: base.featureVertices.count, featureVertexIDs: base.featureVertices,
+                               guidedVertices: guided)
         while h.levels[h.levels.count - 1].count > options.coarsestVertices && h.levels.count < maxLevels {
             let top = h.levels.count - 1
             guard let (coarse, toCoarse) = coarsen(h.levels[top]) else { break }

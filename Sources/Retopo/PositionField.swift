@@ -6,11 +6,16 @@ public struct PositionOptions: Sendable, Equatable {
     /// Symmetric remesh of one half: boundary vertices on this plane (unit normal xyz, offset w) get a lattice line
     /// exactly on it, so the half's border vertices land on the plane and weld to their mirror images.
     public var mirrorPlane: SIMD4<Float>? = nil
+    /// Guide curves: vertices within `guideTolerance` × the level's mean edge length of a guide get a lattice line
+    /// through it (the same slide as the mirror seam), so a quad edge loop runs along the guide.
+    public var guides: GuideLines? = nil
+    public var guideTolerance: Float = 0.6
     public init() {}
 }
 
 public struct PositionReport: Sendable, Codable, Equatable {
     public var meanMisfit: Float = 0    // mean over level-0 edges of |a - b| / scale, (a, b) = compatPosition4 of the endpoints
+    public var lineVertices = 0         // level-0 vertices holding a lattice line (mirror seam or guide)
     public var seconds = 0.0
     public init() {}
 }
@@ -118,13 +123,47 @@ public enum PositionField {
                 }
                 o = f
             }
-            let seam = options.mirrorPlane.map { seamMask(L, plane: $0, tolerance: 0.05 * scale) } ?? []
+            var lineN = [Float](), lineD = [Float]()
+            if options.mirrorPlane != nil || options.guides != nil {
+                lineN = [Float](repeating: 0, count: L.count * 3); lineD = [Float](repeating: 0, count: L.count)
+                var count = 0
+                if let plane = options.mirrorPlane {
+                    let seam = seamMask(L, plane: plane, tolerance: 0.05 * scale)
+                    for v in 0..<L.count where seam[v] != 0 {
+                        lineN[v * 3] = plane.x; lineN[v * 3 + 1] = plane.y; lineN[v * 3 + 2] = plane.z; lineD[v] = plane.w
+                        count += 1
+                    }
+                }
+                if let g = options.guides, !g.isEmpty {
+                    let tol = min(options.guideTolerance * meanEdge(L), g.cell)
+                    count += g.lineConstraints(positions: L.positions, normals: L.normals, tolerance: tol,
+                                               lineNormal: &lineN, lineOffset: &lineD)
+                }
+                if li == 0 { report.lineVertices = count }
+                if count == 0 { lineN = []; lineD = [] }
+            }
             smooth(L, dirs[li], &o, scale: scale, inv: inv, iterations: options.iterations, parallelThreshold: parallelThreshold,
-                   seam: seam, plane: options.mirrorPlane ?? .zero)
+                   lineN: lineN, lineD: lineD)
         }
         report.meanMisfit = meanMisfit(h.levels[0], dirs[0], o, scale: scale, inv: inv)
         report.seconds = Date().timeIntervalSince(t0)
         return (o, report)
+    }
+
+    /// Mean length of the level's edges.
+    static func meanEdge(_ L: FieldLevel) -> Float {
+        var sum = 0.0
+        var n = 0
+        for i in 0..<L.count {
+            let p = SIMD3<Float>(L.positions[i * 3], L.positions[i * 3 + 1], L.positions[i * 3 + 2])
+            for k in Int(L.adjStart[i])..<Int(L.adjStart[i + 1]) {
+                let j = Int(L.adj[k])
+                if j <= i { continue }
+                sum += Double(distance(p, SIMD3(L.positions[j * 3], L.positions[j * 3 + 1], L.positions[j * 3 + 2])))
+                n += 1
+            }
+        }
+        return n > 0 ? Float(sum / Double(n)) : 0
     }
 
     /// 1 for constrained (boundary) vertices within `tolerance` of the plane.
@@ -176,8 +215,8 @@ public enum PositionField {
         let adj: UnsafePointer<Int32>
         let weight: UnsafePointer<Float>
         let order: UnsafePointer<Int32>
-        let seam: UnsafePointer<UInt8>?      // per vertex, 1 = keep a lattice line on the plane
-        let plane: SIMD4<Float>
+        let lineN: UnsafePointer<Float>?     // 3 per vertex: unit tangent across a lattice line to keep (zero = free)
+        let lineD: UnsafePointer<Float>?     // per vertex: that line's offset along lineN
         let scale: Float
         let inv: Float
 
@@ -199,13 +238,14 @@ public enum PositionField {
                 }
                 if wsum > 0 {
                     var r = PoSy.round4(cur, qi, ni, pi, scale, inv)
-                    if let seam, seam[i] != 0 {
-                        // slide the origin along the lattice direction that crosses the plane until it lies on it
-                        let pn = SIMD3<Float>(plane.x, plane.y, plane.z)
+                    if let lineN, let lineD, lineN[i * 3] != 0 || lineN[i * 3 + 1] != 0 || lineN[i * 3 + 2] != 0 {
+                        // slide the origin along the lattice direction that crosses the line until a lattice line
+                        // lies on it (mirror seam: the plane; guide: the curve)
+                        let pn = RoSy.load(lineN, i)
                         let t2 = cross(ni, qi)
                         let t = abs(dot(pn, qi)) > abs(dot(pn, t2)) ? qi : t2
                         let c = dot(pn, t)
-                        if abs(c) > 0.5 { r -= t * ((dot(pn, r) - plane.w) / c) }
+                        if abs(c) > 0.5 { r -= t * ((dot(pn, r) - lineD[i]) / c) }
                     }
                     o[i * 3] = r.x; o[i * 3 + 1] = r.y; o[i * 3 + 2] = r.z
                 }
@@ -214,7 +254,7 @@ public enum PositionField {
     }
 
     private static func smooth(_ L: FieldLevel, _ q: [Float], _ o: inout [Float], scale: Float, inv: Float,
-                               iterations: Int, parallelThreshold: Int, seam: [UInt8], plane: SIMD4<Float>) {
+                               iterations: Int, parallelThreshold: Int, lineN: [Float], lineD: [Float]) {
         let chunk = 2048
         o.withUnsafeMutableBufferPointer { op in
             q.withUnsafeBufferPointer { qp in
@@ -227,9 +267,11 @@ public enum PositionField {
                                         guard let ob = op.baseAddress, let qb = qp.baseAddress, let pb = pp.baseAddress,
                                               let nb = np.baseAddress, let sb = sp.baseAddress, let ab = ap.baseAddress,
                                               let wb = wp.baseAddress, let cb = cp.baseAddress else { return }
-                                        seam.withUnsafeBufferPointer { mp in
+                                        lineN.withUnsafeBufferPointer { lnp in
+                                        lineD.withUnsafeBufferPointer { ldp in
                                         let s = Smoother(o: ob, p: pb, n: nb, q: qb, adjStart: sb, adj: ab, weight: wb, order: cb,
-                                                         seam: mp.isEmpty ? nil : mp.baseAddress, plane: plane, scale: scale, inv: inv)
+                                                         lineN: lnp.isEmpty ? nil : lnp.baseAddress,
+                                                         lineD: ldp.isEmpty ? nil : ldp.baseAddress, scale: scale, inv: inv)
                                         let colors = L.colorStart.count - 1
                                         for _ in 0..<max(iterations, 0) {
                                             for c in 0..<colors {
@@ -243,6 +285,7 @@ public enum PositionField {
                                                     s.run(lo, hi)
                                                 }
                                             }
+                                        }
                                         }
                                         }
                                     }

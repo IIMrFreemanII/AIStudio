@@ -185,6 +185,43 @@ Findings (2026-12-02, auto, 11 models; the knight's best misfit is 1.00 % so aut
   5.3 → 5.2, 3.2 → 3.1 %;
 - time 0.9 → 0.8, 2.3 → 1.5, 8.9 → 4.4 s (half the surface to resample and solve).
 
+## Guide loops (`--remesh-loops`)
+
+Guide curves are surface polylines (`GuideCurves`: flat points, CSR ranges, closed flag, label) the quad edge loops
+should follow. The user draws them in the 3D viewer (Loops), or `CharacterLoops` (RetopoIO) finds them.
+
+- **In the remesh (`GuideLines`, a segment hash):** dense vertices within `GuideOptions.hard` (0.75 dense edges) lock
+  their direction along the guide; out to `band` (2 quads) the direction is pulled with `weight` (10) × (1 − d/band)².
+  The position solver puts a lattice line on the guide (the mirror seam's slide, now per vertex: `lineN`, `lineD`),
+  and after the remesh vertices within `snap` (0.3 quads) move onto it. With symmetry the guides are mirrored too.
+- **Score:** `GuideField.alignment` samples the guides every 0.25 quads; a sample is covered when a quad edge within
+  0.15 quads runs within 25° of the guide. On a sphere with two tilted loops at 1500 quads: coverage 0.13 → 0.96.
+- **Fitting the quad size:** loops shorter than 8 quads around (open curves under 3) and the shorter of two curves
+  closer than a quad on average are skipped (`GuideCurves.fitting`, `guidesSkipped` in the report).
+- **CharacterLoops:** renders the model from the front (+Z; then −Z, ±X), runs Apple Vision's face landmarks (again on
+  a view framed on the face) and body pose, casts the 2D points back with `SurfaceIndex.allHits`, and builds: eye rings
+  (contour × 1.35 and an ellipse around the socket), mouth rings (lips × 1.15 and an ellipse up to the nose), the
+  nose-to-mouth folds (open curves), and plane-section rings at the neck, shoulders, elbows and knees (three each),
+  each the smallest section loop around the joint, with size checks against the bone length (2.4×). A face without a
+  body pose gets a neck ring from below the chin when a neck-sized section loop spans the face's centre line.
+
+Findings (2026-12-02, three Hunyuan3D characters in `retopo-bench/characters`: a realistic man, a cartoon girl, a
+woman's bust; `--remesh-loops`, Release Retopo in a Debug bench):
+
+| | man 1.5k / 5k | cartoon 1.5k / 5k | bust 1.5k / 5k |
+|---|---|---|---|
+| loops found | 21 | 17 | 8 |
+| used (fit the quad size) | 12 / 15 | 5 / 16 | 4 / 8 |
+| coverage, plain remesh | 0.29 / 0.18 | 0.22 / 0.15 | 0.16 / 0.08 |
+| coverage, with loops | 0.61 / 0.75 | 0.52 / 0.57 | 0.53 / 0.60 |
+
+- By kind at 5k on the man: knees 0.19 → 0.87–0.98, neck 0.16 → 0.68–0.89, elbows 0.26 → 0.66–0.75, eyes 0.04 → 0.16–0.38.
+  The result swings ±0.1 between nearby settings (the field is sensitive near small loops).
+- Face loops on a full body are only a few quads around at these counts; they need more density on the face (PR 8).
+- Cost: folds 24 → 40 at 1.5k and 54 → 90 at 5k (mostly the bust's hair and the cartoon's face), poles +1 pt, slivers
+  +0.3–0.6 pt, mean error the same. The snap does not add folds (snap 0: same folds, coverage 0.34 instead of 0.75).
+- Finding the loops takes 1.5–2.1 s (4 renders + Vision).
+
 ## Bake (`--bake`, `--bake-score`)
 
 `retopo-bench <dir> --bake [--only a,b] [--bake-targets 1500,5000] [--bake-size 2048] [--bake-cpu]` takes every

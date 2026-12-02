@@ -22,7 +22,20 @@ final class Object3DDocument: Identifiable {
     /// The version shown beside the current one (Compare); nil when not comparing.
     var compareWith: Int?
     /// Clicking the model adds a pin.
-    var pinMode = false
+    var pinMode = false { didSet { if pinMode && guideMode { guideMode = false } } }
+    /// Clicking the model draws a guide loop (exclusive with `pinMode`).
+    var guideMode = false {
+        didSet {
+            if guideMode && pinMode { pinMode = false }
+            if !guideMode { guideDraft = []; guideStatus = nil }
+        }
+    }
+    /// The guide curve being drawn: surface points in the model's own space.
+    var guideDraft: [SIMD3<Float>] = []
+    /// One line about the last "Find character loops" run; nil before one.
+    var guideStatus: String?
+    /// "Find character loops" is running.
+    var findingLoops = false
     var viewMode: Model3DViewMode = .textured
     var lighting = Model3DLighting()
     /// The live viewer's handle (camera and shape); the main viewer fills it in.
@@ -126,6 +139,8 @@ extension RetopoSettings {
         }
         if !normalMap { q += " · no normal map" }
         if !sharpEdges { q += " · soft edges" }
+        if !guides.isEmpty { q += " · \(guides.count) guide loop\(guides.count == 1 ? "" : "s")" }
+        if characterLoops { q += " · face and body loops" }
         return q
     }
 }

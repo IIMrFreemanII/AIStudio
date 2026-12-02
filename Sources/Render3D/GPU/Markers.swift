@@ -6,7 +6,10 @@ import simd
 /// `normal` by 0.8 of its radius so raised parts don't hide it.
 public struct Marker3D: Sendable, Equatable {
     public var position: SIMD3<Float>; public var normal: SIMD3<Float>; public var color: SIMD4<Float>  // linear
-    public init(position: SIMD3<Float>, normal: SIMD3<Float>, color: SIMD4<Float>) {
+    /// Multiplies the radius (1 = the default marker size).
+    public var scale: Float = 1
+    public init(position: SIMD3<Float>, normal: SIMD3<Float>, color: SIMD4<Float>, scale: Float = 1) {
+        self.scale = scale
         self.position = position
         self.normal = normal
         self.color = color
@@ -112,7 +115,7 @@ final class MarkerInstances {
     }
 
     /// Writes one row per marker straight into the buffer (no temporary array): the centre lifted along the normal
-    /// by `Marker3D.lift` × `radius`, then the radius and colour.
+    /// by `Marker3D.lift` × `radius`, then the radius (× the marker's scale) and colour.
     func update(_ markers: [Marker3D], radius: Float) throws {
         count = markers.count
         guard count > 0 else { return }
@@ -135,8 +138,8 @@ final class MarkerInstances {
                 let m = src[i]
                 let len = simd_length(m.normal)
                 let n = len > 1e-12 ? m.normal / len : .zero
-                rows[i] = MarkerGPU(center: Float3(m.position + n * (Marker3D.lift * radius)), radius: radius,
-                                    color: m.color)
+                let r = radius * m.scale
+                rows[i] = MarkerGPU(center: Float3(m.position + n * (Marker3D.lift * r)), radius: r, color: m.color)
             }
         }
     }

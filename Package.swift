@@ -300,7 +300,7 @@ let package = Package(
         .target(name: "GraphRuntime"),
         .target(
             name: "AIStudioLibrary",
-            dependencies: ["GraphRuntime"],
+            dependencies: ["GraphRuntime", "Retopo"],
             resources: [.copy("Presets")]
         ),
         .target(

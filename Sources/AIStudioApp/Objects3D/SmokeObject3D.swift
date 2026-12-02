@@ -4,6 +4,7 @@ import Foundation
 import MLXDiffusionCore
 import NodesRemote
 import Render3D
+import Retopo
 import RetopoIO
 import AVFoundation
 import ImageIO
@@ -587,6 +588,50 @@ extension SmokeTest {
 
         // 9b. Quad remesh (after the history checks above, so their version numbers stay put).
         do {
+            // Guide loops on the shown version: a small loop on the front face of the model's bounds.
+            var guideCount = 0
+            if let shown = doc.project.currentVersion,
+               let asset = try? GLTFLoader.load(contentsOf: doc.glbURL(shown)), !asset.bounds.isEmpty {
+                let b = asset.bounds
+                let c = b.center, h = (b.max - b.min) * 0.1
+                let loop = [SIMD3(c.x - h.x, c.y - h.y, b.max.z), SIMD3(c.x + h.x, c.y - h.y, b.max.z),
+                            SIMD3(c.x + h.x, c.y + h.y, b.max.z), SIMD3(c.x - h.x, c.y + h.y, b.max.z)]
+                let number = shown.number
+                let t0 = ContinuousClock.now
+                model.addGuide(loop, closed: true, to: doc)
+                model.addGuide(Array(loop.prefix(2)), closed: false, to: doc)
+                model.addGuide([loop[0]], closed: false, to: doc)   // too short: ignored
+                say("[perf] two guides added: \(Int((ContinuousClock.now - t0) / .milliseconds(1))) ms")
+                guideCount = doc.project.guides(of: number).count
+                check(guideCount == 2, "two guides stored on the shown version: \(guideCount)")
+                check(doc.project.version(number)?.guides?.labels == ["", ""], "drawn guides have empty labels")
+                let data = try? JSONEncoder().encode(doc.project)
+                let back = data.flatMap { try? JSONDecoder().decode(Object3DProject.self, from: $0) }
+                check(back?.guides(of: number) == doc.project.guides(of: number), "guides survive encode and decode")
+                let bare = Model3DLiveView.markers(pins: [], guides: GuideCurves(), draft: [], bounds: b)
+                let t1 = ContinuousClock.now
+                let with = Model3DLiveView.markers(pins: [], guides: doc.project.guides(of: number), draft: [], bounds: b)
+                let ms = (ContinuousClock.now - t1) / .microseconds(1)
+                let drafted = Model3DLiveView.markers(pins: [], guides: GuideCurves(), draft: loop, bounds: b)
+                say("[perf] guide markers: \(with.count) in \(ms) us")
+                check(bare.isEmpty && with.count > 8, "guides add marker dots: \(bare.count) -> \(with.count)")
+                check(drafted.count > loop.count && drafted.contains { $0.scale > 0.5 }, "the draft adds dots and bigger point markers")
+                // A guide that is removed, then put back.
+                model.removeGuide(at: 1, from: doc)
+                check(doc.project.guides(of: number).count == 1, "removeGuide drops one curve")
+                model.addGuide(Array(loop.prefix(2)), closed: false, to: doc)
+                doc.guideMode = true
+                doc.pinMode = true
+                check(!doc.guideMode && doc.pinMode, "pin mode turns guide mode off")
+                doc.guideMode = true
+                doc.guideDraft = [loop[0]]
+                check(!doc.pinMode && doc.guideMode, "guide mode turns pin mode off")
+                doc.guideMode = false
+                check(doc.guideDraft.isEmpty, "leaving guide mode clears the draft")
+                let found = try? await model.findLoops(doc)
+                check(found != nil && doc.project.guides(of: number).labels.contains(""),
+                      "findLoops keeps the drawn guides (\(found?.guides.count ?? -1) found)")
+            }
             let before = doc.project.versions.count
             let t = ContinuousClock.now
             let vq = try? await model.remeshNow(doc, RetopoSettings(targetQuads: 600, textureSize: 512))
@@ -594,6 +639,12 @@ extension SmokeTest {
             say("[perf] quad remesh job: \(ms) ms")
             check(vq != nil && doc.project.versions.count == before + 1, "the quad remesh made a new version")
             if let vq {
+                check((vq.guides?.count ?? 0) >= guideCount && guideCount > 0,
+                      "the remeshed version carries the guides: \(vq.guides?.count ?? 0)")
+                check(vq.note.contains("guide loop"), "its note mentions the guide loops: \(vq.note)")
+                model.clearGuides(doc)
+                check(doc.project.guides(of: vq.number).isEmpty && doc.project.version(vq.number)?.guides == nil,
+                      "clearGuides removes them all")
                 check((450...800).contains(vq.quads ?? 0), "it has about 600 quads: \(vq.quads ?? -1)")
                 check(vq.origin == .adjusted && vq.note.hasPrefix("Quad remesh"), "origin adjusted, note: \(vq.note)")
                 let glb = doc.glbURL(vq)

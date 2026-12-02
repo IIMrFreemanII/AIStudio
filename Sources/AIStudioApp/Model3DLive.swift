@@ -2,7 +2,9 @@ import AIStudioLibrary
 import AppKit
 import Foundation
 import Render3D
+import Retopo
 import SwiftUI
+import simd
 
 /// A GLB ready for the live viewer: on the GPU, with a picking BVH and its size.
 struct LiveModel3D: @unchecked Sendable {
@@ -187,6 +189,9 @@ struct Model3DLiveView: NSViewRepresentable {
     let model: LiveModel3D
     let mode: Model3DViewMode
     var pins: [Object3DPin] = []
+    /// Guide curves and the curve being drawn, shown as dots along the surface (positions in the model's own space).
+    var guides = GuideCurves()
+    var guideDraft: [SIMD3<Float>] = []
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     var handle: Model3DViewHandle? = nil
     var lighting = Model3DLighting()
@@ -228,6 +233,8 @@ struct Model3DLiveView: NSViewRepresentable {
         var mode: Model3DViewMode?
         var lighting: Model3DLighting?
         var pins: [Object3DPin] = []
+        var guides = GuideCurves()
+        var guideDraft: [SIMD3<Float>] = []
         var picks = false
         var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
         var onAccumulation: ((Int, Int) -> Void)?
@@ -275,9 +282,11 @@ struct Model3DLiveView: NSViewRepresentable {
             view.settings = s
         }
         c.onAccumulation = onAccumulation
-        if c.pins != pins {
+        if c.pins != pins || c.guides != guides || c.guideDraft != guideDraft {
             c.pins = pins
-            view.markers = Self.markers(pins)
+            c.guides = guides
+            c.guideDraft = guideDraft
+            view.markers = Self.markers(pins: pins, guides: guides, draft: guideDraft, bounds: model.bounds)
         }
         c.onPick = onPick
         let picks = onPick != nil
@@ -292,6 +301,8 @@ struct Model3DLiveView: NSViewRepresentable {
     }
 
     private static let green = linear(.systemGreen), orange = linear(.systemOrange)
+    private static let drawnBlue = linear(.systemBlue), foundPurple = linear(.systemPurple),
+                       draftYellow = linear(.systemYellow)
 
     private static func linear(_ color: NSColor) -> SIMD4<Float> {
         let space = NSColorSpace(cgColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!)!
@@ -310,6 +321,41 @@ struct Model3DLiveView: NSViewRepresentable {
                                 normal: SIMD3(Float(n[0]), Float(n[1]), Float(n[2])),
                                 color: pin.resolved ? green : orange))
         }
+        return out
+    }
+
+    /// Dot size and spacing of a guide line, relative to the default marker radius.
+    static let guideDotScale: Float = 0.35, guideDotSpacing: Float = 0.6, draftPointScale: Float = 0.6
+
+    /// Every marker of the viewer in one batch: the pins, then guide dots (a dot every 0.6 × the marker radius along
+    /// each straight segment, the loop's closing segment included) and the draft curve's points. A dot's normal is
+    /// the direction from the model's centre to it, which is close enough to lift it off the surface.
+    static func markers(pins: [Object3DPin], guides: GuideCurves, draft: [SIMD3<Float>],
+                        bounds: Bounds3D) -> [Marker3D] {
+        var out = markers(pins)
+        if guides.isEmpty && draft.isEmpty { return out }
+        let radius = Marker3D.defaultRadius(boundsRadius: bounds.radius)
+        let step = max(radius * guideDotSpacing, 1e-6)
+        let centre = bounds.center
+        func dot(_ p: SIMD3<Float>, _ color: SIMD4<Float>, _ scale: Float) {
+            let d = p - centre
+            let len = simd_length(d)
+            out.append(Marker3D(position: p, normal: len > 1e-9 ? d / len : SIMD3(0, 1, 0), color: color, scale: scale))
+        }
+        func segment(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ color: SIMD4<Float>) {
+            let n = max(1, Int((simd_length(b - a) / step).rounded(.up)))
+            for k in 0..<n { dot(a + (b - a) * (Float(k) / Float(n)), color, guideDotScale) }
+        }
+        for c in 0..<guides.count {
+            let r = guides.range(c)
+            guard r.count >= 2 else { continue }
+            let color = guides.labels[c].isEmpty ? drawnBlue : foundPurple
+            for i in r.lowerBound..<(r.upperBound - 1) { segment(guides.point(i), guides.point(i + 1), color) }
+            if guides.closed[c] { segment(guides.point(r.upperBound - 1), guides.point(r.lowerBound), color) }
+            else { dot(guides.point(r.upperBound - 1), color, guideDotScale) }
+        }
+        if draft.count >= 2 { for i in 0..<(draft.count - 1) { segment(draft[i], draft[i + 1], draftYellow) } }
+        for p in draft { dot(p, draftYellow, draftPointScale) }
         return out
     }
 }

@@ -248,6 +248,7 @@ extension AppModel {
         guard doc.project.version(number) != nil else { return }
         doc.project.current = number
         doc.pinMode = false
+        doc.guideMode = false
         saveObject3D(doc)
     }
 
@@ -346,8 +347,11 @@ extension AppModel {
         doc.job?.cancel = { flag.cancel() }
         defer { if doc.job?.id == job.id { doc.job = nil } }
         let source = doc.glbURL(current)
+        var settings = settings
+        settings.guides = current.guides ?? GuideCurves()
+        let jobSettings = settings
         let work = Task.detached(priority: .userInitiated) { () throws -> RetopoResult in
-            try RetopoJob.run(source: source, settings: settings, progress: { stage in
+            try RetopoJob.run(source: source, settings: jobSettings, progress: { stage in
                 Task { @MainActor in if doc.job?.id == job.id { doc.job?.detail = stage.label } }
             }, isCancelled: { flag.isCancelled })
         }
@@ -373,10 +377,13 @@ extension AppModel {
         let n = doc.project.nextVersionNumber
         let stored = try objectStore.storeModel(glb: glb, usdz: nil, of: doc.id, version: n)
         let info = (try? Model3D.load(glb: doc.url(stored.glb)))?.info
-        let v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
-                                origin: .adjusted, note: settings.summary(used: result.symmetry),
+        var used = settings
+        used.guides = result.guides
+        var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
+                                origin: .adjusted, note: used.summary(used: result.symmetry),
                                 faces: info?.faces, vertices: info?.vertices, quads: info?.quads,
                                 textured: info?.textured, size: info?.size, costUSD: nil)
+        v.guides = result.guides.isEmpty ? nil : result.guides
         doc.project.append(v)
         saveObject3D(doc)
         return v
@@ -680,6 +687,56 @@ extension AppModel {
         }
     }
 
+    // MARK: guide loops
+
+    /// Adds a drawn guide curve (label "") to the shown version; ignored with too few points.
+    func addGuide(_ points: [SIMD3<Float>], closed: Bool, to doc: Object3DDocument) {
+        guard let number = doc.project.currentVersion?.number else { return }
+        var guides = doc.project.guides(of: number)
+        guides.append(points, closed: closed)
+        doc.project.setGuides(guides, of: number)
+        saveObject3D(doc)
+    }
+
+    func removeGuide(at index: Int, from doc: Object3DDocument) {
+        guard let number = doc.project.currentVersion?.number else { return }
+        var guides = doc.project.guides(of: number)
+        guard index >= 0, index < guides.count else { return }
+        guides.remove(index)
+        doc.project.setGuides(guides, of: number)
+        saveObject3D(doc)
+    }
+
+    func clearGuides(_ doc: Object3DDocument) {
+        guard let number = doc.project.currentVersion?.number else { return }
+        doc.project.setGuides(GuideCurves(), of: number)
+        saveObject3D(doc)
+    }
+
+    /// Finds face and body loops on the shown version (on this Mac, free) and replaces its found guides with them;
+    /// drawn guides stay. Returns what was found.
+    func findLoops(_ doc: Object3DDocument) async throws -> FoundLoops {
+        guard let current = doc.project.currentVersion else { throw Object3DError("There is no model yet.") }
+        let number = current.number
+        let source = doc.glbURL(current)
+        doc.findingLoops = true
+        defer { doc.findingLoops = false }
+        let found: FoundLoops
+        do {
+            found = try await Task.detached(priority: .userInitiated) {
+                try CharacterLoops.find(model: source, options: LoopOptions())
+            }.value
+        } catch {
+            throw Object3DError("Couldn't find loops: \(error.localizedDescription)")
+        }
+        var guides = doc.project.guides(of: number)
+        guides.filter { $0.isEmpty }
+        guides.append(contentsOf: found.guides)
+        doc.project.setGuides(guides, of: number)
+        saveObject3D(doc)
+        return found
+    }
+
     // MARK: pins
 
     @discardableResult
@@ -713,4 +770,20 @@ final class CancelFlag: @unchecked Sendable {
     private let lock = OSAllocatedUnfairLock(initialState: false)
     func cancel() { lock.withLock { $0 = true } }
     var isCancelled: Bool { lock.withLock { $0 } }
+}
+
+extension FoundLoops {
+    /// The kinds of loops found ("eyes", "mouth", "folds", "neck", ...), in a fixed order.
+    var kinds: [String] {
+        let groups: [(String, String)] = [("eye", "eyes"), ("mouth", "mouth"), ("fold", "folds"), ("neck", "neck"),
+                                          ("shoulder", "shoulders"), ("elbow", "elbows"), ("knee", "knees")]
+        return groups.filter { g in guides.labels.contains { $0.hasPrefix(g.0) } }.map(\.1)
+    }
+
+    /// "Found 9 loops: eyes, mouth, folds, neck" or "No face or body found".
+    var summary: String {
+        guard guides.count > 0 else { return "No face or body found" }
+        let kinds = self.kinds
+        return "Found \(guides.count) loop\(guides.count == 1 ? "" : "s")" + (kinds.isEmpty ? "" : ": " + kinds.joined(separator: ", "))
+    }
 }
