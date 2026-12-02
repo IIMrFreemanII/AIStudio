@@ -103,8 +103,9 @@ struct Object3DViewer: View {
     private var toolbar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                MGSegmentedPicker(selection: $doc.viewMode, options: Model3DViewMode.allCases.map { ($0, $0.title) })
+                MGSegmentedPicker(selection: $doc.viewMode, options: Model3DViewMode.main.map { ($0, $0.title) })
                     .frame(width: 380)
+                Model3DInspectMenu(mode: $doc.viewMode)
                 Model3DLightingMenu(lighting: $doc.lighting)
                 Button("Adjust…") { showAdjust.toggle() }
                     .buttonStyle(.mg(.bordered))
@@ -215,7 +216,7 @@ struct Object3DViewer: View {
         return ZStack(alignment: .top) {
             Object3DSceneHost(glb: doc.glbURL(v), mode: doc.viewMode, lighting: doc.lighting,
                               pins: picking ? v.pins : [], onPick: picking ? pickHandler() : nil,
-                              onAccumulation: report)
+                              onAccumulation: report, handle: picking ? doc.viewHandle : nil)
             HStack {
                 chip(label)
                 Spacer()
@@ -299,13 +300,14 @@ struct Object3DSceneHost: View {
     var pins: [Object3DPin] = []
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     var onAccumulation: ((Int, Int) -> Void)? = nil
+    var handle: Model3DViewHandle? = nil
     @State private var live: LiveModel3D?
     @State private var loading = true
 
     var body: some View {
         ZStack {
             if let live {
-                Model3DLiveView(model: live, mode: mode, pins: pins, onPick: onPick, lighting: lighting,
+                Model3DLiveView(model: live, mode: mode, pins: pins, onPick: onPick, handle: handle, lighting: lighting,
                                 onAccumulation: onAccumulation)
             } else if RenderDevice.shared == nil {
                 MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",

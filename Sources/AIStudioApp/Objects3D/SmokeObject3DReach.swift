@@ -128,6 +128,16 @@ extension SmokeTest {
               && Set(names.map { ($0 as NSString).pathExtension }) == ["glb", "usdz"], "the result has 2 attachments, <8 hex>-v1.glb/.usdz: \(names)")
         check(made?.attachments.allSatisfy { fm.fileExists(atPath: $0.path) } == true && !(made?.attachments.isEmpty ?? true),
               "the attachment files exist")
+        do {
+            _ = try await run("object_set_view", ["environment": "warehouse"])
+            check(lamp.lighting.environment == .warehouse, "object_set_view set the environment to warehouse")
+        } catch { check(false, "object_set_view ran: \(error.localizedDescription)") }
+        do {
+            let out = try await run("object_render_still", ["size": "512"])
+            let file = lamp.folder.appendingPathComponent("renders").appendingPathComponent("Smoke Lamp v1 still 1.png")
+            check(out.images.count == 1 && fm.fileExists(atPath: file.path), "object_render_still returned a picture and wrote \(file.lastPathComponent): \(out.text.prefix(120))")
+        } catch { check(false, "object_render_still ran: \(error.localizedDescription)") }
+        check(Object3DTools.guide("object_").contains("object_render_still"), "the guide names object_render_still")
         let listing = (try? session.list("objects")) ?? ""
         check(listing.contains("“Smoke Lamp”") && listing.contains("(in front)"), "studio_list objects: \(listing.replacingOccurrences(of: "\n", with: " | "))")
         check(((try? session.state()) ?? "").contains("The 3D object:"), "studio_state carries The 3D object:")

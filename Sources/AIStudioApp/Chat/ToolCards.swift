@@ -286,9 +286,10 @@ struct ToolCard: View {
             }
             let clips = files.filter { !["glb", "usdz"].contains(($0 as NSString).pathExtension.lowercased()) }
             ForEach(clips, id: \.self) { name in
-                ChatVideoCard(url: folder.appendingPathComponent(name), title: isDraft ? label : "Recording",
+                let kind = name.localizedCaseInsensitiveContains("turntable") ? "Turntable" : "Recording"
+                ChatVideoCard(url: folder.appendingPathComponent(name), title: isDraft ? label : kind,
                               siblings: clips.map { folder.appendingPathComponent($0) },
-                              siblingTitles: clips.indices.map { (isDraft ? label : "Recording") + (clips.count > 1 ? " \($0 + 1)" : "") },
+                              siblingTitles: clips.indices.map { (isDraft ? label : kind) + (clips.count > 1 ? " \($0 + 1)" : "") },
                               height: isDraft ? 260 : 240)
                     .mgTestAnchor("tool-video:\(name)")
             }

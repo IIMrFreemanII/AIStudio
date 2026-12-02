@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 
 enum Model3DViewMode: String, CaseIterable, Identifiable {
     case textured, clay, wireframe, normals
+    case baseColor = "base_color", roughness, metallic, occlusion = "ao", uvChecker = "uv_checker"
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -16,7 +17,32 @@ enum Model3DViewMode: String, CaseIterable, Identifiable {
         case .clay: return "Clay"
         case .wireframe: return "Wireframe"
         case .normals: return "Normals"
+        case .baseColor: return "Base Color"
+        case .roughness: return "Roughness"
+        case .metallic: return "Metallic"
+        case .occlusion: return "AO"
+        case .uvChecker: return "UV Checker"
         }
+    }
+    /// The views in the bars' segmented picker.
+    static let main: [Model3DViewMode] = [.textured, .clay, .wireframe, .normals]
+    /// The material views, in the bars' Inspect menu.
+    static let inspect: [Model3DViewMode] = [.baseColor, .roughness, .metallic, .occlusion, .uvChecker]
+}
+
+/// The "Inspect" menu: material views (base colour, roughness, metallic, AO, UV checker).
+struct Model3DInspectMenu: View {
+    @Binding var mode: Model3DViewMode
+
+    var body: some View {
+        let current = mode
+        let binding = $mode
+        MGMenuButton("Inspect") {
+            for m in Model3DViewMode.inspect {
+                MGMenuItem.button(m.title, checked: current == m) { binding.wrappedValue = m }
+            }
+        }
+        .mgHelp("Material views: base colour, roughness, metallic, AO and a UV checker")
     }
 }
 
@@ -186,8 +212,9 @@ struct Model3DView: View {
 
     private var bar: some View {
         HStack(spacing: 10) {
-            MGSegmentedPicker(selection: $mode, options: Model3DViewMode.allCases.map { ($0, $0.title) })
+            MGSegmentedPicker(selection: $mode, options: Model3DViewMode.main.map { ($0, $0.title) })
                 .frame(width: 280)
+            Model3DInspectMenu(mode: $mode)
             if let job {
                 Text(job).font(.mgCallout).foregroundStyle(MG.secondaryLabel).lineLimit(1)
             } else if let refine {
@@ -351,7 +378,9 @@ enum Model3DTurntable {
     /// An MP4 of the model turning once, `size`×`size`, HEVC above 2048 px else H.264. Frames are rendered in
     /// batches (transparent), then drawn over the dark `background` into the writer's pixel buffers.
     static func export(glb: URL, to dest: URL, size: Int = 1024, seconds: Double = 4, mode: Model3DViewMode = .textured,
-                       lighting: Model3DLighting = .init(), progress: @escaping @Sendable (Double) -> Void) async throws {
+                       lighting: Model3DLighting = .init(), shot: CameraShot = CameraShot(),
+                       background fill: CGColor = Model3DTurntable.background.cgColor,
+                       progress: @escaping @Sendable (Double) -> Void) async throws {
         try await Task.detached(priority: .userInitiated) {
             guard let renderer = Model3DOffscreen.renderer else {
                 throw Model3DOffscreen.Failure(errorDescription: Model3DOffscreen.unsupported)
@@ -378,7 +407,7 @@ enum Model3DTurntable {
             let settings = Model3DOffscreen.settings(mode, lighting: lighting, samples: 16)
             let batch = OffscreenRenderer.batchSize(width: size, height: size, accumulates: settings.rayTracing.enabled)
             let space = CGColorSpace(name: CGColorSpace.sRGB)!
-            let backdrop = background.cgColor
+            let backdrop = fill
             let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
             let rect = CGRect(x: 0, y: 0, width: size, height: size)
             var views = [OffscreenView](), frames = [CGImage]()
@@ -391,8 +420,9 @@ enum Model3DTurntable {
                     views.removeAll(keepingCapacity: true)
                     frames.removeAll(keepingCapacity: true)
                     for j in 0..<n {
-                        let azimuth = Float.pi / 4 + 2 * Float.pi * Float(next + j) / Float(total)
-                        views.append(OffscreenView(camera: .framing(bounds, azimuth: azimuth), width: size, height: size))
+                        let turn = CameraShot(azimuth: shot.azimuth + 360 * Float(next + j) / Float(total),
+                                              elevation: shot.elevation, zoom: shot.zoom)
+                        views.append(OffscreenView(camera: turn.orbit(bounds).camera, width: size, height: size))
                     }
                     try Model3DOffscreen.render(gpu, views: views, settings: settings) { _, image in frames.append(image) }
                     for frame in frames {

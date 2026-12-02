@@ -73,7 +73,16 @@ enum Model3DLiveCache {
 /// A way for the bar's stills to reach the live viewer's camera and shape.
 @MainActor final class Model3DViewHandle {
     weak var view: Render3DView?
-    var camera: Camera3D? { view?.camera.camera }
+    /// Where the viewer's camera is (or is going, in a running move).
+    var camera: Camera3D? { view?.cameraGoal.camera }
+    var orbit: OrbitCamera? { view?.cameraGoal }
+    var bounds: Bounds3D? { view?.model?.bounds }
+    /// Moves the viewer's camera to `shot` around the model; false without a viewer and model.
+    @discardableResult func move(to shot: CameraShot) -> Bool {
+        guard let view, let bounds else { return false }
+        view.move(to: shot.orbit(bounds, fieldOfView: view.camera.fieldOfView))
+        return true
+    }
     /// The viewer's width / height; 1 when unknown.
     var aspect: Float {
         guard let b = view?.bounds, b.width > 0, b.height > 0 else { return 1 }
@@ -88,6 +97,11 @@ extension Model3DViewMode {
         case .clay: return .clay
         case .wireframe: return .wireframe
         case .normals: return .normals
+        case .baseColor: return .baseColor
+        case .roughness: return .roughness
+        case .metallic: return .metallic
+        case .occlusion: return .occlusion
+        case .uvChecker: return .uvChecker
         }
     }
 }

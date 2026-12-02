@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import Foundation
 import Observation
+import Render3D
 
 /// An open 3D object: the project as edited, the job running for it, and what the workspace shows.
 @MainActor @Observable
@@ -22,6 +23,10 @@ final class Object3DDocument: Identifiable {
     var pinMode = false
     var viewMode: Model3DViewMode = .textured
     var lighting = Model3DLighting()
+    /// The live viewer's handle (camera and shape); the main viewer fills it in.
+    @ObservationIgnored let viewHandle = Model3DViewHandle()
+    /// The agent's last camera (used for renders when there is no live viewer).
+    var cameraShot: CameraShot?
     /// The object's agent chat (also in `AppModel.helperChats` while the object is open).
     var chat: ChatDocument?
 

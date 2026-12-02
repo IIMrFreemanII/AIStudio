@@ -212,5 +212,36 @@ extension ViewTests {
             let back = try JSONDecoder().decode(OrbitCamera.self, from: JSONEncoder().encode(c))
             #expect(back == c)
         }
+
+        /// The default shot is the framing camera; a shot's angles match `Camera3D.framing`; reading one back gives it
+        /// again; values are normalised and clamped.
+        @Test func cameraShotMatchesFramingAndRoundTrips() {
+            #expect(CameraShot().orbit(unitBounds) == OrbitCamera.framing(unitBounds))
+            let shot = CameraShot(azimuth: 90, elevation: 30)
+            let a = shot.orbit(unitBounds).camera.position
+            let b = Camera3D.framing(unitBounds, azimuth: .pi / 2, elevation: .pi / 6).position
+            #expect(simd_length(a - b) < 1e-4)
+            // From +X: the eye is right of the centre and above it.
+            #expect(a.x > unitBounds.center.x + 1 && a.y > unitBounds.center.y)
+            let close = CameraShot(azimuth: -120, elevation: -20, zoom: 2.5)
+            let back = CameraShot(close.orbit(unitBounds))
+            #expect(abs(back.azimuth - close.azimuth) < 1e-3 && abs(back.elevation - close.elevation) < 1e-3
+                    && abs(back.zoom - close.zoom) < 1e-4)
+            #expect(abs(simd_length(close.orbit(unitBounds).camera.position - unitBounds.center)
+                        - Camera3D.framingDistance(radius: unitBounds.radius) / 2.5) < 1e-4)
+            let odd = CameraShot(azimuth: 270, elevation: 120, zoom: 50)
+            #expect(odd.azimuth == -90 && odd.elevation == 89 && odd.zoom == 8)
+            #expect(CameraShot(azimuth: -540, zoom: 0).azimuth == 180 && CameraShot(zoom: 0).zoom == 0.25)
+        }
+    }
+
+    /// `move(to:)` off screen jumps at once (and reports it); `cameraGoal` is the camera when nothing animates.
+    @Test(.enabled(if: gpu)) func moveJumpsOffScreenAndGoalFollows() throws {
+        let v = try view(quadAsset(color: SIMD4(1, 0, 0, 1)))
+        var reported: OrbitCamera?
+        v.onCameraChange = { reported = $0 }
+        let goal = CameraShot(azimuth: 0, elevation: 40, zoom: 1.5).orbit(unitBounds)
+        v.move(to: goal)
+        #expect(v.camera == goal && v.cameraGoal == goal && reported == goal)
     }
 }

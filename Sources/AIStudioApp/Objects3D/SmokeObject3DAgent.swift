@@ -1,10 +1,12 @@
 import AIStudioLibrary
 import Agent
 import AppKit
+import AVFoundation
 import Foundation
 import ImageIO
 import LLMClient
 import NodesRemote
+import Render3D
 import UniformTypeIdentifiers
 
 extension SmokeTest {
@@ -157,6 +159,49 @@ extension SmokeTest {
               && script.systemPrompt.contains("v2 — adjusted") && script.systemPrompt.contains("lid hinge melted (open)"),
               "the instructions carry the brief, the <Picture rule, the versions and the open pin")
 
+        // 3b. Showing it: view, camera, stills (PNG, EXR, another shape and background) and a turntable.
+        await send("show it off")
+        check(doc.lighting.environment == .sunset && doc.lighting.rig == .dramatic, "set_view: sunset environment, dramatic lights")
+        check(!doc.lighting.bloom && !doc.lighting.vignette && doc.viewMode == .textured, "set_view: effects off, textured again")
+        check(doc.cameraShot == CameraShot(azimuth: 0, elevation: 30, zoom: 1.2), "set_camera: \(String(describing: doc.cameraShot))")
+        if let view = doc.viewHandle.view {
+            let g = CameraShot(view.cameraGoal)
+            check(abs(g.azimuth - 0) < 0.01 && abs(g.elevation - 30) < 0.01 && abs(g.zoom - 1.2) < 0.01, "the live viewer moved to the shot: \(g)")
+        }
+        let renders = doc.folder.appendingPathComponent("renders", isDirectory: true)
+        let base = "\(doc.project.name) v3"
+        func pixels(_ url: URL) -> (Int, Int)? {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+                  let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+            return (w, h)
+        }
+        let still1 = pixels(renders.appendingPathComponent("\(base) still 1.png"))
+        check(still1?.0 == 1024 && still1?.1 == 1024, "still 1 is a 1024×1024 PNG: \(String(describing: still1))")
+        let exrSize = (try? fm.attributesOfItem(atPath: renders.appendingPathComponent("\(base) still 2.exr").path)[.size] as? Int) ?? 0
+        check(exrSize > 0, "still 2 is an EXR file (\(exrSize) bytes)")
+        let still3 = pixels(renders.appendingPathComponent("\(base) still 3.png"))
+        check(still3?.0 == 512 && still3?.1 == 288, "still 3 is a 512×288 PNG: \(String(describing: still3))")
+        let movie = renders.appendingPathComponent("\(base) turntable 1.mp4")
+        check(fm.fileExists(atPath: movie.path), "the turntable file exists")
+        let asset = AVURLAsset(url: movie)
+        let duration = (try? await asset.load(.duration).seconds) ?? 0
+        let track = try? await asset.loadTracks(withMediaType: .video).first
+        let natural = try? await track?.load(.naturalSize)
+        check(duration > 0.9 && duration < 1.1, "the turntable lasts \(duration) s")
+        check(natural?.width == 512 && natural?.height == 512, "the turntable is 512×512: \(String(describing: natural))")
+        check(kept("render_still"), "the stills are kept as pictures on their tool cards")
+        let tfiles = toolTurns(chat, "render_turntable").flatMap { $0.toolFiles ?? [] }
+        check(tfiles.contains { $0.hasSuffix("-turntable-1.mp4") && fm.fileExists(atPath: folder.appendingPathComponent($0).path) },
+              "the turntable's card file is in the chat's files: \(tfiles)")
+        check(script.systemPrompt.contains("View: ") && script.systemPrompt.contains("Camera: "), "the instructions carry the view and the camera")
+        check(chat.transcript.turns.last?.text == "Shown.", "the reply ends with the agent's words")
+        for name in ["render_still", "render_turntable"] {
+            for t in toolTurns(chat, name) {
+                if let r = t.text.range(of: "rendered in [0-9.]+ s", options: .regularExpression) { say("[perf] \(name): \(t.text[r])") }
+            }
+        }
+
         // 4. A declined cost sheet.
         defaults.set(0.0, forKey: AppModel.objectAskOverKey)
         await send("make it again", decline: true)
@@ -236,6 +281,16 @@ final class ScriptedObjectChat: ChatStreaming, @unchecked Sendable {
                 ("retexture", [:]),
                 ("resolve_pin", ["pin": 1, "note": "new texture"]),
             ], "Fixed."),
+            ("show it off", [
+                ("set_view", ["environment": "sunset", "lights": "dramatic", "bloom": true, "vignette": true]),
+                ("set_camera", ["azimuth": 0, "elevation": 30, "zoom": 1.2]),
+                ("render_still", ["size": "1024"]),
+                ("render_still", ["size": "512", "format": "exr"]),
+                ("set_view", ["mode": "uv_checker"]),
+                ("render_still", ["size": "512", "aspect": "16:9", "background": "white", "azimuth": 90]),
+                ("set_view", ["mode": "textured", "bloom": false, "vignette": false]),
+                ("render_turntable", ["size": "512", "seconds": 1]),
+            ], "Shown."),
             ("make it again", [
                 ("make_model", [:]),
             ], "Declined."),
