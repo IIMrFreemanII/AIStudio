@@ -537,8 +537,9 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "view_size": Param("string", "512", choices=("512", "768")),
     }, inputs=("image",), optional_inputs=("mesh",), models=("hunyuan3d-21",), fallback_gpus=HUNYUAN3D_FALLBACKS),
     # Mesh tools (tasks/mesh_ops.py): a GLB in, the same kind of "model3d" bundle out (without input.png) after
-    # rotating, resizing, moving the pivot and reducing the faces (the texture kept). CPU only, its own small container.
-    TaskSpec("mesh-ops", "Mesh tools: rotate, resize, pivot, fewer faces (CPU)", "model3d", "mesh-ops", "CPU", {
+    # rotating, resizing, moving the pivot and reducing the faces (the texture kept), or remeshing to quads (Instant Meshes,
+    # xatlas UVs, base colour, metallic-roughness and a normal map baked from the original). CPU only, its own container.
+    TaskSpec("mesh-ops", "Mesh tools: rotate, resize, pivot, fewer faces, quad remesh (CPU)", "model3d", "mesh-ops", "CPU", {
         "rotate_x": Param("float", 0.0, min=-360, max=360),  # degrees, applied X then Y then Z, about the origin
         "rotate_y": Param("float", 0.0, min=-360, max=360),
         "rotate_z": Param("float", 0.0, min=-360, max=360),
@@ -546,6 +547,9 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "size_axis": Param("string", "height", choices=("height", "width", "depth", "longest")),
         "pivot": Param("string", "keep", choices=("keep", "bottom", "center", "ground")),
         "faces": Param("int", 0, min=0, max=300000),  # at most this many triangles; 0 keeps them all
+        "quads": Param("int", 0, min=0, max=100000),  # remesh to about this many quads (faces is ignored); 0 = off
+        "sharp_angle": Param("float", 30.0, min=0, max=90),  # quad remesh: keep creases sharper than this; 0 = off
+        "normal_map": Param("bool", True),  # quad remesh: bake a tangent-space normal map from the original
     }, inputs=("mesh",)),
     # Breeze TTS 2: English and Chinese; research and non-commercial use only (its weights and what it makes).
     TaskSpec("breeze-tts", "Breeze TTS 2 speech (non-commercial)", "audio", "breeze", GPU_AUDIO, {

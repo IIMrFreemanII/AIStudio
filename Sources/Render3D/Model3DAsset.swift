@@ -37,7 +37,8 @@ public struct Model3DAsset: Sendable {
     public mutating func appendPrimitive(positions: [SIMD3<Float>], normals: [SIMD3<Float>]? = nil,
                                          tangents: [SIMD4<Float>]? = nil, uv0: [SIMD2<Float>]? = nil,
                                          uv1: [SIMD2<Float>]? = nil, colors: [SIMD4<Float>]? = nil,
-                                         indices: [UInt32], material: Int? = nil, name: String? = nil) {
+                                         indices: [UInt32], material: Int? = nil, name: String? = nil,
+                                         quadPairs: Bool = false) {
         let n = positions.count
         precondition([normals?.count, tangents?.count, uv0?.count, uv1?.count, colors?.count].allSatisfy { $0 == nil || $0 == n },
                      "every stream given to appendPrimitive has one value per position")
@@ -59,10 +60,12 @@ public struct Model3DAsset: Sendable {
         else { mesh.uv1.append(contentsOf: repeatElement(.zero, count: n)) }
         if let colors { attributes.insert(.colors); mesh.colors.append(contentsOf: colors) }
         else { mesh.colors.append(contentsOf: repeatElement(SIMD4(1, 1, 1, 1), count: n)) }
-        for i in indices { mesh.indices.append(firstVertex + i) }
+        let quads = quadPairs && Self.rotateQuadPairs(indices, positions: positions) { mesh.indices.append(firstVertex + $0) }
+        if !quads { for i in indices { mesh.indices.append(firstVertex + i) } }
         primitives.append(PrimitiveRange(firstIndex: firstIndex, indexCount: UInt32(indices.count),
                                          firstVertex: firstVertex, vertexCount: UInt32(n),
-                                         material: material.map(Int32.init) ?? -1, attributes: attributes))
+                                         material: material.map(Int32.init) ?? -1, attributes: attributes,
+                                         quadPairs: quads))
         primitiveNames.append(name)
     }
 
@@ -143,6 +146,9 @@ public struct PrimitiveRange: Sendable, Equatable {
     /// Index into `Model3DAsset.materials`; -1 is glTF's default material.
     public var material: Int32
     public var attributes: AttributeMask
+    /// Triangles 2k and 2k+1 form quad k, each rotated so the quad's diagonal is the edge opposite its corner 1 (the
+    /// wireframe leaves that edge out).
+    public var quadPairs = false
 }
 
 /// A primitive copied out of the streams (`Model3DAsset.primitiveCopy`), indices local to it.
@@ -328,5 +334,40 @@ public struct ImageSource: Sendable, Equatable {
         self.data = data
         self.mimeType = mimeType
         self.name = name
+    }
+}
+
+extension Model3DAsset {
+    /// For quad-pair triangles (2k, 2k+1 share an edge, the quad's diagonal): emits every triangle's three indices,
+    /// cyclically rotated (the winding kept) so the corner not on the diagonal is corner 1. Pairs are matched by
+    /// position, so a primitive the loader split into separate vertices still counts. Emits nothing and returns false
+    /// when the count is odd or any pair doesn't share exactly one edge (then the triangles are plain).
+    static func rotateQuadPairs(_ indices: [UInt32], positions: [SIMD3<Float>], emit: (UInt32) -> Void) -> Bool {
+        guard indices.count % 6 == 0, !indices.isEmpty else { return false }
+        // Pass 1: for each triangle, which corner is off the shared edge.
+        var off = [UInt8](repeating: 0, count: indices.count / 3)
+        var t = 0
+        while t < indices.count {
+            let p0 = positions[Int(indices[t])], p1 = positions[Int(indices[t + 1])], p2 = positions[Int(indices[t + 2])]
+            let q0 = positions[Int(indices[t + 3])], q1 = positions[Int(indices[t + 4])], q2 = positions[Int(indices[t + 5])]
+            func onOther(_ p: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>) -> Bool {
+                p == a || p == b || p == c
+            }
+            let inA = [onOther(p0, q0, q1, q2), onOther(p1, q0, q1, q2), onOther(p2, q0, q1, q2)]
+            let inB = [onOther(q0, p0, p1, p2), onOther(q1, p0, p1, p2), onOther(q2, p0, p1, p2)]
+            guard inA.filter({ $0 }).count == 2, inB.filter({ $0 }).count == 2,
+                  let a = inA.firstIndex(of: false), let b = inB.firstIndex(of: false) else { return false }
+            off[t / 3] = UInt8(a)
+            off[t / 3 + 1] = UInt8(b)
+            t += 6
+        }
+        // Pass 2: rotate (corner c to position 1: start at c + 2).
+        for tri in 0..<off.count {
+            let base = tri * 3, start = (Int(off[tri]) + 2) % 3
+            emit(indices[base + start])
+            emit(indices[base + (start + 1) % 3])
+            emit(indices[base + (start + 2) % 3])
+        }
+        return true
     }
 }

@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import AppKit
 import Foundation
+import MLXDiffusionCore
 import NodesRemote
 import Render3D
 import AVFoundation
@@ -539,6 +540,38 @@ extension SmokeTest {
         }
         if let v2 { await checkOffscreenModelView(glb: doc.glbURL(v2), check) }
         await snapshots()
+
+        // 9b. Quad remesh (after the history checks above, so their version numbers stay put).
+        do {
+            let before = doc.project.versions.count
+            let t = ContinuousClock.now
+            let vq = try? await model.adjustNow(doc, Object3DAdjust(quads: 600))
+            let ms = Int((ContinuousClock.now - t) / .milliseconds(1))
+            say("[perf] quad remesh job: \(ms) ms")
+            check(vq != nil && doc.project.versions.count == before + 1, "the quad remesh made a new version")
+            if let vq {
+                check((450...750).contains(vq.quads ?? 0), "it has about 600 quads: \(vq.quads ?? -1)")
+                check(vq.origin == .adjusted && vq.note.hasPrefix("Quad remesh"), "origin adjusted, note: \(vq.note)")
+                let glb = doc.glbURL(vq)
+                let json = (try? Data(contentsOf: glb)).flatMap { try? GLBFile.json(of: $0) } ?? [:]
+                let prim = ((json["meshes"] as? [[String: Any]])?.first?["primitives"] as? [[String: Any]])?.first
+                let pairs = (prim?["extras"] as? [String: Any])?["quadPairs"] as? Bool
+                check(pairs == true, "the first primitive is marked quadPairs: \(String(describing: pairs))")
+                let hasNormal = (json["materials"] as? [[String: Any]])?.contains { $0["normalTexture"] != nil } ?? false
+                check(hasNormal, "a material has a normalTexture")
+                let out = scratch.appendingPathComponent("obj-export", isDirectory: true)
+                try? fm.createDirectory(at: out, withIntermediateDirectories: true)
+                let objURL = out.appendingPathComponent("quads.obj")
+                do {
+                    let s = try Model3DOBJ.write(glb: glb, to: objURL)
+                    check(s.quads == vq.quads, "the OBJ has \(s.quads) quads, the version says \(vq.quads ?? -1)")
+                    let text = (try? String(contentsOf: objURL, encoding: .utf8)) ?? ""
+                    let faces = text.split(separator: "\n").filter { $0.hasPrefix("f ") }
+                    check(!faces.isEmpty && faces.allSatisfy { $0.split(separator: " ").count == 5 },
+                          "every OBJ face has 4 vertices (\(faces.count) faces)")
+                } catch { check(false, "the OBJ export ran: \(error.localizedDescription)") }
+            }
+        }
 
         // 10. Nothing to model from.
         let empty = model.newObject3D()

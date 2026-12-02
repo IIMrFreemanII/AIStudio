@@ -201,7 +201,8 @@ public final class GPUModel: @unchecked Sendable {
             list.firstIndex.append(r.firstIndex)
             list.indexCount.append(r.indexCount)
             list.doubleSided.append(k.key >> 32 & 1 == 1)
-            drawRows.append(DrawGPU(material: UInt32(truncatingIfNeeded: k.key), firstIndex: r.firstIndex))
+            drawRows.append(DrawGPU(material: UInt32(truncatingIfNeeded: k.key), firstIndex: r.firstIndex,
+                                    flags: r.quadPairs ? DrawGPU.quadEdgesBit : 0))
             if k.key >> 33 & 1 == 1 && blendStart == keyed.count { blendStart = n }
         }
         list.blendStart = blendStart

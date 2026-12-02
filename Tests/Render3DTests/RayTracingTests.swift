@@ -24,7 +24,7 @@ struct RayTracingTests {
         // The old padding is the sample index (the denoiser's G-buffer fields grew the struct to 512 since).
         #expect(MemoryLayout<FrameUniforms>.size == 512 && MemoryLayout<FrameUniforms>.stride == 512)
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.sampleIndex) == 220)
-        #expect(MemoryLayout<DrawGPU>.size == 8 && MemoryLayout<DrawGPU>.offset(of: \.firstIndex) == 4)
+        #expect(MemoryLayout<DrawGPU>.size == 16 && MemoryLayout<DrawGPU>.offset(of: \.firstIndex) == 4)
         #expect(MemoryLayout<LightingGPU>.stride == 352)
     }
 

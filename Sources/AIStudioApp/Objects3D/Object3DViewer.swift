@@ -1,5 +1,6 @@
 import AIStudioLibrary
 import AppKit
+import MLXDiffusionCore
 import Render3D
 import SwiftUI
 import UniformTypeIdentifiers
@@ -38,6 +39,17 @@ enum Object3DFiles {
         catch { doc.error = "Couldn't export: \(error.localizedDescription)" }
     }
 
+    /// Writes the version as an OBJ (with its MTL and textures) where the user picks; a remeshed version keeps real quads.
+    static func exportOBJ(_ model: AppModel, _ doc: Object3DDocument, version: Int) {
+        guard let v = doc.project.versions.first(where: { $0.number == version }) else { return }
+        let panel = NSSavePanel()
+        if let t = UTType(filenameExtension: "obj") { panel.allowedContentTypes = [t] }
+        panel.nameFieldStringValue = "\(doc.project.name) v\(version).obj"
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        do { _ = try Model3DOBJ.write(glb: doc.glbURL(v), to: dest) }
+        catch { doc.error = "Couldn't export: \(error.localizedDescription)" }
+    }
+
     static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
     /// Dropped files: pictures become concepts (the last is chosen), a .glb is imported; `asReferences` makes pictures references.
@@ -64,6 +76,7 @@ struct Object3DViewer: View {
     @Bindable var doc: Object3DDocument
     @Binding var editingPin: UUID?
     @State private var showAdjust = false
+    @State private var showQuads = false
     @State private var dropTargeted = false
     /// Ray-tracing refinement of the main viewer (done, target); nil when finished.
     @State private var refine: (done: Int, target: Int)?
@@ -117,6 +130,16 @@ struct Object3DViewer: View {
                         }
                     }
                     .mgTestAnchor("object3d-adjust")
+                Button("Quads…") { showQuads.toggle() }
+                    .buttonStyle(.mg(.bordered))
+                    .disabled(doc.isBusy)
+                    .mgHelp("Remesh into an even grid of quads with the texture baked across: makes a new version")
+                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 300)) {
+                        if let v = current {
+                            Object3DQuadsForm(doc: doc, version: v) { showQuads = false }.environment(model)
+                        }
+                    }
+                    .mgTestAnchor("object3d-quads")
                 MGMenuButton(kind: .bordered) {
                     MGMenuItem.button("Bottom Centre") { quick("bottom") }
                     MGMenuItem.button("On the Ground") { quick("ground") }
@@ -138,6 +161,11 @@ struct Object3DViewer: View {
                     Text("Export GLB…")
                 }
                 .buttonStyle(.mg(.bordered))
+                Button { if let v = current { Object3DFiles.exportOBJ(model, doc, version: v.number) } } label: {
+                    Text("Export OBJ…")
+                }
+                .buttonStyle(.mg(.bordered))
+                .mgHelp("An OBJ with its material and textures; a remeshed version keeps real quads")
                 Button { if let v = current { Object3DFiles.reveal(doc.glbURL(v)) } } label: { Image(systemName: "folder") }
                     .buttonStyle(.mg(.bordered)).mgHelp("Show in Finder")
             }
@@ -238,7 +266,8 @@ struct Object3DViewer: View {
     private func caption(_ v: Object3DVersion) -> some View {
         var parts = ["v\(v.number)"]
         if !v.note.isEmpty { parts.append(v.note) }
-        if let f = v.faces { parts.append("\(f.formatted()) faces") }
+        if let q = v.quads { parts.append("\(q.formatted()) quads") }
+        else if let f = v.faces { parts.append("\(f.formatted()) faces") }
         if let s = Object3DFormat.sizeCM(v) { parts.append(s) }
         if let refine { parts.append("ray tracing \(refine.done)/\(refine.target)") }
         return Text(parts.joined(separator: " · "))
@@ -438,5 +467,52 @@ struct Object3DAdjustForm: View {
             content()
             Spacer(minLength: 0)
         }
+    }
+}
+
+/// The Quads popover: remeshes the shown version into an even grid of quads.
+struct Object3DQuadsForm: View {
+    let doc: Object3DDocument
+    let version: Object3DVersion
+    let done: () -> Void
+    @Environment(AppModel.self) private var model
+    @State private var quads = 10_000
+    @State private var sharp = true
+    @State private var normalMap = true
+
+    private static let targets = [1_000, 2_000, 5_000, 10_000, 20_000]
+
+    private var adjust: Object3DAdjust {
+        Object3DAdjust(quads: min(max(quads, 1_000), 100_000), sharpEdges: sharp, normalMap: normalMap)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Quads").font(.mgHeadline)
+            HStack(spacing: 8) {
+                Text("Target").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 44, alignment: .leading)
+                MGMenuButton(kind: .bordered) {
+                    for t in Self.targets {
+                        MGMenuItem.button(t.formatted(), checked: t == quads) { quads = t }
+                    }
+                } label: { Text(quads.formatted()).frame(width: 70, alignment: .leading) }
+                TextField("", value: $quads, format: .number.grouping(.never))
+                    .textFieldStyle(MGTextFieldStyle()).frame(width: 80)
+                Spacer(minLength: 0)
+            }
+            Toggle("Keep sharp edges", isOn: $sharp)
+            Toggle("Bake a normal map", isOn: $normalMap)
+                .mgHelp("Puts the small details the quads can't hold back as shading")
+            Text("Above about 10,000 quads the shape stays close; below that, small details move into the normal map and very thin parts can be lost. The GLB stores each quad as two triangles; Export OBJ keeps real quads.")
+                .font(.mgFootnote).foregroundStyle(MG.tertiaryLabel).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            HStack {
+                Spacer()
+                Button("Remesh") { model.adjust(doc, adjust); done() }
+                    .buttonStyle(.mg(.prominent))
+                    .disabled(doc.isBusy || !(1_000...100_000).contains(quads))
+            }
+        }
+        .padding(16)
     }
 }

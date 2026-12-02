@@ -137,6 +137,13 @@ extension SmokeTest {
             let file = lamp.folder.appendingPathComponent("renders").appendingPathComponent("Smoke Lamp v1 still 1.png")
             check(out.images.count == 1 && fm.fileExists(atPath: file.path), "object_render_still returned a picture and wrote \(file.lastPathComponent): \(out.text.prefix(120))")
         } catch { check(false, "object_render_still ran: \(error.localizedDescription)") }
+        do {
+            let out = try await run("object_remesh", ["quads": 1000])
+            await waitForJob(lamp)
+            let vq = lamp.project.versions.last
+            check(lamp.project.versions.count == 2 && vq?.quads != nil && out.text.contains("quads"),
+                  "object_remesh made a quad version: \(out.text.prefix(120))")
+        } catch { check(false, "object_remesh ran: \(error.localizedDescription)") }
         check(Object3DTools.guide("object_").contains("object_render_still"), "the guide names object_render_still")
         let listing = (try? session.list("objects")) ?? ""
         check(listing.contains("“Smoke Lamp”") && listing.contains("(in front)"), "studio_list objects: \(listing.replacingOccurrences(of: "\n", with: " | "))")

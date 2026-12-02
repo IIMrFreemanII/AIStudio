@@ -5,7 +5,9 @@ after optional changes, applied in this order (glTF space: metres, Y up, X width
 2. size: scale uniformly so the extent along ``size_axis`` is ``size`` metres (0 keeps the scale);
 3. pivot: ``bottom`` puts the bounding box's bottom centre at the origin, ``center`` its centre, ``ground`` only
    lowers it to y = 0, ``keep`` leaves it;
-4. faces: reduce to at most ``faces`` triangles with pymeshlab's quadric edge collapse, keeping the texture.
+4. quads: remesh to about ``quads`` quads (``remesh.py``: Instant Meshes, xatlas UVs, the textures and a normal map
+   baked from the original; ``faces`` is then ignored), else
+   faces: reduce to at most ``faces`` triangles with pymeshlab's quadric edge collapse, keeping the texture.
 
 Every run re-exports the model (GLB, USDZ, info), which is how the app gets a USDZ for an imported GLB.
 trimesh reads the GLB (its UVs come back in the OBJ convention, v up, as ``export_model`` wants them); pymeshlab is
@@ -36,6 +38,12 @@ class Mesh:
     # After reducing a textured mesh the UVs are per corner (F * 3 rows) with their own triangles.
     uv_faces: np.ndarray | None = None
     note: str | None = None
+    # Triangles 2k and 2k+1 form quad k (a GLB's primitive extras.quadPairs); decimating clears it.
+    quad_pairs: bool = False
+    # Remesh extras, exported as they are: per-vertex normals / tangents (N, 4) and the normal map (uint8 H×W×3).
+    normals: np.ndarray | None = None
+    tangents: np.ndarray | None = None
+    normal_rgb: np.ndarray | None = None
 
 
 def _images(visual):
@@ -67,13 +75,29 @@ def load_glb(path: Path) -> Mesh:
         raise ValueError("the model has no triangles")
     note = None
     if len(parts) == 1:
+        from .. import mesh3d
+
         m = parts[0]
+        quad_pairs = False
+        try:
+            gltf = mesh3d.read_glb(path)[0]
+            prim = gltf["meshes"][0]["primitives"][0]
+            quad_pairs = bool(prim.get("extras", {}).get("quadPairs")) and len(m.faces) % 2 == 0
+        except (ValueError, KeyError, IndexError):
+            pass
         uv = getattr(m.visual, "uv", None)
         base, metallic, roughness = _images(m.visual)
-        if uv is None or base is None:
-            uv = base = metallic = roughness = None
+        normal_rgb = None
+        nimg = getattr(getattr(m.visual, "material", None), "normalTexture", None)
+        if nimg is not None and uv is not None:
+            normal_rgb = np.asarray(nimg.convert("RGB"), np.uint8)
+        if uv is None or (base is None and normal_rgb is None):
+            uv = base = metallic = roughness = normal_rgb = None
+        elif base is None:
+            metallic = roughness = None
         return Mesh(np.asarray(m.vertices, np.float64), np.asarray(m.faces, np.int64),
-                    None if uv is None else np.asarray(uv, np.float32), base, metallic, roughness)
+                    None if uv is None else np.asarray(uv, np.float32), base, metallic, roughness,
+                    quad_pairs=quad_pairs, normal_rgb=normal_rgb)
     if any(getattr(p.visual, "uv", None) is not None and _images(p.visual)[0] is not None for p in parts):
         note = "texture dropped: several materials"
     m = trimesh.util.concatenate(parts)
@@ -141,7 +165,8 @@ def decimate(mesh: Mesh, faces: int) -> Mesh:
                                                     preserveboundary=True)
         m = ms.current_mesh()
         return replace(mesh, positions=np.asarray(m.vertex_matrix(), np.float64),
-                       faces=np.asarray(m.face_matrix(), np.int64), uvs=None, uv_faces=None)
+                       faces=np.asarray(m.face_matrix(), np.int64), uvs=None, uv_faces=None, quad_pairs=False,
+                       normal_rgb=None)
     from PIL import Image
 
     wedge = np.asarray(mesh.uvs, np.float64)[mesh.faces].reshape(-1, 2)  # one UV per corner
@@ -164,7 +189,8 @@ def decimate(mesh: Mesh, faces: int) -> Mesh:
         out_pos, out_faces = np.asarray(m.vertex_matrix(), np.float64), np.asarray(m.face_matrix(), np.int64)
         out_uvs = np.asarray(m.wedge_tex_coord_matrix(), np.float32)
     return replace(mesh, positions=out_pos, faces=out_faces, uvs=out_uvs,
-                   uv_faces=np.arange(len(out_faces) * 3).reshape(-1, 3))
+                   uv_faces=np.arange(len(out_faces) * 3).reshape(-1, 3), quad_pairs=False,
+                   normal_rgb=None)
 
 
 class MeshOpsWorker:
@@ -186,7 +212,19 @@ class MeshOpsWorker:
         sink.check()
 
         limit = int(params["faces"])
-        if 0 < limit < n0:
+        quads = int(params.get("quads", 0))
+        remeshed = None
+        if quads > 0:
+            from .remesh import remesh
+
+            remeshed = remesh(mesh, quads, float(params.get("sharp_angle", 30.0)), bool(params.get("normal_map", True)),
+                              sink.status)
+            mesh = Mesh(remeshed.positions, remeshed.triangles, remeshed.uvs, remeshed.base_rgb, remeshed.metallic,
+                        remeshed.roughness, None, mesh.note, remeshed.quad_pairs, remeshed.normals, remeshed.tangents,
+                        remeshed.normal_rgb)
+            if limit > 0:
+                mesh.note = "faces ignored: remeshed to quads"
+        elif 0 < limit < n0:
             sink.status("Reducing faces")
             mesh = decimate(mesh, limit)
         sink.progress(3, 4)
@@ -199,12 +237,24 @@ class MeshOpsWorker:
                 "min": [round(float(x), 5) for x in lo], "max": [round(float(x), 5) for x in hi]}
         if mesh.note:
             info["note"] = mesh.note
-        textured = mesh.uvs is not None and mesh.base_rgb is not None
-        uv_faces = mesh.uv_faces if mesh.uv_faces is not None else mesh.faces
-        bundle = mesh3d.export_model(
-            out_dir, mesh.positions, mesh.faces, mesh.uvs if textured else None, uv_faces if textured else None,
-            mesh.base_rgb if textured else None, mesh.metallic if textured else None,
-            mesh.roughness if textured else None, picture_png=b"", info=info)
+        if remeshed is not None:
+            info["ops"].update(quads=quads, sharp_angle=float(params.get("sharp_angle", 30.0)))
+            info["remesh"] = remeshed.stats
+            # Per-position UVs (no uv_faces): the vertex order stays, so the tangents and quad pairs line up.
+            bundle = mesh3d.export_model(
+                out_dir, mesh.positions, mesh.faces, mesh.uvs, None, mesh.base_rgb, mesh.metallic, mesh.roughness,
+                picture_png=b"", info=info, normals=mesh.normals, tangents=mesh.tangents,
+                normal_map_rgb=mesh.normal_rgb, quad_pairs=mesh.quad_pairs)
+        else:
+            textured = mesh.uvs is not None and mesh.base_rgb is not None
+            uv_faces = mesh.uv_faces if mesh.uv_faces is not None else mesh.faces
+            keep_uv = mesh.uvs is not None and (textured or mesh.normal_rgb is not None)
+            # A baked normal map survives: export_model recomputes the tangents on the exported vertices.
+            bundle = mesh3d.export_model(
+                out_dir, mesh.positions, mesh.faces, mesh.uvs if keep_uv else None, uv_faces if keep_uv else None,
+                mesh.base_rgb if textured else None, mesh.metallic if textured else None,
+                mesh.roughness if textured else None, picture_png=b"", info=info, quad_pairs=mesh.quad_pairs,
+                normal_map_rgb=mesh.normal_rgb if keep_uv else None)
         sink.progress(4, 4)
         with zipfile.ZipFile(bundle) as z:  # the counts export_model added (faces, vertices, textured, size, usd)
             extra = json.loads(z.read("info.json"))

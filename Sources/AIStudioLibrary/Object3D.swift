@@ -82,6 +82,8 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     public var made: Date
     public var faces: Int?
     public var vertices: Int?
+    /// Quad count when this version is a quad remesh (`faces` is then the triangle count).
+    public var quads: Int?
     public var textured: Bool?
     /// Width, height, depth in metres (the x, y, z extents).
     public var size: [Double]?
@@ -90,7 +92,8 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
 
     public init(number: Int, glb: String, usdz: String? = nil, parent: Int? = nil, origin: Origin, note: String = "",
                 picture: String? = nil, made: Date = Date(), faces: Int? = nil, vertices: Int? = nil,
-                textured: Bool? = nil, size: [Double]? = nil, costUSD: Double? = nil, pins: [Object3DPin] = []) {
+                quads: Int? = nil, textured: Bool? = nil, size: [Double]? = nil, costUSD: Double? = nil, pins: [Object3DPin] = []) {
+        self.quads = quads
         self.number = number
         self.glb = glb
         self.usdz = usdz
@@ -108,7 +111,7 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case number, glb, usdz, parent, origin, note, picture, made, faces, vertices, textured, size, costUSD, pins
+        case number, glb, usdz, parent, origin, note, picture, made, faces, vertices, quads, textured, size, costUSD, pins
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,6 +126,7 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
         made = try c.decodeIfPresent(Date.self, forKey: .made) ?? Date()
         faces = try c.decodeIfPresent(Int.self, forKey: .faces)
         vertices = try c.decodeIfPresent(Int.self, forKey: .vertices)
+        quads = try c.decodeIfPresent(Int.self, forKey: .quads)
         textured = try c.decodeIfPresent(Bool.self, forKey: .textured)
         size = try c.decodeIfPresent([Double].self, forKey: .size)
         costUSD = try c.decodeIfPresent(Double.self, forKey: .costUSD)

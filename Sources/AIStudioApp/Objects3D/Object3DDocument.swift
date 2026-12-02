@@ -74,10 +74,13 @@ struct Object3DAdjust: Equatable {
     var sizeAxis = "height"            // height | width | depth | longest
     var pivot = "keep"                 // keep | bottom | center | ground
     var faces = 0                      // 0 keeps
+    var quads = 0                      // 0 keeps; > 0 is a quad remesh
+    var sharpEdges = true
+    var normalMap = true
 
     /// Nothing would change.
     var isEmpty: Bool {
-        rotate.allSatisfy { $0 == 0 } && size <= 0 && pivot == "keep" && faces <= 0
+        rotate.allSatisfy { $0 == 0 } && size <= 0 && pivot == "keep" && faces <= 0 && quads <= 0
     }
 
     /// "Rotated X 90° · height 120 cm · pivot at the bottom · 20,000 faces": only the parts that change.
@@ -99,11 +102,17 @@ struct Object3DAdjust: Equatable {
         case "ground": parts.append("on the ground")
         default: break
         }
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US")
         if faces > 0 {
-            let f = NumberFormatter()
-            f.numberStyle = .decimal
-            f.locale = Locale(identifier: "en_US")
             parts.append("\(f.string(from: NSNumber(value: faces)) ?? "\(faces)") faces")
+        }
+        if quads > 0 {
+            var q = "Quad remesh, about \(f.string(from: NSNumber(value: quads)) ?? "\(quads)") quads"
+            if !normalMap { q += " · no normal map" }
+            if !sharpEdges { q += " · soft edges" }
+            parts.insert(q, at: 0)
         }
         return parts.joined(separator: " · ")
     }

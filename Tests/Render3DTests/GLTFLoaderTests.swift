@@ -651,3 +651,39 @@ private let tri: [SIMD3<Float>] = [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0
         #expect(asset.primitiveCopy(1).indices == [0, 1, 2, 0, 2, 3])
     }
 }
+
+/// AIStudio's quad-pair marker (`extras.quadPairs` on a primitive, from the server's quad remesh).
+extension GLTFLoaderTests {
+    private static let squarePositions: [Float] = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]
+    private static let squareNormals: [Float] = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]
+
+    @Test func quadPairsMarkerRotatesTheSecondTriangle() throws {
+        var b = GLTFBuilder()
+        var p = b.primitive(positions: Self.squarePositions, normals: Self.squareNormals, indices: [0, 1, 2, 0, 2, 3])
+        p["extras"] = ["quadPairs": true, "other": "kept out"]
+        b.mesh([p])
+        let asset = try GLTFLoader.load(glb: b.glb())
+        #expect(asset.primitives[0].quadPairs)
+        // (0,1,2) keeps its order (1 is off the diagonal 0–2); (0,2,3) becomes (2,3,0) so 3 is corner 1.
+        #expect(asset.primitiveCopy(0).indices == [0, 1, 2, 2, 3, 0])
+    }
+
+    @Test func quadPairsNeedsTheMarkerAndRealPairs() throws {
+        var b = GLTFBuilder()
+        var odd = b.primitive(positions: Self.squarePositions, normals: Self.squareNormals, indices: [0, 1, 2, 0, 2, 3])
+        odd["extras"] = "not an object"   // any JSON: never fails the load
+        var notPairs = b.primitive(positions: Self.squarePositions, normals: Self.squareNormals,
+                                   indices: [0, 1, 2, 0, 1, 2])
+        notPairs["extras"] = ["quadPairs": true]
+        b.mesh([odd, notPairs])
+        let asset = try GLTFLoader.load(glb: b.glb())
+        #expect(!asset.primitives[0].quadPairs && !asset.primitives[1].quadPairs)
+        #expect(asset.primitiveCopy(0).indices == [0, 1, 2, 0, 2, 3])
+        // Without normals the loader gives each triangle its own vertices: pairs still match by position.
+        var flat = GLTFBuilder()
+        var q = flat.primitive(positions: Self.squarePositions, normals: nil, indices: [0, 1, 2, 0, 2, 3])
+        q["extras"] = ["quadPairs": true]
+        flat.mesh([q])
+        #expect(try GLTFLoader.load(glb: flat.glb()).primitives[0].quadPairs)
+    }
+}
