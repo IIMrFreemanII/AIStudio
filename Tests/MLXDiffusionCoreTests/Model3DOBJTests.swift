@@ -50,6 +50,22 @@ import Testing
                 try String(contentsOf: obj.deletingLastPathComponent().appendingPathComponent("square.mtl"), encoding: .utf8), dir)
     }
 
+    /// A name with spaces keeps them on the OBJ only: the MTL and textures get underscores (mtllib is a list).
+    @Test func sideFilesHaveNoSpaces() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("obj-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let glb = dir.appendingPathComponent("in.glb")
+        try Self.glb(quadPairs: true).write(to: glb)
+        let obj = dir.appendingPathComponent("Treasure chest v3.obj")
+        let s = try Model3DOBJ.write(glb: glb, to: obj)
+        let text = try String(contentsOf: obj, encoding: .utf8)
+        #expect(text.contains("mtllib Treasure_chest_v3.mtl\n"))
+        let mtl = try String(contentsOf: dir.appendingPathComponent("Treasure_chest_v3.mtl"), encoding: .utf8)
+        #expect(mtl.contains("map_Kd Treasure_chest_v3_basecolor.png"))
+        #expect(s.files.dropFirst().allSatisfy { !$0.lastPathComponent.contains(" ") })
+    }
+
     @Test func quadPairsBecomeOneQuad() throws {
         let (s, obj, mtl, dir) = try Self.export(quadPairs: true)
         defer { try? FileManager.default.removeItem(at: dir) }
