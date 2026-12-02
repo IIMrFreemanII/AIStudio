@@ -189,6 +189,17 @@ public enum Symmetry {
                 joined += 1
             }
         }
+        // an interior edge with both ends on the seam would get four faces once mirrored: the end that was farther
+        // from the plane stays a separate vertex (the hole filler closes the small gap that leaves)
+        let dist = half.positions
+        for k in dkeys {
+            let u = Int(k >> 32), w = Int(k & 0xFFFF_FFFF)
+            guard u < w, onSeam[u], onSeam[w], QuadExtract.containsKey(dkeys, UInt64(w) << 32 | UInt64(u)) else { continue }
+            let v = abs(dist[u * 3 + a] - d) > abs(dist[w * 3 + a] - d) ? u : w
+            onSeam[v] = false
+            pos[v * 3 + a] = dist[v * 3 + a]
+            joined -= 1
+        }
         var map = [Int32](repeating: 0, count: n)
         var next = Int32(n)
         pos.reserveCapacity(n * 6)
@@ -209,5 +220,57 @@ public enum Symmetry {
             out.faceStart.append(Int32(out.faceVerts.count))
         }
         return (out, joined)
+    }
+
+    /// Makes positions exactly mirror-symmetric: each vertex on the positive side is paired with the vertex nearest
+    /// its mirror image (within `tolerance`, mutual nearest), both move to the average, mirrored; unpaired vertices
+    /// within `tolerance` of the plane move onto it. Returns the number of pairs.
+    @discardableResult
+    public static func symmetrize(_ mesh: inout PolyMesh, plane: Plane, tolerance: Float) -> Int {
+        let a = plane.axis.index, d = plane.offset
+        let n = mesh.vertexCount
+        guard n > 0, tolerance > 0 else { return 0 }
+        struct Cell: Hashable { var x: Int32, y: Int32, z: Int32 }
+        let inv = 1 / tolerance
+        @inline(__always) func cell(_ p: SIMD3<Float>) -> Cell {
+            Cell(x: Int32(clamping: Int((p.x * inv).rounded(.down))), y: Int32(clamping: Int((p.y * inv).rounded(.down))),
+                 z: Int32(clamping: Int((p.z * inv).rounded(.down))))
+        }
+        var grid = [Cell: [Int32]](minimumCapacity: n)
+        for v in 0..<n { grid[cell(mesh.position(v)), default: []].append(Int32(v)) }
+        @inline(__always) func reflect(_ p: SIMD3<Float>) -> SIMD3<Float> { var q = p; q[a] = 2 * d - q[a]; return q }
+        func nearest(_ q: SIMD3<Float>, excluding: Int) -> Int {
+            let c = cell(q)
+            var best = -1
+            var bd = tolerance * tolerance
+            for dx in Int32(-1)...1 { for dy in Int32(-1)...1 { for dz in Int32(-1)...1 {
+                guard let ids = grid[Cell(x: c.x &+ dx, y: c.y &+ dy, z: c.z &+ dz)] else { continue }
+                for u in ids where Int(u) != excluding {
+                    let e = simd_distance_squared(q, mesh.position(Int(u)))
+                    if e < bd { bd = e; best = Int(u) }
+                }
+            } } }
+            return best
+        }
+        var paired = [Bool](repeating: false, count: n)
+        var pairs = 0
+        for v in 0..<n where !paired[v] && mesh.positions[v * 3 + a] - d > 0 {
+            let pv = mesh.position(v)
+            let u = nearest(reflect(pv), excluding: v)
+            guard u >= 0, !paired[u], mesh.positions[u * 3 + a] - d < 0 || abs(mesh.positions[u * 3 + a] - d) < 1e-7,
+                  nearest(reflect(mesh.position(u)), excluding: u) == v else { continue }
+            let m = (pv + reflect(mesh.position(u))) * 0.5
+            let r = reflect(m)
+            mesh.positions[v * 3] = m.x; mesh.positions[v * 3 + 1] = m.y; mesh.positions[v * 3 + 2] = m.z
+            mesh.positions[u * 3] = r.x; mesh.positions[u * 3 + 1] = r.y; mesh.positions[u * 3 + 2] = r.z
+            paired[v] = true; paired[u] = true
+            pairs += 1
+        }
+        for v in 0..<n where !paired[v] && abs(mesh.positions[v * 3 + a] - d) <= tolerance * 0.5 {
+            if nearest(reflect(mesh.position(v)), excluding: v) < 0 || abs(mesh.positions[v * 3 + a] - d) < tolerance * 0.1 {
+                mesh.positions[v * 3 + a] = d
+            }
+        }
+        return pairs
     }
 }

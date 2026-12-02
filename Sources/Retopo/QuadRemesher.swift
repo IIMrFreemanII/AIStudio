@@ -180,6 +180,7 @@ public enum QuadRemesher {
             er.vertices = quads.vertexCount; er.faces = quads.faceCount
             er.quads = quads.faceCount; er.triangles = 0; er.polygons = 0
         }
+        if let plane { Symmetry.symmetrize(&quads, plane: plane, tolerance: 0.25 * report.scale) }
         report.extract = er
         report.seconds = Date().timeIntervalSince(t0)
         return (quads, report)
