@@ -8,6 +8,9 @@ public struct QuadExtractOptions: Sendable, Equatable {
     public var maxMergeDistance: Float = 0.5
     public var maxFaceSize = 8             // traced loops longer than this are dropped (they leave holes for the filler)
     public var fillHoles = 24              // boundary loops with up to this many edges are filled (24: −22 % holes on thin parts for +20 % folds vs 12)
+    /// × scale: longer loops are zipped shut with quads cut off along chords no longer than this. Parts thinner than a
+    /// lattice cell leave slits about one cell wide along their rims (bench 2026-12-02); 0 = off.
+    public var zipChord: Float = 1.5
     /// Merge pairs of triangles that share an edge into quads (best shapes first) when every corner of the quad stays
     /// between 20° and 160°. Triangles are where the poles are (bench 2026-12-02: most poles touched one).
     public var mergeTriangles = true
@@ -22,6 +25,7 @@ public struct QuadExtractReport: Sendable, Codable, Equatable {
     public var droppedLoops = 0            // traced loops longer than maxFaceSize or with a repeated vertex
     public var removedFaces = 0            // faces dropped because one of their edges already had a face on that side
     public var filledHoles = 0, openLoops = 0
+    public var zippedFaces = 0             // faces cut off long narrow loops (zipChord)
     public var mergedTriangles = 0        // triangle pairs turned into quads
     public var tracedSizes = [Int](repeating: 0, count: 9)   // traced faces by side count (index = sides, 3…8)
     public var seconds = 0.0
@@ -244,8 +248,8 @@ public enum QuadExtract {
         }
 
         // 8. fill holes
-        let fill = fillHoles(&out, maxEdges: options.fillHoles)
-        report.filledHoles = fill.filled; report.openLoops = fill.open
+        let fill = fillHoles(&out, maxEdges: options.fillHoles, zipChord: options.zipChord * scale)
+        report.filledHoles = fill.filled; report.openLoops = fill.open; report.zippedFaces = fill.zipped
         if options.mergeTriangles { report.mergedTriangles = mergeTrianglePairs(&out) }
 
         // 10. drop unused vertices (before smoothing: unused ones take no part in it)
@@ -335,17 +339,18 @@ public enum QuadExtract {
         return lo < sortedKeys.count && sortedKeys[lo] == key
     }
 
-    /// Fills boundary loops of up to `maxEdges` edges with faces (split into quads); returns how many were filled and how
-    /// many loops stay open.
-    static func fillHoles(_ mesh: inout PolyMesh, maxEdges: Int) -> (filled: Int, open: Int) {
+    /// Fills boundary loops of up to `maxEdges` edges with faces (split into quads); longer loops are zipped when
+    /// `zipChord` > 0 (see `zip`). Returns loops filled, loops left open and faces made by zipping.
+    static func fillHoles(_ mesh: inout PolyMesh, maxEdges: Int, zipChord: Float = 0) -> (filled: Int, open: Int, zipped: Int) {
         let dkeys = directedKeys(mesh)
         var bd = [UInt64]()
         for k in dkeys {
             let a = k >> 32, b = k & 0xFFFF_FFFF
             if !contains(dkeys, b << 32 | a) { bd.append(k) }
         }
-        if bd.isEmpty { return (0, 0) }
+        if bd.isEmpty { return (0, 0, 0) }
         let pos = mesh.positions
+        var zipped = 0
         var vnormals: [Float]? = nil
         var bdUsed = [Bool](repeating: false, count: bd.count)
         @inline(__always) func firstFrom(_ v: UInt64) -> Int {
@@ -357,7 +362,9 @@ public enum QuadExtract {
             }
             return lo
         }
-        var loop = [Int32]()
+        var loop = [Int32](), path = [Int32](), pieces = [Int32](), sub = [Int32]()
+        var pieceStart = [Int32]()
+        var added = Set<UInt64>()          // undirected chords made by the filler (min << 32 | max)
         var filled = 0, open = 0
         for i0 in 0..<bd.count where !bdUsed[i0] {
             loop.removeAll(keepingCapacity: true)
@@ -404,19 +411,120 @@ public enum QuadExtract {
                 if best == i0 { closed = true; break }
                 cur = best
             }
-            var simple = closed && loop.count >= 3 && loop.count <= maxEdges
-            if simple {
-                outer: for a in 0..<loop.count { for b in (a + 1)..<loop.count where loop[a] == loop[b] { simple = false; break outer } }
+            if !closed { open += 1; continue }
+            // split at repeated vertices (pinches) into simple loops, each filled or zipped on its own
+            path.removeAll(keepingCapacity: true)
+            pieces.removeAll(keepingCapacity: true); pieceStart.removeAll(keepingCapacity: true)
+            for v in loop {
+                if let at = path.lastIndex(of: v) {
+                    pieceStart.append(Int32(pieces.count))
+                    pieces.append(contentsOf: path[at...])
+                    path.removeSubrange((at + 1)...)
+                } else {
+                    path.append(v)
+                }
             }
-            if simple {
-                loop.reverse()
-                splitFace(&loop, positions: pos, faceStart: &mesh.faceStart, faceVerts: &mesh.faceVerts)
-                filled += 1
-            } else {
-                open += 1
+            pieceStart.append(Int32(pieces.count)); pieces.append(contentsOf: path)
+            pieceStart.append(Int32(pieces.count))
+            for pc in 0..<(pieceStart.count - 1) {
+                sub.removeAll(keepingCapacity: true)
+                sub.append(contentsOf: pieces[Int(pieceStart[pc])..<Int(pieceStart[pc + 1])])
+                if sub.count < 3 { open += 1; continue }
+                sub.reverse()                                   // boundary order → face order
+                if zipChord > 0 {
+                    // long loops: only short chords; small loops: any chord (the plain filler, minus duplicate edges)
+                    if vnormals == nil { vnormals = vertexNormals(mesh) }
+                    let made = zip(&sub, positions: pos, normals: vnormals!, maxChord: sub.count > maxEdges ? zipChord : .infinity,
+                                   edges: dkeys, added: &added, faceStart: &mesh.faceStart, faceVerts: &mesh.faceVerts)
+                    if made > 0 && (sub.isEmpty || sub.count > maxEdges) { zipped += made }
+                }
+                if sub.isEmpty {
+                    filled += 1
+                } else if sub.count <= maxEdges {
+                    splitFace(&sub, positions: pos, faceStart: &mesh.faceStart, faceVerts: &mesh.faceVerts)
+                    filled += 1
+                } else {
+                    open += 1
+                }
             }
         }
-        return (filled, open)
+        return (filled, open, zipped)
+    }
+
+    /// Zips a long narrow loop (`loop` in face order) shut from its narrow places: repeatedly cuts off the quad
+    /// (i, i+1, i+2, i+3) whose closing chord i–i+3 is shortest, or failing that the triangle (i, i+1, i+2), while that
+    /// chord is at most `maxChord`, isn't already a mesh edge (`edges` = sorted directed edge keys, `added` = chords
+    /// made by earlier fills, updated here) and the cut face
+    /// turns the same way as the surface around it (`normals` = vertex normals; this skips the convex corners of real
+    /// open boundaries). Slits along the rims of thin parts close as a strip of quads; wide holes and real open
+    /// boundaries have no short chords and stay.
+    /// Leaves the uncut rest in `loop` (empty when it closed completely); returns the number of faces appended.
+    static func zip(_ loop: inout [Int32], positions: [Float], normals: [Float], maxChord: Float, edges: [UInt64],
+                    added: inout Set<UInt64>, faceStart: inout [Int32], faceVerts: inout [Int32]) -> Int {
+        @inline(__always) func p(_ a: Int32) -> SIMD3<Float> {
+            let i = Int(a) * 3
+            return SIMD3(positions[i], positions[i + 1], positions[i + 2])
+        }
+        @inline(__always) func nrm(_ a: Int32) -> SIMD3<Float> {
+            let i = Int(a) * 3
+            return SIMD3(normals[i], normals[i + 1], normals[i + 2])
+        }
+        /// The cut face (corners i…i+span) faces the same way as the surface at its inner corners.
+        @inline(__always) func turnsRight(_ i: Int, _ span: Int, _ k: Int) -> Bool {
+            let a = loop[i], b = loop[(i + 1) % k], c = loop[(i + 2) % k]
+            if span == 2 { return dot(cross(p(b) - p(a), p(c) - p(b)), nrm(b)) > 0 }
+            let d = loop[(i + 3) % k]
+            return dot(cross(p(c) - p(a), p(d) - p(b)), nrm(b) + nrm(c)) > 0
+        }
+        @inline(__always) func dist2(_ a: Int32, _ b: Int32) -> Float {
+            let i = Int(a) * 3, j = Int(b) * 3
+            let dx = positions[i] - positions[j], dy = positions[i + 1] - positions[j + 1], dz = positions[i + 2] - positions[j + 2]
+            return dx * dx + dy * dy + dz * dz
+        }
+        @inline(__always) func isEdge(_ a: Int32, _ b: Int32) -> Bool {
+            let ka = UInt64(UInt32(a)), kb = UInt64(UInt32(b))
+            return contains(edges, ka << 32 | kb) || contains(edges, kb << 32 | ka) || added.contains(min(ka, kb) << 32 | max(ka, kb))
+        }
+        let max2 = maxChord * maxChord
+        var made = 0
+        while loop.count > 4 {
+            let k = loop.count
+            var best = -1, span = 0
+            var bestD = max2
+            for i in 0..<k {                       // quads first
+                let a = loop[i], b = loop[(i + 3) % k]
+                let d = dist2(a, b)
+                if d <= bestD && !isEdge(a, b) && turnsRight(i, 3, k) { bestD = d; best = i; span = 3 }
+            }
+            if best < 0 {
+                for i in 0..<k {
+                    let a = loop[i], b = loop[(i + 2) % k]
+                    let d = dist2(a, b)
+                    if d <= bestD && !isEdge(a, b) && turnsRight(i, 2, k) { bestD = d; best = i; span = 2 }
+                }
+            }
+            if best < 0 { return made }
+            let ca = UInt64(UInt32(loop[best])), cb = UInt64(UInt32(loop[(best + span) % k]))
+            added.insert(min(ca, cb) << 32 | max(ca, cb))
+            for s in 0...span { faceVerts.append(loop[(best + s) % k]) }
+            faceStart.append(Int32(faceVerts.count))
+            made += 1
+            // drop the inner corners (highest index first so the lower one stays valid)
+            let i1 = (best + 1) % k
+            if span == 3 {
+                let i2 = (best + 2) % k
+                loop.remove(at: max(i1, i2)); loop.remove(at: min(i1, i2))
+            } else {
+                loop.remove(at: i1)
+            }
+        }
+        if loop.count >= 3 {
+            faceVerts.append(contentsOf: loop)
+            faceStart.append(Int32(faceVerts.count))
+            made += 1
+        }
+        loop.removeAll(keepingCapacity: true)
+        return made
     }
 
     /// Merges triangle pairs sharing an edge into quads, greedily by how far the quad's corners are from 90° (worst

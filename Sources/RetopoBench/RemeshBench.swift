@@ -27,11 +27,11 @@ public enum RemeshBench {
                 times[key] = r.seconds
                 reports[key] = r
                 let e = r.extract
-                log(String(format: "%@ %@ %d: %d faces (%d quads, %d tris, %d polys), dense %d, calibration %.3f, poles field +%d/-%d, misfit %.3f, edges merge %d lattice %d ignored %d conflict %d refused %d, dropped %d, removed %d, filled %d, open %d, merged tris %d, traced %@ | clean %.2f s, rebuild %.2f s, resample %.2f s, field %.2f s, position %.2f s, extract %.2f s, total %.2f s",
+                log(String(format: "%@ %@ %d: %d faces (%d quads, %d tris, %d polys), dense %d, calibration %.3f, poles field +%d/-%d, misfit %.3f, edges merge %d lattice %d ignored %d conflict %d refused %d, dropped %d, removed %d, filled %d, zipped %d, open %d, merged tris %d, traced %@ | clean %.2f s, rebuild %.2f s, resample %.2f s, field %.2f s, position %.2f s, extract %.2f s, total %.2f s",
                            model.name, method, target, e.faces, e.quads, e.triangles, e.polygons, r.denseVertices, r.calibration,
                            r.field.positiveSingularities, r.field.negativeSingularities, r.position.meanMisfit,
                            e.mergeEdges, e.latticeEdges, e.ignoredEdges, e.conflictEdges, e.refusedMerges, e.droppedLoops, e.removedFaces,
-                           e.filledHoles, e.openLoops, e.mergedTriangles, e.tracedSizes[3...].map(String.init).joined(separator: "/"), r.cleanupSeconds, r.rebuildSeconds, r.resampleSeconds,
+                           e.filledHoles, e.zippedFaces, e.openLoops, e.mergedTriangles, e.tracedSizes[3...].map(String.init).joined(separator: "/"), r.cleanupSeconds, r.rebuildSeconds, r.resampleSeconds,
                            r.field.hierarchySeconds + r.field.solveSeconds, r.position.seconds, e.seconds, r.seconds))
             }
         }

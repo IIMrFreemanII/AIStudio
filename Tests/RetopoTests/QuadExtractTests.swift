@@ -178,6 +178,43 @@ struct QuadExtractTests {
         #expect(Self.analyze(m).boundaryEdges == 16)
     }
 
+    /// Unit quad grid in the xz plane (normals +y) with the listed quads (i, j) left out.
+    static func gridWithout(_ w: Int, _ h: Int, skip: Set<Int>) -> PolyMesh {
+        var m = PolyMesh()
+        for j in 0...h { for i in 0...w { m.positions += [Float(i), 0, Float(j)] } }
+        for j in 0..<h {
+            for i in 0..<w where !skip.contains(j * w + i) {
+                let a = Int32(j * (w + 1) + i), r = Int32(w + 1)
+                m.appendFace([a, a + r, a + r + 1, a + 1])
+            }
+        }
+        return m
+    }
+
+    @Test func zipSlit() {
+        // 12x3 grid, quads 1…10 of the middle row removed: a 22-edge slit one quad wide (longer than maxEdges)
+        var m = Self.gridWithout(12, 3, skip: Set((1...10).map { 12 + $0 }))
+        #expect(m.faceCount == 26)
+        let r = QuadExtract.fillHoles(&m, maxEdges: 12, zipChord: 1.5)
+        print("[info] zip slit: \(r)")
+        #expect(r.filled == 1 && r.open == 1 && r.zipped == 10)   // the 30-edge border has no short chord and stays open
+        #expect(m.faceCount == 36 && (0..<m.faceCount).allSatisfy { m.faceSize($0) == 4 })
+        #expect(Self.analyze(m).boundaryEdges == 30)
+        // without zipping the slit stays open
+        var plain = Self.gridWithout(12, 3, skip: Set((1...10).map { 12 + $0 }))
+        let off = QuadExtract.fillHoles(&plain, maxEdges: 12)
+        #expect(off.filled == 0 && off.open == 2)
+    }
+
+    @Test func pinchedHolesFill() {
+        // two holes touching at one vertex (quads (1,1) and (2,2) of a 4x4 grid): split at the pinch, both filled
+        var m = Self.gridWithout(4, 4, skip: [1 * 4 + 1, 2 * 4 + 2])
+        let r = QuadExtract.fillHoles(&m, maxEdges: 12, zipChord: 1.5)
+        #expect(r.filled == 2 && r.open == 1)
+        #expect(m.faceCount == 16)
+        #expect(Self.analyze(m).boundaryEdges == 16)
+    }
+
     @Test func timing() {
         let p = Fixture.extractGrid(n: 300, size: 2)
         let lv = Self.level0(p)

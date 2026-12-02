@@ -36,6 +36,7 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("remesh-targets"), help: "Targets for --remesh (comma separated; default: bench.json).") var remeshTargets: String?
     @Option(name: .customLong("remesh-resolution"), help: "Dense mesh edges = quad size / this, for --remesh.") var remeshResolution: Float = 2
     @Option(name: .customLong("remesh-fill"), help: "Fill open loops up to this many edges (at the extraction scale), for --remesh.") var remeshFill = 24
+    @Option(name: .customLong("remesh-zip"), help: "Zip longer open loops along chords up to this many lattice cells (0 = off), for --remesh.") var remeshZip: Float = 1.5
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
     func run() throws {
@@ -48,6 +49,7 @@ struct RetopoBenchCommand: ParsableCommand {
             ro.fieldResolution = remeshResolution
             ro.pureQuads = !remeshMixed
             ro.extract.fillHoles = remeshFill
+            ro.extract.zipChord = remeshZip
             let ts = remeshTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts)
             return

@@ -123,24 +123,36 @@ Extraction:
   lattice step apart);
 - connects lattice neighbours and traces faces in angular order;
 - splits faces of 5–8 sides into quads and merges triangle pairs;
-- fills open loops of up to 24 edges.
+- splits open loops at pinch vertices, fills loops of up to 24 edges, and zips longer ones shut along chords of at
+  most 1.5 lattice cells (`zipChord`): it keeps cutting off the quad, or failing that the triangle, with the
+  shortest closing chord that isn't already an edge and faces the same way as the surface around it, so convex
+  corners of real open boundaries are left alone.
 
 One calibration pass rescales the lattice when the face count misses the target by more than 3 %. Flags:
-`--remesh-mixed` keeps triangles (no subdivision), `--remesh-fill`, `--remesh-resolution`, `--remesh-method`.
+`--remesh-mixed` keeps triangles (no subdivision), `--remesh-fill`, `--remesh-zip` (chord in lattice cells, 0 = off),
+`--remesh-resolution`, `--remesh-method`.
 
 Findings (2026-12-02, 12 models, Release, means per target 1500 / 5000 / 15000):
 
 | | Instant Meshes | ours |
 |---|---|---|
-| holes (open edges) | 135 / 261 / 482 | 55 / 132 / 139 |
-| folds | 108 / 208 / 432 | 54 / 55 / 94 |
-| slivers % | 3.5 / 2.4 / 1.5 | 2.0 / 0.7 / 0.3 |
-| poles % | 11.5 / 7.7 / 5.0 | 9.8 / 7.1 / 5.4 |
-| mean / worst error % | 0.5 / 0.2 / 0.1 · 6.3 / 3.7 / 2.5 | 0.6 / 0.2 / 0.1 · 8.0 / 5.7 / 3.2 |
+| holes (open edges) | 135 / 261 / 482 | 1 / 2 / 12 (before zipping: 55 / 132 / 139) |
+| folds | 108 / 208 / 432 | 69 / 86 / 114 (54 / 55 / 94) |
+| slivers % | 3.5 / 2.4 / 1.5 | 2.9 / 1.1 / 0.4 (2.0 / 0.7 / 0.3) |
+| poles % | 11.5 / 7.7 / 5.0 | 10.1 / 7.5 / 5.6 (9.8 / 7.1 / 5.4) |
+| mean / worst error % | 0.5 / 0.2 / 0.1 · 6.3 / 3.7 / 2.5 | 0.6 / 0.2 / 0.1 · 8.6 / 5.9 / 3.1 |
 | seconds | 0.1–0.2 | 0.9 / 2.3 / 8.8 |
 
-- **Holes:** what's left is almost all on parts thinner than a quad (the knight's tabard and arm plates, the
-  lantern), where both sides of a sheet land in one lattice cell.
+QuadWild leaves 42 / 34 / 35 open edges.
+
+- **Holes:** before zipping they were long slits about one lattice cell wide along the rims of parts thinner than a
+  quad (the knight's tabard and arm plates, the lantern; 70 % of hole vertices sat where the part is thinner than
+  a quad), where both sides of a sheet land in one lattice cell. Most of those loops also touched themselves at a
+  vertex or two, so the plain filler skipped them. Zipping closes them as a strip of quads wrapped round the rim.
+  Chords of 1.2 or 2.0 cells score the same within noise.
+- **Folds:** the new ones are those wrapped rims (on the knight 92 % of folds are on parts thinner than two quads):
+  a sheet thinner than a quad turns 180° within a quad or two, and the metric counts that as a fold. Their quads
+  look rough; quads small enough to follow the thickness are the density stage's job (PR 8).
 - **Triangles:** in mixed mode the triangles (3–10 %) sit at the ends of quad rows (dislocations of the position
   field), each with a valence-5 neighbour; that's why pure quads is the default.
 - **Error:** the worst error is higher because the surface is cleaned and rebuilt first (the fox's fur flaps are
