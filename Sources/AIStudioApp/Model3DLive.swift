@@ -192,6 +192,8 @@ struct Model3DLiveView: NSViewRepresentable {
     /// Guide curves and the curve being drawn, shown as dots along the surface (positions in the model's own space).
     var guides = GuideCurves()
     var guideDraft: [SIMD3<Float>] = []
+    /// Detail stamps, shown as rings of dots (model space).
+    var density = DensityPaint()
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     var handle: Model3DViewHandle? = nil
     var lighting = Model3DLighting()
@@ -235,6 +237,7 @@ struct Model3DLiveView: NSViewRepresentable {
         var pins: [Object3DPin] = []
         var guides = GuideCurves()
         var guideDraft: [SIMD3<Float>] = []
+        var density = DensityPaint()
         var picks = false
         var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
         var onAccumulation: ((Int, Int) -> Void)?
@@ -282,11 +285,12 @@ struct Model3DLiveView: NSViewRepresentable {
             view.settings = s
         }
         c.onAccumulation = onAccumulation
-        if c.pins != pins || c.guides != guides || c.guideDraft != guideDraft {
+        if c.pins != pins || c.guides != guides || c.guideDraft != guideDraft || c.density != density {
             c.pins = pins
             c.guides = guides
             c.guideDraft = guideDraft
-            view.markers = Self.markers(pins: pins, guides: guides, draft: guideDraft, bounds: model.bounds)
+            c.density = density
+            view.markers = Self.markers(pins: pins, guides: guides, draft: guideDraft, density: density, bounds: model.bounds)
         }
         c.onPick = onPick
         let picks = onPick != nil
@@ -331,9 +335,9 @@ struct Model3DLiveView: NSViewRepresentable {
     /// each straight segment, the loop's closing segment included) and the draft curve's points. A dot's normal is
     /// the direction from the model's centre to it, which is close enough to lift it off the surface.
     static func markers(pins: [Object3DPin], guides: GuideCurves, draft: [SIMD3<Float>],
-                        bounds: Bounds3D) -> [Marker3D] {
+                        density: DensityPaint = DensityPaint(), bounds: Bounds3D) -> [Marker3D] {
         var out = markers(pins)
-        if guides.isEmpty && draft.isEmpty { return out }
+        if guides.isEmpty && draft.isEmpty && density.isEmpty { return out }
         let radius = Marker3D.defaultRadius(boundsRadius: bounds.radius)
         let step = max(radius * guideDotSpacing, 1e-6)
         let centre = bounds.center
@@ -356,6 +360,22 @@ struct Model3DLiveView: NSViewRepresentable {
         }
         if draft.count >= 2 { for i in 0..<(draft.count - 1) { segment(draft[i], draft[i + 1], draftYellow) } }
         for p in draft { dot(p, draftYellow, draftPointScale) }
+        // Each detail stamp: a ring of dots on the plane through its centre, perpendicular to the approximate normal.
+        for s in 0..<density.count {
+            let p = density.point(s), r = density.radius[s]
+            let color = density.factor[s] > 1 ? green : orange
+            let d = p - centre
+            let len = simd_length(d)
+            let n = len > 1e-9 ? d / len : SIMD3<Float>(0, 1, 0)
+            let ref: SIMD3<Float> = abs(n.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0)
+            let u = simd_normalize(simd_cross(n, ref)), w = simd_cross(n, u)
+            for k in 0..<detailRingDots {
+                let a = 2 * Float.pi * Float(k) / Float(detailRingDots)
+                out.append(Marker3D(position: p + (u * cos(a) + w * sin(a)) * r, normal: n, color: color, scale: 0.3))
+            }
+            out.append(Marker3D(position: p, normal: n, color: color, scale: 0.5))
+        }
         return out
     }
+    static let detailRingDots = 20
 }

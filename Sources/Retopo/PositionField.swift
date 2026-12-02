@@ -10,6 +10,8 @@ public struct PositionOptions: Sendable, Equatable {
     /// through it (the same slide as the mirror seam), so a quad edge loop runs along the guide.
     public var guides: GuideLines? = nil
     public var guideTolerance: Float = 0.6
+    /// Relative lattice spacing per level-0 vertex (× scale; nil = even): adaptive quad sizes.
+    public var sizes: [Float]? = nil
     public init() {}
 }
 
@@ -44,6 +46,27 @@ enum PoSy {
         let t = cross(n, q), d = p - o
         return o + q * (dot(q, d) * inv).rounded(.toNearestOrAwayFromZero) * scale
                  + t * (dot(t, d) * inv).rounded(.toNearestOrAwayFromZero) * scale
+    }
+
+    /// compatPosition4 with each side on its own lattice spacing (adaptive sizes).
+    @inline(__always)
+    static func compatPosition4(_ p0: SIMD3<Float>, _ n0: SIMD3<Float>, _ q0: SIMD3<Float>, _ o0: SIMD3<Float>, _ s0: Float,
+                                _ p1: SIMD3<Float>, _ n1: SIMD3<Float>, _ q1: SIMD3<Float>, _ o1: SIMD3<Float>, _ s1: Float)
+        -> (SIMD3<Float>, SIMD3<Float>) {
+        let t0 = cross(n0, q0), t1 = cross(n1, q1)
+        let m = middlePoint(p0, n0, p1, n1)
+        let a0 = floor4(o0, q0, n0, m, s0, 1 / s0), b0 = floor4(o1, q1, n1, m, s1, 1 / s1)
+        var bestCost = Float.greatestFiniteMagnitude
+        var bestA = a0, bestB = b0
+        for i in 0..<4 {
+            let oa = a0 + (q0 * Float(i & 1) + t0 * Float((i & 2) >> 1)) * s0
+            for j in 0..<4 {
+                let ob = b0 + (q1 * Float(j & 1) + t1 * Float((j & 2) >> 1)) * s1
+                let cost = length_squared(oa - ob)
+                if cost < bestCost { bestCost = cost; bestA = oa; bestB = ob }
+            }
+        }
+        return (bestA, bestB)
     }
 
     @inline(__always)
@@ -108,6 +131,20 @@ public enum PositionField {
         let last = h.levels.count - 1
         let dirs = restrict(h, directions: directions)
         let inv = 1 / scale
+        // relative spacing per level: level 0 = options.sizes, coarser = mean of the children
+        var levelSizes = [[Float]]()
+        if let s0 = options.sizes, s0.count == h.levels[0].count {
+            levelSizes.append(s0)
+            for li in 1..<max(h.levels.count, 1) {
+                let C = h.levels[li], prev = levelSizes[li - 1]
+                var sz = [Float](repeating: 1, count: C.count)
+                for c in 0..<C.count {
+                    let f0 = Int(C.toFine[c * 2]), f1 = Int(C.toFine[c * 2 + 1])
+                    sz[c] = f1 >= 0 ? 0.5 * (prev[f0] + prev[f1]) : prev[f0]
+                }
+                levelSizes.append(sz)
+            }
+        }
         var o = h.levels[last].positions
         for li in stride(from: last, through: 0, by: -1) {
             let L = h.levels[li]
@@ -143,7 +180,7 @@ public enum PositionField {
                 if count == 0 { lineN = []; lineD = [] }
             }
             smooth(L, dirs[li], &o, scale: scale, inv: inv, iterations: options.iterations, parallelThreshold: parallelThreshold,
-                   lineN: lineN, lineD: lineD)
+                   lineN: lineN, lineD: lineD, sizes: levelSizes.isEmpty ? [] : levelSizes[li])
         }
         report.meanMisfit = meanMisfit(h.levels[0], dirs[0], o, scale: scale, inv: inv)
         report.seconds = Date().timeIntervalSince(t0)
@@ -217,6 +254,7 @@ public enum PositionField {
         let order: UnsafePointer<Int32>
         let lineN: UnsafePointer<Float>?     // 3 per vertex: unit tangent across a lattice line to keep (zero = free)
         let lineD: UnsafePointer<Float>?     // per vertex: that line's offset along lineN
+        let size: UnsafePointer<Float>?      // per vertex relative spacing (nil = even)
         let scale: Float
         let inv: Float
 
@@ -227,17 +265,24 @@ public enum PositionField {
                 let pi = RoSy.load(p, i), ni = RoSy.load(n, i), qi = RoSy.load(q, i)
                 var cur = RoSy.load(UnsafePointer(o), i)
                 var wsum: Float = 0
+                let si = size.map { scale * $0[i] } ?? scale
                 for k in Int(adjStart[i])..<Int(adjStart[i + 1]) {
                     let j = Int(adj[k]), w = weight[k]
-                    let (a, b) = PoSy.compatPosition4(pi, ni, qi, cur, RoSy.load(p, j), RoSy.load(n, j), RoSy.load(q, j),
+                    let (a, b): (SIMD3<Float>, SIMD3<Float>)
+                    if let size {
+                        (a, b) = PoSy.compatPosition4(pi, ni, qi, cur, si, RoSy.load(p, j), RoSy.load(n, j), RoSy.load(q, j),
+                                                      RoSy.load(UnsafePointer(o), j), scale * size[j])
+                    } else {
+                        (a, b) = PoSy.compatPosition4(pi, ni, qi, cur, RoSy.load(p, j), RoSy.load(n, j), RoSy.load(q, j),
                                                       RoSy.load(UnsafePointer(o), j), scale, inv)
+                    }
                     cur = a * wsum + b * w
                     wsum += w
                     if wsum > 1e-20 { cur /= wsum }
                     cur -= ni * dot(ni, cur - pi)
                 }
                 if wsum > 0 {
-                    var r = PoSy.round4(cur, qi, ni, pi, scale, inv)
+                    var r = PoSy.round4(cur, qi, ni, pi, si, 1 / si)
                     if let lineN, let lineD, lineN[i * 3] != 0 || lineN[i * 3 + 1] != 0 || lineN[i * 3 + 2] != 0 {
                         // slide the origin along the lattice direction that crosses the line until a lattice line
                         // lies on it (mirror seam: the plane; guide: the curve)
@@ -254,7 +299,7 @@ public enum PositionField {
     }
 
     private static func smooth(_ L: FieldLevel, _ q: [Float], _ o: inout [Float], scale: Float, inv: Float,
-                               iterations: Int, parallelThreshold: Int, lineN: [Float], lineD: [Float]) {
+                               iterations: Int, parallelThreshold: Int, lineN: [Float], lineD: [Float], sizes: [Float]) {
         let chunk = 2048
         o.withUnsafeMutableBufferPointer { op in
             q.withUnsafeBufferPointer { qp in
@@ -269,9 +314,11 @@ public enum PositionField {
                                               let wb = wp.baseAddress, let cb = cp.baseAddress else { return }
                                         lineN.withUnsafeBufferPointer { lnp in
                                         lineD.withUnsafeBufferPointer { ldp in
+                                        sizes.withUnsafeBufferPointer { szp in
                                         let s = Smoother(o: ob, p: pb, n: nb, q: qb, adjStart: sb, adj: ab, weight: wb, order: cb,
                                                          lineN: lnp.isEmpty ? nil : lnp.baseAddress,
-                                                         lineD: ldp.isEmpty ? nil : ldp.baseAddress, scale: scale, inv: inv)
+                                                         lineD: ldp.isEmpty ? nil : ldp.baseAddress,
+                                                         size: szp.isEmpty ? nil : szp.baseAddress, scale: scale, inv: inv)
                                         let colors = L.colorStart.count - 1
                                         for _ in 0..<max(iterations, 0) {
                                             for c in 0..<colors {
@@ -285,6 +332,7 @@ public enum PositionField {
                                                     s.run(lo, hi)
                                                 }
                                             }
+                                        }
                                         }
                                         }
                                         }

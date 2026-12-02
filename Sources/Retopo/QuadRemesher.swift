@@ -29,6 +29,8 @@ public struct RemeshOptions: Sendable, Equatable {
     /// Curves the quad edges should follow (drawn by the user or found by CharacterLoops). Empty = none.
     public var guides = GuideCurves()
     public var guide = GuideOptions()
+    /// Uneven quad sizes: adaptive to curvature, thin parts, painted detail. Default: even.
+    public var density = DensityOptions()
     public var rebuild = RebuildOptions()
     public var field = FieldOptions()
     public var position = PositionOptions()
@@ -49,6 +51,7 @@ public struct RemeshReport: Sendable, Codable, Equatable {
     public var guidedVertices = 0               // dense vertices the guides steered (direction or lattice line)
     public var guideCoverage: Float = 0         // fraction of guide length with a quad edge along it (see GuideField.alignment)
     public var guideDistance: Float = 0         // mean distance from the guides to the nearest quad edge ÷ quad size
+    public var density: DensityReport? = nil    // nil when the sizes were even
     public var rebuild: RebuildReport?
     public var scale: Float = 0                 // lattice spacing (target quad edge), after calibration
     public var calibration: Float = 1           // scale change from the face-count calibration (1 = none)
@@ -118,7 +121,16 @@ public enum QuadRemesher {
         let reference = plane == nil ? surface : SurfaceIndex(positions: work.positions, triangles: work.tris)
         var ro = ResampleOptions()
         ro.targetEdgeLength = scale / max(options.fieldResolution, 0.5)
-        var (dense, rs) = Resampler.isotropic(work, reference: reference, options: ro)
+        // uneven quad sizes: a relative edge length per vertex, carried through the resample to the fields
+        if options.density.isActive {
+            var dopt = options.density
+            if let plane { dopt.paint = dopt.paint.withMirror(plane.vector) }
+            let (sz, dr) = DensityField.compute(work, index: surface, scale: scale, options: dopt)
+            ro.sizes = sz
+            report.density = dr
+        }
+        var (dense, rs, denseSizes) = Resampler.isotropicSized(work, reference: reference, options: ro)
+        let sizes: [Float]? = ro.sizes == nil ? nil : denseSizes
         if let plane { Self.snapBorder(&dense, plane: plane, tolerance: 0.25 * ro.targetEdgeLength) }
         report.resampleSeconds = rs.seconds
         report.denseVertices = dense.vertexCount
@@ -128,7 +140,23 @@ public enum QuadRemesher {
         var lines: GuideLines?
         var guides = options.guides
         if !guides.isEmpty {
-            (guides, report.guidesSkipped) = guides.fitting(scale: scale)
+            // with uneven sizes, each curve is judged against the quad size where it lies
+            var curveScales: [Float]?
+            if let wsz = ro.sizes {
+                let hits = reference.closest(guides.points).triangles
+                var cs = [Float](repeating: 1, count: guides.count)
+                for c in 0..<guides.count {
+                    var sum: Float = 0, n: Float = 0
+                    for i in guides.range(c) where hits[i] >= 0 {
+                        let t = Int(hits[i])
+                        for k in 0..<3 { sum += wsz[Int(work.tris[t * 3 + k])] }
+                        n += 3
+                    }
+                    if n > 0 { cs[c] = sum / n }
+                }
+                curveScales = cs
+            }
+            (guides, report.guidesSkipped) = guides.fitting(scale: scale, curveScales: curveScales)
         }
         if !guides.isEmpty {
             let denseEdge = ro.targetEdgeLength
@@ -158,6 +186,7 @@ public enum QuadRemesher {
             var po = options.position, eo = options.extract
             if let plane { po.mirrorPlane = plane.vector; eo.mirrorPlane = plane.vector; eo.smoothing = 0 }
             po.guides = lines
+            po.sizes = sizes; eo.sizes = sizes
             let (origins, pr) = PositionField.solve(h, directions: field.directions, scale: latticeScale, options: po)
             var (q, er) = QuadExtract.extract(h.levels[0], directions: field.directions, origins: origins, scale: latticeScale,
                                               reference: plane == nil ? reference : nil, options: eo)

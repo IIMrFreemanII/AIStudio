@@ -82,6 +82,7 @@ struct Object3DViewer: View {
     @State private var showQuads = false
     @State private var dropTargeted = false
     @State private var confirmClear = false
+    @State private var confirmClearDetail = false
     /// Ray-tracing refinement of the main viewer (done, target); nil when finished.
     @State private var refine: (done: Int, target: Int)?
 
@@ -116,8 +117,12 @@ struct Object3DViewer: View {
         .confirmationDialog("Remove all guide loops from this version?", isPresented: $confirmClear) {
             Button("Remove \(guideCount)", role: .destructive) { model.clearGuides(doc) }
         }
+        .confirmationDialog("Remove all detail stamps from this version?", isPresented: $confirmClearDetail) {
+            Button("Remove \(detailCount)", role: .destructive) { model.clearDetail(doc) }
+        }
     }
 
+    private var detailCount: Int { current.map { doc.project.density(of: $0.number).count } ?? 0 }
     private var guideCount: Int { current.map { doc.project.guides(of: $0.number).count } ?? 0 }
 
     // MARK: toolbar
@@ -147,7 +152,7 @@ struct Object3DViewer: View {
                     .buttonStyle(.mg(.bordered))
                     .disabled(doc.isBusy)
                     .mgHelp("Remesh into clean quads on this Mac with the texture baked across: makes a new version")
-                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 410)) {
+                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 520)) {
                         if let v = current {
                             Object3DQuadsForm(doc: doc, version: v) { showQuads = false }.environment(model)
                         }
@@ -172,6 +177,10 @@ struct Object3DViewer: View {
                 .buttonStyle(.mg(doc.guideMode ? .prominent : .bordered))
                 .mgHelp("Click the model to draw guide loops the quad remesh follows, or find face and body loops")
                 .mgTestAnchor("object3d-loops-toggle")
+                Button { doc.detailMode.toggle() } label: { Label("Detail", systemImage: "circle.grid.3x3") }
+                .buttonStyle(.mg(doc.detailMode ? .prominent : .bordered))
+                .mgHelp("Paint where the quad remesh puts more or fewer quads")
+                .mgTestAnchor("object3d-detail-toggle")
                 compareMenu
                 exportMenu
             }
@@ -267,6 +276,12 @@ struct Object3DViewer: View {
                 }
             }
         }
+        if doc.detailMode {
+            return { p, _ in
+                guard let glb = current.map({ doc.glbURL($0) }), let bounds = Model3DLiveCache.cached(glb)?.bounds else { return }
+                model.addDetail(at: p, radius: doc.detailSize * bounds.radius, factor: doc.detailMore ? 4 : 0.25, to: doc)
+            }
+        }
         guard doc.pinMode else { return nil }
         return { p, n in
             let position: [Double] = [Double(p.x), Double(p.y), Double(p.z)]
@@ -288,7 +303,8 @@ struct Object3DViewer: View {
                               pins: picking ? v.pins : [],
                               // guides only while drawing them: elsewhere they would hide the model and its wireframe
                               guides: picking && doc.guideMode ? (v.guides ?? GuideCurves()) : GuideCurves(),
-                              guideDraft: picking ? doc.guideDraft : [], onPick: picking ? pickHandler() : nil,
+                              guideDraft: picking ? doc.guideDraft : [],
+                              density: picking && doc.detailMode ? (v.density ?? DensityPaint()) : DensityPaint(), onPick: picking ? pickHandler() : nil,
                               onAccumulation: report, handle: picking ? doc.viewHandle : nil)
             HStack {
                 chip(label)
@@ -298,6 +314,9 @@ struct Object3DViewer: View {
             .padding(10).allowsHitTesting(false)
             if picking && doc.guideMode {
                 VStack { Spacer(); guideBar }.padding(10)
+            }
+            if picking && doc.detailMode {
+                VStack { Spacer(); detailBar }.padding(10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -340,6 +359,30 @@ struct Object3DViewer: View {
             .disabled(doc.findingLoops || doc.isBusy)
             Button("Clear") { if guideCount > 0 { confirmClear = true } }.disabled(guideCount == 0 && n == 0)
             Button("Done") { doc.guideMode = false }.keyboardShortcut(.cancelAction)
+        }
+        .buttonStyle(.mg(.bordered))
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(MG.barOverContent))
+    }
+
+    // MARK: detail stamps
+
+    private static let detailSizes: [(Float, String)] = [(0.05, "Small"), (0.08, "Medium"), (0.15, "Large")]
+
+    /// The bar over the bottom of the viewer while painting detail.
+    private var detailBar: some View {
+        let n = detailCount
+        return HStack(spacing: 8) {
+            Text("Click to add detail · \(n) stamp\(n == 1 ? "" : "s")")
+                .font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
+            Spacer(minLength: 8)
+            MGSegmentedPicker(selection: Bindable(doc).detailMore, options: [(true, "More"), (false, "Less")]).frame(width: 110)
+            MGSegmentedPicker(selection: Bindable(doc).detailSize, options: Self.detailSizes.map { ($0.0, $0.1) }).frame(width: 190)
+            Button("Undo") { model.undoDetail(doc) }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(n == 0)
+            Button("Clear") { if n > 0 { confirmClearDetail = true } }.disabled(n == 0)
+            Button("Done") { doc.detailMode = false }.keyboardShortcut(.cancelAction)
         }
         .buttonStyle(.mg(.bordered))
         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -419,6 +462,7 @@ struct Object3DSceneHost: View {
     var pins: [Object3DPin] = []
     var guides = GuideCurves()
     var guideDraft: [SIMD3<Float>] = []
+    var density = DensityPaint()
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     var onAccumulation: ((Int, Int) -> Void)? = nil
     var handle: Model3DViewHandle? = nil
@@ -428,7 +472,7 @@ struct Object3DSceneHost: View {
     var body: some View {
         ZStack {
             if let live {
-                Model3DLiveView(model: live, mode: mode, pins: pins, guides: guides, guideDraft: guideDraft, onPick: onPick, handle: handle, lighting: lighting,
+                Model3DLiveView(model: live, mode: mode, pins: pins, guides: guides, guideDraft: guideDraft, density: density, onPick: onPick, handle: handle, lighting: lighting,
                                 onAccumulation: onAccumulation)
             } else if RenderDevice.shared == nil {
                 MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",
@@ -614,6 +658,24 @@ struct Object3DQuadsForm: View {
             }
             Toggle("Find face and body loops", isOn: $settings.characterLoops)
                 .mgHelp("Finds eyes, mouth, folds, neck, shoulders, elbows and knees on a character and follows them")
+            if settings.characterLoops {
+                Text("Also puts about 4× the quads on the face so its loops fit")
+                    .font(.mgFootnote).foregroundStyle(MG.tertiaryLabel)
+            }
+            HStack(spacing: 8) {
+                Text("Adaptive").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 64, alignment: .leading)
+                MGSegmentedPicker(selection: $settings.adaptive, options: [(Float(0), "Off"), (0.4, "Some"), (0.8, "Strong")])
+                Spacer(minLength: 0)
+            }
+            .mgHelp("Smaller quads where the surface curves and on thin parts, larger on flat areas; the total stays the same")
+            HStack(spacing: 8) {
+                Text("Detail").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 64, alignment: .leading)
+                let d = doc.project.density(of: version.number).count
+                Text("\(d) detail stamp\(d == 1 ? "" : "s")").font(.mgCallout)
+                Spacer(minLength: 0)
+                Button("Paint…") { doc.detailMode = true; done() }.buttonStyle(.mg(.bordered))
+                    .mgHelp("Paint where the quads should be smaller or larger")
+            }
             Text("Runs on this Mac in a few seconds, free. Below about 5,000 quads small details move into the normal map and very thin parts can be lost. Symmetry remeshes one half and mirrors it. The GLB stores each quad as two triangles; Export OBJ keeps real quads.")
                 .font(.mgFootnote).foregroundStyle(MG.tertiaryLabel).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

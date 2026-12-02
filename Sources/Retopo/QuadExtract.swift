@@ -18,6 +18,8 @@ public struct QuadExtractOptions: Sendable, Equatable {
     public var mirrorPlane: SIMD4<Float>? = nil
     public var mergeTriangles = true
     public var smoothing = 3               // tangential smoothing rounds before the final projection
+    /// Relative lattice spacing per vertex of the level (× scale; nil = even), as the position field used.
+    public var sizes: [Float]? = nil
     public init() {}
 }
 
@@ -60,6 +62,7 @@ public enum QuadExtract {
         // 1. classify mesh edges
         var mergePairs = [Int32](), latticePairs = [Int32]()
         let inv = 1 / scale
+        let rel: [Float]? = options.sizes.flatMap { $0.count == n ? $0 : nil }
         for i in 0..<n {
             let ni = v3(nrm, i), qi = v3(fq, i), ti = cross(ni, qi), oi = v3(origins, i)
             for s in Int(level.adjStart[i])..<Int(level.adjStart[i + 1]) {
@@ -67,8 +70,9 @@ public enum QuadExtract {
                 if j <= i { continue }
                 let d = v3(origins, j) - oi
                 let nj = v3(nrm, j), qj = v3(fq, j), tj = cross(nj, qj)
-                let (ri, ki) = residual(d, qi, ti, inv)
-                let (rj, kj) = residual(-d, qj, tj, inv)
+                let invij = rel.map { inv / (0.5 * ($0[i] + $0[j])) } ?? inv
+                let (ri, ki) = residual(d, qi, ti, invij)
+                let (rj, kj) = residual(-d, qj, tj, invij)
                 if ri > options.maxResidual || rj > options.maxResidual { report.ignoredEdges += 1; continue }
                 if ki != kj { report.conflictEdges += 1; continue }
                 if ki == 0 { report.mergeEdges += 1; mergePairs.append(Int32(i)); mergePairs.append(Int32(j)) }
@@ -107,7 +111,8 @@ public enum QuadExtract {
             if a == b { continue }
             let ma = SIMD3<Float>(csum[a * 3], csum[a * 3 + 1], csum[a * 3 + 2]) / ccount[a]
             let mb = SIMD3<Float>(csum[b * 3], csum[b * 3 + 1], csum[b * 3 + 2]) / ccount[b]
-            if length_squared(ma - mb) > maxD2 { report.refusedMerges += 1; continue }
+            let relab: Float = rel.map { 0.5 * ($0[a] + $0[b]) } ?? 1
+            if length_squared(ma - mb) > maxD2 * relab * relab { report.refusedMerges += 1; continue }
             let (r, c) = a < b ? (a, b) : (b, a)
             parent[c] = Int32(r)
             for k in 0..<3 { csum[r * 3 + k] += csum[c * 3 + k] }

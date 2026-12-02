@@ -632,9 +632,49 @@ extension SmokeTest {
                 check(found != nil && doc.project.guides(of: number).labels.contains(""),
                       "findLoops keeps the drawn guides (\(found?.guides.count ?? -1) found)")
             }
+            // Detail stamps on the shown version: two on the model's bounds.
+            var stampCount = 0
+            if let shown = doc.project.currentVersion,
+               let asset = try? GLTFLoader.load(contentsOf: doc.glbURL(shown)), !asset.bounds.isEmpty {
+                let b = asset.bounds
+                let number = shown.number
+                let c = b.center
+                let t0 = ContinuousClock.now
+                model.addDetail(at: SIMD3(c.x, c.y, b.max.z), radius: 0.08 * b.radius, factor: 4, to: doc)
+                model.addDetail(at: SIMD3(c.x, b.max.y, c.z), radius: 0.08 * b.radius, factor: 0.25, to: doc)
+                model.addDetail(at: SIMD3(c.x, c.y, b.max.z), radius: 0, factor: 4, to: doc)   // zero radius: ignored
+                say("[perf] two detail stamps added: \(Int((ContinuousClock.now - t0) / .milliseconds(1))) ms")
+                stampCount = doc.project.density(of: number).count
+                check(stampCount == 2, "two detail stamps stored on the shown version: \(stampCount)")
+                let data = try? JSONEncoder().encode(doc.project)
+                let back = data.flatMap { try? JSONDecoder().decode(Object3DProject.self, from: $0) }
+                check(back?.density(of: number) == doc.project.density(of: number), "detail stamps survive encode and decode")
+                let bare = Model3DLiveView.markers(pins: [], guides: GuideCurves(), draft: [], bounds: b)
+                let t1 = ContinuousClock.now
+                let with = Model3DLiveView.markers(pins: [], guides: GuideCurves(), draft: [], density: doc.project.density(of: number), bounds: b)
+                let us = (ContinuousClock.now - t1) / .microseconds(1)
+                say("[perf] detail markers: \(with.count) in \(us) us")
+                check(bare.isEmpty && with.count == 2 * 21, "detail stamps add 21 markers each: \(bare.count) -> \(with.count)")
+                model.undoDetail(doc)
+                check(doc.project.density(of: number).count == 1, "undoDetail removes the last stamp")
+                model.addDetail(at: SIMD3(c.x, b.max.y, c.z), radius: 0.08 * b.radius, factor: 0.25, to: doc)
+                // Mode exclusivity.
+                doc.pinMode = false; doc.guideMode = false
+                doc.detailMode = true
+                doc.pinMode = true
+                check(!doc.detailMode && doc.pinMode, "pin mode turns detail mode off")
+                doc.guideMode = true
+                doc.detailMode = true
+                check(!doc.guideMode && !doc.pinMode && doc.detailMode, "detail mode turns guide and pin mode off")
+                doc.guideMode = true
+                check(!doc.detailMode && doc.guideMode, "guide mode turns detail mode off")
+                doc.guideMode = false
+            }
             let before = doc.project.versions.count
             let t = ContinuousClock.now
-            let vq = try? await model.remeshNow(doc, RetopoSettings(targetQuads: 600, textureSize: 512))
+            var quadSettings = RetopoSettings(targetQuads: 600, textureSize: 512)
+            quadSettings.adaptive = 0.4
+            let vq = try? await model.remeshNow(doc, quadSettings)
             let ms = Int((ContinuousClock.now - t) / .milliseconds(1))
             say("[perf] quad remesh job: \(ms) ms")
             check(vq != nil && doc.project.versions.count == before + 1, "the quad remesh made a new version")
@@ -645,6 +685,12 @@ extension SmokeTest {
                 model.clearGuides(doc)
                 check(doc.project.guides(of: vq.number).isEmpty && doc.project.version(vq.number)?.guides == nil,
                       "clearGuides removes them all")
+                check((vq.density?.count ?? 0) == stampCount && stampCount > 0,
+                      "the remeshed version keeps the detail stamps: \(vq.density?.count ?? 0)")
+                check(vq.note.contains("detail stamp") && vq.note.contains("adaptive"), "its note mentions adaptive and stamps: \(vq.note)")
+                model.clearDetail(doc)
+                check(doc.project.density(of: vq.number).isEmpty && doc.project.version(vq.number)?.density == nil,
+                      "clearDetail removes them all")
                 check((450...800).contains(vq.quads ?? 0), "it has about 600 quads: \(vq.quads ?? -1)")
                 check(vq.origin == .adjusted && vq.note.hasPrefix("Quad remesh"), "origin adjusted, note: \(vq.note)")
                 let glb = doc.glbURL(vq)

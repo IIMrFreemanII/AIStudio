@@ -71,10 +71,13 @@ public struct GuideCurves: Sendable, Equatable, Codable {
     /// The curves a remesh at quad size `scale` can follow: loops at least `minLoop` quads around and open curves at
     /// least `minCurve` quads long; of two curves closer than `minGap` quads on average (concentric eye rings at a low
     /// quad count), the shorter one is dropped. Returns the kept curves and how many were dropped.
-    public func fitting(scale: Float, minLoop: Float = 8, minCurve: Float = 3, minGap: Float = 1) -> (GuideCurves, skipped: Int) {
+    /// `curveScales`: a relative quad size per curve (adaptive sizes: the face's quads are smaller); nil = all 1.
+    public func fitting(scale: Float, curveScales: [Float]? = nil, minLoop: Float = 8, minCurve: Float = 3,
+                        minGap: Float = 1) -> (GuideCurves, skipped: Int) {
         guard scale > 0, !isEmpty else { return (self, 0) }
         let lengths = (0..<count).map(length)
-        var keep = (0..<count).map { lengths[$0] >= (closed[$0] ? minLoop : minCurve) * scale }
+        let cs = curveScales.flatMap { $0.count == count ? $0 : nil } ?? [Float](repeating: 1, count: count)
+        var keep = (0..<count).map { lengths[$0] >= (closed[$0] ? minLoop : minCurve) * scale * cs[$0] }
         // shortest first: each is checked against every longer curve still kept
         let order = (0..<count).sorted { lengths[$0] < lengths[$1] }
         for (k, a) in order.enumerated() where keep[a] {
@@ -87,7 +90,7 @@ public struct GuideCurves: Sendable, Equatable, Codable {
                     for j in rb { best = min(best, distance_squared(p, point(j))) }
                     sum += best.squareRoot()
                 }
-                if sum / Float(range(a).count) < minGap * scale { keep[a] = false; break }
+                if sum / Float(range(a).count) < minGap * scale * min(cs[a], cs[b]) { keep[a] = false; break }
             }
         }
         var out = GuideCurves()

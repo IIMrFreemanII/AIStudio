@@ -249,6 +249,7 @@ extension AppModel {
         doc.project.current = number
         doc.pinMode = false
         doc.guideMode = false
+        doc.detailMode = false
         saveObject3D(doc)
     }
 
@@ -349,6 +350,7 @@ extension AppModel {
         let source = doc.glbURL(current)
         var settings = settings
         settings.guides = current.guides ?? GuideCurves()
+        settings.density = current.density ?? DensityPaint()
         let jobSettings = settings
         let work = Task.detached(priority: .userInitiated) { () throws -> RetopoResult in
             try RetopoJob.run(source: source, settings: jobSettings, progress: { stage in
@@ -384,6 +386,7 @@ extension AppModel {
                                 faces: info?.faces, vertices: info?.vertices, quads: info?.quads,
                                 textured: info?.textured, size: info?.size, costUSD: nil)
         v.guides = result.guides.isEmpty ? nil : result.guides
+        v.density = current.density   // same space: the stamps show again on the result
         doc.project.append(v)
         saveObject3D(doc)
         return v
@@ -710,6 +713,32 @@ extension AppModel {
     func clearGuides(_ doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         doc.project.setGuides(GuideCurves(), of: number)
+        saveObject3D(doc)
+    }
+
+    // MARK: detail stamps
+
+    /// Adds a detail stamp (more quads for factor > 1, fewer for < 1) to the shown version.
+    func addDetail(at point: SIMD3<Float>, radius: Float, factor: Float, to doc: Object3DDocument) {
+        guard let number = doc.project.currentVersion?.number else { return }
+        var density = doc.project.density(of: number)
+        density.append(point, radius: radius, factor: factor)
+        doc.project.setDensity(density, of: number)
+        saveObject3D(doc)
+    }
+
+    /// Removes the last stamp of the shown version.
+    func undoDetail(_ doc: Object3DDocument) {
+        guard let number = doc.project.currentVersion?.number else { return }
+        var density = doc.project.density(of: number)
+        density.removeLast()
+        doc.project.setDensity(density, of: number)
+        saveObject3D(doc)
+    }
+
+    func clearDetail(_ doc: Object3DDocument) {
+        guard let number = doc.project.currentVersion?.number else { return }
+        doc.project.setDensity(DensityPaint(), of: number)
         saveObject3D(doc)
     }
 

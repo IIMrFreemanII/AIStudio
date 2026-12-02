@@ -1,5 +1,6 @@
 import Foundation
 import Retopo
+import simd
 
 /// Symmetry as the user picks it.
 public enum SymmetryChoice: String, Sendable, Codable, CaseIterable { case off, auto, x, y, z }
@@ -16,17 +17,24 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
     /// Find face and body loops (eyes, mouth, folds, neck, shoulders, elbows, knees) on renders before remeshing and
     /// add them to `guides` (replacing found ones already there; drawn ones are kept).
     public var characterLoops = false
+    /// 0 = even quads; up to 1 = smaller quads where the surface curves, larger on flat parts (same total).
+    public var adaptive: Float = 0
+    /// Detail painted on the shown version (more or fewer quads in places).
+    public var density = DensityPaint()
+    /// With characterLoops: quad density on the face found (× quads per area; 1 = no extra), so its loops fit.
+    public var faceDetail: Float = 4
     public static let quadRange = 500...50_000
     public init(targetQuads: Int = 10_000, sharpEdges: Bool = true, normalMap: Bool = true,
                 symmetry: SymmetryChoice = .off, textureSize: Int = 2048, guides: GuideCurves = .init(),
-                characterLoops: Bool = false) {
+                characterLoops: Bool = false, adaptive: Float = 0, density: DensityPaint = .init(), faceDetail: Float = 4) {
         self.targetQuads = targetQuads; self.sharpEdges = sharpEdges; self.normalMap = normalMap
         self.symmetry = symmetry; self.textureSize = textureSize; self.guides = guides
         self.characterLoops = characterLoops
+        self.adaptive = adaptive; self.density = density; self.faceDetail = faceDetail
     }
 
     private enum CodingKeys: String, CodingKey {
-        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops
+        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops, adaptive, density, faceDetail
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -38,6 +46,9 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
         textureSize = try c.decodeIfPresent(Int.self, forKey: .textureSize) ?? d.textureSize
         guides = try c.decodeIfPresent(GuideCurves.self, forKey: .guides) ?? d.guides
         characterLoops = try c.decodeIfPresent(Bool.self, forKey: .characterLoops) ?? d.characterLoops
+        adaptive = try c.decodeIfPresent(Float.self, forKey: .adaptive) ?? d.adaptive
+        density = try c.decodeIfPresent(DensityPaint.self, forKey: .density) ?? d.density
+        faceDetail = try c.decodeIfPresent(Float.self, forKey: .faceDetail) ?? d.faceDetail
     }
 }
 
@@ -88,6 +99,15 @@ public enum RetopoJob {
         var size: [Double]
     }
 
+    /// A detail stamp over the face CharacterLoops found: centred on the eyes and mouth, reaching 1.8× their spread.
+    public static func faceStamp(_ found: FoundLoops) -> (centre: SIMD3<Float>, radius: Float)? {
+        guard let l = found.landmarks["eye.left"], let r = found.landmarks["eye.right"], let m = found.landmarks["mouth"] else { return nil }
+        let c = (l + r + m) / 3
+        let spread = max(distance(l, r), distance(l, m), distance(r, m))
+        guard spread > 0 else { return nil }
+        return (c, 1.8 * spread)
+    }
+
     public static func run(source url: URL, settings: RetopoSettings,
                            progress: @Sendable (RetopoStage) -> Void = { _ in },
                            isCancelled: @Sendable () -> Bool = { false }) throws -> RetopoResult {
@@ -98,6 +118,7 @@ public enum RetopoJob {
         if source.triangles.isEmpty || mesh.faceCount == 0 { throw RetopoError("The model has no faces to remesh.") }
 
         var guides = settings.guides
+        var density = settings.density
         var loops: FoundLoops?
         if settings.characterLoops {
             if isCancelled() { throw CancellationError() }
@@ -106,6 +127,9 @@ public enum RetopoJob {
             guides.filter { $0.isEmpty }
             guides.append(contentsOf: found.guides)
             loops = found
+            if settings.faceDetail > 1, let stamp = faceStamp(found) {
+                density.append(stamp.centre, radius: stamp.radius, factor: settings.faceDetail)
+            }
         }
 
         if isCancelled() { throw CancellationError() }
@@ -119,6 +143,9 @@ public enum RetopoJob {
         case .x, .y, .z: o.symmetry = SymmetryAxis(rawValue: settings.symmetry.rawValue)
         }
         o.guides = guides
+        o.density.adaptive = min(max(settings.adaptive, 0), 1)
+        o.density.thickness = false   // bench 2026-12-02: more holes, no fewer folds
+        o.density.paint = density
         let (low, report) = QuadRemesher.remesh(mesh, options: o)
         if low.faceCount == 0 { throw RetopoError("The remesh made no quads; the model may be too small or broken.") }
 

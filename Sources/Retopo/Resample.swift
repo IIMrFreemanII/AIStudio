@@ -10,6 +10,9 @@ public struct ResampleOptions: Sendable, Equatable {
     public var sharpAngle: Float = 0
     /// Snap moved vertices back onto the reference surface after each relaxation.
     public var project = true
+    /// Relative target edge length per input vertex (× targetEdgeLength); nil = even. Carried through splits
+    /// (midpoint average) and collapses; `isotropicSized` returns the output's.
+    public var sizes: [Float]? = nil
     public init() {}
 }
 
@@ -32,12 +35,28 @@ public struct ResampleReport: Sendable, Codable, Equatable {
 public enum Resampler {
     public static func isotropic(_ mesh: TriMesh, reference: SurfaceIndex? = nil,
                                  options: ResampleOptions = .init()) -> (mesh: TriMesh, report: ResampleReport) {
+        let r = isotropicSized(mesh, reference: reference, options: options)
+        return (r.mesh, r.report)
+    }
+
+    /// `isotropic` that also returns the relative size per output vertex (all 1 without `options.sizes`).
+    public static func isotropicSized(_ mesh: TriMesh, reference: SurfaceIndex? = nil, options: ResampleOptions = .init())
+        -> (mesh: TriMesh, report: ResampleReport, sizes: [Float]) {
         let t0 = Date()
         var report = ResampleReport()
         var m = mesh
-        if m.liveTriangleCount != m.triangleSlots || m.vertexCorner.contains(-1) { m = m.compacted() }
+        var sizes = options.sizes ?? []
+        if sizes.count != m.vertexCount { sizes = [] }
+        if m.liveTriangleCount != m.triangleSlots || m.vertexCorner.contains(-1) {
+            let (c, remap) = m.compactedWithRemap()
+            m = c
+            if !sizes.isEmpty { sizes = Remesher.remapped(sizes, remap, count: c.vertexCount) }
+        }
         report.inputTriangles = m.triangleSlots
-        guard m.triangleSlots > 0 else { report.seconds = Date().timeIntervalSince(t0); return (m, report) }
+        guard m.triangleSlots > 0 else {
+            report.seconds = Date().timeIntervalSince(t0)
+            return (m, report, [Float](repeating: 1, count: m.vertexCount))
+        }
 
         var L = options.targetEdgeLength
         if L <= 0 {
@@ -53,13 +72,16 @@ public enum Resampler {
         var index = reference
         if options.project && index == nil { index = SurfaceIndex(positions: m.positions, triangles: m.tris) }
         let work = Remesher(mesh: m, L: L, sharpAngle: options.sharpAngle)
+        work.size = sizes
         for _ in 0..<max(options.iterations, 0) {
             for _ in 0..<8 { if work.splitRound() == 0 { break } }
             for _ in 0..<8 { if work.collapseRound() == 0 { break } }
             for _ in 0..<8 { if work.flipRound() == 0 { break } }
             work.relax(reference: options.project ? index : nil)
         }
-        let out = work.mesh.compacted()
+        let (out, remap) = work.mesh.compactedWithRemap()
+        let outSizes = work.size.isEmpty ? [Float](repeating: 1, count: out.vertexCount)
+                                         : Remesher.remapped(work.size, remap, count: out.vertexCount)
         report.splits = work.splits; report.collapses = work.collapses; report.flips = work.flips
         report.outputVertices = out.vertexCount
         report.outputTriangles = out.triangleSlots
@@ -67,7 +89,7 @@ public enum Resampler {
         report.edgeLengthMean = q.edgeLengthMean; report.edgeLengthCV = q.edgeLengthCV
         report.minAngleP1 = q.minAngleP1; report.regularShare = q.regularShare
         report.seconds = Date().timeIntervalSince(t0)
-        return (out, report)
+        return (out, report, outSizes)
     }
 
     /// The quality numbers of a mesh (the report's last five fields minus seconds), for tests and the bench.
@@ -136,6 +158,18 @@ public enum Resampler {
 final class Remesher {
     var mesh: TriMesh
     let L: Float
+    /// Relative target size per vertex (empty = all 1): an edge's target is L × the mean of its ends.
+    var size = [Float]()
+
+    @inline(__always) func edgeScale(_ a: Int32, _ b: Int32) -> Float {
+        size.isEmpty ? 1 : 0.5 * (size[Int(a)] + size[Int(b)])
+    }
+
+    static func remapped(_ values: [Float], _ remap: [Int32], count: Int) -> [Float] {
+        var out = [Float](repeating: 1, count: count)
+        for v in 0..<min(values.count, remap.count) where remap[v] >= 0 { out[Int(remap[v])] = values[v] }
+        return out
+    }
     let sharpCos: Float?
     var splits = 0, collapses = 0, flips = 0
 
@@ -254,12 +288,14 @@ final class Remesher {
             let ci = Int32(c)
             let a = mesh.tris[Int(TriMesh.next(ci))], b = mesh.tris[Int(TriMesh.prev(ci))]
             let pa = mesh.position(a), pb = mesh.position(b)
-            if length_squared(pa - pb) <= maxLen2 { continue }
+            let es = edgeScale(a, b)
+            if length_squared(pa - pb) <= maxLen2 * es * es { continue }
             touched[t1] = true
             if t2 >= 0 { touched[t2] = true }
             let m = Int32(mesh.vertexCount)
             let mid = (pa + pb) * 0.5
             mesh.positions.append(mid.x); mesh.positions.append(mid.y); mesh.positions.append(mid.z)
+            if !size.isEmpty { size.append(es) }
             let p1 = mesh.tris[c]
             // (p1, a, b) -> (p1, a, m) + (p1, m, b)
             mesh.tris[t1 * 3] = p1; mesh.tris[t1 * 3 + 1] = a; mesh.tris[t1 * 3 + 2] = m
@@ -291,10 +327,18 @@ final class Remesher {
             if touched[c / 3] || (o >= 0 && touched[o / 3]) { continue }
             let ci = Int32(c)
             let a = mesh.tris[Int(TriMesh.next(ci))], b = mesh.tris[Int(TriMesh.prev(ci))]
-            if length_squared(mesh.position(a) - mesh.position(b)) >= minLen2 { continue }
+            let es = edgeScale(a, b)
+            if length_squared(mesh.position(a) - mesh.position(b)) >= minLen2 * es * es { continue }
             if tryCollapse(c, o, a, b) { count += 1 }
         }
-        if count > 0 { collapses += count; mesh = mesh.compacted() }
+        if count > 0 {
+            collapses += count
+            if size.isEmpty { mesh = mesh.compacted() } else {
+                let (c, remap) = mesh.compactedWithRemap()
+                size = Remesher.remapped(size, remap, count: c.vertexCount)
+                mesh = c
+            }
+        }
         return count
     }
 
@@ -332,7 +376,7 @@ final class Remesher {
         if common != (o < 0 ? 1 : 2) { return false }
         // geometry of the surviving triangles
         let t1 = c / 3, t2 = o >= 0 ? o / 3 : -1
-        let maxLen = 4 * L / 3
+        let maxLen = 4 * L / 3 * edgeScale(a, b)
         for pass in 0..<2 {
             for cc in (pass == 0 ? fanA : fanB) {
                 let t = Int(cc) / 3
@@ -353,6 +397,8 @@ final class Remesher {
         }
         // apply
         mesh.setPosition(keep, p)
+        // the survivor at the midpoint takes the mean size; one that stayed put (a line or fixed end) keeps its own
+        if !size.isEmpty && (ca == 0) == (cb == 0) { size[Int(keep)] = 0.5 * (size[Int(a)] + size[Int(b)]) }
         for cc in fanB {
             let t = Int(cc) / 3
             if t == t1 || t == t2 { continue }

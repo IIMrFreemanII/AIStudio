@@ -8,7 +8,7 @@ public enum RemeshBench {
     /// For each model (or `only`) and each target in bench.json: QuadRemesher.remesh → results/<method>/<model>-<target>.obj,
     /// times.json and remesh.json (the full reports).
     public static func run(dir: URL, only: Set<String>?, options: RemeshOptions = .init(), method: String = "ours",
-                           targets: [Int]? = nil, loops: Bool = false,
+                           targets: [Int]? = nil, loops: Bool = false, faceDetail: Float = 1,
                            log: (String) -> Void = { print($0) }) throws -> [String: RemeshReport] {
         let t0 = Date()
         let config = BenchConfig.load(dir)
@@ -22,10 +22,15 @@ public enum RemeshBench {
             do { source = try BenchSource.load(model.url) } catch { log("\(model.name): skipped, \(error)"); continue }
             // character loops: found once per model (cached beside the results), then used at every target
             var guides = options.guides
+            var paint = options.density.paint
             if loops {
                 let cache = out.appendingPathComponent("\(model.name).loops.json")
+                let faceCache = out.appendingPathComponent("\(model.name).face.json")
                 if let data = try? Data(contentsOf: cache), let g = try? JSONDecoder().decode(GuideCurves.self, from: data) {
                     guides.append(contentsOf: g)
+                    if faceDetail > 1, let fd = try? Data(contentsOf: faceCache), let f = try? JSONDecoder().decode([Float].self, from: fd), f.count == 4 {
+                        paint.append(SIMD3(f[0], f[1], f[2]), radius: f[3], factor: faceDetail)
+                    }
                 } else {
                     var lo = LoopOptions()
                     lo.debugDirectory = out.appendingPathComponent("loops-\(model.name)")
@@ -35,18 +40,27 @@ public enum RemeshBench {
                                found.bodyFound ? "yes" : "no", found.views, found.seconds))
                     try JSONEncoder().encode(found.guides).write(to: cache, options: .atomic)
                     guides.append(contentsOf: found.guides)
+                    if let st = RetopoJob.faceStamp(found) {
+                        try JSONEncoder().encode([st.centre.x, st.centre.y, st.centre.z, st.radius]).write(to: faceCache, options: .atomic)
+                        if faceDetail > 1 { paint.append(st.centre, radius: st.radius, factor: faceDetail) }
+                    }
                 }
             }
             for target in targets ?? config.targets {
                 var o = options
                 o.targetFaces = target
                 o.guides = guides
+                o.density.paint = paint
                 let (mesh, r) = QuadRemesher.remesh(source, options: o)
                 let key = "\(model.name)-\(target)"
                 do { try OBJ.write(mesh, to: out.appendingPathComponent("\(key).obj")) } catch { log("\(key): write failed, \(error)"); continue }
                 times[key] = r.seconds
                 reports[key] = r
                 let e = r.extract
+                if let d = r.density {
+                    log(String(format: "%@ %d: density sizes %.2f…%.2f, thin %d, painted %d, %.3f s", model.name, target,
+                               d.minSize, d.maxSize, d.thinVertices, d.paintedVertices, d.seconds))
+                }
                 if !o.guides.isEmpty {
                     // per loop kind (label prefix), ours with guides vs the plain results/ours remesh if there is one
                     let plainURL = dir.appendingPathComponent("results/ours/\(key).obj")
