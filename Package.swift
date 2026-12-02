@@ -549,7 +549,8 @@ let package = Package(
             resources: [.copy("Fixtures")]
         ),
         // Our own retopology tool: polygon mesh core, OBJ I/O, surface index and the benchmark quality metrics.
-        .target(name: "Retopo"),
+        // Always optimized: the remesh, unwrap and bake are 8–100× slower unoptimized, too slow for the Debug app.
+        .target(name: "Retopo", swiftSettings: [.unsafeFlags(["-O"])]),
         .testTarget(name: "RetopoTests", dependencies: ["Retopo"]),
         // Loads GLBs for the retopology tool and runs the whole remesh → unwrap → bake → GLB job.
         .target(name: "RetopoIO", dependencies: ["Retopo", "Render3D"]),
