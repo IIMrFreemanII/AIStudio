@@ -82,4 +82,25 @@ enum Fixture {
         for s in 0..<segments { tris += [bottom, ring(rings - 1, s), ring(rings - 1, s + 1)] }
         return PolyMesh(positions: pos, triangles: tris)
     }
+
+    /// Open cylinder of radius 1 and height 2 (y from 1 down to -1), no caps, outward normals.
+    static func openCylinder(rows: Int, segments: Int) -> PolyMesh {
+        var pos = [Float]()
+        for i in 0...rows {
+            let y = 1 - 2 * Float(i) / Float(rows)
+            for s in 0..<segments {
+                let ph = 2 * Float.pi * Float(s) / Float(segments)
+                pos += [cos(ph), y, sin(ph)]
+            }
+        }
+        func vid(_ i: Int, _ s: Int) -> Int32 { Int32(i * segments + s % segments) }
+        var tris = [Int32]()
+        for i in 0..<rows {
+            for s in 0..<segments {
+                let a = vid(i, s), b = vid(i, s + 1), c = vid(i + 1, s), d = vid(i + 1, s + 1)
+                tris += [a, b, c, b, d, c]
+            }
+        }
+        return PolyMesh(positions: pos, triangles: tris)
+    }
 }

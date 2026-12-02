@@ -63,3 +63,12 @@ QuadWild-BiMDF is built from github.com/cgg-bern/quadwild-bimdf with
   eagle at 1.5k ("valence not handled").
 - Our remesher has to beat Instant Meshes on holes, poles and folds at every target before it replaces the Quads
   step (retopo plan PR 6), and approach QuadWild's layout once the patch stage lands (PR 9).
+
+## Mesh prep (`--prep`)
+
+`retopo-bench <dir> --prep [--prep-targets 5000,20000] [--only a,b]` runs the PR 1 mesh core on every model:
+`MeshCleanup.clean` (weld, degenerate and duplicate triangles, non-manifold edges and fans, orientation, floaters),
+then `Resampler.isotropic` (even triangles at each target vertex count, kept on the cleaned surface). It writes
+`prep/<model>-<target>.obj` and `report/prep.md` / `prep.json`: what cleanup fixed per model, and per result the
+edge-length spread (CV), the 1st-percentile smallest angle, the share of valence-6 vertices, the error against the
+source and the time. Build Release (`-configuration Release`) for real timings; Debug is about 8× slower.
