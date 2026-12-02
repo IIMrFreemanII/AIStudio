@@ -31,11 +31,27 @@ struct RetopoBenchCommand: ParsableCommand {
     @Flag(name: .customLong("field-cpu"), help: "Solve the field on the CPU only.") var fieldCPU = false
     @Flag(name: .customLong("field-compare"), help: "Also time a CPU solve and count poles without the curvature guide.") var fieldCompare = false
 
+    @Flag(name: .customLong("remesh"), help: "Remesh every model with our own quad remesher into results/<--remesh-method>/ (targets from bench.json).") var remesh = false
+    @Option(name: .customLong("remesh-method"), help: "Results folder name for --remesh.") var remeshMethod = "ours"
+    @Option(name: .customLong("remesh-targets"), help: "Targets for --remesh (comma separated; default: bench.json).") var remeshTargets: String?
+    @Option(name: .customLong("remesh-resolution"), help: "Dense mesh edges = quad size / this, for --remesh.") var remeshResolution: Float = 2
+    @Option(name: .customLong("remesh-fill"), help: "Fill open loops up to this many edges (at the extraction scale), for --remesh.") var remeshFill = 24
+    @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
+
     func run() throws {
         var options = ScoreOptions()
         options.samples = samples
         let names = only.map { Set($0.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }) }
         let url = URL(fileURLWithPath: (dir as NSString).expandingTildeInPath)
+        if remesh {
+            var ro = RemeshOptions()
+            ro.fieldResolution = remeshResolution
+            ro.pureQuads = !remeshMixed
+            ro.extract.fillHoles = remeshFill
+            let ts = remeshTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts)
+            return
+        }
         if prep {
             let targets = prepTargets.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             guard let mode = RebuildMode(rawValue: rebuild) else { throw ValidationError("--rebuild must be auto, always or never") }

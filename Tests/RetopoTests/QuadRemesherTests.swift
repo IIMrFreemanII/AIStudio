@@ -1,0 +1,75 @@
+import Foundation
+import simd
+import Testing
+@testable import Retopo
+
+/// End-to-end: clean → dense resample → direction field → position field → extraction (pure quads by default).
+@Suite("Quad remesher")
+struct QuadRemesherTests {
+    struct Shape { var faces = 0, quads = 0, boundaryEdges = 0, poles = 0, interior = 0 }
+
+    static func shape(_ m: PolyMesh) -> Shape {
+        var s = Shape()
+        s.faces = m.faceCount
+        var keys = [UInt64]()
+        for f in 0..<m.faceCount {
+            let st = Int(m.faceStart[f]), k = m.faceSize(f)
+            if k == 4 { s.quads += 1 }
+            for i in 0..<k {
+                let a = UInt32(m.faceVerts[st + i]), b = UInt32(m.faceVerts[st + (i + 1) % k])
+                keys.append(UInt64(min(a, b)) << 32 | UInt64(max(a, b)))
+            }
+        }
+        keys.sort()
+        var valence = [Int](repeating: 0, count: m.vertexCount), boundary = [Bool](repeating: false, count: m.vertexCount)
+        var i = 0
+        while i < keys.count {
+            var j = i + 1
+            while j < keys.count && keys[j] == keys[i] { j += 1 }
+            let a = Int(keys[i] >> 32), b = Int(keys[i] & 0xffff_ffff)
+            valence[a] += 1; valence[b] += 1
+            if j - i == 1 { s.boundaryEdges += 1; boundary[a] = true; boundary[b] = true }
+            i = j
+        }
+        for v in 0..<m.vertexCount where valence[v] > 0 && !boundary[v] {
+            s.interior += 1
+            if valence[v] != 4 { s.poles += 1 }
+        }
+        return s
+    }
+
+    static func run(_ poly: PolyMesh, target: Int, name: String) -> (Shape, RemeshReport) {
+        var o = RemeshOptions()
+        o.targetFaces = target
+        o.field.useGPU = false
+        let (m, r) = QuadRemesher.remesh(poly, options: o)
+        let s = shape(m)
+        print("[info] remesh \(name): \(s.faces) faces (target \(target)), quads \(s.quads), holes \(s.boundaryEdges), poles \(s.poles)/\(s.interior), dense \(r.denseVertices), calibration \(r.calibration), \(String(format: "%.2f", r.seconds)) s")
+        return (s, r)
+    }
+
+    @Test func sphere() {
+        let (s, _) = Self.run(Fixture.sphere(rings: 48, segments: 96), target: 600, name: "sphere")
+        #expect(s.quads == s.faces)
+        #expect(s.boundaryEdges == 0)
+        #expect(abs(Double(s.faces) / 600 - 1) < 0.1)
+        #expect(Double(s.poles) / Double(s.interior) < 0.1)
+    }
+
+    @Test func torus() {
+        let (s, _) = Self.run(Fixture.torus(major: 96, minor: 48), target: 800, name: "torus")
+        #expect(s.quads == s.faces)
+        #expect(s.boundaryEdges == 0)
+        #expect(abs(Double(s.faces) / 800 - 1) < 0.1)
+        // Equal-sized quads can't wrap a torus without poles: the inner ring (2π·0.7) holds fewer quads than the
+        // outer one (2π·1.3), so rows must end somewhere (measured 10 %). A pole-free torus needs stretched quads.
+        #expect(Double(s.poles) / Double(s.interior) < 0.15)
+    }
+
+    @Test func box() {
+        let (s, _) = Self.run(Fixture.triCube(24), target: 600, name: "box")
+        #expect(s.quads == s.faces)
+        #expect(s.boundaryEdges == 0)
+        #expect(abs(Double(s.faces) / 600 - 1) < 0.1)
+    }
+}
