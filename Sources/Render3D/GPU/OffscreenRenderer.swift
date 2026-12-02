@@ -471,6 +471,117 @@ public final class OffscreenRenderer: @unchecked Sendable {
         }
     }
 
+    /// One G-buffer pass of `model`, read back as Float arrays. For tests.
+    struct GBufferReadback {
+        var width: Int, height: Int
+        var color, diffuseAlbedo, specularAlbedo, normal, roughness, motion, depth: [Float]
+    }
+
+    /// One G-buffer pass of `model` (ray traced when settings ask and the device can) and its seven images read back as
+    /// Float arrays (row-major, top row first, `components` floats per pixel: colour, albedos and normal 4, roughness
+    /// and depth 1, motion 2). `previous` is the camera of the previous frame (nil: no motion). For tests; the targets
+    /// are made per call. `markers` are drawn like in `render`.
+    func renderGBufferForTesting(_ model: GPUModel, camera: Camera3D, previous: Camera3D?, settings: RenderSettings,
+                                 width: Int, height: Int, sample: Int = 1, markers: [Marker3D] = []) throws
+        -> GBufferReadback {
+        guard width > 0, height > 0 else { throw Render3DError.resource("image size \(width)x\(height)") }
+        let env = try EnvironmentMap.bundled(settings.environment, device: device)
+        lock.lock()
+        defer { lock.unlock() }
+
+        let g = try SceneEncoder.makeGBufferTargets(device: device, width: width, height: height, usage: [])
+        // Per image: bytes per pixel and the offset in one shared readback buffer (256-byte aligned).
+        let textures: [any MTLTexture] = [g.color, g.diffuseAlbedo, g.specularAlbedo, g.normal, g.roughness, g.motion,
+                                          g.depth]
+        let bytesPerPixel = [8, 4, 4, 8, 2, 4, 4]
+        var offsets = [Int]()
+        var total = 0
+        for b in bytesPerPixel {
+            offsets.append(total)
+            total += (width * height * b + 255) & ~255
+        }
+        guard let buffer = device.device.makeBuffer(length: total, options: .storageModeShared) else {
+            throw Render3DError.resource("readback buffer")
+        }
+        let temporary = g.allocations + [buffer]
+        residency.addAllocations(temporary)
+        residency.commit()
+        defer {
+            residency.removeAllocations(temporary)
+            residency.commit()
+        }
+
+        let radius = Marker3D.defaultRadius(boundsRadius: model.bounds.radius)
+        if markers != uploadedMarkers || radius != uploadedMarkerRadius {
+            try markerInstances.update(markers, radius: radius)
+            uploadedMarkers = markers
+            uploadedMarkerRadius = radius
+        }
+        let aspect = Float(width) / Float(height)
+        let previousViewProjection = previous.map { $0.projectionMatrix(aspect: aspect) * $0.viewMatrix }
+        uniforms.contents().storeBytes(
+            of: scene.frameUniforms(camera: camera, aspect: aspect, settings: settings, environment: env,
+                                    sample: sample, size: (width, height),
+                                    previousViewProjection: previousViewProjection),
+            as: FrameUniforms.self)
+
+        allocator.reset()
+        commandBuffer.beginCommandBuffer(allocator: allocator)
+        commandBuffer.useResidencySet(residency)
+        do {
+            try scene.prepareLighting(model, settings: settings, rayTracing: true, into: commandBuffer)
+            guard let sceneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: g.pass) else {
+                throw Render3DError.resource("render encoder")
+            }
+            do {
+                try scene.encodeScene(model, markers: markerInstances, frame: uniforms.gpuAddress,
+                                      drawBackground: SceneEncoder.drawsBackground(settings), sampleCount: 1,
+                                      width: width, height: height, into: sceneEncoder, gbuffer: true)
+            } catch {
+                sceneEncoder.endEncoding()
+                throw error
+            }
+            sceneEncoder.endEncoding()
+            guard let copy = commandBuffer.makeComputeCommandEncoder() else {
+                throw Render3DError.resource("copy encoder")
+            }
+            copy.barrier(afterQueueStages: .fragment, beforeStages: .blit, visibilityOptions: .device)
+            for (i, t) in textures.enumerated() {
+                copy.copy(sourceTexture: t, sourceSlice: 0, sourceLevel: 0,
+                          sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                          sourceSize: MTLSize(width: width, height: height, depth: 1),
+                          destinationBuffer: buffer, destinationOffset: offsets[i],
+                          destinationBytesPerRow: width * bytesPerPixel[i],
+                          destinationBytesPerImage: width * height * bytesPerPixel[i],
+                          options: i == 6 ? .depthFromDepthStencil : [])
+            }
+            copy.endEncoding()
+        } catch {
+            commandBuffer.endCommandBuffer()
+            throw error
+        }
+        commandBuffer.endCommandBuffer()
+        eventValue += 1
+        device.queue.commit([commandBuffer])
+        device.queue.signalEvent(event, value: eventValue)
+        guard event.wait(untilSignaledValue: eventValue, timeoutMS: 10_000) else { throw Render3DError.timeout }
+
+        let base = buffer.contents()
+        let count = width * height
+        func halves(_ i: Int, _ components: Int) -> [Float] {
+            let p = (base + offsets[i]).assumingMemoryBound(to: UInt16.self)
+            return (0..<count * components).map { Float(Float16(bitPattern: p[$0])) }
+        }
+        func unorm8(_ i: Int) -> [Float] {
+            let p = (base + offsets[i]).assumingMemoryBound(to: UInt8.self)
+            return (0..<count * 4).map { Float(p[$0]) / 255 }
+        }
+        let depth = (base + offsets[6]).assumingMemoryBound(to: Float.self)
+        return GBufferReadback(width: width, height: height, color: halves(0, 4), diffuseAlbedo: unorm8(1),
+                               specularAlbedo: unorm8(2), normal: halves(3, 4), roughness: halves(4, 1),
+                               motion: halves(5, 2), depth: Array(UnsafeBufferPointer(start: depth, count: count)))
+    }
+
     /// Grows the uniform buffer, creates the cached targets this call needs (slot = nth view of the same size) and
     /// commits the residency set if it changed. Returns one target key per view. Call with `lock` held.
     private func prepareTargets(_ views: [OffscreenView], samples: Int, accumulates: Bool = false) throws

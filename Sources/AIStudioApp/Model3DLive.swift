@@ -99,11 +99,14 @@ struct Model3DLighting: Equatable, Sendable {
     var ground = true
     /// Traced shadows, occlusion and reflections; ignored on a GPU without ray tracing. Callers set `samples`.
     var rayTracing = true
+    /// While the camera moves: denoised ray-traced frames (MetalFX) instead of raster ones.
+    var rayTraceWhileMoving = true
     func apply(to s: inout RenderSettings) {
         s.environment = environment
         s.lightRig = rig
         s.ground.enabled = ground
         s.rayTracing.enabled = rayTracing && (RenderDevice.shared?.supportsRayTracing ?? false)
+        s.rayTracing.whileMoving = rayTraceWhileMoving
     }
 }
 
@@ -128,6 +131,10 @@ struct Model3DLightingMenu: View {
             MGMenuItem.button("Ground shadow", checked: l.ground) { binding.wrappedValue.ground.toggle() }
             MGMenuItem.button("Ray tracing", checked: l.rayTracing && supported, enabled: supported) {
                 binding.wrappedValue.rayTracing.toggle()
+            }
+            MGMenuItem.button("Ray trace while moving", checked: l.rayTraceWhileMoving && l.rayTracing && supported,
+                              enabled: l.rayTracing && supported) {
+                binding.wrappedValue.rayTraceWhileMoving.toggle()
             }
         }
         .mgHelp(supported ? "The environment, the lights, the ground shadow and ray tracing"

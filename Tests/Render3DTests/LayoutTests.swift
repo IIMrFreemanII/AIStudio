@@ -7,9 +7,9 @@ struct LayoutTests {
     @Test func gpuStructSizesAreFixed() {
         #expect(MemoryLayout<Float3>.size == 12 && MemoryLayout<Float3>.stride == 12)
         #expect(MemoryLayout<VertexAttributes>.size == 48 && MemoryLayout<VertexAttributes>.stride == 48)
-        // PBR: the new frame uniforms (368), the 464-byte material with its 14 slots, the 24-byte slot and 48-byte
+        // PBR: the frame uniforms (512), the 464-byte material with its 14 slots, the 24-byte slot and 48-byte
         // transform row.
-        #expect(MemoryLayout<FrameUniforms>.size == 368 && MemoryLayout<FrameUniforms>.stride == 368)
+        #expect(MemoryLayout<FrameUniforms>.size == 512 && MemoryLayout<FrameUniforms>.stride == 512)
         #expect(MemoryLayout<MaterialGPU>.size == 464 && MemoryLayout<MaterialGPU>.stride == 464)
         #expect(MemoryLayout<TextureSlotGPU>.size == 24 && MemoryLayout<TextureSlotGPU>.stride == 24)
         #expect(MemoryLayout<TextureTransformGPU>.size == 48 && MemoryLayout<TextureTransformGPU>.stride == 48)
@@ -38,6 +38,9 @@ struct LayoutTests {
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.backgroundColor) == 176)
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.specularCube) == 192)
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.tonemap) == 216)
+        #expect(MemoryLayout<FrameUniforms>.offset(of: \.previousViewProjection) == 368)
+        #expect(MemoryLayout<FrameUniforms>.offset(of: \.unjitteredViewProjection) == 432)
+        #expect(MemoryLayout<FrameUniforms>.offset(of: \.jitterAndSize) == 496)
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.sh) == 224)
         #expect(MemoryLayout<MarkerGPU>.offset(of: \.radius) == 12)
         #expect(MemoryLayout<MarkerGPU>.offset(of: \.color) == 16)

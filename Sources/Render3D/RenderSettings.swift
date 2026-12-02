@@ -50,8 +50,8 @@ public struct RenderSettings: Sendable, Equatable, Codable {
     public var ground = Ground()
 
     /// Ray-traced extras (off by default): soft shadows, ambient occlusion and reflections, refined over many
-    /// samples. The live view rasterizes while things move and accumulates samples once they're still; offscreen
-    /// renders take `samples` samples per image.
+    /// samples. The live view traces denoised frames while things move (or rasterizes, `whileMoving` off) and
+    /// accumulates samples once they're still; offscreen renders take `samples` samples per image.
     public var rayTracing = RayTracing()
 
     /// The lights actually drawn: `customLights`, else the rig's preset (at most `Light3D.maxCount`, first ones win).
@@ -195,9 +195,15 @@ public struct RayTracing: Sendable, Equatable, Codable {
     public var reflectionMaxRoughness: Float = 0.6
     /// Samples to accumulate: the live view stops rendering once it has them; offscreen renders take this many.
     public var samples = 64
+    /// The live view while the camera moves: one traced sample per frame at 1/`movingScale` of the size per side,
+    /// denoised and upscaled by MetalFX (on GPUs that support it). Off: raster frames while moving.
+    public var whileMoving = true
+    /// How much smaller (per side) the moving frames are traced than shown, clamped to what MetalFX supports (1–3).
+    public var movingScale: Float = 2
 
     public init(enabled: Bool = false, shadows: Bool = true, ambientOcclusion: Bool = true, reflections: Bool = true,
-                aoRadius: Float = 0.3, reflectionMaxRoughness: Float = 0.6, samples: Int = 64) {
+                aoRadius: Float = 0.3, reflectionMaxRoughness: Float = 0.6, samples: Int = 64,
+                whileMoving: Bool = true, movingScale: Float = 2) {
         self.enabled = enabled
         self.shadows = shadows
         self.ambientOcclusion = ambientOcclusion
@@ -205,5 +211,28 @@ public struct RayTracing: Sendable, Equatable, Codable {
         self.aoRadius = aoRadius
         self.reflectionMaxRoughness = reflectionMaxRoughness
         self.samples = samples
+        self.whileMoving = whileMoving
+        self.movingScale = movingScale
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, shadows, ambientOcclusion, reflections, aoRadius, reflectionMaxRoughness, samples, whileMoving,
+             movingScale
+    }
+
+    /// Missing keys keep their defaults, so settings saved before a field existed still decode.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = RayTracing()
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+        shadows = try c.decodeIfPresent(Bool.self, forKey: .shadows) ?? d.shadows
+        ambientOcclusion = try c.decodeIfPresent(Bool.self, forKey: .ambientOcclusion) ?? d.ambientOcclusion
+        reflections = try c.decodeIfPresent(Bool.self, forKey: .reflections) ?? d.reflections
+        aoRadius = try c.decodeIfPresent(Float.self, forKey: .aoRadius) ?? d.aoRadius
+        reflectionMaxRoughness = try c.decodeIfPresent(Float.self, forKey: .reflectionMaxRoughness)
+            ?? d.reflectionMaxRoughness
+        samples = try c.decodeIfPresent(Int.self, forKey: .samples) ?? d.samples
+        whileMoving = try c.decodeIfPresent(Bool.self, forKey: .whileMoving) ?? d.whileMoving
+        movingScale = try c.decodeIfPresent(Float.self, forKey: .movingScale) ?? d.movingScale
     }
 }

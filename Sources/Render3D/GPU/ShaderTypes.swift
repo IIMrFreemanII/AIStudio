@@ -138,10 +138,10 @@ struct DrawGPU {
 typealias SHCoefficients = (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>,
                             SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
 
-/// Per-view data (368 bytes): camera, exposure, the environment and the background. Mirrors `FrameUniforms` in
+/// Per-view data (512 bytes): camera, exposure, the environment and the background. Mirrors `FrameUniforms` in
 /// Shaders/PBR.metal and Shaders/Tonemap.metal. Offsets: matrices 0 and 64, camera 128, exposure / intensity /
 /// rotation cos / sin 144, mip count / view mode / background mode / blur 160, background colour 176, specular
-/// cube 192, BRDF LUT 200, sampler 208, tone-map curve 216, sample index 220, SH from 224.
+/// cube 192, BRDF LUT 200, sampler 208, tone-map curve 216, sample index 220, SH from 224, previous view-projection 368, unjittered view-projection 432, jitter and size 496.
 struct FrameUniforms {
     var viewProjection: simd_float4x4
     var inverseViewProjection: simd_float4x4
@@ -168,6 +168,12 @@ struct FrameUniforms {
     /// The ray-traced sample this frame is (0 for raster frames): seeds the random sequences.
     var sampleIndex: UInt32 = 0
     var sh: SHCoefficients
+    /// The previous denoised frame's unjittered view-projection (equal to `unjitteredViewProjection` when there is none: zero motion).
+    var previousViewProjection: simd_float4x4
+    /// This frame's view-projection without the sub-pixel jitter (motion vectors are measured between unjittered positions).
+    var unjitteredViewProjection: simd_float4x4
+    /// xy: the jitter applied this frame in pixels (x right, y down: the pixel shift of the image), zw: the target width and height in pixels.
+    var jitterAndSize: SIMD4<Float>
 }
 
 extension RenderSettings.ViewMode {

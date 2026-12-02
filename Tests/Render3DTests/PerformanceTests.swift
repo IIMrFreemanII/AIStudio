@@ -118,6 +118,48 @@ struct PerformanceTests {
         #expect(tracedMs < 1000)
     }
 
+    /// The live view on the big grid at 1024², studio rig and ground, ray tracing on: what a frame costs while the
+    /// camera moves (raster, or denoised: one traced sample at 512² plus MetalFX) and one accumulated full-size
+    /// sample once it is still. Wall clock per step, GPU wait included; medians of 10.
+    @MainActor @Test(.enabled(if: RenderDevice.shared.map { $0.supportsRayTracing && DenoisedUpscaler.isSupported($0) } ?? false))
+    func liveViewGridTimings() throws {
+        let device = try #require(RenderDevice.shared)
+        let asset = Self.gridAsset(cells: 512)
+        let v = Render3DView(device: device)
+        v.environmentOverride = try PBRKit.uniform(0.8)
+        var now: CFTimeInterval = 100
+        v.clock = { now }
+        var s = RenderSettings()
+        s.lightRig = .studio
+        s.ground = Ground(enabled: true)
+        s.rayTracing = RayTracing(enabled: true, samples: 64)
+        v.settings = s
+        v.model = try GPUModel(asset, device: device)
+        let size = CGSize(width: 1024, height: 1024)
+        func median(_ plan: Render3DView.FramePlan, moving: Bool) throws -> Double {
+            var times = [Double]()
+            for _ in 0..<10 {
+                if moving { v.camera = v.camera.orbited(by: SIMD2(1, 0)) }
+                let start = DispatchTime.now().uptimeNanoseconds
+                let drawn = try v.stepForTesting(size: size)
+                times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+                #expect(drawn == plan)
+            }
+            return times.sorted()[5]
+        }
+        v.settings.rayTracing.whileMoving = false
+        _ = try v.stepForTesting(size: size)   // warm up: targets, pipelines, acceleration structure
+        let raster = try median(.raster, moving: true)
+        v.settings.rayTracing.whileMoving = true
+        _ = try v.stepForTesting(size: size)   // warm up: G-buffer, MetalFX
+        let denoised = try median(.denoised, moving: true)
+        now += 1
+        let sample = try median(.sample, moving: false)
+        print(String(format: "[perf] live view 1024x1024 grid: raster frame %.2f ms, denoised ray-traced frame %.2f ms, "
+                     + "accumulated full-size sample %.2f ms", raster, denoised, sample))
+        #expect(denoised < 1000)
+    }
+
     /// A 32-frame turntable of the fixture at 512²: one view per call against batches sized by `batchSize`.
     @Test(.enabled(if: RenderDevice.shared != nil)) func turntableBatching() throws {
         let url = try #require(Bundle.module.url(forResource: "cube", withExtension: "glb", subdirectory: "Fixtures"))

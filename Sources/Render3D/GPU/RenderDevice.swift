@@ -74,9 +74,22 @@ public final class RenderDevice: @unchecked Sendable {
 
     /// A render pipeline from `vertex`/`fragment` function names in `library`, built with the MTL4 compiler.
     /// Depth comes from the render pass, so the pipeline only knows the colour format and sample count.
+    /// The fragment functions declare the function constants 0 (ray tracing) and 1 (G-buffer); this one always sets
+    /// both: ray tracing as asked (`nil`: off) and no G-buffer.
     public func makeRenderPipeline(vertex: String, fragment: String, colorFormat: MTLPixelFormat,
                                    sampleCount: Int, blending: Bool, rayTracing: Bool? = nil) throws
         -> any MTLRenderPipelineState {
+        try makeRenderPipeline(vertex: vertex, fragment: fragment, colorFormats: [colorFormat],
+                               sampleCount: sampleCount, blending: blending,
+                               constants: [0: rayTracing ?? false, 1: false], colorOnly: false)
+    }
+
+    /// A render pipeline over several colour attachments. `blending` (premultiplied alpha) applies to attachment 0
+    /// only; `colorOnly` masks every attachment after it (writeMask empty). `constants` are bool function constants
+    /// by index (the fragment function is specialised when it is not empty).
+    public func makeRenderPipeline(vertex: String, fragment: String, colorFormats: [MTLPixelFormat],
+                                   sampleCount: Int, blending: Bool, constants: [Int: Bool],
+                                   colorOnly: Bool) throws -> any MTLRenderPipelineState {
         let desc = MTL4RenderPipelineDescriptor()
         let vf = MTL4LibraryFunctionDescriptor()
         vf.name = vertex
@@ -85,24 +98,28 @@ public final class RenderDevice: @unchecked Sendable {
         ff.name = fragment
         ff.library = library
         desc.vertexFunctionDescriptor = vf
-        if let rayTracing {
-            // Function constant 0 turns the fragment function's ray-tracing code on or off (a function that declares
-            // it has to be specialised either way).
+        if constants.isEmpty {
+            desc.fragmentFunctionDescriptor = ff
+        } else {
             let values = MTLFunctionConstantValues()
-            var on = rayTracing
-            values.setConstantValue(&on, type: .bool, index: 0)
+            for (index, value) in constants {
+                var v = value
+                values.setConstantValue(&v, type: .bool, index: index)
+            }
             let specialised = MTL4SpecializedFunctionDescriptor()
             specialised.functionDescriptor = ff
             specialised.constantValues = values
             desc.fragmentFunctionDescriptor = specialised
-        } else {
-            desc.fragmentFunctionDescriptor = ff
         }
         desc.rasterSampleCount = sampleCount
-        let color = desc.colorAttachments[0]!
-        color.pixelFormat = colorFormat
+        for (i, format) in colorFormats.enumerated() {
+            let color = desc.colorAttachments[i]!
+            color.pixelFormat = format
+            if i > 0 && colorOnly { color.writeMask = [] }
+        }
         if blending {
             // Premultiplied alpha: the shader already multiplied rgb by alpha.
+            let color = desc.colorAttachments[0]!
             color.blendingState = .enabled
             color.sourceRGBBlendFactor = .one
             color.destinationRGBBlendFactor = .oneMinusSourceAlpha

@@ -56,7 +56,7 @@ public final class Render3DView: NSView {
     public var camera: OrbitCamera {
         didSet {
             lastCameraChange = clock()
-            setNeedsRender()
+            invalidate(keepDenoiserHistory: true)
         }
     }
 
@@ -68,8 +68,10 @@ public final class Render3DView: NSView {
 
     // MARK: Frame loop state
 
-    /// What a tick of the frame loop draws.
-    enum FramePlan { case none, raster, sample }
+    /// What a tick of the frame loop draws: nothing, a raster frame, a denoised ray-traced frame (one sample at the
+    /// reduced size, MetalFX-denoised and upscaled: while moving with `rayTracing.whileMoving`), or one more
+    /// accumulated full-size sample (while still).
+    enum FramePlan { case none, raster, denoised, sample }
     /// Ray-traced samples accumulated for the current image (reset to 0 by anything that changes it).
     private(set) var accumulatedSamples = 0
     /// Whether the raster frame of the current image has been drawn (ray tracing starts from it: while n < 4 it is
@@ -82,6 +84,24 @@ public final class Render3DView: NSView {
     var clock: () -> CFTimeInterval = CACurrentMediaTime
     /// Samples shown raster-only before the accumulation takes over the screen.
     private static let rasterSamples = 4
+    /// The same after a denoised frame, which looks better than a few accumulated samples.
+    static let denoisedHoldSamples = 16
+    /// Multiplies the frame's pixel jitter before it goes to MetalFX (its sign convention, calibrated by a test).
+    nonisolated(unsafe) static var denoiseJitterSign: Float = 1
+
+    // MARK: Denoiser state
+
+    /// Whether the screen shows a denoised frame (so the accumulation takes over after `denoisedHoldSamples`).
+    private var showingDenoised = false
+    /// The denoiser's temporal history matches the current image except for the camera (anything else resets it).
+    private var denoiseHistoryValid = false
+    /// The last denoised frame's unjittered view-projection (the motion vectors point back to it).
+    private var lastDenoisedViewProjection = matrix_identity_float4x4
+    /// Counts denoised frames (1...1024): seeds their random sequences and picks their jitter.
+    private var denoiseFrame = 0
+    private lazy var denoiserSupported = DenoisedUpscaler.isSupported(device)
+    /// Ordering between the G-buffer pass, MetalFX, the composite and the tone-map pass of a denoised frame.
+    private let denoiseFence: any MTLFence
 
     private let device: RenderDevice
     private let scene: SceneEncoder
@@ -122,6 +142,13 @@ public final class Render3DView: NSView {
         var residency: any MTLResidencySet
         /// Made the first time the view traces rays at this size.
         var accumulation: AccumulationTargets?
+        /// Made the first time the view draws a denoised frame at this size (and remade when `movingScale` changes).
+        var denoise: DenoiseTargets?
+    }
+    /// The reduced-size G-buffer of denoised frames and the MetalFX stage that upscales it to the view's size.
+    private struct DenoiseTargets {
+        var gbuffer: GBufferTargets
+        var upscaler: DenoisedUpscaler
     }
     private var targets: Targets?
     private var testTargets: Targets?
@@ -158,11 +185,13 @@ public final class Render3DView: NSView {
             commandBuffers = c
             guard let event = device.device.makeSharedEvent(),
                   let u = device.device.makeBuffer(length: Self.uniformSlot * Self.framesInFlight,
-                                                   options: .storageModeShared) else {
-                throw Render3DError.resource("event or frame buffer")
+                                                   options: .storageModeShared),
+                  let fence = device.device.makeFence() else {
+                throw Render3DError.resource("event, fence or frame buffer")
             }
             self.event = event
             uniforms = u
+            denoiseFence = fence
         } catch {
             fatalError("Render3DView could not set up its GPU resources: \(error.localizedDescription)")
         }
@@ -236,6 +265,13 @@ public final class Render3DView: NSView {
     /// Anything that changes the image comes through here: it restarts ray-traced accumulation (the view then draws a
     /// raster frame, and ray-traced samples once the camera has been still for 150 ms).
     public func setNeedsRender() {
+        invalidate(keepDenoiserHistory: false)
+    }
+
+    /// The image changed: restart accumulation and draw again. Only a camera move keeps the denoiser's history (its
+    /// motion vectors account for it); anything else would smear the old image into the new one.
+    private func invalidate(keepDenoiserHistory: Bool) {
+        if !keepDenoiserHistory { denoiseHistoryValid = false }
         rasterFrameCurrent = false
         if accumulatedSamples != 0 {
             accumulatedSamples = 0
@@ -289,15 +325,18 @@ public final class Render3DView: NSView {
         return SceneEncoder.usesRayTracing(settings, device: device)
     }
 
+    /// Whether changed images are drawn as denoised ray-traced frames (instead of raster ones).
+    private var denoising: Bool { tracing && settings.rayTracing.whileMoving && denoiserSupported }
+
     private var accumulationTarget: Int { max(settings.rayTracing.samples, 1) }
     private var accumulationPending: Bool { !rasterFrameCurrent || accumulatedSamples < accumulationTarget }
 
-    /// What the next tick draws. Without ray tracing: a frame when one was asked for. With it: the raster frame of a
-    /// changed image first; then, once the camera has been still for `stillDelay`, one ray-traced sample per tick
-    /// until `rayTracing.samples` are in; then nothing (idle).
+    /// What the next tick draws. Without ray tracing: a frame when one was asked for. With it: a frame of the changed
+    /// image first (denoised ray tracing when `whileMoving` and MetalFX allow, else raster); then, once the camera has
+    /// been still for `stillDelay`, one ray-traced sample per tick until `rayTracing.samples` are in; then nothing.
     func framePlan(now: CFTimeInterval) -> FramePlan {
         guard tracing else { return needsFrame ? .raster : .none }
-        if !rasterFrameCurrent { return .raster }
+        if !rasterFrameCurrent { return denoising ? .denoised : .raster }
         if now - lastCameraChange < Self.stillDelay { return .none }
         return accumulatedSamples < accumulationTarget ? .sample : .none
     }
@@ -385,15 +424,47 @@ public final class Render3DView: NSView {
     /// Encodes the frame `plan` says and does the ray-tracing bookkeeping after it was submitted.
     private func encodeFrame(_ plan: FramePlan, targets t: Targets, finalTexture: any MTLTexture,
                              drawable: (any CAMetalDrawable)?, readback: Bool) throws {
-        if plan == .sample {
+        switch plan {
+        case .sample:
             let n = accumulatedSamples
-            try encodeFrame(targets: t, finalTexture: finalTexture, drawable: drawable, sample: n, readback: readback)
+            try encodeFrame(targets: t, finalTexture: finalTexture, drawable: drawable, sample: n, denoised: false,
+                            readback: readback)
             accumulatedSamples = n + 1
             onAccumulation?(accumulatedSamples, accumulationTarget)
-        } else {
-            try encodeFrame(targets: t, finalTexture: finalTexture, drawable: drawable, sample: nil, readback: readback)
+        case .denoised:
+            try encodeFrame(targets: t, finalTexture: finalTexture, drawable: drawable, sample: nil, denoised: true,
+                            readback: readback)
+            rasterFrameCurrent = true
+            showingDenoised = true
+        case .raster, .none:
+            try encodeFrame(targets: t, finalTexture: finalTexture, drawable: drawable, sample: nil, denoised: false,
+                            readback: readback)
             if tracing { rasterFrameCurrent = true }
+            showingDenoised = false
         }
+    }
+
+    /// The denoiser's targets for the current size and `movingScale`, made on first use (waits for the GPU: the
+    /// residency set changes). A new one starts without history.
+    private func denoiseTargets(readback: Bool) throws -> DenoiseTargets {
+        guard var t = readback ? testTargets : targets else { throw Render3DError.resource("render targets") }
+        let input = DenoisedUpscaler.inputSize(outputWidth: t.width, outputHeight: t.height,
+                                               scale: settings.rayTracing.movingScale, device: device)
+        if let d = t.denoise, d.gbuffer.width == input.width, d.gbuffer.height == input.height { return d }
+        try waitIdle()
+        if let old = t.denoise { t.residency.removeAllocations(old.gbuffer.allocations + old.upscaler.allocations) }
+        let gbuffer = try SceneEncoder.makeGBufferTargets(device: device, width: input.width, height: input.height,
+                                                          usage: DenoisedUpscaler.inputUsage)
+        let upscaler = try DenoisedUpscaler(device: device, inputWidth: input.width, inputHeight: input.height,
+                                            outputWidth: t.width, outputHeight: t.height)
+        t.residency.addAllocations(gbuffer.allocations + upscaler.allocations)
+        t.residency.commit()
+        let d = DenoiseTargets(gbuffer: gbuffer, upscaler: upscaler)
+        t.denoise = d
+        if readback { testTargets = t } else { targets = t }
+        denoiseHistoryValid = false
+        showingDenoised = false
+        return d
     }
 
     /// The accumulation targets of the current size, made on first use (waits for the GPU: the residency set grows).
@@ -469,12 +540,17 @@ public final class Render3DView: NSView {
         guard event.wait(untilSignaledValue: frameCount, timeoutMS: 10_000) else { throw Render3DError.timeout }
     }
 
-    /// Encodes and submits one frame (scene pass, then tone-map pass) into `finalTexture` (a drawable's texture, or
-    /// the test texture).
+    /// Encodes and submits one frame into `finalTexture` (a drawable's texture, or the test texture): the scene pass
+    /// (a raster frame, an accumulated sample, or with `denoised` the reduced G-buffer plus MetalFX and the alpha
+    /// composite), then the tone-map pass.
     private func encodeFrame(targets t: Targets, finalTexture: any MTLTexture,
-                             drawable: (any CAMetalDrawable)?, sample: Int?, readback: Bool) throws {
+                             drawable: (any CAMetalDrawable)?, sample: Int?, denoised: Bool, readback: Bool) throws {
         let env = currentEnvironment()
         let accumulation = try sample == nil ? nil : accumulationTargets(readback: readback)
+        let denoise = try denoised ? denoiseTargets(readback: readback) : nil
+        // While samples accumulate, the screen keeps the last denoised frame (when that is what it showed).
+        let held = sample != nil && showingDenoised
+            ? (readback ? testTargets : targets)?.denoise?.upscaler.output : nil
         if markersDirty {
             // The table is rewritten in place, so no frame may still be reading it.
             try waitIdle()
@@ -493,10 +569,20 @@ public final class Render3DView: NSView {
         let slot = Int(n % UInt64(Self.framesInFlight))
         let aspect = Float(t.width) / Float(t.height)
         let address = uniforms.gpuAddress + UInt64(slot * Self.uniformSlot)
-        uniforms.contents().advanced(by: slot * Self.uniformSlot).storeBytes(
-            of: scene.frameUniforms(camera: camera.camera, aspect: aspect, settings: settings, environment: env,
-                                    sample: sample ?? 0, size: (t.width, t.height)),
-            as: FrameUniforms.self)
+        let frameData: FrameUniforms
+        if let denoise {
+            denoiseFrame = denoiseFrame % 1024 + 1
+            frameData = scene.frameUniforms(camera: camera.camera, aspect: aspect, settings: settings,
+                                            environment: env, sample: denoiseFrame,
+                                            size: (denoise.gbuffer.width, denoise.gbuffer.height),
+                                            previousViewProjection: denoiseHistoryValid
+                                                ? lastDenoisedViewProjection : nil)
+            lastDenoisedViewProjection = frameData.unjitteredViewProjection
+        } else {
+            frameData = scene.frameUniforms(camera: camera.camera, aspect: aspect, settings: settings,
+                                            environment: env, sample: sample ?? 0, size: (t.width, t.height))
+        }
+        uniforms.contents().advanced(by: slot * Self.uniformSlot).storeBytes(of: frameData, as: FrameUniforms.self)
         t.finalPass.colorAttachments[0]!.texture = finalTexture
 
         let allocator = allocators[slot], commandBuffer = commandBuffers[slot]
@@ -504,26 +590,49 @@ public final class Render3DView: NSView {
         commandBuffer.beginCommandBuffer(allocator: allocator)
         commandBuffer.useResidencySet(t.residency)
         do {
-            try scene.prepareLighting(model, settings: settings, rayTracing: sample != nil, into: commandBuffer)
+            try scene.prepareLighting(model, settings: settings, rayTracing: sample != nil || denoised,
+                                      into: commandBuffer)
         } catch {
             commandBuffer.endCommandBuffer()
             frameCount -= 1
             throw error
         }
         guard let sceneEncoder = commandBuffer.makeRenderCommandEncoder(
-            descriptor: accumulation?.scenePass ?? t.hdr.pass) else {
+            descriptor: denoise?.gbuffer.pass ?? accumulation?.scenePass ?? t.hdr.pass) else {
             commandBuffer.endCommandBuffer()
+            frameCount -= 1
             throw Render3DError.resource("render encoder")
         }
         var failure: Error?
         do {
-            try scene.encodeScene(model, markers: markerInstances, frame: address, drawBackground: SceneEncoder.drawsBackground(settings),
-                                  sampleCount: sampleCount, width: t.width, height: t.height, into: sceneEncoder)
+            try scene.encodeScene(model, markers: markerInstances, frame: address,
+                                  drawBackground: SceneEncoder.drawsBackground(settings),
+                                  sampleCount: denoise == nil ? sampleCount : 1,
+                                  width: denoise?.gbuffer.width ?? t.width, height: denoise?.gbuffer.height ?? t.height,
+                                  into: sceneEncoder, gbuffer: denoise != nil)
         } catch { failure = error }
+        if denoise != nil { sceneEncoder.updateFence(denoiseFence, afterEncoderStages: .fragment) }
         sceneEncoder.endEncoding()
-        // A ray-traced sample is averaged into the accumulation; the screen keeps the raster frame (still in
-        // `t.hdr.resolve`) until a few samples are in, so the noisy first ones never show.
-        var shown = t.hdr.resolve
+        // A ray-traced sample is averaged into the accumulation; the screen keeps what it showed (the raster frame
+        // still in `t.hdr.resolve`, or the last denoised frame) until a few samples are in, so the noisy first ones
+        // never show.
+        var shown = held ?? t.hdr.resolve
+        if failure == nil, let denoise {
+            let g = denoise.gbuffer
+            let inputs = DenoiserInputs(color: g.color, depth: g.depth, diffuseAlbedo: g.diffuseAlbedo,
+                                        specularAlbedo: g.specularAlbedo, normal: g.normal, roughness: g.roughness,
+                                        motion: g.motion, specularHitDistance: g.specularHitDistance)
+            let cam = camera.camera
+            let frame = DenoiserFrame(jitter: SIMD2(frameData.jitterAndSize.x, frameData.jitterAndSize.y),
+                                      jitterSign: Self.denoiseJitterSign, worldToView: cam.viewMatrix,
+                                      viewToClip: cam.projectionMatrix(aspect: aspect),
+                                      resetHistory: !denoiseHistoryValid)
+            do {
+                try denoise.upscaler.encode(inputs, frame: frame, slot: slot, fence: denoiseFence,
+                                            into: commandBuffer)
+            } catch { failure = error }
+            shown = denoise.upscaler.output
+        }
         if failure == nil, let sample, let accumulation {
             if let accumulateEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: accumulation.passes[sample & 1]) {
                 do {
@@ -535,10 +644,12 @@ public final class Render3DView: NSView {
             } else {
                 failure = Render3DError.resource("render encoder")
             }
-            if sample + 1 >= Self.rasterSamples { shown = accumulation.latest(after: sample) }
+            let hold = min(held == nil ? Self.rasterSamples : Self.denoisedHoldSamples, accumulationTarget)
+            if sample + 1 >= hold { shown = accumulation.latest(after: sample) }
         }
         if failure == nil {
             if let toneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.finalPass) {
+                if denoise != nil { toneEncoder.waitForFence(denoiseFence, beforeEncoderStages: .fragment) }
                 do {
                     try scene.encodeTonemap(hdr: shown, frame: address, finalFormat: Self.colorFormat,
                                             width: t.width, height: t.height, into: toneEncoder)
@@ -562,6 +673,7 @@ public final class Render3DView: NSView {
         if let drawable { device.queue.signalDrawable(drawable) }
         device.queue.signalEvent(event, value: n)
         drawable?.present()
+        if denoise != nil { denoiseHistoryValid = true }
     }
 
     // MARK: Snapshot and testing
@@ -582,7 +694,7 @@ public final class Render3DView: NSView {
         guard w > 0, h > 0 else { throw Render3DError.resource("image size \(w)x\(h)") }
         let t = try targets(width: w, height: h, readback: true)
         let texture = t.readback!
-        try encodeFrame(targets: t, finalTexture: texture, drawable: nil, sample: nil, readback: true)
+        try encodeFrame(targets: t, finalTexture: texture, drawable: nil, sample: nil, denoised: false, readback: true)
         try waitIdle()
         return try image(of: texture, width: w, height: h)
     }
