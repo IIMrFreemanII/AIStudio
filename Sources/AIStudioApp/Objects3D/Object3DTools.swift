@@ -35,6 +35,8 @@ enum Object3DTools {
             .object(["type": .string("array"), "items": .object(["type": .string("integer")]), "description": .string(d)])
         }
         let cost = " The user sees a cost sheet first when the job is over their Ask-over line, and may decline."
+        let sideNote = " Sides: front, left (the object's profile facing left), back, right."
+        let sideNames = Object3DViewSide.allCases.map(\.rawValue)
         let declined = "The user declined the cost sheet: nothing was done. Stop and ask what to change."
 
         // The main-actor reads the tools share.
@@ -98,13 +100,28 @@ enum Object3DTools {
                        run: { _ in ToolOutput(await MainActor.run { stateText(doc) }) }),
 
             HelperTool(name: "look", effect: .read,
-                       description: "Shows the user's reference pictures or the concepts as a numbered grid, to look at them.",
-                       parameters: obj(["what": oneOf(["references", "concepts"], "Which pictures."),
-                                        "numbers": ints("Only these numbers (default: all, up to 12).")], ["what"]),
+                       description: "Shows the user's reference pictures or the concepts as a numbered grid, or the object's views (front, left, back, right) labelled by side, to look at them.",
+                       parameters: obj(["what": oneOf(["references", "concepts", "views"], "Which pictures."),
+                                        "numbers": ints("Only these numbers (default: all, up to 12). Not used for views.")], ["what"]),
                        preview: { a in ToolPreview(kind: .read, title: "Looking at the \(a.string("what") ?? "pictures")") },
                        run: { args in
                            let what = args.string("what") ?? ""
-                           guard what == "references" || what == "concepts" else { throw ToolError("what must be \"references\" or \"concepts\".") }
+                           guard ["references", "concepts", "views"].contains(what) else {
+                               throw ToolError("what must be \"references\", \"concepts\" or \"views\".")
+                           }
+                           if what == "views" {
+                               let (current, files, lines): ([AIStudioLibrary.Object3DView], [URL], [String]) = await MainActor.run {
+                                   let current = doc.project.views
+                                   let lines = Object3DViewSide.allCases.map { side -> String in
+                                       if let v = doc.project.view(side) { return "\(side.title): \(v.method.title)" }
+                                       return side == .front ? "Front: empty (the concept is used)" : "\(side.title): empty"
+                                   }
+                                   return (current, current.map { doc.url($0.file) }, lines)
+                               }
+                               guard !current.isEmpty else { return ToolOutput("There are no views yet. make_views draws them.") }
+                               let image = await pictureGrid(files, labels: current.map(\.side.title))
+                               return ToolOutput(lines.joined(separator: "\n"), images: image.map { [$0] } ?? [])
+                           }
                            let (all, files): ([Object3DPicture], [URL]) = await MainActor.run {
                                let p = what == "references" ? doc.project.references : doc.project.concepts
                                return (p, p.map { doc.url($0.file) })
@@ -194,25 +211,124 @@ enum Object3DTools {
                            return ToolOutput("Concept \(n) is chosen.")
                        }),
 
+            HelperTool(name: "make_views", effect: .studio,
+                       description: "Draws pictures of the object from other sides, from the chosen concept (else the first reference), into the Views slots (replacing what's there). With multi-view on, make_model and retexture send them to Hunyuan3D-2mv so the back and sides aren't guessed. method qwen (default, Qwen Edit with a camera-angle LoRA: clean and consistent, about a cent a view), h3_image (MiniMax H3 Image), mv_adapter (all views in one pass, about a cent for all, less clean)." + sideNote + cost,
+                       parameters: obj([
+                           "sides": .object(["type": .string("array"),
+                                             "items": .object(["type": .string("string"), "enum": .array(sideNames.map { .string($0) })]),
+                                             "description": .string("Which views, default [\"left\", \"back\", \"right\"].")]),
+                           "method": oneOf(["qwen", "h3_image", "mv_adapter"], "How to draw them, default qwen."),
+                       ]),
+                       preview: { a in
+                           let n = (a.raw["sides"] as? [Any])?.count ?? 3
+                           return ToolPreview(kind: .run, title: "Drawing \(n) views")
+                       },
+                       run: { args in
+                           var sides: [Object3DViewSide] = [.left, .back, .right]
+                           if let list = args.raw["sides"] as? [Any] {
+                               sides = try list.map { item in
+                                   guard let s = item as? String, let side = Object3DViewSide(rawValue: s) else {
+                                       throw ToolError("sides must be from: \(sideNames.joined(separator: ", ")).")
+                                   }
+                                   return side
+                               }
+                           }
+                           let methods: [String: Object3DViewMethod] = ["qwen": .qwen, "h3_image": .h3Image, "mv_adapter": .mvAdapter]
+                           let method: Object3DViewMethod
+                           if let m = args.string("method") {
+                               guard let found = methods[m] else { throw ToolError("method must be qwen, h3_image or mv_adapter.") }
+                               method = found
+                           } else { method = .qwen }
+                           let spent = await MainActor.run { doc.project.costSpent }
+                           guard let made = try await job({ try await app.makeViewsNow(doc, method: method, sides: sides) })
+                           else { return ToolOutput(declined) }
+                           let (current, files, usd, on): ([AIStudioLibrary.Object3DView], [URL], Double, Bool) = await MainActor.run {
+                               (doc.project.views, doc.project.views.map { doc.url($0.file) },
+                                max(doc.project.costSpent - spent, 0), doc.project.multiView)
+                           }
+                           let image = await pictureGrid(files, labels: current.map(\.side.title))
+                           let text = "Made the \(joinNames(made.map { $0.side.rawValue })) views with \(method.title) (≈\(CostEstimate.format(usd))). "
+                               + "Look at them: each must be the same object turned, with nothing added or lost. "
+                               + (on ? "Multi-view is on: make_model and retexture use them."
+                                     : "Redo a bad one, then set_multi_view on before make_model.")
+                           return ToolOutput(text, images: image.map { [$0] } ?? [])
+                       }),
+
+            HelperTool(name: "use_as_view", effect: .studio,
+                       description: "Puts one of the user's reference pictures, or a concept, in a Views slot (for photos of the real object's sides, or the concept as the front)." + sideNote,
+                       parameters: obj(["side": oneOf(sideNames, "Which side."),
+                                        "reference": int("The reference number."),
+                                        "concept": int("The concept number.")], ["side"]),
+                       preview: { a in ToolPreview(kind: .run, title: "Setting the \(a.string("side") ?? "") view") },
+                       run: { args in
+                           let side = try sideArg(args)
+                           let ref = args.int("reference"), con = args.int("concept")
+                           guard (ref == nil) != (con == nil) else { throw ToolError("Give a reference or a concept number.") }
+                           return try await MainActor.run {
+                               if let n = ref {
+                                   guard doc.project.references.indices.contains(n - 1) else {
+                                       throw ToolError("There is no reference \(n). There are \(doc.project.references.count).")
+                                   }
+                                   app.setOwnView(doc.url(doc.project.references[n - 1].file), side: side, in: doc)
+                                   return ToolOutput("The \(side.rawValue) view is now reference \(n).")
+                               }
+                               let n = con ?? 0
+                               guard doc.project.concepts.indices.contains(n - 1) else {
+                                   throw ToolError("There is no concept \(n). There are \(doc.project.concepts.count).")
+                               }
+                               app.useConceptAsView(doc.project.concepts[n - 1].id, side: side, in: doc)
+                               return ToolOutput("The \(side.rawValue) view is now concept \(n).")
+                           }
+                       }),
+
+            HelperTool(name: "remove_view", effect: .studio,
+                       description: "Empties a Views slot." + sideNote,
+                       parameters: obj(["side": oneOf(sideNames, "Which side.")], ["side"]),
+                       preview: { a in ToolPreview(kind: .run, title: "Removing the \(a.string("side") ?? "") view") },
+                       run: { args in
+                           let side = try sideArg(args)
+                           return await MainActor.run {
+                               guard doc.project.view(side) != nil else { return ToolOutput("There is no \(side.rawValue) view.") }
+                               app.removeView(side, from: doc)
+                               return ToolOutput("Removed the \(side.rawValue) view.")
+                           }
+                       }),
+
+            HelperTool(name: "set_multi_view", effect: .studio,
+                       description: "Turns multi-view on or off. On: make_model and retexture send the side views with the front (Hunyuan3D-2mv), and new concepts are drawn straight from the front.",
+                       parameters: obj(["on": bool("On or off.")], ["on"]),
+                       preview: { a in ToolPreview(kind: .run, title: "Turning multi-view \(a.bool("on") ? "on" : "off")") },
+                       run: { args in
+                           guard args.raw["on"] != nil else { throw ToolError("missing \"on\"") }
+                           let on = args.bool("on")
+                           return try await MainActor.run {
+                               let sides = doc.project.sideViews.map { $0.side.rawValue }
+                               if on, sides.isEmpty { throw ToolError("There are no side views: make_views or use_as_view first.") }
+                               app.setMultiView(on, in: doc)
+                               return ToolOutput(on ? "Multi-view is on: make_model and retexture send the front plus \(joinNames(sides))."
+                                                    : "Multi-view is off.")
+                           }
+                       }),
+
             HelperTool(name: "make_model", effect: .studio,
-                       description: "Makes a textured 3D mesh (Hunyuan3D 2.1) from the chosen concept (else the first reference) as a new version, and shows it from four sides, textured and clay. About $0.09 from cold." + cost,
+                       description: "Makes a textured 3D mesh (Hunyuan3D 2.1) from the chosen concept (else the first reference) as a new version, and shows it from four sides, textured and clay. About $0.09 from cold. With multi-view on (set_multi_view) it models from the front plus the side views (Hunyuan3D-2mv), about $0.11." + cost,
                        parameters: makeParams,
                        preview: { _ in ToolPreview(kind: .run, title: "Making the 3D model") },
                        run: { args in
                            let s = try settings(args)
                            guard let v = try await job({ try await app.makeModelNow(doc, settings: s) }) else { return ToolOutput(declined) }
-                           return ToolOutput("\(versionLine(v)). Judge it from the views now.", images: [try await views(v)],
+                           return ToolOutput("\(versionLine(v))\(fromViews(v)). Judge it from the views now.", images: [try await views(v)],
                                              attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
 
             HelperTool(name: "retexture", effect: .studio,
-                       description: "Paints a new texture on the shown version's mesh from the chosen concept, as a new version, and shows it. The shape stays." + cost,
+                       description: "Paints a new texture on the shown version's mesh from the chosen concept, as a new version, and shows it. The shape stays. With multi-view on (set_multi_view) it models from the front plus the side views (Hunyuan3D-2mv), about $0.11." + cost,
                        parameters: makeParams,
                        preview: { _ in ToolPreview(kind: .run, title: "Retexturing the model") },
                        run: { args in
                            let s = try settings(args)
                            guard let v = try await job({ try await app.retextureNow(doc, settings: s) }) else { return ToolOutput(declined) }
-                           return ToolOutput("\(versionLine(v)). Judge it from the views now.", images: [try await views(v)],
+                           return ToolOutput("\(versionLine(v))\(fromViews(v)). Judge it from the views now.", images: [try await views(v)],
                                              attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
 
@@ -609,6 +725,24 @@ enum Object3DTools {
         doc.viewHandle.orbit.map(CameraShot.init) ?? doc.cameraShot ?? CameraShot()
     }
 
+    /// "left, back and right".
+    private static func joinNames(_ names: [String]) -> String {
+        names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1] : names.joined()
+    }
+
+    /// ", from the front, left, back and right views" for a version made from several views, else "".
+    private static func fromViews(_ v: Object3DVersion) -> String {
+        guard let pv = v.pictureViews, pv.count > 1 else { return "" }
+        return ", from the \(joinNames(pv)) views"
+    }
+
+    private static func sideArg(_ args: ToolArgs) throws -> Object3DViewSide {
+        guard let s = args.string("side"), let side = Object3DViewSide(rawValue: s) else {
+            throw ToolError("side must be one of: \(Object3DViewSide.allCases.map(\.rawValue).joined(separator: ", ")).")
+        }
+        return side
+    }
+
     private static func versionLine(_ v: Object3DVersion, cost: Bool = true) -> String {
         var s = "v\(v.number): \(countText(v)), \(sizeText(v.size))"
         if cost, let c = v.costUSD { s += ", \(CostEstimate.format(c))" }
@@ -683,12 +817,19 @@ enum Object3DTools {
         for (i, r) in p.references.enumerated() { out.append("\(i + 1). \(brief(r.source))") }
         out.append(p.concepts.isEmpty ? "Concepts: none." : "Concepts:")
         for (i, c) in p.concepts.enumerated() { out.append("\(i + 1). \(brief(c.source))" + (c.id == p.chosenConcept ? " (chosen)" : "")) }
+        if p.views.isEmpty, !p.multiView {
+            out.append("Views: none; multi-view off.")
+        } else {
+            let parts = Object3DViewSide.allCases.map { side in "\(side.rawValue) (\(p.view(side)?.method.title ?? "empty"))" }
+            out.append("Views: " + parts.joined(separator: ", ") + "; multi-view \(p.multiView ? "on" : "off").")
+        }
         out.append(p.versions.isEmpty ? "Versions: none." : "Versions:")
         let shown = p.currentVersion?.number
         for v in p.versions {
             var s = "v\(v.number) — \(v.origin.rawValue)"
             if !v.note.isEmpty { s += ", \(v.note)" }
             s += ", \(countText(v)), \(sizeText(v.size)), \(v.textured == true ? "textured" : "plain")"
+            if let pv = v.pictureViews, pv.count > 1 { s += ", from \(pv.count) views" }
             if let parent = v.parent { s += ", from v\(parent)" }
             if v.number == shown { s += " (shown)" }
             out.append(s)
@@ -744,14 +885,15 @@ enum Object3DTools {
         1. No concept yet: \(n("set_brief")) from what they said, then \(n("draw_concepts")) (2–3) from the brief and the references. If they dropped a picture and a concept is already chosen, don't redraw unless asked. Look at what came back, then ask which to model, or pick one yourself if they told you to.
         2. \(n("make_model")) from the chosen concept, then \(n("judge_model")) and say plainly what is wrong (holes, melted or fused parts, floating bits, smeared or stretched texture, an odd back side, wrong proportions). Do not call a model good because it was made.
         3. Fix what is wrong. The shape is wrong: \(n("change_concept")), then \(n("make_model")). Only the look is wrong: \(n("change_concept")), then \(n("retexture")). Size, pivot, face count or turning: \(n("adjust")). Hunyuan3D cannot edit one area of a mesh, so every fix remakes the texture or the whole model; say which you did.
-        4. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path. For clean quad topology (sculpting, subdivision, an engine that wants quads): \(n("remesh")), 10k+ quads to keep the shape, then \(n("export_glb")) format obj.
-        5. Showing it, when asked: \(n("set_view")) (view mode, environment, lights, ground shadow, ray tracing, effects) and \(n("set_camera")) (degrees around from the front, degrees up, zoom), then \(n("render_still")) (PNG or EXR, into the object's renders folder) or \(n("render_turntable")) (MP4). They render on this Mac and cost nothing. Look at each still before calling it done. To check a texture: \(n("set_view")) mode base_color (colour only), roughness or uv_checker (seams, stretching), \(n("render_still")), then set the mode back to textured.
+        4. Multi-view, when the back or sides would be guessed (animals, characters, vehicles, anything whose back differs from its front) or the user has pictures of the sides: \(n("make_views")) (qwen) from the chosen concept, \(n("look")) at the views and redo a bad side, \(n("set_multi_view")) on, then \(n("make_model")). Their own side photos go in with \(n("use_as_view")). On simple objects generated views change little, so don't add them unasked.
+        5. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path. For clean quad topology (sculpting, subdivision, an engine that wants quads): \(n("remesh")), 10k+ quads to keep the shape, then \(n("export_glb")) format obj.
+        6. Showing it, when asked: \(n("set_view")) (view mode, environment, lights, ground shadow, ray tracing, effects) and \(n("set_camera")) (degrees around from the front, degrees up, zoom), then \(n("render_still")) (PNG or EXR, into the object's renders folder) or \(n("render_turntable")) (MP4). They render on this Mac and cost nothing. Look at each still before calling it done. To check a texture: \(n("set_view")) mode base_color (colour only), roughness or uv_checker (seams, stretching), \(n("render_still")), then set the mode back to textured.
 
-        Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (\(n("change_concept")): the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>".
+        Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (\(n("change_concept")): the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>". With multi-view on, ask for a straight front view instead of three-quarter.
 
         Pins are the user's notes on spots of a version. For each open pin: \(n("look_at_pin")), fix it, then \(n("resolve_pin")) with a short note of what you did. Pins stay on the version they were put on, so name that version if you have moved on.
 
-        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round (one draw call), one model, then judge. Don't add up a total spend in your replies: the tools' figures leave out your own language model's GPU time, which is often the larger part, and the app shows the real cost.
+        Costs: a mesh is about $0.09 from cold, concept pictures a few cents each, mesh tools a fraction of a cent, a view is about a cent. When a job is over the user's Ask-over line they see a cost sheet and may decline. If a tool says they declined, stop and ask what to change; don't retry. Don't spend on something the user didn't ask for: one concept round (one draw call), one model, then judge. Don't add up a total spend in your replies: the tools' figures leave out your own language model's GPU time, which is often the larger part, and the app shows the real cost.
         """
     }
 

@@ -185,7 +185,15 @@ extension AppModel {
 
     func useConceptAsFront(_ doc: Object3DDocument) {
         guard let concept = doc.project.concept else { doc.error = "Choose a concept first."; return }
-        let old = doc.project.setView(AIStudioLibrary.Object3DView(side: .front, file: concept.file, method: .concept, from: concept.id))
+        useConceptAsView(concept.id, side: .front, in: doc)
+    }
+
+    func useConceptAsView(_ conceptID: UUID, side: Object3DViewSide, in doc: Object3DDocument) {
+        guard let concept = doc.project.concepts.first(where: { $0.id == conceptID }) else {
+            doc.error = "There is no such concept."
+            return
+        }
+        let old = doc.project.setView(AIStudioLibrary.Object3DView(side: side, file: concept.file, method: .concept, from: concept.id))
         removeOldViewFile(old, keeping: concept.file, in: doc)
         saveObject3D(doc)
     }
