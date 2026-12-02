@@ -268,9 +268,10 @@ def _model3d(task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out_di
     from PIL import Image
 
     from ..mesh3d import cube, export_model
-    from .hunyuan3d import check
+    from .hunyuan3d import check, views_in
 
     check(task, params, inputs)
+    views = views_in(inputs)
     steps = 0 if "mesh" in inputs else params["steps"]
     sink.status("Making the shape")
     for step in range(1, steps + 1):
@@ -284,6 +285,7 @@ def _model3d(task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out_di
     positions, faces, uvs, uv_faces = cube(size)
     albedo = metallic = roughness = None
     info = {"seed": params["seed"], "steps": params["steps"], "facesTarget": params["faces"], "fromMesh": "mesh" in inputs,
+            "pictureViews": ["front", *views], "shapeModel": None if "mesh" in inputs else ("2mv" if views else "2.1"),
             "fake": True}
     if params["texture"]:
         sink.status("Painting the views")

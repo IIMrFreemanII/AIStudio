@@ -26,7 +26,8 @@ class _QuietSink:
 def test_task_spec_defaults_and_limits():
     spec = TASKS["hunyuan3d"]
     assert (spec.kind, spec.family, spec.gpu) == ("model3d", "hunyuan3d", "L40S")
-    assert spec.inputs == ("image",) and spec.optional_inputs == ("mesh",) and spec.models == ("hunyuan3d-21",)
+    assert spec.inputs == ("image",) and spec.models == ("hunyuan3d-21",)  # 2mv is an optional download
+    assert spec.optional_inputs == ("mesh", "left", "back", "right")
     p = spec.normalize({})
     assert p["steps"] == 30 and p["guidance"] == 5.0 and p["resolution"] == 256 and p["faces"] == 40000
     assert p["texture"] is True and p["remove_background"] is True and p["texture_size"] == "2048"
@@ -41,10 +42,38 @@ def test_task_spec_defaults_and_limits():
 def test_download_catalog_has_the_weights():
     from aistudio_gpu.download import MODELS, expand
 
-    assert expand(["hunyuan3d"]) == ["hunyuan3d-21"]
+    assert expand(["hunyuan3d"]) == ["hunyuan3d-21", "hunyuan3d-2mv"]
     parts = MODELS["hunyuan3d-21"]["parts"]
     assert [p[2] for p in parts] == ["weights", "dinov2-giant"]
     assert all(len(p[1]) == 40 for p in parts)  # pinned commits
+    mv = MODELS["hunyuan3d-2mv"]
+    assert len(mv["revision"]) == 40 and "hunyuan3d-dit-v2-mv/model.fp16.safetensors" in mv["allow"]
+    assert not any(a.endswith(".ckpt") for a in mv["allow"])  # one copy of the weights
+
+
+def test_mv_config_points_2_0_targets_at_2_1():
+    from aistudio_gpu.tasks.hunyuan3d import mv_config
+
+    text = ("model:\n  target: hy3dgen.shapegen.models.Hunyuan3DDiT\n"
+            "image_processor:\n  target: hy3dgen.shapegen.preprocessors.MVImageProcessorV2\n"
+            "pipeline:\n  target: hy3dgen.shapegen.pipelines.Hunyuan3DDiTFlowMatchingPipeline\n")
+    out = mv_config(text)
+    assert "hy3dgen" not in out
+    assert "hy3dshape.models.Hunyuan3DDiT" in out and "hy3dshape.preprocessors.MVImageProcessorV2" in out
+
+
+def test_views_checked_and_ordered(tmp_path):
+    from aistudio_gpu.tasks.hunyuan3d import check, views_in
+
+    spec = TASKS["hunyuan3d"]
+    pic = tmp_path / "front.png"
+    pic.write_bytes(b"x")
+    bad = tmp_path / "left.gif"
+    bad.write_bytes(b"x")
+    with pytest.raises(ValueError, match="left view"):
+        check(spec, spec.normalize({}), {"image": pic, "left": bad})
+    assert views_in({"image": pic, "right": pic, "left": pic}) == ["left", "right"]
+    assert views_in({"image": pic}) == []
 
 
 def test_request_checks(tmp_path):
@@ -203,7 +232,7 @@ def test_usdz_with_usd_core_opens(tmp_path):
     assert names[0].endswith(".usdc") and "base.jpg" in names and all(o % 64 == 0 for o in offsets)
 
 
-def _fake_run(tmp_path, monkeypatch, params, mesh=None):
+def _fake_run(tmp_path, monkeypatch, params, mesh=None, views=()):
     monkeypatch.setenv("AISTUDIO_FAKE_MODELS", "1")
     spec = TASKS["hunyuan3d"]
     pic = tmp_path / "chair.png"
@@ -211,6 +240,8 @@ def _fake_run(tmp_path, monkeypatch, params, mesh=None):
     inputs = {"image": pic}
     if mesh is not None:
         inputs["mesh"] = mesh
+    for view in views:
+        inputs[view] = pic
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
     sink = _QuietSink()
@@ -245,6 +276,15 @@ def test_fake_worker_untextured_and_from_a_mesh(tmp_path, monkeypatch):
         _fake_run(tmp_path, monkeypatch, {"texture": False}, mesh=glb)
 
 
+def test_fake_worker_reports_the_views(tmp_path, monkeypatch):
+    out, _ = _fake_run(tmp_path, monkeypatch, {"steps": 1}, views=("back", "left", "right"))
+    info = json.loads(zipfile.ZipFile(out.path).read("info.json"))
+    assert info["pictureViews"] == ["front", "left", "back", "right"] and info["shapeModel"] == "2mv"
+    out, _ = _fake_run(tmp_path, monkeypatch, {"steps": 1})
+    info = json.loads(zipfile.ZipFile(out.path).read("info.json"))
+    assert info["pictureViews"] == ["front"] and info["shapeModel"] == "2.1"
+
+
 def test_job_through_the_api_with_fake_models(tmp_path, monkeypatch):
     """A client's whole path: upload the picture, start the job, follow it, download the bundle."""
     import hashlib
@@ -268,7 +308,7 @@ def test_job_through_the_api_with_fake_models(tmp_path, monkeypatch):
     name = hashlib.sha256(data).hexdigest() + ".png"
     with TestClient(create_app(manager, "t" * 40)) as client:
         task = {t["id"]: t for t in client.get("/v1/info", headers=auth).json()["tasks"]}["hunyuan3d"]
-        assert task["kind"] == "model3d" and task["installed"] and task["optionalInputs"] == ["mesh"]
+        assert task["kind"] == "model3d" and task["installed"] and task["optionalInputs"] == ["mesh", "left", "back", "right"]
         assert task["params"]["texture_size"]["choices"] == ["2048", "4096"]
         assert client.put(f"/v1/files/{name}", content=data,
                           headers={**auth, "Upload-Offset": "0"}).status_code in (200, 201)

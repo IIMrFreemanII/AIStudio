@@ -17,6 +17,12 @@ diffusers pipeline for the whole thing; this runs its two stages in-process the 
 
 An uploaded ``mesh`` (GLB or OBJ) skips stage 1: only its texture is (re)made from the picture.
 
+**Multi-view** — optional ``left``, ``back`` and ``right`` pictures (the object turned 90° at a time, same framing as
+the front ``image``) switch stage 1 to Hunyuan3D-2mv (the ``hunyuan3d-2mv`` download, resident beside 2.1 when it's
+on the Volume): its config names the 2.0 package (``hy3dgen.shapegen``), whose classes 2.1's ``hy3dshape`` carries,
+so the targets are rewritten and the checkpoint loaded with strict key checks. All the pictures also become the paint
+model's references.
+
 The result is the 3D bundle (``mesh3d.export_model``): GLB with the textures embedded, USDZ, the cut-out picture and
 ``info.json``. The repo's own GLB export needs Blender (``bpy``); ``mesh3d`` writes the GLB itself, with normals
 smoothed across the UV seams, so ``bpy`` is stubbed (only its converter imports it).
@@ -40,6 +46,9 @@ from . import Output, TaskSpec
 
 REPO = Path(os.environ.get("AISTUDIO_HUNYUAN3D_REPO", "/opt/hunyuan3d"))
 MODEL_DIR = "hunyuan3d-21"  # models root: weights/ (the tencent repo's two subfolders), dinov2-giant/
+MV_DIR = "hunyuan3d-2mv"  # models root: hunyuan3d-dit-v2-mv/{config.yaml, model.fp16.safetensors} (optional)
+VIEWS = ("left", "back", "right")  # the optional inputs beside the front `image`, in MVImageProcessorV2's order
+PICTURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 REALESRGAN = REPO / "hy3dpaint" / "ckpt" / "RealESRGAN_x4plus.pth"  # baked into the image
 BAKE_SIZE = 4096  # the repo's texture_size; texture_size 2048 halves it on save, as its save_mesh(downsample=True)
 
@@ -52,6 +61,52 @@ def check(task: TaskSpec, params: dict, inputs: dict) -> None:
         raise ValueError("with a mesh, only its texture is made: turn texture on")
     if "mesh" in inputs and Path(inputs["mesh"]).suffix.lower() not in (".glb", ".gltf", ".obj", ".ply"):
         raise ValueError("the mesh must be a GLB, glTF, OBJ or PLY file")
+    for view in VIEWS:
+        if view in inputs and Path(inputs[view]).suffix.lower() not in PICTURE_SUFFIXES:
+            raise ValueError(f"the {view} view must be a PNG, JPEG or WebP picture")
+
+
+def views_in(inputs: dict) -> list[str]:
+    """The extra views a request brings, in the model's order."""
+    return [v for v in VIEWS if v in inputs]
+
+
+def mv_config(text: str) -> str:
+    """Hunyuan3D-2mv's config.yaml with its 2.0 targets (hy3dgen.shapegen.*) pointed at 2.1's hy3dshape package."""
+    return text.replace("hy3dgen.shapegen.", "hy3dshape.")
+
+
+def load_mv_shape(folder: Path, device: str, dtype):
+    """Hunyuan3D-2mv as a 2.1 ``Hunyuan3DDiTFlowMatchingPipeline``: what the repo's ``from_single_file`` does, but
+    the DiT and conditioner load strictly and the VAE's missing/unexpected keys are reported (the repo loads it with
+    strict=False, which would hide a 2.0/2.1 mismatch)."""
+    import safetensors.torch
+    import yaml
+    from hy3dshape.pipelines import Hunyuan3DDiTFlowMatchingPipeline, instantiate_from_config
+
+    config = yaml.safe_load(mv_config((folder / "config.yaml").read_text()))
+    flat = safetensors.torch.load_file(str(folder / "model.fp16.safetensors"), device="cpu")
+    parts: dict[str, dict] = {}
+    for key, value in flat.items():
+        head, _, rest = key.partition(".")
+        parts.setdefault(head, {})[rest] = value
+    model = instantiate_from_config(config["model"])
+    model.load_state_dict(parts["model"])
+    vae = instantiate_from_config(config["vae"])
+    missing, unexpected = vae.load_state_dict(parts["vae"], strict=False)
+    # 2.1's ShapeVAE also holds the mesh→latent encoder and its pre_kl projection (encode() only, training);
+    # 2mv's file has only the decode side (post_kl onwards).
+    wrong = [k for k in missing if not k.startswith(("encoder.", "pre_kl."))] + list(unexpected)
+    if wrong:
+        raise RuntimeError(f"Hunyuan3D-2mv's VAE doesn't fit 2.1's ShapeVAE: {len(wrong)} keys off ({wrong[:6]})")
+    print(f"[hunyuan3d-2mv] loaded ({len(missing)} encoder keys absent, unused for picture to 3D)", flush=True)
+    conditioner = instantiate_from_config(config["conditioner"])
+    if "conditioner" in parts:
+        conditioner.load_state_dict(parts["conditioner"])
+    return Hunyuan3DDiTFlowMatchingPipeline(vae=vae, model=model, scheduler=instantiate_from_config(config["scheduler"]),
+                                            conditioner=conditioner,
+                                            image_processor=instantiate_from_config(config["image_processor"]),
+                                            device=device, dtype=dtype)
 
 
 def cut_out(image, remover, remove: bool):
@@ -73,6 +128,7 @@ def png_bytes(image) -> bytes:
 class Hunyuan3DWorker:
     def __init__(self):
         self.shape = None
+        self.mv = None  # Hunyuan3D-2mv, when it's downloaded
         self.paint = None
 
     def load(self, models_root: Path, status) -> None:
@@ -103,6 +159,15 @@ class Hunyuan3DWorker:
                                                                       device="cuda", dtype=torch.float16)
         self.remover = BackgroundRemover()
         self.floaters, self.degenerate, self.reducer = FloaterRemover(), DegenerateFaceRemover(), FaceReducer()
+        mv = models_root / MV_DIR / "hunyuan3d-dit-v2-mv"
+        if (mv / "model.fp16.safetensors").exists():
+            status("Loading Hunyuan3D multi-view")
+            try:  # never take the single-picture path down with it
+                self.mv = load_mv_shape(mv, "cuda", torch.float16)
+            except Exception as e:  # noqa: BLE001
+                print(f"[hunyuan3d-2mv] not loaded, multi-view off: {e}", flush=True)
+                self.mv = None
+                torch.cuda.empty_cache()
 
         status("Loading Hunyuan3D paint")
         import utils.multiview_utils as multiview  # hy3dpaint/utils (on sys.path above)
@@ -134,6 +199,12 @@ class Hunyuan3DWorker:
         with Image.open(inputs["image"]) as picture:
             picture.load()
             cutout = cut_out(picture, self.remover, params["remove_background"])
+        views = views_in(inputs)
+        cutouts = {"front": cutout}
+        for view in views:
+            with Image.open(inputs[view]) as picture:
+                picture.load()
+                cutouts[view] = cut_out(picture, self.remover, params["remove_background"])
         timings["cutout"] = time.monotonic() - start
         sink.check()
 
@@ -145,7 +216,10 @@ class Hunyuan3DWorker:
                 mesh = self.reducer(mesh, max_facenum=faces)
         else:
             steps = params["steps"]
-            sink.status("Making the shape")
+            if views and self.mv is None:
+                raise RuntimeError("the multi-view model isn't installed: download hunyuan3d-2mv")
+            shape = self.mv if views else self.shape
+            sink.status("Making the shape from the views" if views else "Making the shape")
             t = time.monotonic()
 
             def on_step(i, _t, _outputs):
@@ -153,10 +227,11 @@ class Hunyuan3DWorker:
                 sink.progress(i + 1, steps)
 
             with torch.inference_mode():
-                mesh = self.shape(image=cutout, num_inference_steps=steps, guidance_scale=params["guidance"],
-                                  generator=torch.Generator().manual_seed(params["seed"]),
-                                  octree_resolution=params["resolution"], num_chunks=8000, enable_pbar=False,
-                                  callback=on_step, callback_steps=1)[0]
+                mesh = shape(image=cutouts if views else cutout, num_inference_steps=steps,
+                             guidance_scale=params["guidance"],
+                             generator=torch.Generator().manual_seed(params["seed"]),
+                             octree_resolution=params["resolution"], num_chunks=8000, enable_pbar=False,
+                             callback=on_step, callback_steps=1)[0]
             if mesh is None or len(getattr(mesh, "faces", [])) == 0:
                 raise RuntimeError("no surface came out of the picture: try a clearer object on a plain background")
             sink.status("Cleaning the mesh")
@@ -167,10 +242,12 @@ class Hunyuan3DWorker:
         sink.check()
 
         info = {"seed": params["seed"], "steps": params["steps"], "guidance": params["guidance"],
-                "resolution": params["resolution"], "facesTarget": faces, "fromMesh": "mesh" in inputs}
+                "resolution": params["resolution"], "facesTarget": faces, "fromMesh": "mesh" in inputs,
+                "pictureViews": list(cutouts), "shapeModel": None if "mesh" in inputs else ("2mv" if views else "2.1")}
         if params["texture"]:
             t = time.monotonic()
-            positions, pos_idx, uvs, uv_idx, albedo, metallic, roughness = self._paint(mesh, cutout, params, sink)
+            positions, pos_idx, uvs, uv_idx, albedo, metallic, roughness = self._paint(mesh, list(cutouts.values()),
+                                                                                       params, sink)
             timings["texture"] = time.monotonic() - t
             info.update(textureSize=int(params["texture_size"]), views=params["views"],
                         viewSize=int(params["view_size"]))
@@ -187,9 +264,10 @@ class Hunyuan3DWorker:
         gpu = next((k for k in ("B200", "H200", "H100", "A100", "L40S") if k in name), name)
         return Output(bundle, "model3d", "application/zip", extra={**info, "seconds": timings, "gpu": gpu})
 
-    def _paint(self, mesh, cutout, params: dict, sink):
+    def _paint(self, mesh, references, params: dict, sink):
         """``Hunyuan3DPaintPipeline.__call__`` without its remesh and OBJ/GLB writing: returns the mesh with UVs (OBJ
-        convention) and the albedo, metallic and roughness maps at ``texture_size``."""
+        convention) and the albedo, metallic and roughness maps at ``texture_size``. ``references``: the cut-out
+        pictures (front first), each a style reference of the paint model, as the repo's list form."""
         import copy
 
         import cv2
@@ -212,11 +290,14 @@ class Hunyuan3DWorker:
                                                        config.candidate_view_weights, config.max_selected_view_num)
         normal_maps = vp.render_normal_multiview(elevs, azims, use_abs_coor=True)
         position_maps = vp.render_position_multiview(elevs, azims)
-        style = cutout.resize((512, 512))
-        white = Image.new("RGB", style.size, (255, 255, 255))
-        white.paste(style, mask=style.getchannel("A"))
+        styles = []
+        for reference in references:
+            style = reference.resize((512, 512))
+            white = Image.new("RGB", style.size, (255, 255, 255))
+            white.paste(style, mask=style.getchannel("A"))
+            styles.append(white)
         with torch.inference_mode():
-            views = paint.models["multiview_model"]([white], normal_maps + position_maps, prompt="high quality",
+            views = paint.models["multiview_model"](styles, normal_maps + position_maps, prompt="high quality",
                                                     custom_view_size=config.resolution, resize_input=True)
         sink.check()
 
