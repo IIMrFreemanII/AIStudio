@@ -113,13 +113,17 @@ struct Object3DViewer: View {
 
     // MARK: toolbar
 
+    /// Two groups: how it's shown (mode, material views, lighting) and what to do with it (mesh tools, pins, compare,
+    /// export). One row when the pane is wide enough, else the second group wraps to its own row (no sideways scrolling).
     private var toolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        MGFlowLayout(spacing: 8) {
             HStack(spacing: 8) {
                 MGSegmentedPicker(selection: $doc.viewMode, options: Model3DViewMode.main.map { ($0, $0.title) })
                     .frame(width: 380)
                 Model3DInspectMenu(mode: $doc.viewMode)
                 Model3DLightingMenu(lighting: $doc.lighting)
+            }
+            HStack(spacing: 8) {
                 Button("Adjust…") { showAdjust.toggle() }
                     .buttonStyle(.mg(.bordered))
                     .disabled(doc.isBusy)
@@ -145,10 +149,7 @@ struct Object3DViewer: View {
                     MGMenuItem.button("On the Ground") { quick("ground") }
                     MGMenuItem.button("Centre") { quick("center") }
                 } label: {
-                    HStack(spacing: 6) {
-                        Text("Pivot")
-                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
-                    }
+                    menuLabel("Pivot")
                 }
                 .disabled(doc.isBusy)
                 .mgHelp("Move the model's pivot (bottom centre: it stands on the ground at the origin); makes a new version")
@@ -157,20 +158,33 @@ struct Object3DViewer: View {
                 .mgHelp("Click the model to pin a note on a spot")
                 .mgTestAnchor("object3d-pin-toggle")
                 compareMenu
-                Button { if let v = current { Object3DFiles.exportGLB(model, doc, version: v.number) } } label: {
-                    Text("Export GLB…")
-                }
-                .buttonStyle(.mg(.bordered))
-                Button { if let v = current { Object3DFiles.exportOBJ(model, doc, version: v.number) } } label: {
-                    Text("Export OBJ…")
-                }
-                .buttonStyle(.mg(.bordered))
-                .mgHelp("An OBJ with its material and textures; a remeshed version keeps real quads")
-                Button { if let v = current { Object3DFiles.reveal(doc.glbURL(v)) } } label: { Image(systemName: "folder") }
-                    .buttonStyle(.mg(.bordered)).mgHelp("Show in Finder")
+                exportMenu
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
         }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func menuLabel(_ title: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
+        }
+    }
+
+    /// GLB, OBJ (real quads for a remeshed version) and Show in Finder for the shown version.
+    private var exportMenu: some View {
+        MGMenuButton(kind: .bordered) {
+            MGMenuItem.button("Export GLB…") { if let v = current { Object3DFiles.exportGLB(model, doc, version: v.number) } }
+            MGMenuItem.button("Export OBJ…") { if let v = current { Object3DFiles.exportOBJ(model, doc, version: v.number) } }
+            MGMenuItem.divider
+            MGMenuItem.button("Show in Finder") { if let v = current { Object3DFiles.reveal(doc.glbURL(v)) } }
+        } label: {
+            menuLabel("Export")
+        }
+        .disabled(current == nil)
+        .mgHelp("Export the shown version as GLB, or as OBJ with its material and textures (a remeshed version keeps real quads), or show its files in Finder")
+        .mgTestAnchor("object3d-export")
     }
 
     private func quick(_ pivot: String) {
