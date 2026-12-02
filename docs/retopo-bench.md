@@ -158,3 +158,47 @@ QuadWild leaves 42 / 34 / 35 open edges.
 - **Error:** the worst error is higher because the surface is cleaned and rebuilt first (the fox's fur flaps are
   trimmed), and because thin parts collapse at 1500.
 - **Time:** goes mostly to the dense resample; the fields and extraction take 0.1–0.3 s.
+
+## Bake (`--bake`, `--bake-score`)
+
+`retopo-bench <dir> --bake [--only a,b] [--bake-targets 1500,5000] [--bake-size 2048] [--bake-cpu]` takes every
+`results/ours/<model>-<target>.obj` (run `--remesh` first), unwraps it, bakes the source GLB onto it and writes
+`baked/ours/<model>-<target>.glb` plus `baked/ours/bake.json` (unwrap and bake reports). `--bake-score` renders the
+source and every `baked/<method>/*.glb` from 4 views (384 px, unlit base colour and the full lit render) and writes
+`report/bake.md`, `report/bake.json` and `report/bake-sheets/<model>.png`. The image error is the mean absolute sRGB
+difference against the source over pixels either image covers, so it measures shape, texture and normal map
+together. `scripts/retopo_bake_baseline.py --bench <dir>` runs today's Modal Quads step locally (Instant Meshes,
+xatlas, the closest-point bake in `server/gpu/aistudio_gpu/tasks/remesh.py`) into `baked/modal/` for comparison.
+
+The pieces (all in `Retopo`, Swift + Metal + Accelerate, no outside libraries):
+- **`UVUnwrap`:** charts grow from the largest faces while every face stays within 60° of the chart's and the seed's
+  normal and within `maxChartSize` × √area of the seed (long parts split); small charts merge. Each chart is
+  flattened with LSCM (Accelerate sparse Cholesky on the normal equations, two far-apart pins), kept only when it is
+  flip-free and no more distorted or spread out than a planar projection (else the projection, else one chart per
+  face), scaled to its 3D area, turned to its minimum-area rectangle, and packed with a profile skyline on 2-texel
+  cells (4 rotations, charts nest into each other's outlines), the scale found by bisection.
+- **`Baker`:** splits vertices per chart, writes quad-pair triangles, smooth normals and glTF tangents, rasterises
+  the atlas, and for every covered texel casts a ray from 2 % of the source diagonal outside the low-poly surface
+  back along its normal. Up to 4 hits are walked; front-facing hits count and the one nearest the low-poly
+  surface wins, on Metal (classic ray tracing) or the identical CPU path, with the closest source point as the
+  fallback. It samples base colour, metallic-roughness and the source's shading normal (plus its normal map),
+  encodes the normal in the frame Render3D rebuilds, and fills empty texels from the nearest covered one.
+- **`GLBWriter` / `PNGCodec`:** one primitive with `extras.quadPairs`, POSITION/NORMAL/TANGENT/TEXCOORD_0 and three PNG
+  maps. `BakeSource.load` (RetopoBench) reads a source GLB through Render3D's loader.
+
+Findings (2026-12-02, 12 models, Release, 2048 px, means per target 1500 / 5000 / 15000):
+
+| | Modal (Instant Meshes + xatlas + closest point) | ours |
+|---|---|---|
+| colour error | 27.9 / 14.8 / 7.9 | 23.2 / 11.4 / 6.5 |
+| lit error | 20.7 / 11.9 / 7.0 | 17.4 / 9.4 / 6.0 |
+| unwrap s | 0.24 / 0.53 / 2.13 | 0.09 / 0.11 / 0.15 |
+| bake s | 7.9 | 0.24 (CPU rays: ~0.6) |
+| atlas fill | 0.53–0.72 (xatlas) | 0.44–0.70 (mean 0.54) |
+
+- Most of the error gap is the remesh itself (ours keeps thin parts such as the knight's cape); on the chest, where
+  both meshes are clean, the bakes score the same.
+- Rays hit for 97–100 % of texels; the rest are where the low poly is more than 2 % of the size away from the source
+  (thin parts at 1500).
+- The rectangle packer filled 0.2–0.46; the profile skyline and a bug fix in the minimum-area rotation brought it to
+  0.54. LSCM alone sometimes collapsed a chart (lantern at 15k: fill 0.19); comparing it with the projection fixed it.
