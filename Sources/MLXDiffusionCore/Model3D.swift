@@ -11,9 +11,16 @@ public struct Model3DInfo: Codable, Sendable, Equatable {
     public var seed: Int?
     /// Quad count of a quad remesh (its `faces` stays the triangle count).
     public var quads: Int?
+    /// The sides the shape was made from (["front"] or e.g. ["front", "left", "back", "right"]).
+    public var pictureViews: [String]?
+    /// "2.1" (one picture) or "2mv" (several views); nil when retextured from a mesh.
+    public var shapeModel: String?
 
     public init(faces: Int? = nil, vertices: Int? = nil, textured: Bool? = nil, size: [Double]? = nil,
-                textureSize: Int? = nil, seed: Int? = nil, quads: Int? = nil) {
+                textureSize: Int? = nil, seed: Int? = nil, quads: Int? = nil, pictureViews: [String]? = nil,
+                shapeModel: String? = nil) {
+        self.pictureViews = pictureViews
+        self.shapeModel = shapeModel
         self.quads = quads
         self.faces = faces
         self.vertices = vertices

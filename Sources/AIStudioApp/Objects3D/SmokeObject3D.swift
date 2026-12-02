@@ -493,19 +493,62 @@ extension SmokeTest {
             check(onScreen("model3d-lighting"), "the Lighting menu is on screen")
         }
 
+        // 7c. Views: made in the cloud, own pictures, the Multi-view switch, and file cleanup.
+        do {
+            check(onScreen("object3d-views"), "the Views section is on the panel")
+            do {
+                let made = try await model.makeViewsNow(doc, method: .qwen, sides: [.left, .back, .right])
+                let qwenFiles = doc.project.views.map(\.file)
+                check(made?.count == 3 && doc.project.views.count == 3 && doc.project.views.allSatisfy { $0.method == .qwen },
+                      "three Qwen views were made")
+                check(qwenFiles.allSatisfy { $0.hasPrefix("views/") && fm.fileExists(atPath: doc.url($0).path) },
+                      "their files are under views/ on disk")
+                check(doc.project.views.map(\.side) == [.left, .back, .right], "the views are left, back, right")
+
+                model.setMultiView(true, in: doc)
+                let vm = try await model.makeModelNow(doc, settings: Object3DMakeSettings())
+                check(vm?.pictureViews == ["front", "left", "back", "right"],
+                      "the multi-view model has pictureViews: \(vm?.pictureViews.map { "\($0)" } ?? "nil")")
+                check(vm?.note.contains("with 3 views") == true, "its note says with 3 views: \(vm?.note ?? "nil")")
+
+                _ = try await model.makeViewsNow(doc, method: .mvAdapter, sides: [.left, .back, .right])
+                check(doc.project.views.count == 3 && doc.project.views.allSatisfy { $0.method == .mvAdapter },
+                      "three multi-view-model views replaced them")
+                check(qwenFiles.allSatisfy { !fm.fileExists(atPath: doc.url($0).path) }, "the old Qwen files were deleted")
+                await settle()
+                await object3DSnapshots(name: "object3d-views")
+
+                model.useConceptAsFront(doc)
+                check(doc.project.view(.front)?.method == .concept, "the concept is the front view")
+                let conceptFile = doc.project.concept?.file
+                model.removeView(.front, from: doc)
+                check(conceptFile.map { fm.fileExists(atPath: doc.url($0).path) } == true,
+                      "removing the concept view keeps the concept's file")
+
+                let backFile = doc.project.view(.back)?.file
+                model.removeView(.back, from: doc)
+                check(backFile.map { !fm.fileExists(atPath: doc.url($0).path) } == true && doc.project.sideViews.count == 2,
+                      "removing the back view deletes its file, two side views left")
+            } catch {
+                check(false, "the views step ran: \(error)")
+            }
+            model.setMultiView(false, in: doc)
+        }
+
         // 8. Import a GLB without its USDZ.
         let loose = scratch.appendingPathComponent("loose", isDirectory: true)
         try? fm.createDirectory(at: loose, withIntermediateDirectories: true)
+        let importNumber = doc.project.nextVersionNumber
         if let v2 {
             let target = loose.appendingPathComponent("chair.glb")
             try? fm.copyItem(at: doc.glbURL(v2), to: target)
             model.importModel(target, into: doc)
             await waitForJob(doc)
         }
-        let v4 = doc.project.version(4)
+        let v4 = doc.project.version(importNumber)
         check(doc.error == nil && v4?.origin == .imported && v4?.usdz != nil
               && (v4?.usdz.map { fm.fileExists(atPath: doc.url($0).path) } ?? false),
-              "imported: v4 with a USDZ from the mesh tools\(doc.error.map { ": \($0)" } ?? "")")
+              "imported: v\(importNumber) with a USDZ from the mesh tools\(doc.error.map { ": \($0)" } ?? "")")
 
         check(v2.flatMap { doc.usdzURL($0) }.map { modelIOVertexCount($0) > 0 } == true,
               "the USDZ loads in ModelIO with vertices")

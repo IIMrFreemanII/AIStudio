@@ -214,6 +214,8 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         "h3-image": (9, 1.05, 45),
         "hunyuan3d": (70, 1.0, 90),
         "mesh-ops": (3, 1.0, 15),
+        // MV-Adapter, measured on Modal on 2026-12-02: 4 views in 19 s on an L40S, a 30 s cold load.
+        "mv-adapter": (20, 1.0, 35),
         "stable-audio-3": (4, 5, 40),
         "ace-step-xl": (25, 30, 90),
     ]
