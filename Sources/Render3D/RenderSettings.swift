@@ -200,10 +200,23 @@ public struct RayTracing: Sendable, Equatable, Codable {
     public var whileMoving = true
     /// How much smaller (per side) the moving frames are traced than shown, clamped to what MetalFX supports (1–3).
     public var movingScale: Float = 2
+    /// MetalFX frame interpolation of the denoised moving frames: every other display refresh shows an in-between
+    /// frame made from the last two traced ones, so tracing gets two refreshes per frame.
+    public var frameInterpolation: FrameInterpolation = .auto
+
+    /// When the live view interpolates its denoised moving frames.
+    public enum FrameInterpolation: String, Sendable, Equatable, Codable, CaseIterable {
+        /// Never: every refresh shows a traced frame.
+        case off
+        /// When the traced frames take longer than a display refresh (measured with GPU timestamps).
+        case auto
+        /// Always while denoising (tests, and slow GPUs).
+        case always
+    }
 
     public init(enabled: Bool = false, shadows: Bool = true, ambientOcclusion: Bool = true, reflections: Bool = true,
                 aoRadius: Float = 0.3, reflectionMaxRoughness: Float = 0.6, samples: Int = 64,
-                whileMoving: Bool = true, movingScale: Float = 2) {
+                whileMoving: Bool = true, movingScale: Float = 2, frameInterpolation: FrameInterpolation = .auto) {
         self.enabled = enabled
         self.shadows = shadows
         self.ambientOcclusion = ambientOcclusion
@@ -213,11 +226,12 @@ public struct RayTracing: Sendable, Equatable, Codable {
         self.samples = samples
         self.whileMoving = whileMoving
         self.movingScale = movingScale
+        self.frameInterpolation = frameInterpolation
     }
 
     private enum CodingKeys: String, CodingKey {
         case enabled, shadows, ambientOcclusion, reflections, aoRadius, reflectionMaxRoughness, samples, whileMoving,
-             movingScale
+             movingScale, frameInterpolation
     }
 
     /// Missing keys keep their defaults, so settings saved before a field existed still decode.
@@ -234,5 +248,7 @@ public struct RayTracing: Sendable, Equatable, Codable {
         samples = try c.decodeIfPresent(Int.self, forKey: .samples) ?? d.samples
         whileMoving = try c.decodeIfPresent(Bool.self, forKey: .whileMoving) ?? d.whileMoving
         movingScale = try c.decodeIfPresent(Float.self, forKey: .movingScale) ?? d.movingScale
+        frameInterpolation = try c.decodeIfPresent(FrameInterpolation.self, forKey: .frameInterpolation)
+            ?? d.frameInterpolation
     }
 }

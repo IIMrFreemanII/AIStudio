@@ -69,9 +69,10 @@ public final class Render3DView: NSView {
     // MARK: Frame loop state
 
     /// What a tick of the frame loop draws: nothing, a raster frame, a denoised ray-traced frame (one sample at the
-    /// reduced size, MetalFX-denoised and upscaled: while moving with `rayTracing.whileMoving`), or one more
-    /// accumulated full-size sample (while still).
-    enum FramePlan { case none, raster, denoised, sample }
+    /// reduced size, MetalFX-denoised and upscaled: while moving with `rayTracing.whileMoving`), the same plus the
+    /// MetalFX in-between frame shown a refresh before it (`rayTracing.frameInterpolation`), or one more accumulated
+    /// full-size sample (while still).
+    enum FramePlan { case none, raster, denoised, interpolated, sample }
     /// Ray-traced samples accumulated for the current image (reset to 0 by anything that changes it).
     private(set) var accumulatedSamples = 0
     /// Whether the raster frame of the current image has been drawn (ray tracing starts from it: while n < 4 it is
@@ -102,6 +103,24 @@ public final class Render3DView: NSView {
     private lazy var denoiserSupported = DenoisedUpscaler.isSupported(device)
     /// Ordering between the G-buffer pass, MetalFX, the composite and the tone-map pass of a denoised frame.
     private let denoiseFence: any MTLFence
+
+    // MARK: Frame interpolation state
+
+    private lazy var interpolatorSupported = FrameInterpolator.isSupported(device)
+    /// Auto mode's on/off decision from the GPU times of moving frames.
+    private(set) var interpolationPolicy = FrameInterpolationPolicy()
+    /// The interpolator's history holds the previous denoised frame (it was encoded for it).
+    private var interpolationHistoryValid = false
+    /// Whether the last frame drawn came with an in-between frame (tests).
+    private(set) var lastFrameInterpolated = false
+    /// The display's refresh interval, from the display link (tests set it).
+    var displayInterval: CFTimeInterval = 1.0 / 60
+    /// The tick after an interpolated frame draws nothing: its traced frame is presented then.
+    private var holdTick = false
+    /// GPU start and end timestamps per frame slot, and whether a slot's frame is one auto mode measures.
+    private let timestamps: (any MTL4CounterHeap)?
+    private let timestampFrequency: Double
+    private var measuredSlot = [Bool](repeating: false, count: 3)
 
     private let device: RenderDevice
     private let scene: SceneEncoder
@@ -144,11 +163,16 @@ public final class Render3DView: NSView {
         var accumulation: AccumulationTargets?
         /// Made the first time the view draws a denoised frame at this size (and remade when `movingScale` changes).
         var denoise: DenoiseTargets?
+        /// The in-between frame's test texture (made with `readback`).
+        var interpolatedReadback: (any MTLTexture)?
     }
-    /// The reduced-size G-buffer of denoised frames and the MetalFX stage that upscales it to the view's size.
+    /// The reduced-size G-buffer of denoised frames, the MetalFX stage that upscales it to the view's size, and the
+    /// frame interpolator (made the first time a frame is interpolated, remade when the background's transparency
+    /// changes).
     private struct DenoiseTargets {
         var gbuffer: GBufferTargets
         var upscaler: DenoisedUpscaler
+        var interpolator: FrameInterpolator?
     }
     private var targets: Targets?
     private var testTargets: Targets?
@@ -192,6 +216,11 @@ public final class Render3DView: NSView {
             self.event = event
             uniforms = u
             denoiseFence = fence
+            let hd = MTL4CounterHeapDescriptor()
+            hd.type = .timestamp
+            hd.count = 2 * Self.framesInFlight
+            timestamps = try? device.device.makeCounterHeap(descriptor: hd)
+            timestampFrequency = Double(device.device.queryTimestampFrequency())
         } catch {
             fatalError("Render3DView could not set up its GPU resources: \(error.localizedDescription)")
         }
@@ -301,6 +330,13 @@ public final class Render3DView: NSView {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        let interval = link.targetTimestamp - link.timestamp
+        if interval > 0 { displayInterval = interval }
+        if holdTick {
+            // The traced frame of the last interpolated tick is presented on this refresh.
+            holdTick = false
+            return
+        }
         if let a = animation {
             let t = Float(min((CACurrentMediaTime() - a.start) / Self.animationDuration, 1))
             let eased = 1 - (1 - t) * (1 - t) * (1 - t)
@@ -328,6 +364,17 @@ public final class Render3DView: NSView {
     /// Whether changed images are drawn as denoised ray-traced frames (instead of raster ones).
     private var denoising: Bool { tracing && settings.rayTracing.whileMoving && denoiserSupported }
 
+    /// Whether denoised frames come with an in-between frame: always, or in auto mode once they stop fitting in a
+    /// display refresh.
+    private var interpolating: Bool {
+        guard denoising, interpolatorSupported else { return false }
+        switch settings.rayTracing.frameInterpolation {
+        case .off: return false
+        case .auto: return interpolationPolicy.active
+        case .always: return true
+        }
+    }
+
     private var accumulationTarget: Int { max(settings.rayTracing.samples, 1) }
     private var accumulationPending: Bool { !rasterFrameCurrent || accumulatedSamples < accumulationTarget }
 
@@ -336,7 +383,7 @@ public final class Render3DView: NSView {
     /// been still for `stillDelay`, one ray-traced sample per tick until `rayTracing.samples` are in; then nothing.
     func framePlan(now: CFTimeInterval) -> FramePlan {
         guard tracing else { return needsFrame ? .raster : .none }
-        if !rasterFrameCurrent { return denoising ? .denoised : .raster }
+        if !rasterFrameCurrent { return denoising ? (interpolating ? .interpolated : .denoised) : .raster }
         if now - lastCameraChange < Self.stillDelay { return .none }
         return accumulatedSamples < accumulationTarget ? .sample : .none
     }
@@ -418,12 +465,17 @@ public final class Render3DView: NSView {
         guard w > 0, h > 0 else { return }
         let t = try targets(width: w, height: h, readback: false)
         guard let drawable = metalLayer.nextDrawable() else { return }
-        try encodeFrame(plan, targets: t, finalTexture: drawable.texture, drawable: drawable, readback: false)
+        // An interpolated frame needs a second drawable for the in-between frame; without one it is a denoised frame.
+        let between = plan == .interpolated ? metalLayer.nextDrawable() : nil
+        try encodeFrame(plan == .interpolated && between == nil ? .denoised : plan, targets: t,
+                        finalTexture: drawable.texture, drawable: drawable, between: between, readback: false)
     }
 
     /// Encodes the frame `plan` says and does the ray-tracing bookkeeping after it was submitted.
     private func encodeFrame(_ plan: FramePlan, targets t: Targets, finalTexture: any MTLTexture,
-                             drawable: (any CAMetalDrawable)?, readback: Bool) throws {
+                             drawable: (any CAMetalDrawable)?, between: (any CAMetalDrawable)? = nil,
+                             readback: Bool) throws {
+        lastFrameInterpolated = false
         switch plan {
         case .sample:
             let n = accumulatedSamples
@@ -431,9 +483,10 @@ public final class Render3DView: NSView {
                             readback: readback)
             accumulatedSamples = n + 1
             onAccumulation?(accumulatedSamples, accumulationTarget)
-        case .denoised:
+        case .denoised, .interpolated:
+            let target = plan == .interpolated ? (between?.texture ?? t.interpolatedReadback) : nil
             try encodeFrame(targets: t, finalTexture: finalTexture, drawable: drawable, sample: nil, denoised: true,
-                            readback: readback)
+                            interpolatedTexture: target, between: between, readback: readback)
             rasterFrameCurrent = true
             showingDenoised = true
         case .raster, .none:
@@ -442,6 +495,7 @@ public final class Render3DView: NSView {
             if tracing { rasterFrameCurrent = true }
             showingDenoised = false
         }
+        if plan != .interpolated { interpolationHistoryValid = false }
     }
 
     /// The denoiser's targets for the current size and `movingScale`, made on first use (waits for the GPU: the
@@ -463,8 +517,44 @@ public final class Render3DView: NSView {
         t.denoise = d
         if readback { testTargets = t } else { targets = t }
         denoiseHistoryValid = false
+        interpolationHistoryValid = false
         showingDenoised = false
+        interpolationPolicy.reset()
         return d
+    }
+
+    /// The frame interpolator for the current denoise targets and background, made on first use (waits for the GPU:
+    /// the residency set changes). A new one starts without history.
+    private func interpolator(readback: Bool) throws -> FrameInterpolator {
+        guard var t = readback ? testTargets : targets, var d = t.denoise else {
+            throw Render3DError.resource("denoise targets")
+        }
+        let withAlpha = if case .transparent = settings.background { true } else { false }
+        if let i = d.interpolator, i.withAlpha == withAlpha { return i }
+        try waitIdle()
+        if let old = d.interpolator { t.residency.removeAllocations(old.allocations) }
+        let i = try FrameInterpolator(device: device, inputWidth: d.gbuffer.width, inputHeight: d.gbuffer.height,
+                                      outputWidth: t.width, outputHeight: t.height, withAlpha: withAlpha)
+        t.residency.addAllocations(i.allocations)
+        t.residency.commit()
+        d.interpolator = i
+        t.denoise = d
+        if readback { testTargets = t } else { targets = t }
+        interpolationHistoryValid = false
+        return i
+    }
+
+    /// Feeds auto mode the GPU time of the frame that last used `slot`, if it was a moving (denoised) frame. Call
+    /// once that frame is done.
+    private func collectFrameTime(slot: Int) {
+        guard measuredSlot[slot], let timestamps, timestampFrequency > 0 else { return }
+        measuredSlot[slot] = false
+        guard let data = try? timestamps.resolveCounterRange(slot * 2..<(slot * 2 + 2)), data.count >= 16 else { return }
+        let (start, end) = data.withUnsafeBytes { ($0.load(fromByteOffset: 0, as: UInt64.self),
+                                                   $0.load(fromByteOffset: 8, as: UInt64.self)) }
+        guard end > start else { return }
+        interpolationPolicy.record(frameMilliseconds: Double(end - start) / timestampFrequency * 1000,
+                                   displayInterval: displayInterval)
     }
 
     /// The accumulation targets of the current size, made on first use (waits for the GPU: the residency set grows).
@@ -518,21 +608,23 @@ public final class Render3DView: NSView {
     private func makeTargets(width: Int, height: Int, readback: Bool) throws -> Targets {
         let hdr = try SceneEncoder.makeHDRTargets(device: device, width: width, height: height, samples: sampleCount)
         var allocations: [any MTLAllocation] = [uniforms] + hdr.allocations
-        var read: (any MTLTexture)?
+        var read: (any MTLTexture)?, between: (any MTLTexture)?
         if readback {
             let rd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.colorFormat, width: width,
                                                               height: height, mipmapped: false)
             rd.usage = .renderTarget
             rd.storageMode = .shared
-            guard let r = device.device.makeTexture(descriptor: rd) else { throw Render3DError.resource("readback") }
+            guard let r = device.device.makeTexture(descriptor: rd),
+                  let r2 = device.device.makeTexture(descriptor: rd) else { throw Render3DError.resource("readback") }
             read = r
-            allocations.append(r)
+            between = r2
+            allocations += [r, r2]
         }
         let residency = try device.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
         residency.addAllocations(allocations)
         residency.commit()
         return Targets(width: width, height: height, hdr: hdr, finalPass: SceneEncoder.makeFinalPass(texture: read),
-                       readback: read, residency: residency)
+                       readback: read, residency: residency, interpolatedReadback: between)
     }
 
     private func waitIdle() throws {
@@ -542,12 +634,17 @@ public final class Render3DView: NSView {
 
     /// Encodes and submits one frame into `finalTexture` (a drawable's texture, or the test texture): the scene pass
     /// (a raster frame, an accumulated sample, or with `denoised` the reduced G-buffer plus MetalFX and the alpha
-    /// composite), then the tone-map pass.
+    /// composite), then the tone-map pass. With `interpolatedTexture` (a denoised frame only) MetalFX also makes the
+    /// frame halfway from the previous denoised one, tone-mapped into that texture; with `between` (its drawable) it
+    /// is presented at once and the traced frame a display refresh later.
     private func encodeFrame(targets t: Targets, finalTexture: any MTLTexture,
-                             drawable: (any CAMetalDrawable)?, sample: Int?, denoised: Bool, readback: Bool) throws {
+                             drawable: (any CAMetalDrawable)?, sample: Int?, denoised: Bool,
+                             interpolatedTexture: (any MTLTexture)? = nil, between: (any CAMetalDrawable)? = nil,
+                             readback: Bool) throws {
         let env = currentEnvironment()
         let accumulation = try sample == nil ? nil : accumulationTargets(readback: readback)
         let denoise = try denoised ? denoiseTargets(readback: readback) : nil
+        let interpolator = try denoise != nil && interpolatedTexture != nil ? interpolator(readback: readback) : nil
         // While samples accumulate, the screen keeps the last denoised frame (when that is what it showed).
         let held = sample != nil && showingDenoised
             ? (readback ? testTargets : targets)?.denoise?.upscaler.output : nil
@@ -567,6 +664,7 @@ public final class Render3DView: NSView {
             }
         }
         let slot = Int(n % UInt64(Self.framesInFlight))
+        collectFrameTime(slot: slot)
         let aspect = Float(t.width) / Float(t.height)
         let address = uniforms.gpuAddress + UInt64(slot * Self.uniformSlot)
         let frameData: FrameUniforms
@@ -583,12 +681,12 @@ public final class Render3DView: NSView {
                                             environment: env, sample: sample ?? 0, size: (t.width, t.height))
         }
         uniforms.contents().advanced(by: slot * Self.uniformSlot).storeBytes(of: frameData, as: FrameUniforms.self)
-        t.finalPass.colorAttachments[0]!.texture = finalTexture
 
         let allocator = allocators[slot], commandBuffer = commandBuffers[slot]
         allocator.reset()
         commandBuffer.beginCommandBuffer(allocator: allocator)
         commandBuffer.useResidencySet(t.residency)
+        if let timestamps { commandBuffer.writeTimestamp(counterHeap: timestamps, index: slot * 2) }
         do {
             try scene.prepareLighting(model, settings: settings, rayTracing: sample != nil || denoised,
                                       into: commandBuffer)
@@ -633,6 +731,28 @@ public final class Render3DView: NSView {
             } catch { failure = error }
             shown = denoise.upscaler.output
         }
+        // The in-between frame: from the previous denoised frame (the other half of the upscaler's ping-pong) to this
+        // one, with this frame's depth and motion (they point back to the previous denoised frame).
+        var betweenShown: (any MTLTexture)?
+        if failure == nil, let denoise, let interpolator {
+            let u = denoise.upscaler, g = denoise.gbuffer, cam = camera.camera
+            let reset = !denoiseHistoryValid || !interpolationHistoryValid
+            let inputs = InterpolationInputs(color: u.output, previousColor: reset ? u.output : u.previousOutput,
+                                             alpha: interpolator.withAlpha ? u.alpha : nil,
+                                             previousAlpha: interpolator.withAlpha
+                                                 ? (reset ? u.alpha : u.previousAlpha) : nil,
+                                             depth: g.depth, motion: g.motion)
+            let frame = InterpolationFrame(jitter: SIMD2(frameData.jitterAndSize.x, frameData.jitterAndSize.y),
+                                           jitterSign: Self.denoiseJitterSign, worldToView: cam.viewMatrix,
+                                           viewToClip: cam.projectionMatrix(aspect: aspect), near: cam.near,
+                                           far: cam.far, fieldOfView: cam.fieldOfView, aspect: aspect,
+                                           deltaTime: Float(displayInterval * 2), resetHistory: reset)
+            do {
+                if try interpolator.encode(inputs, frame: frame, fence: denoiseFence, into: commandBuffer) {
+                    betweenShown = interpolator.output
+                }
+            } catch { failure = error }
+        }
         if failure == nil, let sample, let accumulation {
             if let accumulateEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: accumulation.passes[sample & 1]) {
                 do {
@@ -647,18 +767,24 @@ public final class Render3DView: NSView {
             let hold = min(held == nil ? Self.rasterSamples : Self.denoisedHoldSamples, accumulationTarget)
             if sample + 1 >= hold { shown = accumulation.latest(after: sample) }
         }
-        if failure == nil {
-            if let toneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.finalPass) {
-                if denoise != nil { toneEncoder.waitForFence(denoiseFence, beforeEncoderStages: .fragment) }
-                do {
-                    try scene.encodeTonemap(hdr: shown, frame: address, finalFormat: Self.colorFormat,
-                                            width: t.width, height: t.height, into: toneEncoder)
-                } catch { failure = error }
-                toneEncoder.endEncoding()
-            } else {
+        // Tone-map passes: the in-between frame (when there is one) and the frame itself.
+        func tonemap(_ hdr: any MTLTexture, into target: any MTLTexture) {
+            guard failure == nil else { return }
+            t.finalPass.colorAttachments[0]!.texture = target
+            guard let toneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.finalPass) else {
                 failure = Render3DError.resource("render encoder")
+                return
             }
+            if denoise != nil { toneEncoder.waitForFence(denoiseFence, beforeEncoderStages: .fragment) }
+            do {
+                try scene.encodeTonemap(hdr: hdr, frame: address, finalFormat: Self.colorFormat,
+                                        width: t.width, height: t.height, into: toneEncoder)
+            } catch { failure = error }
+            toneEncoder.endEncoding()
         }
+        if let betweenShown, let interpolatedTexture { tonemap(betweenShown, into: interpolatedTexture) }
+        tonemap(shown, into: finalTexture)
+        if let timestamps { commandBuffer.writeTimestamp(counterHeap: timestamps, index: slot * 2 + 1) }
         commandBuffer.endCommandBuffer()
         if let failure {
             // Nothing was committed, so give the frame number back and keep the event sequence unbroken.
@@ -666,14 +792,27 @@ public final class Render3DView: NSView {
             throw failure
         }
 
-        // Metal 4 presentation: the queue waits for the drawable before the work, the work is committed, the queue
-        // signals the drawable, then the drawable is presented.
+        // Metal 4 presentation: the queue waits for the drawables before the work, the work is committed, the queue
+        // signals the drawables, then they are presented: the in-between frame now, the traced one a refresh later
+        // (the next tick draws nothing). An unused `between` drawable goes back to the layer unpresented.
+        let shownBetween = betweenShown != nil ? between : nil
+        if let shownBetween { device.queue.waitForDrawable(shownBetween) }
         if let drawable { device.queue.waitForDrawable(drawable) }
         device.queue.commit([commandBuffer])
+        if let shownBetween { device.queue.signalDrawable(shownBetween) }
         if let drawable { device.queue.signalDrawable(drawable) }
         device.queue.signalEvent(event, value: n)
-        drawable?.present()
+        measuredSlot[slot] = denoise != nil
+        if let shownBetween, let drawable {
+            shownBetween.present()
+            drawable.present(afterMinimumDuration: displayInterval)
+            holdTick = true
+        } else {
+            drawable?.present()
+        }
         if denoise != nil { denoiseHistoryValid = true }
+        if interpolator != nil { interpolationHistoryValid = true }
+        lastFrameInterpolated = betweenShown != nil
     }
 
     // MARK: Snapshot and testing
@@ -711,7 +850,15 @@ public final class Render3DView: NSView {
         let t = try targets(width: w, height: h, readback: true)
         try encodeFrame(plan, targets: t, finalTexture: t.readback!, drawable: nil, readback: true)
         try waitIdle()
+        collectFrameTime(slot: Int(frameCount % UInt64(Self.framesInFlight)))
         return plan
+    }
+
+    /// The last in-between frame of the test texture as an image (premultiplied, sRGB-encoded).
+    func testInterpolatedImage(size: CGSize) throws -> CGImage {
+        let w = Int(size.width), h = Int(size.height)
+        let t = try targets(width: w, height: h, readback: true)
+        return try image(of: t.interpolatedReadback!, width: w, height: h)
     }
 
     /// The last frame of the test texture as an image (premultiplied, sRGB-encoded).
