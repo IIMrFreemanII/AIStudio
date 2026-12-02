@@ -145,14 +145,17 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     public var pins: [Object3DPin]
     /// Guide loops the quad remesh follows (in the model's own space); nil = none.
     public var guides: GuideCurves?
+    /// Detail stamps the quad remesh follows (in the model's own space); nil = none.
+    public var density: DensityPaint?
     /// The sides a generated/retextured version was made from (e.g. ["front", "left", "back", "right"]); nil for older/single-picture versions.
     public var pictureViews: [String]?
 
     public init(number: Int, glb: String, usdz: String? = nil, parent: Int? = nil, origin: Origin, note: String = "",
                 picture: String? = nil, made: Date = Date(), faces: Int? = nil, vertices: Int? = nil,
                 quads: Int? = nil, textured: Bool? = nil, size: [Double]? = nil, costUSD: Double? = nil, pins: [Object3DPin] = [],
-                pictureViews: [String]? = nil, guides: GuideCurves? = nil) {
+                pictureViews: [String]? = nil, guides: GuideCurves? = nil, density: DensityPaint? = nil) {
         self.guides = guides
+        self.density = density
         self.pictureViews = pictureViews
         self.quads = quads
         self.number = number
@@ -172,7 +175,7 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case number, glb, usdz, parent, origin, note, picture, made, faces, vertices, quads, textured, size, costUSD, pins, pictureViews, guides
+        case number, glb, usdz, parent, origin, note, picture, made, faces, vertices, quads, textured, size, costUSD, pins, pictureViews, guides, density
     }
 
     public init(from decoder: Decoder) throws {
@@ -194,6 +197,7 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
         pins = try c.decodeIfPresent([Object3DPin].self, forKey: .pins) ?? []
         pictureViews = try c.decodeIfPresent([String].self, forKey: .pictureViews)
         guides = try c.decodeIfPresent(GuideCurves.self, forKey: .guides)
+        density = try c.decodeIfPresent(DensityPaint.self, forKey: .density)
     }
 }
 
@@ -303,6 +307,15 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
     public mutating func setGuides(_ guides: GuideCurves, of number: Int) {
         guard let i = versions.firstIndex(where: { $0.number == number }) else { return }
         versions[i].guides = guides.isEmpty ? nil : guides
+    }
+
+    /// The detail stamps of a version (empty when there are none or no such version).
+    public func density(of number: Int) -> DensityPaint { version(number)?.density ?? DensityPaint() }
+
+    /// Replaces a version's detail stamps (nil when empty); no-op for an unknown version.
+    public mutating func setDensity(_ density: DensityPaint, of number: Int) {
+        guard let i = versions.firstIndex(where: { $0.number == number }) else { return }
+        versions[i].density = density.isEmpty ? nil : density
     }
 
     /// Removes a reference or concept record by id (clears `chosenConcept` when it was the chosen one);

@@ -150,7 +150,10 @@ public struct TriMesh: Sendable, Equatable {
     }
 
     /// Drops removed triangles and unused vertices (renumbering, order kept), then rebuilds adjacency.
-    public func compacted() -> TriMesh {
+    public func compacted() -> TriMesh { compactedWithRemap().mesh }
+
+    /// `compacted()` plus the old → new vertex map (-1 = dropped).
+    public func compactedWithRemap() -> (mesh: TriMesh, remap: [Int32]) {
         let nv = vertexCount
         var remap = [Int32](repeating: -1, count: nv)
         var outTris = [Int32]()
@@ -172,7 +175,7 @@ public struct TriMesh: Sendable, Equatable {
             let o = Int(remap[v]) * 3
             outPos[o] = positions[v * 3]; outPos[o + 1] = positions[v * 3 + 1]; outPos[o + 2] = positions[v * 3 + 2]
         }
-        return TriMesh(positions: outPos, tris: outTris)
+        return (TriMesh(positions: outPos, tris: outTris), remap)
     }
 
     public func toPolyMesh() -> PolyMesh {

@@ -22,16 +22,22 @@ final class Object3DDocument: Identifiable {
     /// The version shown beside the current one (Compare); nil when not comparing.
     var compareWith: Int?
     /// Clicking the model adds a pin.
-    var pinMode = false { didSet { if pinMode && guideMode { guideMode = false } } }
+    var pinMode = false { didSet { if pinMode { guideMode = false; detailMode = false } } }
     /// Clicking the model draws a guide loop (exclusive with `pinMode`).
     var guideMode = false {
         didSet {
-            if guideMode && pinMode { pinMode = false }
+            if guideMode { pinMode = false; detailMode = false }
             if !guideMode { guideDraft = []; guideStatus = nil }
         }
     }
     /// The guide curve being drawn: surface points in the model's own space.
     var guideDraft: [SIMD3<Float>] = []
+    /// Clicking the model stamps more or fewer quads there (exclusive with `pinMode` and `guideMode`).
+    var detailMode = false { didSet { if detailMode { pinMode = false; guideMode = false } } }
+    /// The stamp makes more quads (true) or fewer (false).
+    var detailMore = true
+    /// Stamp radius as a fraction of the model's bounding radius.
+    var detailSize: Float = 0.08
     /// One line about the last "Find character loops" run; nil before one.
     var guideStatus: String?
     /// "Find character loops" is running.
@@ -140,6 +146,8 @@ extension RetopoSettings {
         if !normalMap { q += " · no normal map" }
         if !sharpEdges { q += " · soft edges" }
         if !guides.isEmpty { q += " · \(guides.count) guide loop\(guides.count == 1 ? "" : "s")" }
+        if adaptive > 0 { q += " · adaptive" }
+        if !density.isEmpty { q += " · \(density.count) detail stamp\(density.count == 1 ? "" : "s")" }
         if characterLoops { q += " · face and body loops" }
         return q
     }

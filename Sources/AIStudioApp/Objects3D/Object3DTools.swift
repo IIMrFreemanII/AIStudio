@@ -379,7 +379,8 @@ enum Object3DTools {
                            "sharp_edges": bool("Keep sharp edges sharp, default true."),
                            "normal_map": bool("Bake a normal map for the small details, default true."),
                            "symmetry": oneOf(["off", "auto", "x", "y", "z"], "Mirror plane: auto finds one; x left–right, y top–bottom, z front–back. Default off."),
-                           "character_loops": bool("Find face and body loops (eyes, mouth, folds, neck, shoulders, elbows, knees) first and make quad edge loops follow them, for animation-ready topology on characters. Default false. The shown version's guide loops (drawn or from find_loops) are always used."),
+                           "character_loops": bool("Find face and body loops (eyes, mouth, folds, neck, shoulders, elbows, knees) first and make quad edge loops follow them, for animation-ready topology on characters. Default false. The shown version's guide loops (drawn or from find_loops) are always used. The face then gets extra quads automatically."),
+                           "adaptive": oneOf(["off", "some", "strong"], "Smaller quads where the surface curves and on thin parts, larger on flat areas; the total stays the same. Default off. Detail stamps the user painted on the shown version are always used."),
                        ], ["quads"]),
                        preview: { _ in ToolPreview(kind: .run, title: "Remeshing into quads") },
                        run: { args in
@@ -396,10 +397,19 @@ enum Object3DTools {
                                s.symmetry = choice
                            }
                            s.characterLoops = ToolArgs.flag(args.raw["character_loops"]) ?? false
+                           if let a = args.string("adaptive") {
+                               switch a {
+                               case "off": s.adaptive = 0
+                               case "some": s.adaptive = 0.4
+                               case "strong": s.adaptive = 0.8
+                               default: throw ToolError("adaptive must be off, some or strong.")
+                               }
+                           }
                            let settings = s
                            let v = try await job({ try await app.remeshNow(doc, settings) })
                            let loops = v.guides?.count ?? 0
-                           let loopText = loops == 0 ? " No guide loops were used." : " \(loops) guide loop\(loops == 1 ? "" : "s") used."
+                           var loopText = loops == 0 ? " No guide loops were used." : " \(loops) guide loop\(loops == 1 ? "" : "s") used."
+                           if let d = v.density, !d.isEmpty { loopText += " \(d.count) detail stamp\(d.count == 1 ? "" : "s") used." }
                            return ToolOutput("\(versionLine(v, cost: false)) (\(v.note)).\(loopText)", images: [try await views(v)],
                                              attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
@@ -415,6 +425,19 @@ enum Object3DTools {
                                return ToolOutput("No face or body found on v\(number) (it may not be a character, or it may not face +Z).")
                            }
                            return ToolOutput("Found \(found.guides.count) loop\(found.guides.count == 1 ? "" : "s") on v\(number): \(found.guides.labels.joined(separator: ", ")).")
+                       }),
+
+            HelperTool(name: "clear_detail", effect: .studio,
+                       description: "Removes all detail stamps (the places the user painted for more or fewer quads) from the shown version.",
+                       parameters: obj([:]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Clearing detail stamps") },
+                       run: { _ in
+                           try await MainActor.run {
+                               guard let number = doc.project.currentVersion?.number else { throw ToolError("There is no model yet.") }
+                               let n = doc.project.density(of: number).count
+                               app.clearDetail(doc)
+                               return ToolOutput(n == 0 ? "v\(number) had no detail stamps." : "Removed \(n) detail stamp\(n == 1 ? "" : "s") from v\(number).")
+                           }
                        }),
 
             HelperTool(name: "clear_loops", effect: .studio,
@@ -925,7 +948,7 @@ enum Object3DTools {
         2. \(n("make_model")) from the chosen concept, then \(n("judge_model")) and say plainly what is wrong (holes, melted or fused parts, floating bits, smeared or stretched texture, an odd back side, wrong proportions). Do not call a model good because it was made.
         3. Fix what is wrong. The shape is wrong: \(n("change_concept")), then \(n("make_model")). Only the look is wrong: \(n("change_concept")), then \(n("retexture")). Size, pivot, face count or turning: \(n("adjust")). Hunyuan3D cannot edit one area of a mesh, so every fix remakes the texture or the whole model; say which you did.
         4. Multi-view, when the back or sides would be guessed (animals, characters, vehicles, anything whose back differs from its front) or the user has pictures of the sides: \(n("make_views")) (qwen) from the chosen concept, \(n("look")) at the views and redo a bad side, \(n("set_multi_view")) on, then \(n("make_model")). Their own side photos go in with \(n("use_as_view")). On simple objects generated views change little, so don't add them unasked.
-        5. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path. For clean quad topology (sculpting, subdivision, an engine that wants quads): \(n("remesh")) is free and runs on the Mac in seconds; use symmetry auto for characters and symmetric props, and 5k+ quads to keep the shape, then \(n("export_glb")) format obj. Guide loops make the quad edge loops follow them: the user can draw them on the model, and on a character \(n("find_loops")) then \(n("remesh")) is the way to get animation-ready topology (eyes, mouth, neck, joints ringed by edge loops); \(n("clear_loops")) removes them.
+        5. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path. For clean quad topology (sculpting, subdivision, an engine that wants quads): \(n("remesh")) is free and runs on the Mac in seconds; use symmetry auto for characters and symmetric props, and 5k+ quads to keep the shape, then \(n("export_glb")) format obj. Guide loops make the quad edge loops follow them: the user can draw them on the model, and on a character \(n("find_loops")) then \(n("remesh")) is the way to get animation-ready topology (eyes, mouth, neck, joints ringed by edge loops); \(n("clear_loops")) removes them. Adaptive "some" on \(n("remesh")) suits organic models and characters (more quads where there is detail), and with character loops the face gets extra quads automatically; detail stamps the user painted are always used and \(n("clear_detail")) removes them.
         6. Showing it, when asked: \(n("set_view")) (view mode, environment, lights, ground shadow, ray tracing, effects) and \(n("set_camera")) (degrees around from the front, degrees up, zoom), then \(n("render_still")) (PNG or EXR, into the object's renders folder) or \(n("render_turntable")) (MP4). They render on this Mac and cost nothing. Look at each still before calling it done. To check a texture: \(n("set_view")) mode base_color (colour only), roughness or uv_checker (seams, stretching), \(n("render_still")), then set the mode back to textured.
 
         Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (\(n("change_concept")): the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>". With multi-view on, ask for a straight front view instead of three-quarter.

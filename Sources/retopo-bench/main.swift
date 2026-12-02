@@ -48,6 +48,9 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("guide-weight"), help: "Guide pull on the direction field, for --remesh.") var guideWeight: Float?
     @Option(name: .customLong("guide-band"), help: "Guide pull reach (quads), for --remesh.") var guideBand: Float?
     @Option(name: .customLong("guide-hard"), help: "Lock directions this close to a guide (dense edges), for --remesh.") var guideHard: Float?
+    @Option(name: .customLong("remesh-adaptive"), help: "0–1: smaller quads where the surface curves (and on thin parts), for --remesh.") var remeshAdaptive: Float = 0
+    @Flag(name: .customLong("remesh-thickness"), help: "Smaller quads on parts thinner than two quads, for --remesh.") var remeshThickness = false
+    @Option(name: .customLong("face-detail"), help: "With --remesh-loops: quad density on the found face (1 = none).") var faceDetail: Float = 1
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
     func run() throws {
@@ -62,12 +65,14 @@ struct RetopoBenchCommand: ParsableCommand {
             ro.extract.fillHoles = remeshFill
             ro.extract.zipChord = remeshZip
             if remeshSymmetry == "auto" { ro.autoSymmetry = true } else { ro.symmetry = SymmetryAxis(rawValue: remeshSymmetry) }
+            ro.density.adaptive = remeshAdaptive
+            ro.density.thickness = remeshThickness
             if let v = guideSnap { ro.guide.snap = v }
             if let v = guideWeight { ro.guide.weight = v }
             if let v = guideBand { ro.guide.band = v }
             if let v = guideHard { ro.guide.hard = v }
             let ts = remeshTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts, loops: remeshLoops)
+            _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts, loops: remeshLoops, faceDetail: faceDetail)
             return
         }
         if bake || bakeScore {

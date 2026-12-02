@@ -144,7 +144,7 @@ public enum RetopoJob {
         }
         o.guides = guides
         o.density.adaptive = min(max(settings.adaptive, 0), 1)
-        o.density.thickness = settings.adaptive > 0
+        o.density.thickness = false   // bench 2026-12-02: more holes, no fewer folds
         o.density.paint = density
         let (low, report) = QuadRemesher.remesh(mesh, options: o)
         if low.faceCount == 0 { throw RetopoError("The remesh made no quads; the model may be too small or broken.") }

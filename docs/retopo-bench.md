@@ -222,6 +222,37 @@ woman's bust; `--remesh-loops`, Release Retopo in a Debug bench):
   +0.3–0.6 pt, mean error the same. The snap does not add folds (snap 0: same folds, coverage 0.34 instead of 0.75).
 - Finding the loops takes 1.5–2.1 s (4 renders + Vision).
 
+## Density (`--remesh-adaptive`, `--remesh-thickness`, `--face-detail`)
+
+Uneven quad sizes: `DensityField.compute` gives each vertex of the working mesh a relative edge length (1 = the
+uniform size), normalised so the face count stays at the target. Sources multiply a density (quads per area):
+
+- **Curvature** (`adaptive` 0–1): (1 + bending per quad ÷ 0.35 rad)^(2 · adaptive), bending smoothed over about a quad.
+- **Thickness** (off by default): parts thinner than two quads get smaller quads, from a ray along −normal.
+- **Paint** (`DensityPaint` stamps: centre, radius, factor), from the Detail brush; with character loops a stamp
+  over the face (centred on the eyes and mouth, 1.8× their spread) at `faceDetail` 4.
+- Then the largest/smallest ratio is clamped to 4, the growth limited to 0.3 per quad (gradation), and normalised.
+
+The sizes ride through the dense resample (split midpoints average, collapses keep or average, compaction remaps),
+the position field (each vertex on its own lattice spacing; coarse levels average their children) and the
+extraction (residuals and merge distances use the pair's mean size). Guide loops are judged against the local size.
+
+Findings (2026-12-02, 12 models, means at 1500 / 5000 / 15000):
+
+| | even | adaptive 0.5 | adaptive 0.5 + thickness |
+|---|---|---|---|
+| worst error % | 8.6 / 5.9 / 3.1 | 9.4 / 4.8 / 2.3 | 7.8 / 5.4 / 2.6 |
+| poles % | 10.1 / 7.5 / 5.6 | 14.1 / 10.8 / 8.0 | 13.7 / 11.4 / 9.3 |
+| folds | 69 / 86 / 114 | 81 / 108 / 154 | 79 / 108 / 157 |
+| holes | 1 / 2 / 12 | 6 / 7 / 12 | 24 / 33 / 9 |
+
+- Adaptive cuts the worst error by a fifth to a quarter at 5k and 15k; size changes cost poles (+3–4 pt) and folds.
+  It stays opt-in (Off / Some 0.4 / Strong 0.8). Thickness added holes without fewer folds, so it is off.
+- Face detail 4 with character loops (characters, coverage of the used loops at 1500 / 5000): man 0.61 → 0.64 /
+  0.75 → 0.82 (eyes 0.16 → 0.46, 18 of 21 loops used instead of 15), cartoon 0.52 → 0.57 / 0.57 → 0.72 (eyes
+  0.50 → 0.84), bust 0.53 → 0.77 / 0.60 → 0.71 (all 8 loops at 1500). Poles +0.5–1.7 pt.
+- Painted stamps: a factor-4 stamp on a sphere gives edges 0.047 inside vs 0.082 far away; the count stays.
+
 ## Bake (`--bake`, `--bake-score`)
 
 `retopo-bench <dir> --bake [--only a,b] [--bake-targets 1500,5000] [--bake-size 2048] [--bake-cpu]` takes every
