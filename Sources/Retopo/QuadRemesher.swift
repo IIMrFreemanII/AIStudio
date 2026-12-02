@@ -1,6 +1,12 @@
 import Foundation
 import simd
 
+/// A mirror plane through the model: x = left–right, y = top–bottom, z = front–back (glTF: Y up).
+public enum SymmetryAxis: String, Sendable, Codable, CaseIterable {
+    case x, y, z
+    public var index: Int { switch self { case .x: 0; case .y: 1; case .z: 2 } }
+}
+
 public struct RemeshOptions: Sendable, Equatable {
     public var targetFaces = 5000
     /// The dense working mesh gets edges of scale / fieldResolution (Instant Meshes wants mesh edges well under the
@@ -16,6 +22,10 @@ public struct RemeshOptions: Sendable, Equatable {
     public var calibrationTolerance: Float = 0.03
     /// Rebuild the surface when SurfaceRebuild.needed says so (broken or very noisy input).
     public var autoRebuild = true
+    /// Remesh one side of this plane and mirror it, so the result is exactly symmetric. nil = no symmetry.
+    public var symmetry: SymmetryAxis? = nil
+    /// Pick the axis whose mirror fits the model best (symmetry is then that axis, or none when nothing fits).
+    public var autoSymmetry = false
     public var rebuild = RebuildOptions()
     public var field = FieldOptions()
     public var position = PositionOptions()
@@ -26,6 +36,8 @@ public struct RemeshOptions: Sendable, Equatable {
 public struct RemeshReport: Sendable, Codable, Equatable {
     public var cleanup = CleanupReport()
     public var rebuilt = false
+    public var symmetry: SymmetryAxis? = nil    // the mirror plane used (nil = none)
+    public var symmetryOffset: Float = 0        // the plane's position along the axis
     public var rebuild: RebuildReport?
     public var scale: Float = 0                 // lattice spacing (target quad edge), after calibration
     public var calibration: Float = 1           // scale change from the face-count calibration (1 = none)
