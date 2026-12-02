@@ -412,7 +412,9 @@ extension AppModel {
                 "model": .link(node: "model", output: "model"),
                 "rotate_x": .value(.double(r[0])), "rotate_y": .value(.double(r[1])), "rotate_z": .value(.double(r[2])),
                 "size": .value(.double(a.size)), "size_axis": .value(.string(a.sizeAxis)),
-                "pivot": .value(.string(a.pivot)), "faces": .value(.int(a.faces)),
+                "pivot": .value(.string(a.pivot)), "faces": .value(.int(a.quads > 0 ? 0 : a.faces)),
+                "quads": .value(.int(a.quads)), "sharp_angle": .value(.double(a.sharpEdges ? 30 : 0)),
+                "normal_map": .value(.bool(a.normalMap)),
             ]),
             saveNode(from: "ops", temp: temp),
         ])
@@ -524,7 +526,7 @@ extension AppModel {
             let info = (try? Model3D.load(glb: doc.url(stored.glb)))?.info
             let cost = recordGPUJobs(jobs)
             var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
-                                    origin: .generated, faces: info?.faces, vertices: info?.vertices,
+                                    origin: .generated, faces: info?.faces, vertices: info?.vertices, quads: info?.quads,
                                     textured: info?.textured, size: info?.size, costUSD: cost)
             plan.makeVersion(&v)
             doc.project.append(v)

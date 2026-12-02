@@ -90,8 +90,11 @@ static_assert(__builtin_offsetof(FrameUniforms, sh) == 224, "FrameUniforms.sh of
 struct DrawGPU {
     uint material;
     uint firstIndex;        // the draw's first index in the index stream
+    uint flags;             // bit 0: quad pairs, the diagonal opposite corner 1 (hidden in the wireframe)
+    uint pad;
 };
-static_assert(sizeof(DrawGPU) == 8, "DrawGPU must match Swift's 8 bytes");
+static_assert(sizeof(DrawGPU) == 16, "DrawGPU must match Swift's 16 bytes");
+constant uint kDrawQuadEdges = 1u;
 
 /// One marker (a pin) of the instance table: the centre already lifted off the surface, the radius, linear colour.
 struct MarkerGPU {
@@ -906,10 +909,12 @@ static float4 pbrShade(VertexOut in,
         color += (directBase * sheenAtten + directSheen) * coatAtten + directCoat;
     }
 
-    // Wireframe: clay with the triangle edges, about one pixel wide.
+    // Wireframe: clay with the triangle edges, about one pixel wide. Quad pairs leave out each quad's diagonal (the
+    // edge opposite corner 1, where bary.y is 0).
     if (mode == kModeWireframe) {
         float3 w = smoothstep(float3(0.0f), fwidth(bary), bary);
-        float edge = 1.0f - min(w.x, min(w.y, w.z));
+        const bool quads = (draws[in.draw].flags & kDrawQuadEdges) != 0u;
+        float edge = 1.0f - min(w.x, min(quads ? 1.0f : w.y, w.z));
         color = mix(color, float3(0.05f), edge * 0.9f);
     }
     return float4(color * alpha, alpha);

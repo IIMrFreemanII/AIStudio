@@ -19,6 +19,8 @@ music = ["torch==2.10.0", "torchaudio==2.10.0", "transformers==4.57.6", "diffuse
          "pyyaml", "tqdm", "huggingface_hub"]
 speech = ["torch==2.10.0", "torchaudio==2.10.0", "transformers==4.57.3", "accelerate==1.12.0", "qwen-tts==0.1.1",
           "librosa", "soundfile", "huggingface_hub"]
+# The mesh-ops task (CPU): reading and reducing GLBs, and the quad remesh (Instant Meshes, xatlas, texture baking).
+mesh = ["trimesh==5.2.2", "pymeshlab==2025.7.post1", "scipy==1.18.1", "xatlas==0.0.11", "pynanoinstantmeshes==0.0.3"]
 modal = ["modal==1.6.3"]
 dev = ["pytest", "httpx"]
 

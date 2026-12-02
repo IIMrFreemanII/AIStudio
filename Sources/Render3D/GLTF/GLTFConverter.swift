@@ -76,7 +76,7 @@ final class GLTFConverter {
         for p in primitives {
             asset.appendPrimitive(positions: p.positions, normals: p.normals, tangents: p.tangents, uv0: p.uv0,
                                   uv1: p.uv1, colors: p.colors, indices: p.indices, material: p.material,
-                                  name: p.name)
+                                  name: p.name, quadPairs: p.quadPairs)
         }
         return asset
     }
@@ -165,6 +165,8 @@ final class GLTFConverter {
         var indices: [UInt32]
         var material: Int?
         var name: String?
+        /// The file marks the triangles as quad pairs (see `Model3DAsset.appendPrimitive`).
+        var quadPairs = false
     }
 
     // MARK: baking
@@ -309,7 +311,8 @@ final class GLTFConverter {
             index = (0..<UInt32(index.count)).map { $0 }
         }
         return DecodedPrimitive(positions: outPositions, normals: outNormals, tangents: tangentsOut, uv0: uv0, uv1: uv1,
-                             colors: colors, indices: index, material: prim.material, name: mesh.name)
+                             colors: colors, indices: index, material: prim.material, name: mesh.name,
+                             quadPairs: mode == 4 && prim.extras?.quadPairs == true)
     }
 
     // MARK: images and textures

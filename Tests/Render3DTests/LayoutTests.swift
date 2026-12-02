@@ -14,7 +14,7 @@ struct LayoutTests {
         #expect(MemoryLayout<TextureSlotGPU>.size == 24 && MemoryLayout<TextureSlotGPU>.stride == 24)
         #expect(MemoryLayout<TextureTransformGPU>.size == 48 && MemoryLayout<TextureTransformGPU>.stride == 48)
         #expect(MemoryLayout<MaterialSlots>.size == 14 * 24)
-        #expect(MemoryLayout<DrawGPU>.size == 8 && MemoryLayout<DrawGPU>.stride == 8)
+        #expect(MemoryLayout<DrawGPU>.size == 16 && MemoryLayout<DrawGPU>.stride == 16)
         // Markers: the 32-byte instance row (centre, radius, colour).
         #expect(MemoryLayout<MarkerGPU>.size == 32 && MemoryLayout<MarkerGPU>.stride == 32)
     }

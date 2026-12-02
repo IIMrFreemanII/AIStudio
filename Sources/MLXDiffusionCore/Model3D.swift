@@ -9,9 +9,12 @@ public struct Model3DInfo: Codable, Sendable, Equatable {
     public var size: [Double]?
     public var textureSize: Int?
     public var seed: Int?
+    /// Quad count of a quad remesh (its `faces` stays the triangle count).
+    public var quads: Int?
 
     public init(faces: Int? = nil, vertices: Int? = nil, textured: Bool? = nil, size: [Double]? = nil,
-                textureSize: Int? = nil, seed: Int? = nil) {
+                textureSize: Int? = nil, seed: Int? = nil, quads: Int? = nil) {
+        self.quads = quads
         self.faces = faces
         self.vertices = vertices
         self.textured = textured

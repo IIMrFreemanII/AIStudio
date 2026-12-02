@@ -32,6 +32,18 @@ struct GLTFDocument: Decodable {
         var indices: Int?
         var material: Int?
         var mode: Int?
+        var extras: PrimitiveExtras?
+    }
+
+    /// A primitive's `extras`, which may be any JSON: only AIStudio's `quadPairs` flag is read (triangles 2k and 2k+1
+    /// form quad k, written by the server's quad remesh), and nothing in it ever fails the decode.
+    struct PrimitiveExtras: Decodable {
+        var quadPairs = false
+        private enum Keys: String, CodingKey { case quadPairs }
+        init(from decoder: Decoder) {
+            quadPairs = ((try? decoder.container(keyedBy: Keys.self))
+                .flatMap { try? $0.decodeIfPresent(Bool.self, forKey: .quadPairs) }) ?? false
+        }
     }
 
     struct Accessor: Decodable {

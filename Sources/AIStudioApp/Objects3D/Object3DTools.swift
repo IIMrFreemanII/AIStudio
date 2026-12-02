@@ -2,6 +2,7 @@ import Agent
 import AIStudioLibrary
 import Foundation
 import LLMClient
+import MLXDiffusionCore
 import MovieCore
 import Render3D
 
@@ -254,6 +255,27 @@ enum Object3DTools {
                                              attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
 
+            HelperTool(name: "remesh", effect: .studio,
+                       description: "Remeshes the shown version into an even grid of quads (Instant Meshes) with its texture baked across, as a new version (CPU, a fraction of a cent). Above about 10,000 quads the shape stays close; below that small details become a baked normal map and thin parts can be lost, so judge it after. For sculpting, subdivision or engines that want quads; the GLB keeps quads as triangle pairs, export_glb with format obj gives real quads." + cost,
+                       parameters: obj([
+                           "quads": int("Target quad count.", min: 1000, max: 100_000),
+                           "sharp_edges": bool("Keep sharp edges sharp, default true."),
+                           "normal_map": bool("Bake a normal map for the small details, default true."),
+                       ], ["quads"]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Remeshing into quads") },
+                       run: { args in
+                           guard let q = args.int("quads"), (1000...100_000).contains(q) else {
+                               throw ToolError("quads must be between 1,000 and 100,000.")
+                           }
+                           var a = Object3DAdjust()
+                           a.quads = q
+                           a.sharpEdges = ToolArgs.flag(args.raw["sharp_edges"]) ?? true
+                           a.normalMap = ToolArgs.flag(args.raw["normal_map"]) ?? true
+                           guard let v = try await job({ try await app.adjustNow(doc, a) }) else { return ToolOutput(declined) }
+                           return ToolOutput("\(versionLine(v, cost: false)) (\(a.summary)).", images: [try await views(v)],
+                                             attachments: await MainActor.run { cardFiles(doc, v) })
+                       }),
+
             HelperTool(name: "judge_model", effect: .read,
                        description: "Shows a version from four sides, textured (top row) and clay (bottom row), with its numbers and open pins, to judge it.",
                        parameters: obj(["version": int("Version number (default: the shown one).")]),
@@ -328,11 +350,27 @@ enum Object3DTools {
                        }),
 
             HelperTool(name: "export_glb", effect: .studio,
-                       description: "Copies a version's GLB to the object's export folder as \"<name> v<n>.glb\" and gives its path (default: the shown version).",
-                       parameters: obj(["version": int("The version number (default: the shown one).")]),
-                       preview: { _ in ToolPreview(kind: .run, title: "Exporting the GLB") },
+                       description: "Copies a version's GLB to the object's export folder as \"<name> v<n>.glb\" and gives its path (default: the shown version). With format obj it writes \"<name> v<n>.obj\" with its material and textures instead; a quad remesh keeps real quads there.",
+                       parameters: obj(["version": int("The version number (default: the shown one)."),
+                                        "format": oneOf(["glb", "obj"], "glb (default) or obj.")]),
+                       preview: { a in ToolPreview(kind: .run, title: a.string("format") == "obj" ? "Exporting the OBJ" : "Exporting the GLB") },
                        run: { args in
                            let v = try await version(args)
+                           let format = args.string("format") ?? "glb"
+                           guard ["glb", "obj"].contains(format) else { throw ToolError("format must be glb or obj.") }
+                           if format == "obj" {
+                               return try await MainActor.run {
+                                   let folder = doc.folder.appendingPathComponent("export", isDirectory: true)
+                                   let dest = folder.appendingPathComponent("\(fileName(doc)) v\(v.number).obj")
+                                   do {
+                                       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                                       let s = try Model3DOBJ.write(glb: doc.glbURL(v), to: dest)
+                                       return ToolOutput("Exported v\(v.number) to \(dest.path) (\(s.quads) quads, \(s.triangles) triangles; \(s.files.count) files with the material and textures).")
+                                   } catch {
+                                       throw ToolError("Couldn't export v\(v.number): \(error.localizedDescription)")
+                                   }
+                               }
+                           }
                            return try await MainActor.run {
                                let folder = doc.folder.appendingPathComponent("export", isDirectory: true)
                                let dest = folder.appendingPathComponent("\(fileName(doc)) v\(v.number).glb")
@@ -572,7 +610,7 @@ enum Object3DTools {
     }
 
     private static func versionLine(_ v: Object3DVersion, cost: Bool = true) -> String {
-        var s = "v\(v.number): \(faces(v.faces)) faces, \(sizeText(v.size))"
+        var s = "v\(v.number): \(countText(v)), \(sizeText(v.size))"
         if cost, let c = v.costUSD { s += ", \(CostEstimate.format(c))" }
         return s
     }
@@ -603,6 +641,12 @@ enum Object3DTools {
     }
 
     // MARK: state
+
+    /// "5,000 quads" for a quad remesh, else "40,000 faces".
+    private static func countText(_ v: Object3DVersion) -> String {
+        if let q = v.quads { return "\(faces(q)) quads" }
+        return "\(faces(v.faces)) faces"
+    }
 
     /// "40,000".
     private static func faces(_ n: Int?) -> String {
@@ -644,7 +688,7 @@ enum Object3DTools {
         for v in p.versions {
             var s = "v\(v.number) — \(v.origin.rawValue)"
             if !v.note.isEmpty { s += ", \(v.note)" }
-            s += ", \(faces(v.faces)) faces, \(sizeText(v.size)), \(v.textured == true ? "textured" : "plain")"
+            s += ", \(countText(v)), \(sizeText(v.size)), \(v.textured == true ? "textured" : "plain")"
             if let parent = v.parent { s += ", from v\(parent)" }
             if v.number == shown { s += " (shown)" }
             out.append(s)
@@ -700,7 +744,7 @@ enum Object3DTools {
         1. No concept yet: \(n("set_brief")) from what they said, then \(n("draw_concepts")) (2–3) from the brief and the references. If they dropped a picture and a concept is already chosen, don't redraw unless asked. Look at what came back, then ask which to model, or pick one yourself if they told you to.
         2. \(n("make_model")) from the chosen concept, then \(n("judge_model")) and say plainly what is wrong (holes, melted or fused parts, floating bits, smeared or stretched texture, an odd back side, wrong proportions). Do not call a model good because it was made.
         3. Fix what is wrong. The shape is wrong: \(n("change_concept")), then \(n("make_model")). Only the look is wrong: \(n("change_concept")), then \(n("retexture")). Size, pivot, face count or turning: \(n("adjust")). Hunyuan3D cannot edit one area of a mesh, so every fix remakes the texture or the whole model; say which you did.
-        4. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path.
+        4. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path. For clean quad topology (sculpting, subdivision, an engine that wants quads): \(n("remesh")), 10k+ quads to keep the shape, then \(n("export_glb")) format obj.
         5. Showing it, when asked: \(n("set_view")) (view mode, environment, lights, ground shadow, ray tracing, effects) and \(n("set_camera")) (degrees around from the front, degrees up, zoom), then \(n("render_still")) (PNG or EXR, into the object's renders folder) or \(n("render_turntable")) (MP4). They render on this Mac and cost nothing. Look at each still before calling it done. To check a texture: \(n("set_view")) mode base_color (colour only), roughness or uv_checker (seams, stretching), \(n("render_still")), then set the mode back to textured.
 
         Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (\(n("change_concept")): the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>".

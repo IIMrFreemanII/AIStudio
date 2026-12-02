@@ -132,6 +132,11 @@ struct DrawGPU {
     var material: UInt32
     /// The draw's first index in the index stream (a ray hit finds its triangle at `firstIndex + 3 × primitive_id`).
     var firstIndex: UInt32 = 0
+    /// Bit 0 (`quadEdgesBit`): the triangles are quad pairs whose diagonal is opposite corner 1 (the wireframe skips it).
+    var flags: UInt32 = 0
+    var pad: UInt32 = 0
+
+    static let quadEdgesBit: UInt32 = 1 << 0
 }
 
 /// The 9 spherical-harmonic coefficients of FrameUniforms (float4 each).

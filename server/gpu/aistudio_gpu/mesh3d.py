@@ -83,9 +83,13 @@ def metal_rough_image(metallic: np.ndarray, roughness: np.ndarray) -> np.ndarray
 
 
 def write_glb(path: Path, positions: np.ndarray, faces: np.ndarray, normals: np.ndarray, uvs: np.ndarray | None = None,
-              base_color: bytes | None = None, metal_rough: bytes | None = None, name: str = "model") -> None:
+              base_color: bytes | None = None, metal_rough: bytes | None = None, name: str = "model",
+              tangents: np.ndarray | None = None, normal_map: bytes | None = None, quad_pairs: bool = False) -> None:
     """One mesh, one PBR material. ``uvs`` in glTF's convention (v down, from the image's top); ``base_color`` and
-    ``metal_rough`` are JPEG bytes (needs ``uvs``). Without textures the material is plain grey, rough, not metal."""
+    ``metal_rough`` are JPEG bytes, ``normal_map`` PNG bytes (a tangent-space map; all need ``uvs``). Without textures
+    the material is plain grey, rough, not metal. ``tangents`` (N, 4: xyz and the handedness w) become the TANGENT
+    attribute. ``quad_pairs`` marks a mesh made of quads: the primitive gets ``extras.quadPairs = true`` and triangles
+    2k and 2k+1 form quad k as (a, b, c) + (a, c, d), so a reader can merge them back into one four-sided face."""
     positions = np.ascontiguousarray(positions, np.float32)
     normals = np.ascontiguousarray(normals, np.float32)
     indices = np.ascontiguousarray(faces, np.uint32).reshape(-1)
@@ -113,13 +117,18 @@ def write_glb(path: Path, positions: np.ndarray, faces: np.ndarray, normals: np.
         accessors.append({"bufferView": add(uvs.tobytes(), 34962), "componentType": 5126, "count": len(uvs),
                           "type": "VEC2"})
         attributes["TEXCOORD_0"] = len(accessors) - 1
+    if tangents is not None:
+        tangents = np.ascontiguousarray(tangents, np.float32).reshape(-1, 4)
+        accessors.append({"bufferView": add(tangents.tobytes(), 34962), "componentType": 5126, "count": len(tangents),
+                          "type": "VEC4"})
+        attributes["TANGENT"] = len(accessors) - 1
     accessors.append({"bufferView": add(indices.tobytes(), 34963), "componentType": 5125, "count": len(indices),
                       "type": "SCALAR"})
     pbr: dict = {"metallicFactor": 0.0, "roughnessFactor": 0.9, "baseColorFactor": [*GRAY, 1.0]}
     images, textures = [], []
 
-    def texture(data: bytes) -> int:
-        images.append({"bufferView": add(data), "mimeType": "image/jpeg"})
+    def texture(data: bytes, mime: str = "image/jpeg") -> int:
+        images.append({"bufferView": add(data), "mimeType": mime})
         textures.append({"source": len(images) - 1, "sampler": 0})
         return len(textures) - 1
 
@@ -130,12 +139,19 @@ def write_glb(path: Path, positions: np.ndarray, faces: np.ndarray, normals: np.
         pbr["baseColorTexture"] = {"index": texture(base_color)}
     if metal_rough is not None:
         pbr.update(metallicFactor=1.0, roughnessFactor=1.0, metallicRoughnessTexture={"index": texture(metal_rough)})
+    material: dict = {"name": f"{name}_material", "pbrMetallicRoughness": pbr, "doubleSided": False}
+    if normal_map is not None:
+        if uvs is None:
+            raise ValueError("a normal map needs UVs")
+        material["normalTexture"] = {"index": texture(normal_map, "image/png")}
+    primitive: dict = {"attributes": attributes, "indices": len(accessors) - 1, "material": 0, "mode": 4}
+    if quad_pairs:
+        primitive["extras"] = {"quadPairs": True}
     gltf: dict = {
         "asset": {"version": "2.0", "generator": "AIStudio"},
         "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": name}],
-        "meshes": [{"name": name, "primitives": [{"attributes": attributes, "indices": len(accessors) - 1,
-                                                  "material": 0, "mode": 4}]}],
-        "materials": [{"name": f"{name}_material", "pbrMetallicRoughness": pbr, "doubleSided": False}],
+        "meshes": [{"name": name, "primitives": [primitive]}],
+        "materials": [material],
         "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": 0}],
     }
     if textures:
@@ -168,20 +184,29 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
     return gltf, data[off + 8:off + 8 + blen]
 
 
-def _usda(positions, faces, normals, uvs, textured: bool, metal_rough: bool) -> str:
+def _usda(positions, faces, normals, uvs, textured: bool, metal_rough: bool, normal_map: bool = False,
+          quad_pairs: bool = False) -> str:
     """The stage as USD text: Y up, metres, one mesh with a UsdPreviewSurface (textures beside it: base.jpg,
-    mr.jpg). USD's UVs have v up, so v is flipped from glTF's."""
+    mr.jpg, normal.png). USD's UVs have v up, so v is flipped from glTF's. ``quad_pairs``: triangles 2k and 2k+1 are
+    written back as one four-sided face (a, b, c, d)."""
     def arr(a, fmt):
         return ", ".join(fmt % tuple(row) for row in np.asarray(a).reshape(len(a), -1))
 
     lo, hi = np.asarray(positions).min(0), np.asarray(positions).max(0)
+    tris = np.asarray(faces).reshape(-1, 3)
+    if quad_pairs:
+        pairs = tris.reshape(-1, 2, 3)
+        face_list = np.concatenate([pairs[:, 0], pairs[:, 1, 2:3]], axis=1).reshape(-1)  # (a, b, c) + d
+    else:
+        face_list = tris.reshape(-1)
+    counts = "4" if quad_pairs else "3"
     parts = [
         '#usda 1.0\n(\n    defaultPrim = "Model"\n    metersPerUnit = 1\n    upAxis = "Y"\n)\n\n',
         'def Xform "Model" (\n    kind = "component"\n)\n{\n',
         '    def Mesh "Mesh" (\n        prepend apiSchemas = ["MaterialBindingAPI"]\n    )\n    {\n',
         f'        float3[] extent = [({lo[0]:.6f}, {lo[1]:.6f}, {lo[2]:.6f}), ({hi[0]:.6f}, {hi[1]:.6f}, {hi[2]:.6f})]\n',
-        f'        int[] faceVertexCounts = [{", ".join(["3"] * len(faces))}]\n',
-        f'        int[] faceVertexIndices = [{", ".join(str(int(i)) for i in np.asarray(faces).reshape(-1))}]\n',
+        f'        int[] faceVertexCounts = [{", ".join([counts] * (len(face_list) // (4 if quad_pairs else 3)))}]\n',
+        f'        int[] faceVertexIndices = [{", ".join(str(int(i)) for i in face_list)}]\n',
         '        rel material:binding = </Model/Material>\n',
         f'        normal3f[] normals = [{arr(normals, "(%.5f, %.5f, %.5f)")}] (\n            interpolation = "vertex"\n        )\n',
         f'        point3f[] points = [{arr(positions, "(%.6f, %.6f, %.6f)")}]\n',
@@ -205,14 +230,16 @@ def _usda(positions, faces, normals, uvs, textured: bool, metal_rough: bool) -> 
                      '            float inputs:roughness.connect = </Model/Material/MetalRough.outputs:g>\n')
     else:
         parts.append('            float inputs:metallic = 0\n            float inputs:roughness = 0.9\n')
+    if normal_map:
+        parts.append('            normal3f inputs:normal.connect = </Model/Material/Normal.outputs:rgb>\n')
     parts.append('            token outputs:surface\n        }\n')
-    if textured:
+    if textured or normal_map:
         parts.append('\n        def Shader "ST"\n        {\n'
                      '            uniform token info:id = "UsdPrimvarReader_float2"\n'
                      '            string inputs:varname = "st"\n            float2 outputs:result\n        }\n')
         for shader, file, space, outs in (("Base", "base.jpg", "sRGB", "float3 outputs:rgb"),
                                           ("MetalRough", "mr.jpg", "raw", "float outputs:g\n            float outputs:b")):
-            if shader == "MetalRough" and not metal_rough:
+            if (shader == "MetalRough" and not metal_rough) or (shader == "Base" and not textured):
                 continue
             parts.append(f'\n        def Shader "{shader}"\n        {{\n'
                          '            uniform token info:id = "UsdUVTexture"\n'
@@ -221,6 +248,15 @@ def _usda(positions, faces, normals, uvs, textured: bool, metal_rough: bool) -> 
                          '            float2 inputs:st.connect = </Model/Material/ST.outputs:result>\n'
                          '            token inputs:wrapS = "repeat"\n            token inputs:wrapT = "repeat"\n'
                          f'            {outs}\n        }}\n')
+    if normal_map:
+        parts.append('\n        def Shader "Normal"\n        {\n'
+                     '            uniform token info:id = "UsdUVTexture"\n'
+                     '            asset inputs:file = @normal.png@\n'
+                     '            token inputs:sourceColorSpace = "raw"\n'
+                     '            float4 inputs:scale = (2, 2, 2, 1)\n            float4 inputs:bias = (-1, -1, -1, 0)\n'
+                     '            float2 inputs:st.connect = </Model/Material/ST.outputs:result>\n'
+                     '            token inputs:wrapS = "repeat"\n            token inputs:wrapT = "repeat"\n'
+                     '            float3 outputs:rgb\n        }\n')
     parts.append('    }\n}\n')
     return "".join(parts)
 
@@ -239,18 +275,23 @@ def _zip_aligned(path: Path, files: list[tuple[str, bytes]]) -> None:
 
 
 def write_usdz(path: Path, positions, faces, normals, uvs=None, base_color: bytes | None = None,
-               metal_rough: bytes | None = None, prefer_usdc: bool = True) -> str:
-    """A USDZ of the same model; returns "usdc" or "usda" (what the root layer is)."""
+               metal_rough: bytes | None = None, prefer_usdc: bool = True, normal_map: bytes | None = None,
+               quad_pairs: bool = False) -> str:
+    """A USDZ of the same model; returns "usdc" or "usda" (what the root layer is). ``normal_map`` (PNG) is written as
+    normal.png; ``quad_pairs`` makes the mesh four-sided faces (see ``write_glb``)."""
     path = Path(path)
     work = path.with_suffix(".usd-parts")
     work.mkdir(parents=True, exist_ok=True)
     textured = base_color is not None
-    text = _usda(positions, faces, normals, uvs, textured, metal_rough is not None and textured)
+    text = _usda(positions, faces, normals, uvs, textured, metal_rough is not None and textured,
+                 normal_map is not None and uvs is not None, quad_pairs)
     extras: list[tuple[str, bytes]] = []
     if textured:
         extras.append(("base.jpg", base_color))
         if metal_rough is not None:
             extras.append(("mr.jpg", metal_rough))
+    if normal_map is not None and uvs is not None:
+        extras.append(("normal.png", normal_map))
     for name, data in extras:
         (work / name).write_bytes(data)
     usda = work / "model.usda"
@@ -289,28 +330,59 @@ def write_bundle(path: Path, glb: Path, usdz: Path, picture_png: bytes, info: di
 
 
 def export_model(out_dir: Path, positions, faces, uvs=None, uv_faces=None, base_color_rgb=None, metallic=None,
-                 roughness=None, picture_png: bytes = b"", info: dict | None = None, name: str = "model") -> Path:
+                 roughness=None, picture_png: bytes = b"", info: dict | None = None, name: str = "model",
+                 normals=None, tangents=None, normal_map_rgb=None, quad_pairs: bool = False) -> Path:
     """GLB + USDZ + bundle from a mesh (``uvs`` in the OBJ convention, v up, as the texture baker hands them) and
-    its textures (RGB arrays, 0–1 or 0–255). Returns the bundle's path (``model3d.zip``)."""
+    its textures (RGB arrays, 0–1 or 0–255). Returns the bundle's path (``model3d.zip``).
+
+    With ``uvs`` but no ``uv_faces`` the UVs are per position and nothing is unified: the vertex order is kept, so
+    ``normals`` (N, 3), ``tangents`` (N, 4) and the quad pairing of ``quad_pairs`` (triangles 2k, 2k+1 = quad k) line
+    up with ``positions`` and ``faces``. ``normal_map_rgb`` (uint8 H×W×3, tangent space) needs UVs."""
     gl_uvs = None
     if uvs is not None:
         uvs = np.asarray(uvs, np.float32).copy()
         uvs[:, 1] = 1.0 - uvs[:, 1]  # OBJ (v up) → glTF (v down)
-    verts, tris, gl_uvs, _ = unify(positions, faces, uvs, uv_faces)
-    normals = smooth_normals(verts, tris)
-    base = mr = None
+    if uvs is not None and uv_faces is None:
+        verts, tris, gl_uvs = np.asarray(positions, np.float32), np.asarray(faces, np.int64).reshape(-1, 3).astype(np.uint32), uvs
+        if len(gl_uvs) != len(verts):
+            raise ValueError("per-position UVs need one UV per position")
+    else:
+        verts, tris, gl_uvs, _ = unify(positions, faces, uvs, uv_faces)
+        normals = tangents = None  # these follow the unified vertices only when the caller kept the order
+    normals = smooth_normals(verts, tris) if normals is None else np.asarray(normals, np.float32)
+    if quad_pairs and len(tris) % 2:
+        raise ValueError("quad pairs need an even triangle count")
+    base = mr = normal_png = None
     if base_color_rgb is not None:
         rgb = np.asarray(base_color_rgb)
         rgb = np.clip(rgb * 255.0 + 0.5, 0, 255).astype(np.uint8) if rgb.dtype.kind == "f" else rgb.astype(np.uint8)
         base = encode_jpeg(rgb[..., :3])
         if metallic is not None and roughness is not None:
             mr = encode_jpeg(metal_rough_image(metallic, roughness))
+    if normal_map_rgb is not None and gl_uvs is not None:
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.fromarray(np.asarray(normal_map_rgb, np.uint8)[..., :3], "RGB").save(buf, "PNG")
+        normal_png = buf.getvalue()
+        if tangents is None:  # the frame the bake used: smooth normals, tangents over the same triangles
+            from .tasks.remesh import vertex_tangents
+
+            obj_uvs = gl_uvs.astype(np.float64).copy()
+            obj_uvs[:, 1] = 1.0 - obj_uvs[:, 1]
+            tangents = vertex_tangents(verts.astype(np.float64), obj_uvs, tris.astype(np.int64), normals)
+    else:
+        tangents = None
+    uv_out = gl_uvs if (base or normal_png) else None
     glb, usdz = out_dir / "model.glb", out_dir / "model.usdz"
-    write_glb(glb, verts, tris, normals, gl_uvs if base else None, base, mr, name=name)
-    usd = write_usdz(usdz, verts, tris, normals, gl_uvs if base else None, base, mr)
+    write_glb(glb, verts, tris, normals, uv_out, base, mr, name=name, tangents=tangents, normal_map=normal_png,
+              quad_pairs=quad_pairs)
+    usd = write_usdz(usdz, verts, tris, normals, uv_out, base, mr, normal_map=normal_png, quad_pairs=quad_pairs)
     lo, hi = verts.min(0), verts.max(0)
     info = {**(info or {}), "faces": int(len(tris)), "vertices": int(len(verts)), "textured": base is not None,
             "size": [round(float(x), 5) for x in hi - lo], "usd": usd}
+    if quad_pairs:
+        info["quads"] = int(len(tris) // 2)
     bundle = out_dir / "model3d.zip"
     write_bundle(bundle, glb, usdz, picture_png, info)
     return bundle
