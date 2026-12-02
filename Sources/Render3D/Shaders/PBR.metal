@@ -76,8 +76,14 @@ struct FrameUniforms {
     uint tonemap;                       // 216
     uint sampleIndex;                   // 220: the ray-traced sample this frame is (0 for raster frames)
     float4 sh[9];                       // 224
+    float4x4 previousViewProjection;    // 368: the previous denoised frame's unjittered view-projection
+    float4x4 unjitteredViewProjection;  // 432: this frame's view-projection without the sub-pixel jitter
+    float4 jitterAndSize;               // 496: xy the applied jitter in pixels (y down), zw the target size in pixels
 };
-static_assert(sizeof(FrameUniforms) == 368, "FrameUniforms must match Swift's 368 bytes");
+static_assert(sizeof(FrameUniforms) == 512, "FrameUniforms must match Swift's 512 bytes");
+static_assert(__builtin_offsetof(FrameUniforms, previousViewProjection) == 368, "FrameUniforms.previousViewProjection offset");
+static_assert(__builtin_offsetof(FrameUniforms, unjitteredViewProjection) == 432, "FrameUniforms.unjitteredViewProjection offset");
+static_assert(__builtin_offsetof(FrameUniforms, jitterAndSize) == 496, "FrameUniforms.jitterAndSize offset");
 static_assert(__builtin_offsetof(FrameUniforms, specularCube) == 192, "FrameUniforms.specularCube offset");
 static_assert(__builtin_offsetof(FrameUniforms, sh) == 224, "FrameUniforms.sh offset");
 
@@ -154,6 +160,62 @@ static_assert(__builtin_offsetof(LightingBlock, rt) == 352, "LightingBlock.rt of
 // ray-tracing code in it).
 constant bool kRayTracing [[function_constant(0)]];
 constant bool rtOn = is_function_constant_defined(kRayTracing) ? kRayTracing : false;
+
+// Function constant 1: the scene fragments also write the G-buffer (diffuse and specular albedo, normal, roughness,
+// motion) of a denoised ray-traced frame into colour attachments 1-5.
+constant bool kGBuffer [[function_constant(1)]];
+constant bool gbufOn = is_function_constant_defined(kGBuffer) ? kGBuffer : false;
+
+/// The scene pass's fragment output. Attachment 0 is the HDR colour; the rest exist only in G-buffer pipelines.
+struct SceneOut {
+    float4 color [[color(0)]];
+    float4 diffuseAlbedo [[color(1), function_constant(kGBuffer)]];     // rgba8Unorm
+    float4 specularAlbedo [[color(2), function_constant(kGBuffer)]];    // rgba8Unorm
+    float4 normal [[color(3), function_constant(kGBuffer)]];            // rgba16Float: world unit normal, w 0
+    float roughness [[color(4), function_constant(kGBuffer)]];          // r16Float, perceptual
+    float2 motion [[color(5), function_constant(kGBuffer)]];            // rg16Float, pixels
+    float hitDistance [[color(6), function_constant(kGBuffer)]];        // r16Float: the reflection ray's hit distance
+};
+
+/// What a scene fragment knows for the G-buffer.
+struct SurfaceData {
+    float3 diffuse = float3(0.0f);
+    float3 specular = float3(0.0f);
+    float3 normal = float3(0.0f);
+    float roughness = 1.0f;
+    float2 motion = float2(0.0f);
+    /// World distance to what the traced reflection ray hit (`kMissDistance` for the environment, 0 untraced).
+    float hitDistance = 0.0f;
+};
+
+/// The hit distance written for a reflection ray that sees the environment (far, within half-float range).
+constant float kMissDistance = 60000.0f;
+
+/// Pixel position of a clip-space point (x right, y down).
+static float2 clipToPixel(float4 c, float2 size) {
+    float2 ndc = c.xy / c.w;
+    return float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * size;
+}
+
+/// Where the point (w = 1) or direction (w = 0) `p` was in the previous frame, relative to now, in pixels (y down).
+static float2 motionPixels(constant FrameUniforms& f, float4 p) {
+    float2 size = f.jitterAndSize.zw;
+    return clipToPixel(f.previousViewProjection * p, size) - clipToPixel(f.unjitteredViewProjection * p, size);
+}
+
+static SceneOut sceneOut(float4 color, SurfaceData s) {
+    SceneOut out;
+    out.color = color;
+    if (gbufOn) {
+        out.diffuseAlbedo = float4(saturate(s.diffuse), 1.0f);
+        out.specularAlbedo = float4(saturate(s.specular), 1.0f);
+        out.normal = float4(s.normal, 0.0f);
+        out.roughness = s.roughness;
+        out.motion = s.motion;
+        out.hitDistance = s.hitDistance;
+    }
+    return out;
+}
 constant uint kRTShadows = 1u << 0, kRTAmbientOcclusion = 1u << 1, kRTReflections = 1u << 2;
 
 // Material flag bits.
@@ -222,14 +284,18 @@ vertex BackgroundOut backgroundVertex(uint vid [[vertex_id]]) {
     return out;
 }
 
-fragment float4 backgroundFragment(BackgroundOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]]) {
-    if (frame.backgroundMode == 1u) { return frame.backgroundColor; }
-    if (frame.backgroundMode == 2u) { return float4(0.0f); }
+fragment SceneOut backgroundFragment(BackgroundOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]]) {
     // The camera ray through this pixel (reversed Z: depth 1 is the near plane, 0 the far plane).
     float4 world = frame.inverseViewProjection * float4(in.ndc, 0.5f, 1.0f);
     float3 dir = normalize(world.xyz / world.w - frame.cameraPosition.xyz);
+    SurfaceData s;
+    s.diffuse = float3(1.0f);
+    s.normal = -dir;
+    if (gbufOn) { s.motion = motionPixels(frame, float4(dir, 0.0f)); }
+    if (frame.backgroundMode == 1u) { return sceneOut(frame.backgroundColor, s); }
+    if (frame.backgroundMode == 2u) { return sceneOut(float4(0.0f), s); }
     float mip = clamp(frame.backgroundBlur, 0.0f, 1.0f) * (frame.specularMipCount - 1.0f);
-    return float4(environmentRadiance(frame, dir, mip), 1.0f);
+    return sceneOut(float4(environmentRadiance(frame, dir, mip), 1.0f), s);
 }
 
 // MARK: Direct lighting
@@ -532,16 +598,19 @@ static float3x3 tangentFrame(float3 ng, float4 vertexTangent, float3 position, f
 
 static float3 maxComponent3(float3 v) { return float3(max(v.x, max(v.y, v.z))); }
 
-fragment float4 pbrFragment(VertexOut in [[stage_in]],
-                            float3 bary [[barycentric_coord]],
-                            bool frontFacing [[front_facing]],
-                            constant FrameUniforms& frame [[buffer(2)]],
-                            const device MaterialGPU* materials [[buffer(3)]],
-                            const device DrawGPU* draws [[buffer(4)]],
-                            const device TextureTransformGPU* transforms [[buffer(5)]],
-                            const device packed_float3* positions [[buffer(0)]],
-                            const device VertexAttributes* attributes [[buffer(1)]],
-                            constant LightingBlock& block [[buffer(9)]]) {
+/// Shades one fragment and fills `sd` with what the G-buffer needs (zeros in the debug views). A plain function so the
+/// early returns below stay as they were; `pbrFragment` wraps it into the scene output.
+static float4 pbrShade(VertexOut in,
+                       float3 bary,
+                       bool frontFacing,
+                       constant FrameUniforms& frame,
+                       const device MaterialGPU* materials,
+                       const device DrawGPU* draws,
+                       const device TextureTransformGPU* transforms,
+                       const device packed_float3* positions,
+                       const device VertexAttributes* attributes,
+                       constant LightingBlock& block,
+                       thread SurfaceData& sd) {
     constant LightingGPU& lighting = block.lighting;
     constant RayTracingGPU& rt = block.rt;
     const device MaterialGPU& m = materials[draws[in.draw].material];
@@ -555,7 +624,12 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
     }
     if ((m.flags & kAlphaMask) && base.a < m.alphaCutoff) { discard_fragment(); }
     float alpha = ((m.flags & kAlphaBlend) && !clay) ? base.a : 1.0f;
-    if ((m.flags & kUnlit) && mode == kModeLit) { return float4(base.rgb * alpha, alpha); }
+    if ((m.flags & kUnlit) && mode == kModeLit) {
+        sd.diffuse = base.rgb;
+        sd.normal = normalize(in.normal) * (frontFacing ? 1.0f : -1.0f);
+        if (gbufOn) { sd.motion = motionPixels(frame, float4(in.worldPosition, 1.0f)); }
+        return float4(base.rgb * alpha, alpha);
+    }
 
     // Metallic and roughness (perceptual).
     float metallic = m.metallic, rough = m.roughness;
@@ -587,9 +661,13 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
         ao = 1.0f + m.occlusionStrength * (sampleSlot(m, kSlotOcclusion, slotUV(m, kSlotOcclusion, in.uv, transforms)).r - 1.0f);
     }
 
+    sd.normal = n;
+    if (gbufOn) { sd.motion = motionPixels(frame, float4(in.worldPosition, 1.0f)); }
+
     // Debug views output their value on its own; the tone-map pass leaves them untouched. Colours are linear (the
     // sRGB target encodes them as the artist saw them); data (normals, scalars, checker) is written so the 8-bit
     // pixel equals value * 255.
+    if (mode >= kModeNormals) { sd = SurfaceData(); }   // nothing meaningful for the denoiser here
     if (mode == kModeNormals) { return float4(srgbToLinear(n * 0.5f + 0.5f), 1.0f); }
     if (mode == kModeBaseColor) { return float4(baseColor * alpha, alpha); }
     if (mode == kModeRoughness) { return float4(srgbToLinear(float3(rough)), 1.0f); }
@@ -655,6 +733,9 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
     float3 Favg = F0 + (1.0f - F0) / 21.0f;
     float3 FmsEms = Ems * FssEss * Favg / (1.0f - Favg * Ems);
     float3 specularEnergy = FssEss + FmsEms;
+    sd.diffuse = baseColor * (1.0f - metallic) * (1.0f - saturate(transmission));
+    sd.specular = FssEss;
+    sd.roughness = rough;   // after clay's override
 
     // Ray tracing (flags 0 for raster frames and the other view modes). Rays start a little off the surface along
     // the geometric normal. AO: one cosine-weighted ray; it darkens the environment's diffuse and, where the
@@ -678,6 +759,7 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
                 traversal.assume_geometry_type(geometry_type::triangle);
                 ray r(rayOrigin, L, 0.0f, INFINITY);
                 auto hit = traversal.intersect(r, rt.accel);
+                sd.hitDistance = hit.type == intersection_type::triangle ? hit.distance : kMissDistance;
                 if (hit.type == intersection_type::triangle) {
                     tracedRadiance = rtShadeHit(frame, lighting, rt, positions, attributes, materials, draws, transforms,
                                                 hit.geometry_id, hit.primitive_id, hit.triangle_barycentric_coord, L);
@@ -833,11 +915,29 @@ fragment float4 pbrFragment(VertexOut in [[stage_in]],
     return float4(color * alpha, alpha);
 }
 
+fragment SceneOut pbrFragment(VertexOut in [[stage_in]],
+                              float3 bary [[barycentric_coord]],
+                              bool frontFacing [[front_facing]],
+                              constant FrameUniforms& frame [[buffer(2)]],
+                              const device MaterialGPU* materials [[buffer(3)]],
+                              const device DrawGPU* draws [[buffer(4)]],
+                              const device TextureTransformGPU* transforms [[buffer(5)]],
+                              const device packed_float3* positions [[buffer(0)]],
+                              const device VertexAttributes* attributes [[buffer(1)]],
+                              constant LightingBlock& block [[buffer(9)]]) {
+    SurfaceData sd;
+    float4 color = pbrShade(in, bary, frontFacing, frame, materials, draws, transforms, positions, attributes, block,
+                            sd);
+    return sceneOut(color, sd);
+}
+
 // MARK: Markers
 
 struct MarkerOut {
     float4 position [[position]];
     float3 color;
+    float3 world;
+    float3 center;
 };
 
 /// One instanced draw of the marker sphere (buffer 6: the unit icosphere's positions, buffer 7: the instance table).
@@ -851,12 +951,18 @@ vertex MarkerOut markerVertex(uint vid [[vertex_id]],
     MarkerOut out;
     out.position = frame.viewProjection * float4(p, 1.0f);
     out.color = m.color.rgb;
+    out.world = p;
+    out.center = float3(m.center);
     return out;
 }
 
 /// Unlit: the marker's HDR colour as is (before exposure and tone mapping; not scaled by the environment).
-fragment float4 markerFragment(MarkerOut in [[stage_in]]) {
-    return float4(in.color, 1.0f);
+fragment SceneOut markerFragment(MarkerOut in [[stage_in]], constant FrameUniforms& frame [[buffer(2)]]) {
+    SurfaceData sd;
+    sd.diffuse = in.color;
+    sd.normal = normalize(in.world - in.center);
+    if (gbufOn) { sd.motion = motionPixels(frame, float4(in.world, 1.0f)); }
+    return sceneOut(float4(in.color, 1.0f), sd);
 }
 
 // MARK: Ground
@@ -883,7 +989,7 @@ vertex GroundOut groundVertex(uint vid [[vertex_id]],
 
 /// Only darkens what is behind it: black with alpha = the lights' shadows (weighted by how much each light
 /// contributes) combined with the contact shadow, faded out toward the plane's edge. Draws nothing from below.
-fragment float4 groundFragment(GroundOut in [[stage_in]],
+fragment SceneOut groundFragment(GroundOut in [[stage_in]],
                                constant FrameUniforms& frame [[buffer(2)]],
                                constant LightingBlock& block [[buffer(9)]]) {
     constant LightingGPU& lighting = block.lighting;
@@ -901,7 +1007,7 @@ fragment float4 groundFragment(GroundOut in [[stage_in]],
         total += lum;
         if (light.radianceLayer.w >= 0.0f) {
             float visibility;
-            if (rtOn && (rt.flags & kRTShadows)) {
+            if (rtOn && !gbufOn && (rt.flags & kRTShadows)) {
                 // Traced: a ray from just above the plane toward the light's disc.
                 visibility = rtShadow(rt, in.world + float3(0.0f, rt.rayEpsilon, 0.0f), light.directionTan.xyz,
                                       light.directionTan.w, in.position.xy, frame.sampleIndex, i);
@@ -918,7 +1024,9 @@ fragment float4 groundFragment(GroundOut in [[stage_in]],
     // than 16-64 samples to stop speckling over the wide, faint skirt (agent pictures showed a grainy halo).
     float occlusion = lighting.contactMap.sample(lighting.linearClampSampler, uv, level(0)).r;
     float darkness = 1.0f - (1.0f - directional * lighting.ground.z) * (1.0f - occlusion * lighting.ground.w);
-    return float4(0.0f, 0.0f, 0.0f, darkness * fade);
+    // The G-buffer pipeline masks the other attachments (the denoiser can't smooth the ground's alpha), and never
+    // traces the ground's shadows for the same reason.
+    return sceneOut(float4(0.0f, 0.0f, 0.0f, darkness * fade), SurfaceData());
 }
 
 // MARK: Accumulation

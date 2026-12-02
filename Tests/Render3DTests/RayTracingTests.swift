@@ -21,8 +21,8 @@ struct RayTracingTests {
         #expect(MemoryLayout<RayTracingGPU>.offset(of: \.contactDistance) == 32)
         // The ray-tracing row sits right after the lighting row in the same table slot.
         #expect(MemoryLayout<LightingGPU>.stride + MemoryLayout<RayTracingGPU>.stride <= LightingResources.tableStride)
-        // The frame uniforms keep their size; the old padding is the sample index.
-        #expect(MemoryLayout<FrameUniforms>.size == 368 && MemoryLayout<FrameUniforms>.stride == 368)
+        // The old padding is the sample index (the denoiser's G-buffer fields grew the struct to 512 since).
+        #expect(MemoryLayout<FrameUniforms>.size == 512 && MemoryLayout<FrameUniforms>.stride == 512)
         #expect(MemoryLayout<FrameUniforms>.offset(of: \.sampleIndex) == 220)
         #expect(MemoryLayout<DrawGPU>.size == 8 && MemoryLayout<DrawGPU>.offset(of: \.firstIndex) == 4)
         #expect(MemoryLayout<LightingGPU>.stride == 352)
@@ -247,6 +247,7 @@ struct RayTracingTests {
         var now: CFTimeInterval = 100
         v.clock = { now }
         v.settings.rayTracing = Self.tracing(shadows: true, ao: true, reflections: true, samples: 6)
+        v.settings.rayTracing.whileMoving = false   // the raster path (DenoisedViewTests covers the denoised one)
         v.model = try GPUModel(try GLTFLoader.load(contentsOf: url), device: device)
         let size = CGSize(width: 64, height: 64)
 

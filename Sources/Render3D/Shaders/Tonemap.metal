@@ -25,8 +25,11 @@ struct FrameUniforms {
     uint tonemap;                       // 0 agx, 1 aces, 2 neutral, 3 none
     uint pad;
     float4 sh[9];
+    float4x4 previousViewProjection;
+    float4x4 unjitteredViewProjection;
+    float4 jitterAndSize;
 };
-static_assert(sizeof(FrameUniforms) == 368, "FrameUniforms must match Swift's 368 bytes");
+static_assert(sizeof(FrameUniforms) == 512, "FrameUniforms must match Swift's 512 bytes");
 
 constant uint kFirstDebugMode = 3;      // normals; every mode from here is shown untouched
 

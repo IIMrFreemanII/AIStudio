@@ -15,6 +15,25 @@ struct HDRTargets {
     }
 }
 
+/// The single-sample G-buffer of a denoised ray-traced frame, at the denoiser's input size.
+struct GBufferTargets {
+    static let colorFormats: [MTLPixelFormat] = [.rgba16Float, .rgba8Unorm, .rgba8Unorm, .rgba16Float, .r16Float,
+                                                 .rg16Float, .r16Float]
+    var width: Int, height: Int
+    var color: any MTLTexture          // premultiplied linear HDR; alpha = coverage
+    var depth: any MTLTexture          // depth32Float, reversed Z
+    var diffuseAlbedo: any MTLTexture
+    var specularAlbedo: any MTLTexture
+    var normal: any MTLTexture
+    var roughness: any MTLTexture
+    var motion: any MTLTexture
+    var specularHitDistance: any MTLTexture   // r16Float, world units (0: no traced reflection)
+    var pass: MTL4RenderPassDescriptor
+    var allocations: [any MTLAllocation] {
+        [color, depth, diffuseAlbedo, specularAlbedo, normal, roughness, motion, specularHitDistance]
+    }
+}
+
 /// Owns both passes of a frame and everything they share: the pipelines (cached per device by format, samples and
 /// blending), the argument table, the depth states and the per-view uniforms.
 ///
@@ -56,11 +75,13 @@ final class SceneEncoder {
         /// ray-tracing code), and the accumulation blend.
         case opaqueRT, blendRT, groundRT, accumulate
     }
+
     private struct PipelineKey: Hashable {
         var device: ObjectIdentifier
         var kind: Kind
         var colorFormat: MTLPixelFormat
         var sampleCount: Int
+        var gbuffer: Bool
     }
     private static let pipelineLock = NSLock()
     nonisolated(unsafe) private static var pipelineCache: [PipelineKey: any MTLRenderPipelineState] = [:]
@@ -103,10 +124,10 @@ final class SceneEncoder {
 
     // MARK: Pipelines
 
-    private func pipeline(_ kind: Kind, colorFormat: MTLPixelFormat, sampleCount: Int) throws
+    private func pipeline(_ kind: Kind, colorFormat: MTLPixelFormat, sampleCount: Int, gbuffer: Bool = false) throws
         -> any MTLRenderPipelineState {
         let key = PipelineKey(device: ObjectIdentifier(device), kind: kind, colorFormat: colorFormat,
-                              sampleCount: sampleCount)
+                              sampleCount: sampleCount, gbuffer: gbuffer)
         Self.pipelineLock.lock()
         defer { Self.pipelineLock.unlock() }
         if let p = Self.pipelineCache[key] { return p }
@@ -127,13 +148,20 @@ final class SceneEncoder {
         case .opaque, .blend, .ground: false
         default: nil
         }
-        let p = kind == .shadow
-            ? try device.makeDepthOnlyPipeline(vertex: vertex)
-            : try device.makeRenderPipeline(vertex: vertex, fragment: fragment, colorFormat: colorFormat,
-                                            sampleCount: sampleCount,
-                                            blending: kind == .blend || kind == .ground || kind == .blendRT
-                                                || kind == .groundRT,
-                                            rayTracing: traced)
+        let blending = kind == .blend || kind == .ground || kind == .blendRT || kind == .groundRT
+        let p: any MTLRenderPipelineState
+        if kind == .shadow {
+            p = try device.makeDepthOnlyPipeline(vertex: vertex)
+        } else if gbuffer, kind != .accumulate {
+            // The scene fragments write all six targets; the ground masks attachments 1-5 (its values mean nothing).
+            p = try device.makeRenderPipeline(vertex: vertex, fragment: fragment,
+                                              colorFormats: GBufferTargets.colorFormats, sampleCount: 1,
+                                              blending: blending, constants: [0: traced ?? false, 1: true],
+                                              colorOnly: kind == .ground)
+        } else {
+            p = try device.makeRenderPipeline(vertex: vertex, fragment: fragment, colorFormat: colorFormat,
+                                              sampleCount: sampleCount, blending: blending, rayTracing: traced)
+        }
         Self.pipelineCache[key] = p
         return p
     }
@@ -187,6 +215,53 @@ final class SceneEncoder {
         return HDRTargets(color: color, depth: depth, resolve: resolve, pass: pass)
     }
 
+    /// The G-buffer targets for `width`×`height` and their pass descriptor (built once per size). Every texture is
+    /// private with `usage` plus render target and shader read. Cleared to: colour 0, diffuse albedo 1, specular
+    /// albedo 0, normal 0, roughness 1, motion 0, depth 0 (reversed Z). Everything is stored, depth included (the
+    /// denoiser reads it).
+    static func makeGBufferTargets(device: RenderDevice, width: Int, height: Int, usage: MTLTextureUsage) throws
+        -> GBufferTargets {
+        func texture(_ format: MTLPixelFormat) throws -> any MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height,
+                                                             mipmapped: false)
+            d.usage = usage.union([.renderTarget, .shaderRead])
+            d.storageMode = .private
+            guard let t = device.device.makeTexture(descriptor: d) else {
+                throw Render3DError.resource("G-buffer targets")
+            }
+            return t
+        }
+        let formats = GBufferTargets.colorFormats
+        let color = try texture(formats[0]), diffuse = try texture(formats[1]), specular = try texture(formats[2])
+        let normal = try texture(formats[3]), roughness = try texture(formats[4]), motion = try texture(formats[5])
+        let hitDistance = try texture(formats[6])
+        let depth = try texture(depthFormat)
+        let pass = MTL4RenderPassDescriptor()
+        let attachments: [(any MTLTexture, MTLClearColor)] = [
+            (color, MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)),
+            (diffuse, MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)),
+            (specular, MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)),
+            (normal, MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)),
+            (roughness, MTLClearColor(red: 1, green: 0, blue: 0, alpha: 0)),
+            (motion, MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)),
+            (hitDistance, MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0))]
+        for (i, a) in attachments.enumerated() {
+            let c = pass.colorAttachments[i]!
+            c.texture = a.0
+            c.loadAction = .clear
+            c.clearColor = a.1
+            c.storeAction = .store
+        }
+        let d0 = pass.depthAttachment!
+        d0.texture = depth
+        d0.loadAction = .clear
+        d0.clearDepth = 0
+        d0.storeAction = .store
+        return GBufferTargets(width: width, height: height, color: color, depth: depth, diffuseAlbedo: diffuse,
+                              specularAlbedo: specular, normal: normal, roughness: roughness, motion: motion,
+                              specularHitDistance: hitDistance, pass: pass)
+    }
+
     /// The tone-map pass descriptor: its colour texture is set per frame (a drawable) or once (a readback texture).
     static func makeFinalPass(texture: (any MTLTexture)? = nil) -> MTL4RenderPassDescriptor {
         let pass = MTL4RenderPassDescriptor()
@@ -202,10 +277,16 @@ final class SceneEncoder {
     /// Encodes the HDR scene pass into `encoder` (pass already begun on `HDRTargets.pass`): the background, then
     /// `model`'s draws. `frame` is the GPU address of this pass's FrameUniforms.
     /// `markers` (if it holds any) are drawn right after the opaque draws as one instanced draw.
+    /// `gbuffer`: the pass is on a `GBufferTargets.pass` (single sample): the pipelines write all six targets, and the
+    /// ground (shadow maps only, masked G-buffer attachments) never traces rays.
     func encodeScene(_ model: GPUModel?, markers: MarkerInstances? = nil, frame: MTLGPUAddress, drawBackground: Bool,
-                     sampleCount: Int, width: Int, height: Int, into encoder: any MTL4RenderCommandEncoder) throws {
-        // The previous frame's tone-map pass may still be reading the targets this pass clears.
-        encoder.barrier(afterQueueStages: .fragment, beforeStages: .vertex, visibilityOptions: .device)
+                     sampleCount: Int, width: Int, height: Int, into encoder: any MTL4RenderCommandEncoder,
+                     gbuffer: Bool = false) throws {
+        precondition(!gbuffer || sampleCount == 1, "the G-buffer pass is single-sample")
+        let format = Self.hdrFormat
+        // The previous frame's tone-map pass (or its denoiser, a compute pass) may still be reading the targets this
+        // pass clears.
+        encoder.barrier(afterQueueStages: [.fragment, .dispatch], beforeStages: .vertex, visibilityOptions: .device)
         encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(width), height: Double(height),
                                         znear: 0, zfar: 1))
         encoder.setFrontFacing(.counterClockwise)
@@ -221,23 +302,23 @@ final class SceneEncoder {
         encoder.setArgumentTable(argumentTable, stages: [.vertex, .fragment])
 
         if drawBackground {
-            encoder.setRenderPipelineState(try pipeline(.background, colorFormat: Self.hdrFormat,
-                                                        sampleCount: sampleCount))
+            encoder.setRenderPipelineState(try pipeline(.background, colorFormat: format, sampleCount: sampleCount,
+                                                        gbuffer: gbuffer))
             encoder.setDepthStencilState(depthOff)
             encoder.setCullMode(.none)
             encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 3)
         }
         if let model, model.drawList.count > 0 {
             try encodeModel(model, markers: drawnMarkers, sampleCount: sampleCount,
-                            traced: lighting.tracesRays(model: model.generation), into: encoder)
+                            traced: lighting.tracesRays(model: model.generation), gbuffer: gbuffer, into: encoder)
         } else if let drawnMarkers {
-            try encodeMarkers(drawnMarkers, sampleCount: sampleCount, into: encoder)
+            try encodeMarkers(drawnMarkers, sampleCount: sampleCount, gbuffer: gbuffer, into: encoder)
         }
     }
 
     /// The model's draws (opaque and mask, then the markers, then blend).
     private func encodeModel(_ model: GPUModel, markers: MarkerInstances?, sampleCount: Int, traced: Bool,
-                             into encoder: any MTL4RenderCommandEncoder) throws {
+                             gbuffer: Bool, into encoder: any MTL4RenderCommandEncoder) throws {
         let list = model.drawList
         let indexBase = model.indices.gpuAddress
         var cull: Int8 = -1   // 0 back, 1 none, -1 not set yet
@@ -257,32 +338,34 @@ final class SceneEncoder {
         }
         if list.blendStart > 0 {
             encoder.setRenderPipelineState(try pipeline(traced ? .opaqueRT : .opaque, colorFormat: Self.hdrFormat,
-                                                        sampleCount: sampleCount))
+                                                        sampleCount: sampleCount, gbuffer: gbuffer))
             encoder.setDepthStencilState(depthWrite)
             walk(0..<list.blendStart)
         }
-        if let markers { try encodeMarkers(markers, sampleCount: sampleCount, into: encoder) }
+        if let markers { try encodeMarkers(markers, sampleCount: sampleCount, gbuffer: gbuffer, into: encoder) }
         if let table = lighting.key, table.viewModeLit, table.ground.enabled, table.model == model.generation {
             // The shadow catcher: a quad on the ground plane that only darkens what is behind it.
-            encoder.setRenderPipelineState(try pipeline(traced ? .groundRT : .ground, colorFormat: Self.hdrFormat,
-                                                        sampleCount: sampleCount))
+            encoder.setRenderPipelineState(try pipeline(traced && !gbuffer ? .groundRT : .ground,
+                                                        colorFormat: Self.hdrFormat, sampleCount: sampleCount,
+                                                        gbuffer: gbuffer))
             encoder.setDepthStencilState(depthReadOnly)
             encoder.setCullMode(.none)
             encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
         if list.blendStart < list.count {
             encoder.setRenderPipelineState(try pipeline(traced ? .blendRT : .blend, colorFormat: Self.hdrFormat,
-                                                        sampleCount: sampleCount))
+                                                        sampleCount: sampleCount, gbuffer: gbuffer))
             encoder.setDepthStencilState(depthReadOnly)
             walk(list.blendStart..<list.count)
         }
     }
 
     /// One instanced draw of the marker sphere: unlit, depth test and write on.
-    private func encodeMarkers(_ markers: MarkerInstances, sampleCount: Int,
+    private func encodeMarkers(_ markers: MarkerInstances, sampleCount: Int, gbuffer: Bool,
                                into encoder: any MTL4RenderCommandEncoder) throws {
         let mesh = resources.markerMesh
-        encoder.setRenderPipelineState(try pipeline(.marker, colorFormat: Self.hdrFormat, sampleCount: sampleCount))
+        encoder.setRenderPipelineState(try pipeline(.marker, colorFormat: Self.hdrFormat, sampleCount: sampleCount,
+                                                    gbuffer: gbuffer))
         encoder.setDepthStencilState(depthWrite)
         encoder.setCullMode(.back)
         encoder.drawIndexedPrimitives(primitiveType: .triangle, indexCount: mesh.indexCount, indexType: .uint16,
@@ -297,8 +380,8 @@ final class SceneEncoder {
     /// reads `hdr` (the resolved scene) and the frame uniforms' exposure, curve and view mode.
     func encodeTonemap(hdr: any MTLTexture, frame: MTLGPUAddress, finalFormat: MTLPixelFormat, width: Int,
                        height: Int, into encoder: any MTL4RenderCommandEncoder) throws {
-        // Wait for the scene pass's resolve.
-        encoder.barrier(afterQueueStages: .fragment, beforeStages: .fragment, visibilityOptions: .device)
+        // Wait for the scene pass's resolve (or the denoiser's composite, a compute pass).
+        encoder.barrier(afterQueueStages: [.fragment, .dispatch], beforeStages: .fragment, visibilityOptions: .device)
         encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(width), height: Double(height),
                                         znear: 0, zfar: 1))
         argumentTable.setAddress(frame, index: ShaderSlot.frame)
@@ -475,10 +558,14 @@ final class SceneEncoder {
     /// 1 on, shifts the image by a Halton(2, 3) offset within ±0.5 `size` pixels (the view-projection is jittered on
     /// the CPU, so nothing else changes).
     func frameUniforms(camera: Camera3D, aspect: Float, settings: RenderSettings, environment: EnvironmentMap,
-                       sample: Int = 0, size: (width: Int, height: Int)? = nil) -> FrameUniforms {
-        var viewProjection = camera.projectionMatrix(aspect: aspect) * camera.viewMatrix
+                       sample: Int = 0, size: (width: Int, height: Int)? = nil,
+                       previousViewProjection: simd_float4x4? = nil) -> FrameUniforms {
+        let unjittered = camera.projectionMatrix(aspect: aspect) * camera.viewMatrix
+        var viewProjection = unjittered
+        var pixelJitter = SIMD2<Float>.zero
         if sample >= 1, let size {
             let j = Self.jitter(sample: sample)
+            pixelJitter = SIMD2(j.x, -j.y)   // NDC y is up, image y is down
             var shift = matrix_identity_float4x4
             shift.columns.3.x = 2 * j.x / Float(size.width)
             shift.columns.3.y = 2 * j.y / Float(size.height)
@@ -509,7 +596,9 @@ final class SceneEncoder {
             brdfLUT: brdf.lut.gpuResourceID, environmentSampler: resources.environmentSampler.gpuResourceID,
             tonemap: settings.tonemap.shaderIndex, sampleIndex: UInt32(max(sample, 0)),
             sh: (coefficient(0), coefficient(1), coefficient(2), coefficient(3), coefficient(4), coefficient(5),
-                 coefficient(6), coefficient(7), coefficient(8)))
+                 coefficient(6), coefficient(7), coefficient(8)),
+            previousViewProjection: previousViewProjection ?? unjittered, unjitteredViewProjection: unjittered,
+            jitterAndSize: SIMD4(pixelJitter.x, pixelJitter.y, Float(size?.width ?? 0), Float(size?.height ?? 0)))
     }
 
     /// Whether the scene pass has to draw the background triangle (a transparent one is the clear).
