@@ -154,6 +154,8 @@ class FakeModelWorker:
             return Output(path, "file", "application/octet-stream", extra={"pictures": len(samples), "steps": 4})
         if task.kind == "model3d":
             return _model3d(task, params, inputs, sink, out_dir)
+        if task.id == "mv-adapter":
+            return _mv_adapter(task, params, inputs, sink, out_dir)
         speech_seconds = None
         fps = TALKING_FPS.get(task.id, 16)
         if task.id in TALKING_FPS:  # as the real workers: the clip is as long as the audio, within its limit
@@ -299,3 +301,34 @@ def _model3d(task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out_di
                           uv_faces if albedo is not None else None, albedo, metallic, roughness,
                           picture_png=png.getvalue(), info=info)
     return Output(bundle, "model3d", "application/zip", extra=info)
+
+
+def _mv_adapter(task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out_dir: Path) -> Output:
+    """MV-Adapter's stand-in: the real worker's checks and picture preparation (at the real 768 size), its steps, then
+    the strip: one copy of the prepared picture per azimuth, each tinted differently, with the real worker's ``extra``
+    keys plus ``fake``."""
+    from PIL import Image
+
+    from ..media import write_png
+    from .mv_adapter import check, parse_azimuths, prepare_picture, strip
+
+    check(task, params, inputs)
+    azimuths = parse_azimuths(params["azimuths"])
+    size, steps = int(params["size"]), params["steps"]
+    sink.status("Preparing the picture")
+    with Image.open(inputs["image"]) as picture:
+        prepared = np.asarray(prepare_picture(picture, size), np.float32)
+    sink.status("Drawing the views")
+    for step in range(1, steps + 1):
+        sink.check()
+        time.sleep(0.005)
+        sink.progress(step, steps)
+    views = []
+    for i in range(len(azimuths)):
+        tint = np.array([1.0, 1.0, 1.0]) - 0.35 * np.roll(np.array([1.0, 0.0, 0.0]), i)  # a different channel dimmed
+        views.append(Image.fromarray((prepared * tint * (1.0 - 0.05 * (i // 3))).clip(0, 255).astype(np.uint8)))
+    path = out_dir / "views.png"
+    write_png(np.asarray(strip(views, size)), path)
+    return Output(path, "image", "image/png",
+                  extra={"azimuths": azimuths, "viewSize": size, "steps": steps, "guidance": params["guidance"],
+                         "sampleSeconds": 0.0, "fake": True})

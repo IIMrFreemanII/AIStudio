@@ -130,6 +130,11 @@ MODELS: dict[str, dict] = {
     "qwen-image-edit-lightning": {"repo": "lightx2v/Qwen-Image-Edit-2511-Lightning",
                                   "revision": "107d238d68b8387e32843d0b4a2e24ceb0d3ad86", "files": {
         "8steps.safetensors": "Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors"}},
+    # fal's multi-angle camera LoRA for 2511 (Apache-2.0, 295 MB): `angles`, prompts "<sks> back view eye-level shot
+    # medium shot" (8 azimuths × 4 elevations × 3 distances); the 3D workspace turns a front concept into its views.
+    "qwen-image-edit-angles": {"repo": "fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA",
+                               "revision": "e3066224ab74263f4a5b6179cd1a3b0a15577e44", "files": {
+        "angles.safetensors": "qwen-image-edit-2511-multiple-angles-lora.safetensors"}},
     # ACE-Step looks for its main repo's four components in checkpoints/ before it loads the XL DiT and the 4B planner.
     "ace-step-xl": {"repo": "ACE-Step/Ace-Step1.5", "parts": [
         ("ACE-Step/Ace-Step1.5", "19671f406d603126926c1b7e2adc169acbcade22", "checkpoints"),
@@ -242,20 +247,29 @@ MODELS: dict[str, dict] = {
     "hunyuan3d-2mv": {"repo": "tencent/Hunyuan3D-2mv", "revision": "3a761b539b29fe4ff64714813aa9560fd66f5de0",
                       "allow": ["hunyuan3d-dit-v2-mv/config.yaml", "hunyuan3d-dit-v2-mv/model.fp16.safetensors",
                                 "LICENSE", "NOTICE"]},
+    # MV-Adapter (Apache-2.0): the image-to-multiview SDXL adapter (3.6 GB), plus the fp16-safe SDXL VAE (MIT, 335 MB)
+    # its pipeline uses; SDXL base itself is the `sdxl` download. Six consistent views of an object from one picture.
+    "mv-adapter": {"repo": "huanngzh/mv-adapter", "parts": [
+        ("huanngzh/mv-adapter", "6de4033df6b53366f3c009d22f5ec434bb55e59f", "adapter",
+         ["mvadapter_i2mv_sdxl.safetensors"]),
+        ("madebyollin/sdxl-vae-fp16-fix", "207b116dae70ace3637169f1ddd2434b91b3a8cd", "vae-fp16",
+         ["config.json", "diffusion_pytorch_model.safetensors"]),
+    ]},
 }
 # What a task name expands to.
 GROUPS = {"wan22": ["wan22-t2v", "wan22-i2v", "wan22-lightning"], "wan22-s2v": ["wan22-s2v"],
           "longcat-avatar": ["longcat-avatar"], "infinitetalk": ["infinitetalk"],
           "lipsync": ["wan22-s2v", "longcat-avatar", "infinitetalk"], "wan-animate2": ["wan-animate2"], "wan-animate": ["wan-animate"], "flux": ["flux1-dev"],
           "qwen": ["qwen-image", "qwen-image-lightning"],
-          "qwen-edit": ["qwen-image-edit", "qwen-image-edit-lightning"], "music": ["ace-step-xl"],
+          "qwen-edit": ["qwen-image-edit", "qwen-image-edit-lightning", "qwen-image-edit-angles"], "music": ["ace-step-xl"],
           "sound": ["stable-audio-3"], "speech": ["qwen3-tts"], "audio": ["ace-step-xl", "stable-audio-3", "qwen3-tts"],
           "breeze-tts": ["breeze-tts"], "minimax-h3": ["minimax-h3", "minimax-h3-pruned-affine"],
           "minimax-h3-image": ["minimax-h3-image"],  # not in "audio": it is non-commercial, so only on request
           "sd35": ["sd35-large", "sd35-large-turbo"], "sdxl": ["sdxl", "sdxl-face"], "anima": ["anima"],
           "sdxl-face": ["sdxl-face"], "sd": ["sd35-large", "sd35-large-turbo", "sdxl", "sdxl-face"],
           "chroma": ["chroma", "chroma-flash", "chroma-face"], "chroma-face": ["chroma-face"],
-          "ltx23": ["ltx23", "ltx23-distilled"], "hunyuan3d": ["hunyuan3d-21", "hunyuan3d-2mv"]}
+          "ltx23": ["ltx23", "ltx23-distilled"], "hunyuan3d": ["hunyuan3d-21", "hunyuan3d-2mv"],
+          "mv-adapter": ["mv-adapter"]}
 SA3_CONVERTER = ("https://raw.githubusercontent.com/huggingface/diffusers/v0.42.1/scripts/"
                  "convert_stable_audio_3_to_diffusers.py",
                  "ee782fa2dfacc637251d00add7cee93f6c3aafcbed6abf111ff209947d98267f")

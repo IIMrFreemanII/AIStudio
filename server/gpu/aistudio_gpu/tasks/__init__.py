@@ -41,6 +41,9 @@ CONTAINERS: dict[str, tuple[int, int, float]] = {
     "sound": (8192, 32768, MIN_CPU), "speech": (8192, 32768, MIN_CPU), "breeze": (8192, 32768, MIN_CPU),
     # Hunyuan3D 2.1: xatlas unwrapping, mesh clean-up and texture inpainting run on the CPU between the GPU steps.
     "hunyuan3d": (16384, 65536, 4),
+    # MV-Adapter: loads SDXL's fp16 files as fp32 on the CPU and clones the UNet's attention weights for the adapter
+    # before moving to the GPU, so the peak is ≈ 25 GB of host RAM.
+    "mv-adapter": (16384, 65536, MIN_CPU),
     # mesh-ops: a CPU-only container (no GPU): pymeshlab reducing a textured mesh, trimesh reading and welding it.
     "mesh-ops": (4096, 16384, 2),
 }
@@ -227,6 +230,8 @@ GPU_AVATAR = os.environ.get("AISTUDIO_GPU_AVATAR", "H100")
 GPU_HUNYUAN3D = os.environ.get("AISTUDIO_GPU_HUNYUAN3D", "L40S")
 GPU_HUNYUAN3D_FALLBACK = os.environ.get("AISTUDIO_GPU_HUNYUAN3D_FALLBACK", "H100")
 HUNYUAN3D_FALLBACKS = tuple(g for g in (x.strip() for x in GPU_HUNYUAN3D_FALLBACK.split(",")) if g and g != GPU_HUNYUAN3D)
+# MV-Adapter (SDXL with the multi-view adapter, fp16, ≈ 8 GB resident): an L40S is plenty.
+GPU_MV_ADAPTER = os.environ.get("AISTUDIO_GPU_MV_ADAPTER", "L40S")
 
 # ACE-Step's planner and DiT: keys as "C major" … "B minor", time signatures as beats per bar, ISO 639-1 languages
 # (the same lists as the app's local Text to Music node; "auto" lets the planner choose).
@@ -369,6 +374,10 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         # 0 = automatic: 8 steps at cfg 1 when fast, else 40 steps at cfg 4 (the model card's).
         "steps": Param("int", 0, min=0, max=100),
         "cfg": Param("float", 0.0, min=0.0, max=10.0),
+        # fal's multi-angle LoRA (the optional qwen-image-edit-angles download) at this strength, 0 = off. Prompt it
+        # "<sks> [front|front-right quarter|right side|back-right quarter|back|…] view [eye-level|elevated|high-angle|
+        # low-angle] shot [close-up|medium shot|wide shot]".
+        "angles": Param("float", 0.0, min=0.0, max=2.0),
         **_lora_params(),
     }, inputs=("image1",), optional_inputs=("image2", "image3") + LORA_INPUTS,
         models=("qwen-image-edit", "qwen-image-edit-lightning")),
@@ -538,6 +547,21 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "view_size": Param("string", "512", choices=("512", "768")),
     }, inputs=("image",), optional_inputs=("mesh", "left", "back", "right"), models=("hunyuan3d-21",),
        fallback_gpus=HUNYUAN3D_FALLBACKS),
+    # MV-Adapter (Apache-2.0; tasks/mv_adapter.py): one picture of an object → consistent views of it (SDXL with the
+    # image-to-multiview adapter), for Hunyuan3D's multi-view shape model. Returns one PNG strip, the views side by side
+    # in `azimuths` order (0 front, 90 left, 180 back, 270 right), each `size` square. The picture is cut out first
+    # (its transparency, else near-white pixels are the background).
+    TaskSpec("mv-adapter", "MV-Adapter: views of an object from one picture", "image", "mv-adapter", GPU_MV_ADAPTER, {
+        "seed": SEED,
+        "steps": Param("int", 50, min=1, max=100),  # the script's 50
+        "guidance": Param("float", 3.0, min=0.0, max=15.0),
+        "reference_scale": Param("float", 1.0, min=0.0, max=2.0),  # how strongly the picture steers each view
+        "prompt": Param("string", "high quality"),
+        "negative": Param("string", "watermark, ugly, deformed, noisy, blurry, low contrast"),
+        # The views to draw, comma-separated degrees (0–359, one to six, no repeats), in output order.
+        "azimuths": Param("string", "0,90,180,270"),
+        "size": Param("string", "768", choices=("768",)),  # each view's side: MV-Adapter SDXL is trained at 768
+    }, inputs=("image",), models=("mv-adapter", "sdxl")),
     # Mesh tools (tasks/mesh_ops.py): a GLB in, the same kind of "model3d" bundle out (without input.png) after
     # rotating, resizing, moving the pivot and reducing the faces (the texture kept), or remeshing to quads (Instant Meshes,
     # xatlas UVs, base colour, metallic-roughness and a normal map baked from the original). CPU only, its own container.
@@ -704,6 +728,9 @@ def make_worker(family: str) -> Worker:
     if family == "hunyuan3d":
         from .hunyuan3d import Hunyuan3DWorker
         return Hunyuan3DWorker()
+    if family == "mv-adapter":
+        from .mv_adapter import MVAdapterWorker
+        return MVAdapterWorker()
     raise KeyError(family)
 
 

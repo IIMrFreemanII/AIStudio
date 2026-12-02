@@ -20,6 +20,8 @@ Layout:
   with the Hugging Face account of the ``huggingface`` secret.
 - ``Hunyuan3D`` (Hunyuan3D 2.1, a picture to a textured 3D model; the repo's own code and CUDA rasterizer in its own
   image, L40S).
+- ``MVAdapter`` (MV-Adapter: consistent views of an object from one picture, SDXL with a multi-view adapter; the repo's
+  pipeline code in its own image, L40S).
 - ``Music`` (ACE-Step 1.5 XL), ``Sound`` (Stable Audio 3), ``Speech`` (Qwen3-TTS) and ``Breeze`` (Breeze TTS 2,
   non-commercial), on L40S: the same, for audio.
   ACE-Step and Qwen3-TTS pin their own torch and transformers versions, so each has its own container image.
@@ -31,7 +33,7 @@ Layout:
   up to ``AISTUDIO_UPLOADS_GB`` (default 50; least recently used go first). Workers copy inputs straight from it.
 
 Environment variables at deploy time: ``AISTUDIO_IDLE``, ``AISTUDIO_GPU_WAN`` (default H100),
-``AISTUDIO_GPU_FLUX`` (default L40S), ``AISTUDIO_GPU_AVATAR`` (LongCat Avatar and InfiniteTalk, default H100), ``AISTUDIO_GPU_HUNYUAN3D`` (Hunyuan3D 2.1 picture to 3D, default L40S, fallback ``AISTUDIO_GPU_HUNYUAN3D_FALLBACK``, default H100), ``AISTUDIO_GPU_H3`` (MiniMax H3,
+``AISTUDIO_GPU_FLUX`` (default L40S), ``AISTUDIO_GPU_AVATAR`` (LongCat Avatar and InfiniteTalk, default H100), ``AISTUDIO_GPU_HUNYUAN3D`` (Hunyuan3D 2.1 picture to 3D, default L40S, fallback ``AISTUDIO_GPU_HUNYUAN3D_FALLBACK``, default H100), ``AISTUDIO_GPU_MV_ADAPTER`` (MV-Adapter, default L40S), ``AISTUDIO_GPU_H3`` (MiniMax H3,
 default B200) and ``AISTUDIO_GPU_H3_FALLBACK`` (the GPUs to take when none is free, comma-separated, default none: a smaller card swaps the models), ``AISTUDIO_GPU_H3_IMAGE`` (MiniMax H3 Image, default B200, fallback ``AISTUDIO_GPU_H3_IMAGE_FALLBACK``), ``AISTUDIO_GPU_LTX`` (LTX-2.3 with its distilled transformer resident, default B200) and ``AISTUDIO_GPU_LTX_FALLBACK`` (default none), ``AISTUDIO_GPU_QWEN`` (Qwen-Image and Qwen-Image-Edit, default H100; on a 48 GB
 L40S their weights are stored in fp8), ``AISTUDIO_GPU_SD`` (SDXL, default L40S), ``AISTUDIO_GPU_SD35`` (SD 3.5 Large with Turbo resident beside it, default H100), ``AISTUDIO_GPU_ANIMA`` (Anima, default L40S), ``AISTUDIO_GPU_CHROMA`` (Chroma1-HD with Flash resident beside it, default H100), ``AISTUDIO_GPU_AUDIO`` (default L40S),
 ``AISTUDIO_UPLOADS_GB`` (default 50), ``AISTUDIO_LLM_IDLE`` (default 180),
@@ -87,6 +89,7 @@ GPU_HUNYUAN3D = os.environ.get("AISTUDIO_GPU_HUNYUAN3D", "L40S")
 # Hunyuan3D: an H100 when no L40S is free (its CUDA extensions are built for 8.0–9.0).
 GPU_HUNYUAN3D_FALLBACK = os.environ.get("AISTUDIO_GPU_HUNYUAN3D_FALLBACK", "H100")
 HUNYUAN3D_GPUS = [GPU_HUNYUAN3D, *HUNYUAN3D_FALLBACKS]
+GPU_MV_ADAPTER = os.environ.get("AISTUDIO_GPU_MV_ADAPTER", "L40S")
 MODELS = Path("/models")
 UPLOADS = Path("/uploads")
 UPLOADS_GB = float(os.environ.get("AISTUDIO_UPLOADS_GB", "50"))
@@ -149,7 +152,7 @@ TORCH_DEPS = ["torch==2.15.0", "diffusers==0.42.1", "transformers==5.22.2", "acc
               "sentencepiece", "ftfy", "safetensors", "huggingface_hub"]
 # Also inside the containers, so the module defines the same things there as here.
 env = {"AISTUDIO_GPU_WAN": GPU_WAN, "AISTUDIO_GPU_FLUX": GPU_FLUX, "AISTUDIO_GPU_AUDIO": GPU_AUDIO,
-       "AISTUDIO_GPU_QWEN": GPU_QWEN, "AISTUDIO_GPU_SD": GPU_SD, "AISTUDIO_GPU_SD35": GPU_SD35, "AISTUDIO_GPU_ANIMA": GPU_ANIMA, "AISTUDIO_GPU_CHROMA": GPU_CHROMA, "AISTUDIO_GPU_AVATAR": GPU_AVATAR, "AISTUDIO_GPU_HUNYUAN3D": GPU_HUNYUAN3D, "AISTUDIO_GPU_HUNYUAN3D_FALLBACK": GPU_HUNYUAN3D_FALLBACK, "AISTUDIO_GPU_H3": GPU_H3, "AISTUDIO_GPU_H3_FALLBACK": GPU_H3_FALLBACK,
+       "AISTUDIO_GPU_QWEN": GPU_QWEN, "AISTUDIO_GPU_SD": GPU_SD, "AISTUDIO_GPU_SD35": GPU_SD35, "AISTUDIO_GPU_ANIMA": GPU_ANIMA, "AISTUDIO_GPU_CHROMA": GPU_CHROMA, "AISTUDIO_GPU_AVATAR": GPU_AVATAR, "AISTUDIO_GPU_HUNYUAN3D": GPU_HUNYUAN3D, "AISTUDIO_GPU_HUNYUAN3D_FALLBACK": GPU_HUNYUAN3D_FALLBACK, "AISTUDIO_GPU_MV_ADAPTER": GPU_MV_ADAPTER, "AISTUDIO_GPU_H3": GPU_H3, "AISTUDIO_GPU_H3_FALLBACK": GPU_H3_FALLBACK,
        "AISTUDIO_GPU_LTX": GPU_LTX, "AISTUDIO_GPU_LTX_FALLBACK": GPU_LTX_FALLBACK,
        "AISTUDIO_GPU_H3_IMAGE": GPU_H3_IMAGE, "AISTUDIO_GPU_H3_IMAGE_FALLBACK": GPU_H3_IMAGE_FALLBACK,
        "AISTUDIO_GPU_ANIMATE2": GPU_ANIMATE2, "AISTUDIO_GPU_ANIMATE2_FALLBACK": GPU_ANIMATE2_FALLBACK,
@@ -454,6 +457,35 @@ hunyuan3d_image = (
                   "import hy3dshape.pipelines, hy3dshape.postprocessors, textureGenPipeline, utils.uvwrap_utils; "
                   "from DifferentiableRenderer import mesh_inpaint_processor\"")
     .add_local_python_source("aistudio_gpu"))
+
+# MV-Adapter (picture to consistent views): the repo's pipeline code at a pinned commit (it has no setup.py or
+# pyproject: the checkout goes on PYTHONPATH) in a plain CUDA-wheel image. Its requirements.txt is mostly for the
+# texturing and demo parts (nvdiffrast, open3d, pymeshlab, cvcuda, gradio, pytorch-lightning, spandrel, controlnet_aux),
+# none of which the picture-to-views pipeline imports, so only what `mvadapter.pipelines.pipeline_mvadapter_i2mv_sdxl`,
+# `mvadapter.schedulers.scheduling_shift_snr` and the worker import is installed: torch, diffusers, transformers (CLIP),
+# peft, accelerate, safetensors, einops. Versions are those of the repo's era (Dec 2024: diffusers 0.31 with transformers 4.46;
+# its pipeline copies StableDiffusionXLPipeline and uses diffusers.models.attention_processor.Attention, which newer
+# diffusers releases moved on from), and the Hunyuan3D image's torch 2.5.1 CUDA 12.4 wheels. The repo's
+# `mvadapter.utils` is NOT imported (its __init__ pulls nvdiffrast): the worker vendors the camera helpers. The last
+# step imports what the worker does, so a missing piece fails the build rather than a GPU container.
+MV_ADAPTER_COMMIT = "4277e0018232bac82bb2c103caf0893cedb711be"
+MV_ADAPTER = "/opt/mv-adapter"
+mv_adapter_image = (
+    modal.Image.debian_slim(python_version="3.11").apt_install("git")
+    .run_commands(f"git init -q {MV_ADAPTER} && cd {MV_ADAPTER} && git remote add origin "
+                  f"https://github.com/huanngzh/MV-Adapter && git fetch -q --depth 1 origin {MV_ADAPTER_COMMIT} "
+                  "&& git checkout -q FETCH_HEAD")
+    .uv_pip_install("torch==2.5.1", index_url="https://download.pytorch.org/whl/cu124")
+    .uv_pip_install("numpy==1.26.4", "diffusers==0.31.0", "transformers==4.46.3", "accelerate==1.1.1", "peft==0.13.2",
+                    "huggingface-hub==0.26.2", "safetensors==0.4.5", "einops==0.8.0", "omegaconf==2.3.0",
+                    "fastapi==0.162.2", "pillow", "httpx==0.28.1", "imageio-ffmpeg")
+    .env({**env, "AISTUDIO_MVADAPTER_REPO": MV_ADAPTER, "PYTHONPATH": MV_ADAPTER})
+    .run_commands("python -c \"import torch, diffusers, transformers, peft, einops; "
+                  "from mvadapter.pipelines.pipeline_mvadapter_i2mv_sdxl import MVAdapterI2MVSDXLPipeline; "
+                  "from mvadapter.schedulers.scheduling_shift_snr import ShiftSNRScheduler; "
+                  "print('mvadapter ok', diffusers.__version__, transformers.__version__)\"")
+    .add_local_python_source("aistudio_gpu"))
+
 
 def _imports():
     # Captured in the memory snapshot, so a cold container skips importing torch and diffusers.
@@ -1080,6 +1112,27 @@ def import_model(family: str, vid: str, name: str, files: list | None, repo: str
         volume.commit()
     except BaseException as e:  # noqa: BLE001
         progress({"state": "failed", "error": f"{type(e).__name__}: {e}"})
+
+
+# MV-Adapter (picture to consistent views): SDXL, the adapter and the fp16 VAE resident on an L40S.
+@_gpu_class(image=mv_adapter_image, gpu=GPU_MV_ADAPTER, **_container("mv-adapter"))
+class MVAdapter:
+    @modal.enter(snap=True)
+    def imports(self):
+        _repo_imports()
+
+    @modal.enter(snap=False)
+    def load(self):
+        from aistudio_gpu.modal_runner import WorkerState
+
+        self.state = WorkerState("mv-adapter", MODELS)
+
+    @modal.method()
+    def run(self, job_id: str, task: str, params: dict, inputs: dict) -> dict:
+        from aistudio_gpu.modal_runner import run_job
+
+        return run_job(self.state, events, cancels, job_id, task, params, inputs, uploads=(uploads, UPLOADS),
+                       models=(volume, MODELS))
 
 
 class ModalVariants:
@@ -1865,7 +1918,7 @@ def api():
                           "sound": Sound, "speech": Speech, "breeze": Breeze,
                           "h3-video": H3Video, "h3-references": H3References, "ltx23": LTX23,
                           "h3-image": H3Image, "wan-animate2": WanAnimate2,
-                          "wan-animate-replace": WanAnimateReplace, "hunyuan3d": Hunyuan3D,
+                          "wan-animate-replace": WanAnimateReplace, "hunyuan3d": Hunyuan3D, "mv-adapter": MVAdapter,
                           "mesh-ops": MeshOps}, events, cancels, volume, MODELS, uploads_volume=uploads,
                          parallel_jobs=GPU_CONTAINERS)
     # Uploads live on a Volume (kept across sessions, pruned past the cap); committed as each one completes, so the
