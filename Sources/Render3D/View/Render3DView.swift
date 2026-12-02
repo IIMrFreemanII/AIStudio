@@ -165,6 +165,8 @@ public final class Render3DView: NSView {
         var denoise: DenoiseTargets?
         /// The in-between frame's test texture (made with `readback`).
         var interpolatedReadback: (any MTLTexture)?
+        /// Depth of field, bloom and vignette at this size, made the first time a frame uses one.
+        var post: PostProcessor?
     }
     /// The reduced-size G-buffer of denoised frames, the MetalFX stage that upscales it to the view's size, and the
     /// frame interpolator (made the first time a frame is interpolated, remade when the background's transparency
@@ -544,6 +546,19 @@ public final class Render3DView: NSView {
         return i
     }
 
+    /// The post-effects stage for the current size, made on first use (waits for the GPU: the residency set grows).
+    private func postProcessor(readback: Bool) throws -> PostProcessor {
+        guard var t = readback ? testTargets : targets else { throw Render3DError.resource("render targets") }
+        if let p = t.post { return p }
+        try waitIdle()
+        let p = try PostProcessor(device: device, width: t.width, height: t.height)
+        t.residency.addAllocations(p.allocations)
+        t.residency.commit()
+        t.post = p
+        if readback { testTargets = t } else { targets = t }
+        return p
+    }
+
     /// Feeds auto mode the GPU time of the frame that last used `slot`, if it was a moving (denoised) frame. Call
     /// once that frame is done.
     private func collectFrameTime(slot: Int) {
@@ -645,6 +660,7 @@ public final class Render3DView: NSView {
         let accumulation = try sample == nil ? nil : accumulationTargets(readback: readback)
         let denoise = try denoised ? denoiseTargets(readback: readback) : nil
         let interpolator = try denoise != nil && interpolatedTexture != nil ? interpolator(readback: readback) : nil
+        let post = try PostProcessor.applies(settings) ? postProcessor(readback: readback) : nil
         // While samples accumulate, the screen keeps the last denoised frame (when that is what it showed).
         let held = sample != nil && showingDenoised
             ? (readback ? testTargets : targets)?.denoise?.upscaler.output : nil
@@ -766,6 +782,21 @@ public final class Render3DView: NSView {
             }
             let hold = min(held == nil ? Self.rasterSamples : Self.denoisedHoldSamples, accumulationTarget)
             if sample + 1 >= hold { shown = accumulation.latest(after: sample) }
+        }
+        // Post effects on what the tone-map passes read: the frame (its depth: the G-buffer's, or the last scene
+        // pass's) and the in-between frame (the newer frame's depth).
+        if failure == nil, let post {
+            let depth = denoise?.gbuffer.depth ?? t.hdr.depthResolve
+            let pf = PostFrame.make(camera: camera.camera, aspect: aspect, settings: settings.post)
+            let fence = denoise != nil ? denoiseFence : nil
+            do {
+                if let b = betweenShown {
+                    betweenShown = try post.encode(hdr: b, depth: depth, settings: settings.post, frame: pf, output: 1,
+                                                   slot: slot, fence: fence, into: commandBuffer)
+                }
+                shown = try post.encode(hdr: shown, depth: depth, settings: settings.post, frame: pf, output: 0,
+                                        slot: slot, fence: fence, into: commandBuffer)
+            } catch { failure = error }
         }
         // Tone-map passes: the in-between frame (when there is one) and the frame itself.
         func tonemap(_ hdr: any MTLTexture, into target: any MTLTexture) {

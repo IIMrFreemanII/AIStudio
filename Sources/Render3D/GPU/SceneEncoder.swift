@@ -9,9 +9,14 @@ struct HDRTargets {
     var color: any MTLTexture
     var depth: any MTLTexture
     var resolve: any MTLTexture
+    /// Single-sample depth32Float (reversed Z) of the last scene pass, readable by shaders (depth of field): the
+    /// multisampled depth resolved to its nearest sample, or `depth` itself without MSAA.
+    var depthResolve: any MTLTexture
     var pass: MTL4RenderPassDescriptor
     var allocations: [any MTLAllocation] {
-        color === resolve ? [depth, resolve] : [color, depth, resolve]
+        var a: [any MTLAllocation] = color === resolve ? [depth, resolve] : [color, depth, resolve]
+        if depthResolve !== depth { a.append(depthResolve) }
+        return a
     }
 }
 
@@ -181,11 +186,22 @@ final class SceneEncoder {
         depthDesc.width = width
         depthDesc.height = height
         depthDesc.sampleCount = samples
-        depthDesc.usage = .renderTarget
+        depthDesc.usage = samples > 1 ? .renderTarget : [.renderTarget, .shaderRead]
         depthDesc.storageMode = .private
         guard let resolve = device.device.makeTexture(descriptor: resolveDesc),
               let depth = device.device.makeTexture(descriptor: depthDesc) else {
             throw Render3DError.resource("render targets")
+        }
+        var depthResolve = depth
+        if samples > 1 {
+            let rd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: depthFormat, width: width, height: height,
+                                                              mipmapped: false)
+            rd.usage = [.renderTarget, .shaderRead]
+            rd.storageMode = .private
+            guard let r = device.device.makeTexture(descriptor: rd) else {
+                throw Render3DError.resource("render targets")
+            }
+            depthResolve = r
         }
         var color = resolve
         if samples > 1 {
@@ -207,12 +223,24 @@ final class SceneEncoder {
         } else {
             c0.storeAction = .store
         }
-        let d0 = pass.depthAttachment!
+        configureDepth(pass.depthAttachment!, depth: depth, resolve: depthResolve)
+        return HDRTargets(color: color, depth: depth, resolve: resolve, depthResolve: depthResolve, pass: pass)
+    }
+
+    /// A scene pass's depth attachment: cleared to 0 (reversed Z) and kept for the post effects, resolved to the
+    /// nearest sample (the largest value) when multisampled.
+    static func configureDepth(_ d0: MTLRenderPassDepthAttachmentDescriptor, depth: any MTLTexture,
+                               resolve: any MTLTexture) {
         d0.texture = depth
         d0.loadAction = .clear
         d0.clearDepth = 0
-        d0.storeAction = .dontCare
-        return HDRTargets(color: color, depth: depth, resolve: resolve, pass: pass)
+        if resolve !== depth {
+            d0.resolveTexture = resolve
+            d0.depthResolveFilter = .max
+            d0.storeAction = .multisampleResolve
+        } else {
+            d0.storeAction = .store
+        }
     }
 
     /// The G-buffer targets for `width`×`height` and their pass descriptor (built once per size). Every texture is

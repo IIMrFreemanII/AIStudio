@@ -103,9 +103,11 @@ public struct PostEffects: Sendable, Equatable, Codable {
         self.vignette = vignette
     }
 
-    /// A lens blur by distance: sharp at `focusDistance`, blurrier in front of and behind it. The blur radius in
-    /// pixels is `aperture × maxBlur × image height × |1 − focus / distance|` (capped at `maxBlur × height`), so it
-    /// depends only on distance ratios, not on the model's size: anything at infinity blurs by `aperture × maxBlur`.
+    /// A lens blur by distance: sharp within `focusRange` of `focusDistance`, blurrier in front of and behind that.
+    /// The blur radius in pixels is `aperture × maxBlur × image height × max(|distance − focus| − focusRange × focus,
+    /// 0) / distance` (capped at `maxBlur × height`), so it depends only on distance ratios, not on the model's size:
+    /// anything at infinity blurs by `aperture × maxBlur`. The default range keeps a framed model sharp (it spans
+    /// about ±32 % of the camera distance) and blurs what lies beyond it; 0 is a plain thin lens.
     public struct DepthOfField: Sendable, Equatable, Codable {
         public var enabled = false
         /// The sharp distance from the camera in world units; nil focuses on the orbit target (the model's centre
@@ -115,15 +117,19 @@ public struct PostEffects: Sendable, Equatable, Codable {
         public var aperture: Float = 0.5
         /// The largest blur radius as a share of the image height (0.02 = 20 px on a 1000 px image).
         public var maxBlur: Float = 0.02
+        /// The share of `focusDistance` in front of and behind it that stays sharp.
+        public var focusRange: Float = 0.35
 
-        public init(enabled: Bool = false, focusDistance: Float? = nil, aperture: Float = 0.5, maxBlur: Float = 0.02) {
+        public init(enabled: Bool = false, focusDistance: Float? = nil, aperture: Float = 0.5, maxBlur: Float = 0.02,
+                    focusRange: Float = 0.35) {
             self.enabled = enabled
             self.focusDistance = focusDistance
             self.aperture = aperture
             self.maxBlur = maxBlur
+            self.focusRange = focusRange
         }
 
-        private enum CodingKeys: String, CodingKey { case enabled, focusDistance, aperture, maxBlur }
+        private enum CodingKeys: String, CodingKey { case enabled, focusDistance, aperture, maxBlur, focusRange }
 
         public init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -132,6 +138,7 @@ public struct PostEffects: Sendable, Equatable, Codable {
             focusDistance = try c.decodeIfPresent(Float.self, forKey: .focusDistance)
             aperture = try c.decodeIfPresent(Float.self, forKey: .aperture) ?? d.aperture
             maxBlur = try c.decodeIfPresent(Float.self, forKey: .maxBlur) ?? d.maxBlur
+            focusRange = try c.decodeIfPresent(Float.self, forKey: .focusRange) ?? d.focusRange
         }
     }
 

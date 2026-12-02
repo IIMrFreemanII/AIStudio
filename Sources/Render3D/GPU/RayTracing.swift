@@ -139,11 +139,8 @@ extension SceneEncoder {
             } else {
                 c0.storeAction = .store
             }
-            let d0 = p.depthAttachment!
-            d0.texture = hdr.depth
-            d0.loadAction = .clear
-            d0.clearDepth = 0
-            d0.storeAction = .dontCare
+            // The samples' depth also lands in `hdr.depthResolve` (the post effects read the last pass's depth).
+            configureDepth(p.depthAttachment!, depth: hdr.depth, resolve: hdr.depthResolve)
             scenePass = p
             image = resolve
             extra = [resolve]
