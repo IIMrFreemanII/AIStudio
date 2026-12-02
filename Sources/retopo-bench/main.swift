@@ -21,6 +21,16 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("rebuild-close"), help: "Closing radius in voxels for --rebuild (0 = off).") var rebuildClose: Float = 3
     @Option(name: .customLong("rebuild-open"), help: "Opening radius in voxels for --rebuild (0 = off).") var rebuildOpen: Float = 0
 
+    @Flag(name: .customLong("field"), help: "Compute the direction field on each prepped mesh (run --prep first).") var field = false
+    @Option(name: .customLong("field-targets"), help: "Prep targets to use for --field (comma separated).") var fieldTargets = "5000,20000"
+    @Option(name: .customLong("field-sharp"), help: "Sharp-edge angle in degrees for --field (0 = none).") var fieldSharp: Float = 40
+    @Option(name: .customLong("field-feature"), help: "Pull toward sharp-edge directions in --field (1 = as strong as the neighbours, 0 = off).") var fieldFeature: Float = 1
+    @Option(name: .customLong("field-min-feature"), help: "Sharp-edge groups with fewer edges are ignored in --field.") var fieldMinFeature = 4
+    @Option(name: .customLong("field-curvature"), help: "Curvature guide weight for --field (0 = plain smoothing).") var fieldCurvature: Float = 0.2
+    @Option(name: .customLong("field-iterations"), help: "Smoothing sweeps per level for --field.") var fieldIterations = 10
+    @Flag(name: .customLong("field-cpu"), help: "Solve the field on the CPU only.") var fieldCPU = false
+    @Flag(name: .customLong("field-compare"), help: "Also time a CPU solve and count poles without the curvature guide.") var fieldCompare = false
+
     func run() throws {
         var options = ScoreOptions()
         options.samples = samples
@@ -31,6 +41,14 @@ struct RetopoBenchCommand: ParsableCommand {
             guard let mode = RebuildMode(rawValue: rebuild) else { throw ValidationError("--rebuild must be auto, always or never") }
             _ = try Prep.run(dir: url, targets: targets, only: names, rebuild: mode, rebuildResolution: rebuildResolution,
                                 closeRadius: rebuildClose, openRadius: rebuildOpen)
+            if !field { return }
+        }
+        if field {
+            let targets = fieldTargets.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            var fo = FieldOptions()
+            fo.sharpAngle = fieldSharp; fo.minFeatureEdges = fieldMinFeature; fo.featureWeight = fieldFeature; fo.curvatureWeight = fieldCurvature
+            fo.iterations = fieldIterations; fo.useGPU = !fieldCPU
+            _ = try FieldBench.run(dir: url, targets: targets, only: names, options: fo, compare: fieldCompare)
             return
         }
         _ = try Bench.run(dir: url, only: names, options: options,

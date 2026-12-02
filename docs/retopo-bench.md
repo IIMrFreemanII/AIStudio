@@ -81,3 +81,27 @@ morphological close (`--rebuild-close`, default 3 voxels) that fuses flaps and g
 optional open (`--rebuild-open`, default 0: on the bench it split thin parts into pieces), marching tetrahedra,
 snapping back to the original where solidify changed nothing, and Taubin smoothing elsewhere. `auto` rebuilds when
 cleanup fixed non-manifold edges, open edges are over 0.5 %, or the genus is above 50.
+
+## Direction field (`--field`)
+
+`retopo-bench <dir> --field [--field-targets 5000,20000] [--only a,b]` solves the 4-RoSy orientation field
+(`OrientationField.solve`) on each `prep/<model>-<target>.obj`, so run `--prep` first (or pass both flags). It
+smooths directions with Gauss-Seidel sweeps over a vertex hierarchy, using graph colours so vertices of one colour
+update together, on Metal when available. Open boundaries are hard constraints. Sharp edges over `--field-sharp`
+degrees (groups shorter than `--field-min-feature` edges are dropped as noise) pull softly with `--field-feature`
+(1 = as strong as all neighbours): on resampled meshes creases zigzag, and hard constraints there left pole pairs all
+along them. The field is also pulled toward the principal curvature direction, weighted by anisotropy
+(`--field-curvature`, 0 = plain Instant Meshes smoothing), which removes the stray pole pairs smoothing alone leaves
+on tubes such as a torus. Poles are triangles where the field turns by a quarter: + becomes a valence-3 vertex and −
+a valence-5 vertex in quads.
+
+Outputs: `field/<model>-<target>.dirs.f32` (little-endian Float32 xyz per vertex), `field/*.sing.i8` (Int8 per
+triangle: 0, 1 for +, 3 for −) and `report/field.md` / `field.json` (sizes, feature counts and how far the field is off
+the sharp edges, poles, mean angle between neighbours, hierarchy and solve time). Other flags: `--field-iterations`, `--field-cpu` (no
+Metal), `--field-compare` (also a CPU solve and the pole count with the curvature guide off). Timings need a
+Release build.
+
+Findings (2026-12-02, 12 models, Release): hard sharp-edge constraints gave 2042 poles at 5k and 3743 at 20k;
+soft edges at strength 1 give 1285 and 1775 with the field 6° off the creases on average (the chest: 102 → 10).
+The GPU solve takes ~0.01 s at 20k vertices and 0.04–0.08 s at 100k, against 0.06 s and 0.18 s on the CPU; at that
+size building the hierarchy on the CPU (0.17 s) costs more than the solve.
