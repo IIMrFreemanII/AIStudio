@@ -41,7 +41,11 @@ public final class OffscreenRenderer: @unchecked Sendable {
         var lastUsed: UInt64
         /// The ray-traced accumulation targets, made the first time this size renders with ray tracing.
         var accumulation: AccumulationTargets?
-        var allocations: [any MTLAllocation] { hdr.allocations + [final] + (accumulation?.allocations ?? []) }
+        /// Depth of field, bloom and vignette, made the first time this size renders with one.
+        var post: PostProcessor?
+        var allocations: [any MTLAllocation] {
+            hdr.allocations + [final] + (accumulation?.allocations ?? []) + (post?.allocations ?? [])
+        }
     }
     private struct TargetKey: Hashable { var width: Int, height: Int, samples: Int, slot: Int }
 
@@ -143,12 +147,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let samples = device.device.supportsTextureSampleCount(sampleCount) ? sampleCount : 1
         let traced = SceneEncoder.usesRayTracing(settings, device: device)
-        let keys = try prepareTargets(views, samples: samples, accumulates: traced)
+        let posts = PostProcessor.applies(settings)
+        let keys = try prepareTargets(views, samples: samples, accumulates: traced, post: posts)
         if !traced { writeUniforms(views, settings: settings, environment: env) }
 
         // One readback buffer for every view (8 bytes per pixel, rows tightly packed; 16 for the float32
-        // accumulation images of ray-traced renders), grow-only.
-        let bytesPerPixel = traced ? 16 : 8
+        // accumulation images of ray-traced renders without post effects, whose output is rgba16Float), grow-only.
+        let wide = traced && !posts
+        let bytesPerPixel = wide ? 16 : 8
         var offsets = [Int]()
         offsets.reserveCapacity(views.count)
         var total = 0
@@ -171,17 +177,22 @@ public final class OffscreenRenderer: @unchecked Sendable {
         if traced {
             // Every view takes its samples in chunks, and its average is copied into the readback buffer.
             for (i, v) in views.enumerated() {
+                let t = targets[keys[i]]!
                 try accumulate(model, view: v, key: keys[i], settings: settings, environment: env, samples: samples,
                                markers: nil) { commandBuffer, accumulated, _ in
+                    let image = try postEffects(t, hdr: accumulated, camera: v.camera, view: v, settings: settings,
+                                                into: commandBuffer)
                     guard let copy = commandBuffer.makeComputeCommandEncoder() else {
                         throw Render3DError.resource("copy encoder")
                     }
-                    copy.barrier(afterQueueStages: .fragment, beforeStages: .blit, visibilityOptions: .device)
-                    copy.copy(sourceTexture: accumulated, sourceSlice: 0, sourceLevel: 0,
+                    copy.barrier(afterQueueStages: [.fragment, .dispatch], beforeStages: .blit,
+                                 visibilityOptions: .device)
+                    copy.copy(sourceTexture: image, sourceSlice: 0, sourceLevel: 0,
                               sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
                               sourceSize: MTLSize(width: v.width, height: v.height, depth: 1),
                               destinationBuffer: readback, destinationOffset: offsets[i],
-                              destinationBytesPerRow: v.width * 16, destinationBytesPerImage: v.width * v.height * 16)
+                              destinationBytesPerRow: v.width * bytesPerPixel,
+                              destinationBytesPerImage: v.width * v.height * bytesPerPixel)
                     copy.endEncoding()
                 }
             }
@@ -190,9 +201,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
             let base = readback.contents()
             for (i, v) in views.enumerated() {
                 let count = v.width * v.height * 4
-                let source = (base + offsets[i]).assumingMemoryBound(to: Float.self)
                 let pixels = [UInt16](unsafeUninitializedCapacity: count) { buffer, initialized in
-                    for k in 0..<count { buffer[k] = Float16(source[k]).bitPattern }
+                    if wide {
+                        let source = (base + offsets[i]).assumingMemoryBound(to: Float.self)
+                        for k in 0..<count { buffer[k] = Float16(source[k]).bitPattern }
+                    } else {
+                        buffer.baseAddress!.update(from: (base + offsets[i]).assumingMemoryBound(to: UInt16.self),
+                                                   count: count)
+                    }
                     initialized = count
                 }
                 images.append(LinearImage(width: v.width, height: v.height, pixels: pixels))
@@ -227,14 +243,26 @@ public final class OffscreenRenderer: @unchecked Sendable {
             }
             sceneEncoder.endEncoding()
         }
-        // Copy the resolved images into the buffer, after all fragment work has finished.
+        // Post effects per view, then copy the images into the buffer after all fragment and compute work.
+        var linear = [any MTLTexture]()
+        linear.reserveCapacity(views.count)
+        do {
+            for (i, v) in views.enumerated() {
+                let t = targets[keys[i]]!
+                linear.append(try postEffects(t, hdr: t.hdr.resolve, camera: v.camera, view: v, settings: settings,
+                                              into: commandBuffer))
+            }
+        } catch {
+            commandBuffer.endCommandBuffer()
+            throw error
+        }
         guard let copy = commandBuffer.makeComputeCommandEncoder() else {
             commandBuffer.endCommandBuffer()
             throw Render3DError.resource("copy encoder")
         }
-        copy.barrier(afterQueueStages: .fragment, beforeStages: .blit, visibilityOptions: .device)
+        copy.barrier(afterQueueStages: [.fragment, .dispatch], beforeStages: .blit, visibilityOptions: .device)
         for (i, v) in views.enumerated() {
-            copy.copy(sourceTexture: targets[keys[i]]!.hdr.resolve, sourceSlice: 0, sourceLevel: 0,
+            copy.copy(sourceTexture: linear[i], sourceSlice: 0, sourceLevel: 0,
                       sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
                       sourceSize: MTLSize(width: v.width, height: v.height, depth: 1),
                       destinationBuffer: readback, destinationOffset: offsets[i],
@@ -289,7 +317,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         let samples = device.device.supportsTextureSampleCount(sampleCount) ? sampleCount : 1
         let traced = SceneEncoder.usesRayTracing(settings, device: device)
-        let keys = try prepareTargets(views, samples: samples, accumulates: traced)
+        let keys = try prepareTargets(views, samples: samples, accumulates: traced,
+                                      post: PostProcessor.applies(settings))
 
         // Markers: the previous render has finished (it blocks), so the table can be rewritten in place.
         let radius = markerRadius ?? Marker3D.defaultRadius(boundsRadius: model.bounds.radius)
@@ -305,11 +334,13 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 let t = targets[keys[i]]!
                 try accumulate(model, view: v, key: keys[i], settings: settings, environment: env, samples: samples,
                                markers: markerInstances) { commandBuffer, accumulated, frame in
+                    let image = try postEffects(t, hdr: accumulated, camera: v.camera, view: v, settings: settings,
+                                                into: commandBuffer)
                     guard let toneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.finalPass) else {
                         throw Render3DError.resource("render encoder")
                     }
                     do {
-                        try scene.encodeTonemap(hdr: accumulated, frame: frame, finalFormat: Self.finalFormat,
+                        try scene.encodeTonemap(hdr: image, frame: frame, finalFormat: Self.finalFormat,
                                                 width: v.width, height: v.height, into: toneEncoder)
                     } catch {
                         toneEncoder.endEncoding()
@@ -349,12 +380,20 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 throw error
             }
             sceneEncoder.endEncoding()
+            let image: any MTLTexture
+            do {
+                image = try postEffects(t, hdr: t.hdr.resolve, camera: v.camera, view: v, settings: settings,
+                                        into: commandBuffer)
+            } catch {
+                commandBuffer.endCommandBuffer()
+                throw error
+            }
             guard let toneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.finalPass) else {
                 commandBuffer.endCommandBuffer()
                 throw Render3DError.resource("render encoder")
             }
             do {
-                try scene.encodeTonemap(hdr: t.hdr.resolve, frame: address, finalFormat: Self.finalFormat,
+                try scene.encodeTonemap(hdr: image, frame: address, finalFormat: Self.finalFormat,
                                         width: v.width, height: v.height, into: toneEncoder)
             } catch {
                 toneEncoder.endEncoding()
@@ -584,7 +623,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
     /// Grows the uniform buffer, creates the cached targets this call needs (slot = nth view of the same size) and
     /// commits the residency set if it changed. Returns one target key per view. Call with `lock` held.
-    private func prepareTargets(_ views: [OffscreenView], samples: Int, accumulates: Bool = false) throws
+    private func prepareTargets(_ views: [OffscreenView], samples: Int, accumulates: Bool = false,
+                                post: Bool = false) throws
         -> [TargetKey] {
         var residencyChanged = false
         // Ray-traced samples share one chunk's worth of frame slots.
@@ -623,10 +663,28 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 targets[key]!.accumulation = a
                 residencyChanged = true
             }
+            if post && targets[key]!.post == nil {
+                let p = try PostProcessor(device: device, width: v.width, height: v.height)
+                residency.addAllocations(p.allocations)
+                targets[key]!.post = p
+                residencyChanged = true
+            }
             targets[key]!.lastUsed = tick
         }
         if residencyChanged { residency.commit() }
         return keys
+    }
+
+    /// Encodes the view's post effects on `hdr` (the scene's resolve or the ray-traced average, with the last scene
+    /// pass's depth) and returns the image to tone-map or read back: `hdr` itself when none applies. Views render
+    /// one after another into their own targets, so the post stage's first params slot is always free.
+    private func postEffects(_ t: Targets, hdr: any MTLTexture, camera: Camera3D, view v: OffscreenView,
+                             settings: RenderSettings, into commandBuffer: any MTL4CommandBuffer) throws
+        -> any MTLTexture {
+        guard let post = t.post, PostProcessor.applies(settings) else { return hdr }
+        let frame = PostFrame.make(camera: camera, aspect: Float(v.width) / Float(v.height), settings: settings.post)
+        return try post.encode(hdr: hdr, depth: t.hdr.depthResolve, settings: settings.post, frame: frame, output: 0,
+                               slot: 0, fence: nil, into: commandBuffer)
     }
 
     /// Per-view frame data into the renderer's uniform buffer. Call with `lock` held.

@@ -103,6 +103,10 @@ struct Model3DLighting: Equatable, Sendable {
     var rayTraceWhileMoving = true
     /// MetalFX frame interpolation of those moving frames when they can't keep up with the display (auto mode).
     var smoothMotion = true
+    /// Post effects (off by default): depth of field focused on the orbit target, a soft bloom, a vignette.
+    var depthOfField = false
+    var bloom = false
+    var vignette = false
     func apply(to s: inout RenderSettings) {
         s.environment = environment
         s.lightRig = rig
@@ -110,10 +114,13 @@ struct Model3DLighting: Equatable, Sendable {
         s.rayTracing.enabled = rayTracing && (RenderDevice.shared?.supportsRayTracing ?? false)
         s.rayTracing.whileMoving = rayTraceWhileMoving
         s.rayTracing.frameInterpolation = smoothMotion ? .auto : .off
+        s.post.depthOfField.enabled = depthOfField
+        s.post.bloom.enabled = bloom
+        s.post.vignette.enabled = vignette
     }
 }
 
-/// The "Lighting" menu: environment, light rig and the ground shadow.
+/// The "Lighting" menu: environment, light rig, the ground shadow, ray tracing and the post effects.
 struct Model3DLightingMenu: View {
     @Binding var lighting: Model3DLighting
 
@@ -144,9 +151,15 @@ struct Model3DLightingMenu: View {
                               enabled: l.rayTraceWhileMoving && l.rayTracing && supported) {
                 binding.wrappedValue.smoothMotion.toggle()
             }
+            MGMenuItem.header("Effects")
+            MGMenuItem.button("Depth of field (focus on the model)", checked: l.depthOfField) {
+                binding.wrappedValue.depthOfField.toggle()
+            }
+            MGMenuItem.button("Bloom", checked: l.bloom) { binding.wrappedValue.bloom.toggle() }
+            MGMenuItem.button("Vignette", checked: l.vignette) { binding.wrappedValue.vignette.toggle() }
         }
-        .mgHelp(supported ? "The environment, the lights, the ground shadow and ray tracing"
-                          : "The environment, the lights and the shadow on the ground. Ray tracing needs a GPU with ray tracing")
+        .mgHelp(supported ? "The environment, the lights, the ground shadow, ray tracing and lens effects"
+                          : "The environment, the lights, the shadow on the ground and lens effects. Ray tracing needs a GPU with ray tracing")
         .mgTestAnchor("model3d-lighting")
     }
 }
