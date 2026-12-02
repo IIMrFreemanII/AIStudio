@@ -37,6 +37,11 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("remesh-resolution"), help: "Dense mesh edges = quad size / this, for --remesh.") var remeshResolution: Float = 2
     @Option(name: .customLong("remesh-fill"), help: "Fill open loops up to this many edges (at the extraction scale), for --remesh.") var remeshFill = 24
     @Option(name: .customLong("remesh-zip"), help: "Zip longer open loops along chords up to this many lattice cells (0 = off), for --remesh.") var remeshZip: Float = 1.5
+    @Flag(name: .customLong("bake"), help: "Unwrap and bake every results/ours remesh from its source GLB into baked/ours/ (run --remesh first).") var bake = false
+    @Flag(name: .customLong("bake-score"), help: "Render the source and every baked/<method>/ GLB and score the image error (report/bake.md).") var bakeScore = false
+    @Option(name: .customLong("bake-size"), help: "Texels per side for --bake.") var bakeSize = 2048
+    @Option(name: .customLong("bake-targets"), help: "Targets for --bake (comma separated; default: bench.json).") var bakeTargets: String?
+    @Flag(name: .customLong("bake-cpu"), help: "Trace the bake's rays on the CPU.") var bakeCPU = false
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
     func run() throws {
@@ -52,6 +57,14 @@ struct RetopoBenchCommand: ParsableCommand {
             ro.extract.zipChord = remeshZip
             let ts = remeshTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts)
+            return
+        }
+        if bake || bakeScore {
+            if bake {
+                let ts = bakeTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                try BakeBench.run(dir: url, only: names, targets: ts, size: bakeSize, useGPU: !bakeCPU)
+            }
+            if bakeScore { try BakeBench.score(dir: url, only: names, sheets: !noSheets) }
             return
         }
         if prep {
