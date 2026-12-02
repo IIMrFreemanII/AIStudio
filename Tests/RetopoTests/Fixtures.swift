@@ -104,3 +104,50 @@ enum Fixture {
         return PolyMesh(positions: pos, triangles: tris)
     }
 }
+
+extension Fixture {
+    /// Torus around the y axis (major radius R, tube radius r), shared vertices, outward triangles.
+    static func torus(R: Float = 1, r: Float = 0.3, major: Int = 48, minor: Int = 24) -> PolyMesh {
+        var pos = [Float]()
+        for i in 0..<major {
+            let u = 2 * Float.pi * Float(i) / Float(major)
+            for j in 0..<minor {
+                let v = 2 * Float.pi * Float(j) / Float(minor)
+                let rho = R + r * cos(v)
+                pos += [rho * cos(u), r * sin(v), rho * sin(u)]
+            }
+        }
+        func vid(_ i: Int, _ j: Int) -> Int32 { Int32((i % major) * minor + j % minor) }
+        var tris = [Int32]()
+        for i in 0..<major {
+            for j in 0..<minor {
+                let a = vid(i, j), b = vid(i, j + 1), c = vid(i + 1, j), d = vid(i + 1, j + 1)
+                tris += [a, b, c, b, d, c]
+            }
+        }
+        return PolyMesh(positions: pos, triangles: tris)
+    }
+}
+
+extension Fixture {
+    /// Closed axis-aligned box from lo to hi, outward triangles.
+    static func box(lo: SIMD3<Float>, hi: SIMD3<Float>) -> PolyMesh {
+        let c = triCube(1)
+        var pos = c.positions
+        for v in 0..<(pos.count / 3) {
+            for a in 0..<3 { pos[v * 3 + a] = lo[a] + (pos[v * 3 + a] + 1) * 0.5 * (hi[a] - lo[a]) }
+        }
+        return PolyMesh(positions: pos, triangles: c.faceVerts)
+    }
+
+    /// Concatenates meshes without welding.
+    static func merged(_ meshes: [PolyMesh]) -> PolyMesh {
+        var pos = [Float](), tris = [Int32]()
+        for m in meshes {
+            let base = Int32(pos.count / 3)
+            pos += m.positions
+            tris += m.triangulated().map { $0 + base }
+        }
+        return PolyMesh(positions: pos, triangles: tris)
+    }
+}

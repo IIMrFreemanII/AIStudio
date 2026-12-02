@@ -92,6 +92,6 @@ struct ResampleTests {
         let s = Date().timeIntervalSince(t0)
         print(String(format: "[perf] resample %dk tris → %dk verts: %.2f s", input.liveTriangleCount / 1000, m.vertexCount / 1000, s))
         #expect(m.validate() == nil)
-        #expect(s < 20)
+        #expect(s < 40)   // Debug, and loose: other timing tests run alongside
     }
 }

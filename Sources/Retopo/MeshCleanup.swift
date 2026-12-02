@@ -22,6 +22,7 @@ public struct CleanupReport: Sendable, Codable, Equatable {
     public var removedNonManifoldTriangles = 0
     public var components = 0              // after the fixes, before removal
     public var removedComponents = 0, removedTriangles = 0
+    public var outwardFlippedComponents = 0   // components that enclosed negative volume and were reversed
     public var boundaryLoops = 0           // closed boundary loops in the result (holes and open borders)
     public var outputVertices = 0, outputTriangles = 0
     public var seconds = 0.0
@@ -66,6 +67,9 @@ public enum MeshCleanup {
 
         // 7. components and floaters
         removeSmallComponents(&tm, options: options, report: &r)
+
+        // 7b. outward orientation: reverse every component whose signed volume is negative
+        r.outwardFlippedComponents = orientOutward(&tm)
         let out = tm.compacted()
 
         // 8. report
@@ -310,6 +314,46 @@ public enum MeshCleanup {
             r.removedTriangles += 1
         }
         // opposite entries of removed triangles are rebuilt by compacted()
+    }
+
+    // MARK: step 7b
+
+    /// Reverses each component whose signed volume (sum of dot(a, cross(b, c)) / 6) is negative. Returns how many.
+    private static func orientOutward(_ tm: inout TriMesh) -> Int {
+        let nt = tm.triangleSlots
+        var comp = [Int32](repeating: -1, count: nt)
+        var volumes = [Double]()
+        var queue = [Int32]()
+        queue.reserveCapacity(nt)
+        for seed in 0..<nt where tm.tris[seed * 3] >= 0 && comp[seed] < 0 {
+            let id = Int32(volumes.count)
+            var vol = 0.0
+            comp[seed] = id
+            queue.removeAll(keepingCapacity: true)
+            queue.append(Int32(seed))
+            var head = 0
+            while head < queue.count {
+                let t = Int(queue[head]); head += 1
+                let a = tm.position(tm.tris[t * 3]), b = tm.position(tm.tris[t * 3 + 1]), c = tm.position(tm.tris[t * 3 + 2])
+                let ad = SIMD3<Double>(a), bd = SIMD3<Double>(b), cd = SIMD3<Double>(c)
+                let cr = SIMD3<Double>(bd.y * cd.z - bd.z * cd.y, bd.z * cd.x - bd.x * cd.z, bd.x * cd.y - bd.y * cd.x)
+                vol += (ad * cr).sum() / 6
+                for e in 0..<3 {
+                    let o = tm.opposite[t * 3 + e]
+                    if o < 0 { continue }
+                    let u = Int(o) / 3
+                    if comp[u] < 0 { comp[u] = id; queue.append(Int32(u)) }
+                }
+            }
+            volumes.append(vol)
+        }
+        var neg = [Bool](repeating: false, count: volumes.count)
+        var flipped = 0
+        for i in 0..<volumes.count where volumes[i] < 0 { neg[i] = true; flipped += 1 }
+        if flipped == 0 { return 0 }
+        for t in 0..<nt where comp[t] >= 0 && neg[Int(comp[t])] { tm.tris.swapAt(t * 3 + 1, t * 3 + 2) }
+        tm.buildAdjacency()
+        return flipped
     }
 
     // MARK: step 8

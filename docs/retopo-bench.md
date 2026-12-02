@@ -72,3 +72,12 @@ then `Resampler.isotropic` (even triangles at each target vertex count, kept on 
 `prep/<model>-<target>.obj` and `report/prep.md` / `prep.json`: what cleanup fixed per model, and per result the
 edge-length spread (CV), the 1st-percentile smallest angle, the share of valence-6 vertices, the error against the
 source and the time. Build Release (`-configuration Release`) for real timings; Debug is about 8× slower.
+
+## Surface rebuild (`--rebuild auto|always|never`)
+
+`SurfaceRebuild` makes a closed, manifold surface from a broken one: generalized winding numbers (`WindingIndex`,
+a BVH with dipole far field) on a two-level grid (`--rebuild-resolution`, default 128 cells on the longest side), a
+morphological close (`--rebuild-close`, default 3 voxels) that fuses flaps and gaps such as AI-generated fur, an
+optional open (`--rebuild-open`, default 0: on the bench it split thin parts into pieces), marching tetrahedra,
+snapping back to the original where solidify changed nothing, and Taubin smoothing elsewhere. `auto` rebuilds when
+cleanup fixed non-manifold edges, open edges are over 0.5 %, or the genus is above 50.
