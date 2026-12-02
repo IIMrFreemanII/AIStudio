@@ -135,4 +135,80 @@ import Testing
         try store.delete(p.id, useTrash: false)
         #expect(store.list().isEmpty)
     }
+
+    // MARK: Views
+
+    func sampleView(_ side: Object3DViewSide, _ file: String = "views/a.png", method: Object3DViewMethod = .qwen,
+                    from: UUID? = nil) -> Object3DView {
+        Object3DView(side: side, file: file, method: method, made: Date(timeIntervalSince1970: 7.25), from: from)
+    }
+
+    @Test func viewsRoundTripThroughJSON() throws {
+        var p = Object3DProject(name: "Chair", multiView: true)
+        p.setView(sampleView(.back))
+        p.setView(sampleView(.front, "concepts/c.png", method: .concept, from: UUID()))
+        var v = version(1)
+        v.pictureViews = ["front", "back"]
+        p.append(v)
+        try store.save(p)
+        let loaded = try store.load(p.id)
+        #expect(loaded == p)
+        #expect(loaded.views.map(\.side) == [.front, .back] && loaded.multiView)
+        #expect(loaded.versions[0].pictureViews == ["front", "back"])
+    }
+
+    @Test func oldJSONWithoutViewsDecodesWithDefaults() throws {
+        let id = UUID()
+        try FileManager.default.createDirectory(at: store.folder(id), withIntermediateDirectories: true)
+        let json = #"{"id": "\#(id.uuidString)", "versions": [{"number": 1, "glb": "v1/model.glb"}]}"#
+        try Data(json.utf8).write(to: store.file(id))
+        let p = try store.load(id)
+        #expect(p.views.isEmpty && p.multiView == false && p.usesViews == false)
+        #expect(p.versions[0].pictureViews == nil)
+    }
+
+    @Test func setViewReplacesAndKeepsSideOrder() {
+        var p = Object3DProject()
+        #expect(p.setView(sampleView(.right)) == nil)
+        p.setView(sampleView(.front))
+        p.setView(sampleView(.back, "views/b.png"))
+        #expect(p.views.map(\.side) == [.front, .back, .right])
+        let old = p.setView(sampleView(.back, "views/new.png", method: .own))
+        #expect(old?.file == "views/b.png")
+        #expect(p.views.count == 3 && p.view(.back)?.file == "views/new.png" && p.view(.back)?.method == .own)
+        #expect(p.view(.left) == nil)
+    }
+
+    @Test func removeViewAndSideViews() {
+        var p = Object3DProject(multiView: true)
+        #expect(p.usesViews == false)
+        p.setView(sampleView(.front))
+        #expect(p.sideViews.isEmpty && p.usesViews == false)
+        p.setView(sampleView(.left)); p.setView(sampleView(.right))
+        #expect(p.sideViews.map(\.side) == [.left, .right] && p.usesViews)
+        p.multiView = false
+        #expect(p.usesViews == false)
+        #expect(p.removeView(.left)?.side == .left)
+        #expect(p.removeView(.left) == nil)
+        #expect(p.views.map(\.side) == [.front, .right])
+    }
+
+    @Test func removingAConceptRemovesItsFrontViewOnly() {
+        let con = Object3DPicture(file: "concepts/c.png")
+        let other = Object3DPicture(file: "concepts/d.png")
+        var p = Object3DProject(concepts: [con, other])
+        p.setView(sampleView(.front, con.file, method: .concept, from: con.id))
+        p.setView(sampleView(.back, "views/b.png", from: con.id))
+        p.removePicture(other.id)
+        #expect(p.views.count == 2)
+        p.removePicture(con.id)
+        #expect(p.views.map(\.side) == [.back])
+    }
+
+    @Test func addPictureToViewsWritesIntoViewsFolder() throws {
+        let id = UUID()
+        let pic = try store.addPicture(try write("v.png"), to: .views, of: id)
+        #expect(pic.file.hasPrefix("views/") && pic.file.hasSuffix(".png"))
+        #expect(FileManager.default.fileExists(atPath: store.url(id, relative: pic.file).path))
+    }
 }

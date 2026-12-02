@@ -16,6 +16,7 @@ public enum RemoteNodes {
         RemoteQwenImageEditNode.self, RemoteSD35Node.self, RemoteSDXLNode.self, RemoteAnimaNode.self, RemoteChromaNode.self,
         RemoteTextToMusicNode.self, RemoteTextToSoundNode.self, RemoteTextToSpeechNode.self, RemoteBreezeSpeechNode.self, RemoteH3VideoNode.self, RemoteH3ReferencesNode.self, RemoteLTX23Node.self,
         RemoteH3ImageNode.self, RemoteHunyuan3DNode.self, RemoteMeshOpsNode.self,
+        RemoteMVAdapterNode.self,
     ]
 
     /// Nodes that only prepare inputs for the job nodes above (no server, no job of their own).
@@ -37,7 +38,7 @@ public enum RemoteNodes {
         "RemoteTextToMusic": "ace-step-xl", "RemoteTextToSound": "stable-audio-3", "RemoteTextToSpeech": "qwen3-tts", "RemoteBreezeSpeech": "breeze-tts", "RemoteH3Video": "h3-video", "RemoteH3References": "h3-references",
         "RemoteLTX23": "ltx23-video",
         "RemoteH3Image": "h3-image", "RemoteHunyuan3D": "hunyuan3d",
-        "RemoteMeshOps": "mesh-ops",
+        "RemoteMeshOps": "mesh-ops", "RemoteMVAdapter": "mv-adapter",
     ]
 
     public static func taskID(forNodeType type: String) -> String? { taskIDs[type] }
@@ -868,6 +869,9 @@ public struct RemoteQwenImageEditNode: NodeImplementation {
             InputSpec("steps", .int, default: .int(0), widget: .number(min: 0, max: 100, step: 1), zeroLabel: "auto"),
             // True classifier-free guidance; 0 = automatic (1, none, with fast, else 4).
             InputSpec("cfg", .float, default: .double(0), widget: .number(min: 0, max: 10, step: 0.5), zeroLabel: "auto"),
+            // fal's multi-angle camera LoRA on the server (0 = off, else its strength); the prompt names the view:
+            // "<sks> back view eye-level shot medium shot".
+            InputSpec("angles", .float, default: .double(0), widget: .number(min: 0, max: 2, step: 0.1), zeroLabel: "off"),
         ],
         outputs: [OutputSpec("image", .image)])
     public init() {}
@@ -881,6 +885,7 @@ public struct RemoteQwenImageEditNode: NodeImplementation {
             "prompt": try inputs.string("prompt"), "negative": try inputs.string("negative"),
             "seed": try inputs.int("seed"), "width": try inputs.int("width"), "height": try inputs.int("height"),
             "fast": try inputs.bool("fast"), "steps": try inputs.int("steps"), "cfg": try inputs.float("cfg"),
+            "angles": try inputs.float("angles"),
         ]
         let (url, _) = try await runRemoteJob(task: "qwen-image-edit", params: params, images: images, inputs: inputs,
                                               context: context)
@@ -1299,6 +1304,10 @@ public struct RemoteHunyuan3DNode: NodeImplementation {
         type: "RemoteHunyuan3D", displayName: "Hunyuan3D Picture to 3D (Cloud GPU)", category: "remote",
         inputs: [
             InputSpec("image", .image),
+            // Hunyuan3D-2mv's extra views (the server reads them as left/back/right).
+            InputSpec("left", .image, optional: true),
+            InputSpec("back", .image, optional: true),
+            InputSpec("right", .image, optional: true),
             InputSpec("mesh", .model3d, optional: true),
             RemoteNodes.serverInput,
             InputSpec("seed", .int, default: .int(0), widget: .seed),
@@ -1317,6 +1326,10 @@ public struct RemoteHunyuan3DNode: NodeImplementation {
 
     public func execute(_ inputs: NodeInputs, context: ExecutionContext) async throws -> [String: Value] {
         let image: MLXArray = try inputs.object("image")
+        var pictures: [String: MLXArray] = ["image": image]
+        for name in ["left", "back", "right"] {
+            if let extra = inputs.optionalObject(name, as: MLXArray.self) { pictures[name] = extra }
+        }
         let mesh = inputs.optionalObject("mesh", as: Model3D.self)
         let params: [String: Any] = [
             "seed": try inputs.int("seed"), "steps": try inputs.int("steps"), "guidance": try inputs.float("guidance"),
@@ -1325,13 +1338,56 @@ public struct RemoteHunyuan3DNode: NodeImplementation {
             "texture_size": try inputs.string("texture_size"), "views": try inputs.int("views"),
             "view_size": try inputs.string("view_size"),
         ]
-        let (url, kind) = try await runRemoteJob(task: "hunyuan3d", params: params, images: ["image": image],
+        let (url, kind) = try await runRemoteJob(task: "hunyuan3d", params: params, images: pictures,
                                                  meshes: mesh.map { ["mesh": $0.glb] } ?? [:], inputs: inputs,
                                                  context: context)
         guard kind == .model3d else { throw RemoteNodeError.wrongResult(kind.rawValue) }
         let model = try Model3DBundle.unpack(url, into: url.deletingPathExtension())
         try? FileManager.default.removeItem(at: url)
         return ["model": .object(model)]
+    }
+}
+
+/// MV-Adapter: one picture to several views of the same object at the given azimuths (degrees, comma-separated;
+/// 0 = the picture's own side). The result is one strip, the views side by side, each square.
+public struct RemoteMVAdapterNode: NodeImplementation {
+    public static let schema = NodeSchema(
+        type: "RemoteMVAdapter", displayName: "MV-Adapter Views (Cloud GPU)", category: "remote",
+        inputs: [
+            InputSpec("image", .image),
+            RemoteNodes.serverInput,
+            InputSpec("seed", .int, default: .int(0), widget: .seed),
+            InputSpec("steps", .int, default: .int(50), widget: .number(min: 1, max: 100, step: 1)),
+            InputSpec("guidance", .float, default: .double(3.0), widget: .number(min: 0, max: 15, step: 0.5)),
+            InputSpec("reference_scale", .float, default: .double(1.0), widget: .number(min: 0, max: 2, step: 0.1)),
+            InputSpec("azimuths", .string, default: .string("0,90,180,270"), widget: .text(multiline: false)),
+            InputSpec("prompt", .string, default: .string("high quality"), widget: .text(multiline: false)),
+            InputSpec("negative", .string, default: .string("watermark, ugly, deformed, noisy, blurry, low contrast"),
+                      widget: .text(multiline: false)),
+        ],
+        outputs: [OutputSpec("image", .image)])
+    public init() {}
+
+    public func execute(_ inputs: NodeInputs, context: ExecutionContext) async throws -> [String: Value] {
+        let image: MLXArray = try inputs.object("image")
+        let params: [String: Any] = [
+            "seed": try inputs.int("seed"), "steps": try inputs.int("steps"), "guidance": try inputs.float("guidance"),
+            "reference_scale": try inputs.float("reference_scale"), "azimuths": try inputs.string("azimuths"),
+            "prompt": try inputs.string("prompt"), "negative": try inputs.string("negative"),
+        ]
+        let (url, _) = try await runRemoteJob(task: "mv-adapter", params: params, images: ["image": image], inputs: inputs,
+                                              context: context)
+        return ["image": .object(try loadImage(url))]
+    }
+
+    /// Cuts a strip of square views (height = view size, width = n × height) into n images, left to right;
+    /// [] when the width isn't a whole multiple of the height.
+    public static func splitStrip(_ image: CGImage) -> [CGImage] {
+        let size = image.height
+        guard size > 0, image.width >= size, image.width % size == 0 else { return [] }
+        return (0..<(image.width / size)).compactMap {
+            image.cropping(to: CGRect(x: $0 * size, y: 0, width: size, height: size))
+        }
     }
 }
 

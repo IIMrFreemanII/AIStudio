@@ -341,13 +341,13 @@ extension AppModel {
         guard let pic = modelPicture(doc) else {
             throw Object3DError("Add a picture first: a concept or a reference to model from.")
         }
-        let image = doc.url(pic.file)
+        let (image, sides, suffix) = viewInputs(doc, pic.file)
         return ObjectJobPlan(title: "Make the model", tasks: ["hunyuan3d"], graph: { temp in
-            Self.hunyuanGraph(image: image, mesh: nil, settings: settings, temp: temp)
+            Self.hunyuanGraph(image: image, mesh: nil, settings: settings, temp: temp, sides: sides)
         }, makeVersion: { v in
             v.origin = .generated
             v.picture = pic.file
-            v.note = "From \(pic.label)"
+            v.note = "From \(pic.label)\(suffix)"
         })
     }
 
@@ -356,14 +356,23 @@ extension AppModel {
         guard let pic = modelPicture(doc) else {
             throw Object3DError("Add a picture first: a concept or a reference to texture from.")
         }
-        let image = doc.url(pic.file), mesh = doc.glbURL(current)
+        let (image, sides, suffix) = viewInputs(doc, pic.file)
+        let mesh = doc.glbURL(current)
         return ObjectJobPlan(title: "Retexture the model", tasks: ["hunyuan3d"], graph: { temp in
-            Self.hunyuanGraph(image: image, mesh: mesh, settings: settings, temp: temp)
+            Self.hunyuanGraph(image: image, mesh: mesh, settings: settings, temp: temp, sides: sides)
         }, makeVersion: { v in
             v.origin = .retextured
             v.picture = pic.file
-            v.note = "New texture from \(pic.label)"
+            v.note = "New texture from \(pic.label)\(suffix)"
         })
+    }
+
+    /// The front picture, the side views to send and the note's suffix: with the multi-view switch on (and side views
+    /// present) the front view replaces the model picture; otherwise the model picture and no views.
+    private func viewInputs(_ doc: Object3DDocument, _ pictureFile: String) -> (URL, [(Object3DViewSide, URL)], String) {
+        guard doc.project.usesViews else { return (doc.url(pictureFile), [], "") }
+        let sides = doc.project.sideViews.map { ($0.side, doc.url($0.file)) }
+        return (doc.url(doc.project.view(.front)?.file ?? pictureFile), sides, " with \(sides.count) views")
     }
 
     private func adjustPlan(_ doc: Object3DDocument, _ adjust: Object3DAdjust) throws -> ObjectJobPlan {
@@ -386,7 +395,8 @@ extension AppModel {
         ])
     }
 
-    private static func hunyuanGraph(image: URL, mesh: URL?, settings: Object3DMakeSettings, temp: URL) -> Graph {
+    private static func hunyuanGraph(image: URL, mesh: URL?, settings: Object3DMakeSettings, temp: URL,
+                                sides: [(Object3DViewSide, URL)] = []) -> Graph {
         var nodes = [GraphNode(id: "image", type: "LoadImage", inputs: ["path": .value(.string(image.path))])]
         var inputs: [String: NodeInput] = [
             "image": .link(node: "image", output: "image"),
@@ -398,6 +408,10 @@ extension AppModel {
         if let mesh {
             nodes.append(GraphNode(id: "mesh", type: "LoadModel3D", inputs: ["path": .value(.string(mesh.path))]))
             inputs["mesh"] = .link(node: "mesh", output: "model")
+        }
+        for (side, url) in sides where side != .front {
+            nodes.append(GraphNode(id: "view-\(side.rawValue)", type: "LoadImage", inputs: ["path": .value(.string(url.path))]))
+            inputs[side.rawValue] = .link(node: "view-\(side.rawValue)", output: "image")
         }
         nodes.append(GraphNode(id: "hunyuan", type: "RemoteHunyuan3D", inputs: inputs))
         nodes.append(saveNode(from: "hunyuan", temp: temp))
@@ -470,7 +484,7 @@ extension AppModel {
     /// Cost check, the user's OK when it's over the limit, then the job with its status line; `body` does the work in a
     /// temporary folder and may report progress. Returns nil when the cost sheet was declined. Failures other than
     /// Object3DError become "Couldn't <job>: …"; a stop (Stop button or a cancelled caller) throws CancellationError.
-    private func runObjectWork<T: Sendable>(
+    func runObjectWork<T: Sendable>(
         _ doc: Object3DDocument, title: String, jobTitle: String? = nil, tasks: [String],
         body: @escaping @MainActor (_ temp: URL, _ detail: @escaping @MainActor (String) -> Void) async throws -> T
     ) async throws -> T? {
@@ -528,6 +542,7 @@ extension AppModel {
             var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
                                     origin: .generated, faces: info?.faces, vertices: info?.vertices, quads: info?.quads,
                                     textured: info?.textured, size: info?.size, costUSD: cost)
+            v.pictureViews = info?.pictureViews
             plan.makeVersion(&v)
             doc.project.append(v)
             doc.project.costSpent += cost ?? 0
@@ -565,6 +580,8 @@ extension AppModel {
         let files = inputs.prefix(RemoteH3ImageNode.pictures.count).map { doc.url($0.file) }
         let title = baseNumber.map { "Change concept \($0)" } ?? "Draw \(count) concept\(count == 1 ? "" : "s")"
         let withBase = base != nil
+        let serverText = doc.project.multiView
+            ? text + " Show it seen straight from the front, the whole object centred, plain light background." : text
         return try await runObjectWork(doc, title: title, jobTitle: "Drawing concepts",
                                        tasks: Array(repeating: "h3-image", count: count)) { [self] temp, detail in
             var made: [Object3DPicture] = []
@@ -572,7 +589,7 @@ extension AppModel {
                 try Task.checkCancellation()
                 var nodes: [GraphNode] = []
                 var inputsOf: [String: NodeInput] = [
-                    "prompt": .value(.string(text)),
+                    "prompt": .value(.string(serverText)),
                     "seed": .value(.int(Int.random(in: 0...Int(UInt32.max)))),
                     "width": .value(.int(1024)), "height": .value(.int(1024)),
                 ]

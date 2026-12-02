@@ -19,6 +19,7 @@ struct Object3DPanel: View {
                 about
                 references
                 concepts
+                Object3DViewsSection(doc: doc)
                 if !doc.project.versions.isEmpty { versions }
                 if let v = current {
                     properties(v)
@@ -267,7 +268,7 @@ private struct Object3DPinRow: View {
 }
 
 /// A square picture thumbnail, with the accent ring and a check when chosen.
-private struct Object3DPictureTile: View {
+struct Object3DPictureTile: View {
     let url: URL
     var chosen = false
     @State private var image: CGImage?
@@ -323,7 +324,7 @@ struct Object3DMakeButton: View {
             .buttonStyle(.mg(prominent ? .prominent : .bordered))
             .disabled(doc.isBusy || !hasPicture)
             .mgHelp(retexture ? "Paint the shown model again from the picture" : "Model the chosen concept (or the first reference)")
-            .mgPopover(isPresented: $show, size: CGSize(width: 260, height: retexture ? 130 : 200)) {
+            .mgPopover(isPresented: $show, size: CGSize(width: 260, height: retexture ? 180 : 250)) {
                 Object3DMakeForm(doc: doc, retexture: retexture) { show = false }.environment(model)
             }
             .mgTestAnchor(anchor)
@@ -354,6 +355,17 @@ private struct Object3DMakeForm: View {
                     MGMenuItem.button("2K", checked: settings.textureSize == "2048") { settings.textureSize = "2048" }
                     MGMenuItem.button("4K", checked: settings.textureSize == "4096") { settings.textureSize = "4096" }
                 } label: { Text(settings.textureSize == "4096" ? "4K" : "2K").frame(width: 50, alignment: .leading) }
+            }
+            let sideCount = doc.project.sideViews.count
+            VStack(alignment: .leading, spacing: 3) {
+                Toggle("Multi-view", isOn: Binding(get: { doc.project.multiView },
+                                                   set: { model.setMultiView($0, in: doc) }))
+                    .toggleStyle(MGCheckboxStyle())
+                    .disabled(sideCount == 0)
+                    .mgTestAnchor("object3d-make-multiview")
+                Text(sideCount > 0 ? "Sends \(sideCount) side view\(sideCount == 1 ? "" : "s") to Hunyuan3D-2mv"
+                                   : "Add side views in Views to use this")
+                    .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
             }
             Spacer(minLength: 0)
             HStack {

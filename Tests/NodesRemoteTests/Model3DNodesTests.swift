@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import GraphRuntime
 import MLX
@@ -141,5 +142,103 @@ struct Model3DNodesTests {
         }
         #expect(url == glb)
         if case .bool(let b)? = result.outputs["show"]?["preview"] { #expect(b) } else { Issue.record("no preview flag") }
+    }
+
+    // MARK: Multi-view
+
+    func spec(_ schema: NodeSchema, _ name: String) -> InputSpec? { schema.inputs.first { $0.name == name } }
+
+    @Test func hunyuan3DHasOptionalSideViewInputs() {
+        let names = RemoteHunyuan3DNode.schema.inputs.map(\.name)
+        #expect(Array(names.prefix(4)) == ["image", "left", "back", "right"])
+        for n in ["left", "back", "right"] {
+            let s = spec(RemoteHunyuan3DNode.schema, n)
+            #expect(s?.type == .image && s?.optional == true)
+        }
+    }
+
+    @Test func qwenEditHasAnglesOffByDefault() {
+        let s = spec(RemoteQwenImageEditNode.schema, "angles")
+        #expect(s?.type == .float)
+        if case .double(let d)? = s?.defaultValue { #expect(d == 0) } else { Issue.record("no default") }
+    }
+
+    @Test func mvAdapterSchemaAndTask() {
+        let schema = RemoteMVAdapterNode.schema
+        #expect(schema.type == "RemoteMVAdapter" && schema.category == "remote")
+        #expect(RemoteNodes.taskID(forNodeType: "RemoteMVAdapter") == "mv-adapter")
+        #expect(RemoteNodes.types.contains("RemoteMVAdapter"))
+        if case .string(let a)? = spec(schema, "azimuths")?.defaultValue { #expect(a == "0,90,180,270") } else { Issue.record("azimuths") }
+        if case .int(let n)? = spec(schema, "steps")?.defaultValue { #expect(n == 50) } else { Issue.record("steps") }
+        #expect(schema.outputs.map(\.name) == ["image"])
+    }
+
+    /// An RGBA image of `count` square tiles, tile i filled with (10 + 40 i, 20, 30).
+    func strip(tile: Int, count: Int, width: Int? = nil) -> CGImage {
+        let w = width ?? tile * count
+        let ctx = CGContext(data: nil, width: w, height: tile, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for i in 0..<count {
+            ctx.setFillColor(red: CGFloat(10 + 40 * i) / 255, green: 20 / 255, blue: 30 / 255, alpha: 1)
+            ctx.fill(CGRect(x: i * tile, y: 0, width: tile, height: tile))
+        }
+        return ctx.makeImage()!
+    }
+
+    func firstPixel(_ image: CGImage) -> [UInt8] {
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return px
+    }
+
+    @Test func splitStripCutsSquareViews() {
+        let parts = RemoteMVAdapterNode.splitStrip(strip(tile: 64, count: 4))
+        #expect(parts.count == 4)
+        for (i, part) in parts.enumerated() {
+            #expect(part.width == 64 && part.height == 64)
+            #expect(firstPixel(part) == [UInt8(10 + 40 * i), 20, 30, 255])
+        }
+        #expect(RemoteMVAdapterNode.splitStrip(strip(tile: 64, count: 2, width: 100)).isEmpty)
+    }
+
+    @Test(.enabled(if: hasServer)) func hunyuan3DWithSideViewsReportsTheViewsAndTheMVModel() async throws {
+        let png = try picture()
+        func load(_ id: String) -> GraphNode {
+            GraphNode(id: id, type: "LoadImage", inputs: ["path": .value(.string(png.path))])
+        }
+        let result = try await run([
+            load("p"), load("l"), load("b"), load("r"),
+            GraphNode(id: "h", type: "RemoteHunyuan3D", inputs: [
+                "image": .link(node: "p", output: "image"), "left": .link(node: "l", output: "image"),
+                "back": .link(node: "b", output: "image"), "right": .link(node: "r", output: "image"),
+                "steps": .value(.int(2))]),
+            GraphNode(id: "save", type: "SaveModel3D", inputs: [
+                "model": .link(node: "h", output: "model"), "directory": .value(.string(out.path))]),
+        ])
+        guard let model = model(result, "save", "model3d") else {
+            Issue.record("no model")
+            return
+        }
+        #expect(model.info.pictureViews == ["front", "left", "back", "right"])
+        #expect(model.info.shapeModel == "2mv")
+        #expect(try Model3D.load(glb: model.glb).info.pictureViews == ["front", "left", "back", "right"])
+    }
+
+    @Test(.enabled(if: hasServer)) func mvAdapterReturnsAStripOfTheRequestedViews() async throws {
+        let png = try picture()
+        let result = try await run([
+            GraphNode(id: "p", type: "LoadImage", inputs: ["path": .value(.string(png.path))]),
+            GraphNode(id: "mv", type: "RemoteMVAdapter", inputs: [
+                "image": .link(node: "p", output: "image"), "azimuths": .value(.string("0,180")),
+                "steps": .value(.int(2))]),
+            GraphNode(id: "show", type: "PreviewImage", inputs: ["image": .link(node: "mv", output: "image")]),
+        ])
+        guard case .object(let o)? = result.outputs["show"]?["image"], let image = o as? MLXArray else {
+            Issue.record("no image")
+            return
+        }
+        #expect(image.shape[0] == 768 && image.shape[1] == 1536)
     }
 }

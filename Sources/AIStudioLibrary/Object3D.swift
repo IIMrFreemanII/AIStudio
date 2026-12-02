@@ -61,6 +61,59 @@ public struct Object3DPin: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// Which way a view looks at the object, in Hunyuan3D-2mv's order: front, then the object turned 90° at a time.
+/// "left" shows the object's profile facing left in the picture (Hunyuan3D-2mv's "left"), "right" facing right.
+public enum Object3DViewSide: String, Codable, Sendable, CaseIterable, Identifiable {
+    case front, left, back, right
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .front: "Front"
+        case .left: "Left"
+        case .back: "Back"
+        case .right: "Right"
+        }
+    }
+}
+
+/// How a view picture was made.
+public enum Object3DViewMethod: String, Codable, Sendable, CaseIterable {
+    case qwen       // Qwen-Image-Edit with the multi-angle LoRA
+    case h3Image    // MiniMax H3 Image with the concept as <Picture 1>
+    case mvAdapter  // MV-Adapter, all views in one pass
+    case concept    // the concept itself (front only)
+    case own        // a picture the user chose
+    public var title: String {
+        switch self {
+        case .qwen: "Qwen Edit"
+        case .h3Image: "H3 Image"
+        case .mvAdapter: "MV-Adapter"
+        case .concept: "Concept"
+        case .own: "Your picture"
+        }
+    }
+}
+
+/// One view picture of the object (at most one per side).
+public struct Object3DView: Codable, Sendable, Equatable, Identifiable {
+    public var side: Object3DViewSide
+    public var id: Object3DViewSide { side }
+    /// Relative to the object's folder: "views/<uuid>.png" (or the concept's own file for `.concept`).
+    public var file: String
+    public var method: Object3DViewMethod
+    public var made: Date
+    /// The concept (or reference) picture it was made from; nil for `.own`.
+    public var from: UUID?
+
+    public init(side: Object3DViewSide, file: String, method: Object3DViewMethod, made: Date = Date(), from: UUID? = nil) {
+        self.side = side
+        self.file = file
+        self.method = method
+        self.made = made
+        self.from = from
+    }
+}
+
 /// One model in the object's history.
 public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     public enum Origin: String, Codable, Sendable { case generated, retextured, adjusted, imported }
@@ -89,10 +142,14 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     public var size: [Double]?
     public var costUSD: Double?
     public var pins: [Object3DPin]
+    /// The sides a generated/retextured version was made from (e.g. ["front", "left", "back", "right"]); nil for older/single-picture versions.
+    public var pictureViews: [String]?
 
     public init(number: Int, glb: String, usdz: String? = nil, parent: Int? = nil, origin: Origin, note: String = "",
                 picture: String? = nil, made: Date = Date(), faces: Int? = nil, vertices: Int? = nil,
-                quads: Int? = nil, textured: Bool? = nil, size: [Double]? = nil, costUSD: Double? = nil, pins: [Object3DPin] = []) {
+                quads: Int? = nil, textured: Bool? = nil, size: [Double]? = nil, costUSD: Double? = nil, pins: [Object3DPin] = [],
+                pictureViews: [String]? = nil) {
+        self.pictureViews = pictureViews
         self.quads = quads
         self.number = number
         self.glb = glb
@@ -111,7 +168,7 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case number, glb, usdz, parent, origin, note, picture, made, faces, vertices, quads, textured, size, costUSD, pins
+        case number, glb, usdz, parent, origin, note, picture, made, faces, vertices, quads, textured, size, costUSD, pins, pictureViews
     }
 
     public init(from decoder: Decoder) throws {
@@ -131,6 +188,7 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
         size = try c.decodeIfPresent([Double].self, forKey: .size)
         costUSD = try c.decodeIfPresent(Double.self, forKey: .costUSD)
         pins = try c.decodeIfPresent([Object3DPin].self, forKey: .pins) ?? []
+        pictureViews = try c.decodeIfPresent([String].self, forKey: .pictureViews)
     }
 }
 
@@ -152,11 +210,17 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
     public var costSpent: Double
     /// The object's agent chat (a chat in the chat store, hidden from the Sessions list).
     public var chatID: UUID?
+    /// The object's view pictures (at most one per side, in `Object3DViewSide.allCases` order).
+    public var views: [Object3DView]
+    /// The opt-in "Multi-view" switch for Make 3D / Redo Texture.
+    public var multiView: Bool
 
     public init(id: UUID = UUID(), name: String = "Untitled Object", brief: String = "", created: Date = Date(),
                 modified: Date? = nil, references: [Object3DPicture] = [], concepts: [Object3DPicture] = [],
                 chosenConcept: UUID? = nil, versions: [Object3DVersion] = [], current: Int? = nil,
-                costSpent: Double = 0, chatID: UUID? = nil) {
+                costSpent: Double = 0, chatID: UUID? = nil, views: [Object3DView] = [], multiView: Bool = false) {
+        self.views = views
+        self.multiView = multiView
         self.id = id
         self.name = name
         self.brief = brief
@@ -172,7 +236,7 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, brief, created, modified, references, concepts, chosenConcept, versions, current, costSpent, chatID
+        case id, name, brief, created, modified, references, concepts, chosenConcept, versions, current, costSpent, chatID, views, multiView
     }
 
     public init(from decoder: Decoder) throws {
@@ -190,6 +254,8 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
         current = try c.decodeIfPresent(Int.self, forKey: .current)
         costSpent = try c.decodeIfPresent(Double.self, forKey: .costSpent) ?? 0
         chatID = try c.decodeIfPresent(UUID.self, forKey: .chatID)
+        views = try c.decodeIfPresent([Object3DView].self, forKey: .views) ?? []
+        multiView = try c.decodeIfPresent(Bool.self, forKey: .multiView) ?? false
     }
 
     public func version(_ number: Int) -> Object3DVersion? { versions.first { $0.number == number } }
@@ -231,10 +297,34 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
         if let i = references.firstIndex(where: { $0.id == id }) { return references.remove(at: i) }
         if let i = concepts.firstIndex(where: { $0.id == id }) {
             if chosenConcept == id { chosenConcept = nil }
+            views.removeAll { $0.method == .concept && $0.from == id }
             return concepts.remove(at: i)
         }
         return nil
     }
+
+    public func view(_ side: Object3DViewSide) -> Object3DView? { views.first { $0.side == side } }
+
+    /// Sets the view of `view.side`, replacing (and returning) the old one so the caller can delete its file
+    /// when it's under views/; keeps `views` in `Object3DViewSide.allCases` order.
+    @discardableResult public mutating func setView(_ view: Object3DView) -> Object3DView? {
+        var old: Object3DView?
+        if let i = views.firstIndex(where: { $0.side == view.side }) { old = views[i]; views[i] = view } else { views.append(view) }
+        let order = Object3DViewSide.allCases
+        views.sort { (order.firstIndex(of: $0.side) ?? 0) < (order.firstIndex(of: $1.side) ?? 0) }
+        return old
+    }
+
+    @discardableResult public mutating func removeView(_ side: Object3DViewSide) -> Object3DView? {
+        guard let i = views.firstIndex(where: { $0.side == side }) else { return nil }
+        return views.remove(at: i)
+    }
+
+    /// The views other than front, in order.
+    public var sideViews: [Object3DView] { views.filter { $0.side != .front } }
+
+    /// Whether Make 3D sends views.
+    public var usesViews: Bool { multiView && !sideViews.isEmpty }
 }
 
 /// An object in the list, without everything in it.
@@ -260,7 +350,7 @@ public struct Object3DSummary: Identifiable, Sendable, Equatable {
 
 /// 3D objects on disk: `<root>/<id>/object.json`, with `references/`, `concepts/` and `v1/`, `v2/`… beside it.
 public struct Object3DStore: Sendable {
-    public enum PictureFolder: String, Sendable { case references, concepts }
+    public enum PictureFolder: String, Sendable { case references, concepts, views }
 
     public let root: URL
 
