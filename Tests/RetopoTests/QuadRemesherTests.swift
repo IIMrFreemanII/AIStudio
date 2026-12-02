@@ -38,10 +38,12 @@ struct QuadRemesherTests {
         return s
     }
 
-    static func run(_ poly: PolyMesh, target: Int, name: String) -> (Shape, RemeshReport) {
+    static func run(_ poly: PolyMesh, target: Int, name: String,
+                    configure: (inout RemeshOptions) -> Void = { _ in }) -> (Shape, RemeshReport) {
         var o = RemeshOptions()
         o.targetFaces = target
         o.field.useGPU = false
+        configure(&o)
         let (m, r) = QuadRemesher.remesh(poly, options: o)
         let s = shape(m)
         print("[info] remesh \(name): \(s.faces) faces (target \(target)), quads \(s.quads), holes \(s.boundaryEdges), poles \(s.poles)/\(s.interior), dense \(r.denseVertices), calibration \(r.calibration), \(String(format: "%.2f", r.seconds)) s")
@@ -71,5 +73,18 @@ struct QuadRemesherTests {
         #expect(s.quads == s.faces)
         #expect(s.boundaryEdges == 0)
         #expect(abs(Double(s.faces) / 600 - 1) < 0.1)
+    }
+
+    /// A slab thinner than half a quad: its rims leave slits one lattice cell wide, which the zipper closes.
+    @Test func thinSlab() {
+        var p = Fixture.triCube(24)
+        for v in 0..<p.vertexCount { p.positions[v * 3 + 1] *= 0.03; p.positions[v * 3 + 2] *= 0.6 }
+        let (s, r) = Self.run(p, target: 400, name: "thin slab")
+        let (off, _) = Self.run(p, target: 400, name: "thin slab, no zip") { $0.extract.zipChord = 0 }
+        print("[info] thin slab: thickness / quad \(String(format: "%.2f", 0.06 / r.scale)), holes \(s.boundaryEdges) (no zip \(off.boundaryEdges))")
+        #expect(0.06 / r.scale < 0.7)
+        #expect(s.quads == s.faces)
+        #expect(s.boundaryEdges == 0)
+        #expect(off.boundaryEdges > 0)
     }
 }
