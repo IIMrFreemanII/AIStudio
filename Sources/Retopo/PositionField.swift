@@ -3,6 +3,9 @@ import simd
 
 public struct PositionOptions: Sendable, Equatable {
     public var iterations = 10      // Gauss-Seidel sweeps per level
+    /// Symmetric remesh of one half: boundary vertices on this plane (unit normal xyz, offset w) get a lattice line
+    /// exactly on it, so the half's border vertices land on the plane and weld to their mirror images.
+    public var mirrorPlane: SIMD4<Float>? = nil
     public init() {}
 }
 
@@ -115,11 +118,26 @@ public enum PositionField {
                 }
                 o = f
             }
-            smooth(L, dirs[li], &o, scale: scale, inv: inv, iterations: options.iterations, parallelThreshold: parallelThreshold)
+            let seam = options.mirrorPlane.map { seamMask(L, plane: $0, tolerance: 0.05 * scale) } ?? []
+            smooth(L, dirs[li], &o, scale: scale, inv: inv, iterations: options.iterations, parallelThreshold: parallelThreshold,
+                   seam: seam, plane: options.mirrorPlane ?? .zero)
         }
         report.meanMisfit = meanMisfit(h.levels[0], dirs[0], o, scale: scale, inv: inv)
         report.seconds = Date().timeIntervalSince(t0)
         return (o, report)
+    }
+
+    /// 1 for constrained (boundary) vertices within `tolerance` of the plane.
+    static func seamMask(_ L: FieldLevel, plane: SIMD4<Float>, tolerance: Float) -> [UInt8] {
+        let pn = SIMD3<Float>(plane.x, plane.y, plane.z)
+        var m = [UInt8](repeating: 0, count: L.count)
+        for v in 0..<L.count {
+            let c = SIMD3<Float>(L.constraint[v * 3], L.constraint[v * 3 + 1], L.constraint[v * 3 + 2])
+            if c == .zero { continue }
+            let p = SIMD3<Float>(L.positions[v * 3], L.positions[v * 3 + 1], L.positions[v * 3 + 2])
+            if abs(dot(pn, p) - plane.w) <= tolerance { m[v] = 1 }
+        }
+        return m
     }
 
     private static func meanMisfit(_ L: FieldLevel, _ q: [Float], _ o: [Float], scale: Float, inv: Float) -> Float {
@@ -158,6 +176,8 @@ public enum PositionField {
         let adj: UnsafePointer<Int32>
         let weight: UnsafePointer<Float>
         let order: UnsafePointer<Int32>
+        let seam: UnsafePointer<UInt8>?      // per vertex, 1 = keep a lattice line on the plane
+        let plane: SIMD4<Float>
         let scale: Float
         let inv: Float
 
@@ -178,7 +198,15 @@ public enum PositionField {
                     cur -= ni * dot(ni, cur - pi)
                 }
                 if wsum > 0 {
-                    let r = PoSy.round4(cur, qi, ni, pi, scale, inv)
+                    var r = PoSy.round4(cur, qi, ni, pi, scale, inv)
+                    if let seam, seam[i] != 0 {
+                        // slide the origin along the lattice direction that crosses the plane until it lies on it
+                        let pn = SIMD3<Float>(plane.x, plane.y, plane.z)
+                        let t2 = cross(ni, qi)
+                        let t = abs(dot(pn, qi)) > abs(dot(pn, t2)) ? qi : t2
+                        let c = dot(pn, t)
+                        if abs(c) > 0.5 { r -= t * ((dot(pn, r) - plane.w) / c) }
+                    }
                     o[i * 3] = r.x; o[i * 3 + 1] = r.y; o[i * 3 + 2] = r.z
                 }
             }
@@ -186,7 +214,7 @@ public enum PositionField {
     }
 
     private static func smooth(_ L: FieldLevel, _ q: [Float], _ o: inout [Float], scale: Float, inv: Float,
-                               iterations: Int, parallelThreshold: Int) {
+                               iterations: Int, parallelThreshold: Int, seam: [UInt8], plane: SIMD4<Float>) {
         let chunk = 2048
         o.withUnsafeMutableBufferPointer { op in
             q.withUnsafeBufferPointer { qp in
@@ -199,8 +227,9 @@ public enum PositionField {
                                         guard let ob = op.baseAddress, let qb = qp.baseAddress, let pb = pp.baseAddress,
                                               let nb = np.baseAddress, let sb = sp.baseAddress, let ab = ap.baseAddress,
                                               let wb = wp.baseAddress, let cb = cp.baseAddress else { return }
+                                        seam.withUnsafeBufferPointer { mp in
                                         let s = Smoother(o: ob, p: pb, n: nb, q: qb, adjStart: sb, adj: ab, weight: wb, order: cb,
-                                                         scale: scale, inv: inv)
+                                                         seam: mp.isEmpty ? nil : mp.baseAddress, plane: plane, scale: scale, inv: inv)
                                         let colors = L.colorStart.count - 1
                                         for _ in 0..<max(iterations, 0) {
                                             for c in 0..<colors {
@@ -214,6 +243,7 @@ public enum PositionField {
                                                     s.run(lo, hi)
                                                 }
                                             }
+                                        }
                                         }
                                     }
                                 }

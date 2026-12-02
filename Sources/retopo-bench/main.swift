@@ -42,6 +42,7 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("bake-size"), help: "Texels per side for --bake.") var bakeSize = 2048
     @Option(name: .customLong("bake-targets"), help: "Targets for --bake (comma separated; default: bench.json).") var bakeTargets: String?
     @Flag(name: .customLong("bake-cpu"), help: "Trace the bake's rays on the CPU.") var bakeCPU = false
+    @Option(name: .customLong("remesh-symmetry"), help: "off, auto, x, y or z: remesh one half and mirror it, for --remesh.") var remeshSymmetry = "off"
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
     func run() throws {
@@ -55,6 +56,7 @@ struct RetopoBenchCommand: ParsableCommand {
             ro.pureQuads = !remeshMixed
             ro.extract.fillHoles = remeshFill
             ro.extract.zipChord = remeshZip
+            if remeshSymmetry == "auto" { ro.autoSymmetry = true } else { ro.symmetry = SymmetryAxis(rawValue: remeshSymmetry) }
             let ts = remeshTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts)
             return
