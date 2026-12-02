@@ -3,6 +3,7 @@ import AIStudioLibrary
 import Foundation
 import LLMClient
 import MovieCore
+import Render3D
 
 /// The object agent's tools and instructions. Numbers (references, concepts, versions, pins) are 1-based, as the user
 /// sees them. Tools that touch the object run on the main actor; renders run off it.
@@ -334,9 +335,7 @@ enum Object3DTools {
                            let v = try await version(args)
                            return try await MainActor.run {
                                let folder = doc.folder.appendingPathComponent("export", isDirectory: true)
-                               let name = doc.project.name.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n"))
-                                   .joined(separator: "-").trimmingCharacters(in: .whitespaces)
-                               let dest = folder.appendingPathComponent("\(name.isEmpty ? "object" : name) v\(v.number).glb")
+                               let dest = folder.appendingPathComponent("\(fileName(doc)) v\(v.number).glb")
                                do {
                                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                                    try app.exportGLB(doc, version: v.number, to: dest)
@@ -346,7 +345,230 @@ enum Object3DTools {
                                return ToolOutput("Exported v\(v.number) to \(dest.path)")
                            }
                        }),
+
+            HelperTool(name: "set_view", effect: .studio,
+                       description: "Sets how the workspace viewer and your renders look: view mode (textured; clay, wireframe, normals for shape; base_color, roughness, metallic, ao, uv_checker to inspect the material and UVs), environment, lights, ground shadow, ray tracing and lens effects (depth of field focused on the model, bloom, vignette). Only what you give changes.",
+                       parameters: obj([
+                           "mode": oneOf(Model3DViewMode.allCases.map(\.rawValue), "The view mode."),
+                           "environment": oneOf(BundledEnvironment.allCases.map(\.rawValue), "The environment light and reflections."),
+                           "lights": oneOf(LightRig.allCases.map(\.rawValue), "The light rig (none = environment only)."),
+                           "ground": bool("The shadow on the ground."),
+                           "ray_tracing": bool("Ray-traced shadows, occlusion and reflections (needs a GPU with ray tracing)."),
+                           "depth_of_field": bool("Depth of field focused on the model."),
+                           "bloom": bool("A soft glow around bright parts."),
+                           "vignette": bool("Darker corners."),
+                       ]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Setting the view") },
+                       run: { args in
+                           func choice<T: RawRepresentable & CaseIterable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
+                               guard let v = args.string(key) else { return nil }
+                               guard let t = T.allCases.first(where: { $0.rawValue == v }) else {
+                                   throw ToolError("\(key) must be one of: \(T.allCases.map(\.rawValue).joined(separator: ", ")).")
+                               }
+                               return t
+                           }
+                           let mode = try choice("mode", Model3DViewMode.self)
+                           let environment = try choice("environment", BundledEnvironment.self)
+                           let rig = try choice("lights", LightRig.self)
+                           func flag(_ key: String) -> Bool? { ToolArgs.flag(args.raw[key]) }
+                           let ground = flag("ground"), tracing = flag("ray_tracing"), dof = flag("depth_of_field")
+                           let bloom = flag("bloom"), vignette = flag("vignette")
+                           guard mode != nil || environment != nil || rig != nil || ground != nil || tracing != nil
+                                   || dof != nil || bloom != nil || vignette != nil else {
+                               throw ToolError("Nothing to change: give a mode, an environment, lights or an on/off setting.")
+                           }
+                           return await MainActor.run {
+                               if let mode { doc.viewMode = mode }
+                               var l = doc.lighting
+                               if let environment { l.environment = environment }
+                               if let rig { l.rig = rig }
+                               if let ground { l.ground = ground }
+                               if let tracing { l.rayTracing = tracing }
+                               if let dof { l.depthOfField = dof }
+                               if let bloom { l.bloom = bloom }
+                               if let vignette { l.vignette = vignette }
+                               doc.lighting = l
+                               return ToolOutput("View: \(Object3DPresent.viewText(doc.viewMode, doc.lighting)).")
+                           }
+                       }),
+
+            HelperTool(name: "set_camera", effect: .studio,
+                       description: "Moves the workspace viewer's camera around the model (and sets the camera your next renders use). Only what you give changes.",
+                       parameters: obj([
+                           "azimuth": num("Degrees around from the front: 0 front, 90 the right side, 180 back, -90 left."),
+                           "elevation": num("Degrees up, -89…89; 15 is a usual three-quarter view, 90 almost straight down."),
+                           "zoom": num("1 shows the whole model, 2 twice as close, 0.25…8."),
+                           "frame": bool("Back to the default view (45° around, 15° up, zoom 1)."),
+                       ]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Moving the camera") },
+                       run: { args in
+                           let azimuth = number(args, "azimuth"), elevation = number(args, "elevation"), zoom = number(args, "zoom")
+                           let frame = args.bool("frame")
+                           guard azimuth != nil || elevation != nil || zoom != nil || frame else {
+                               throw ToolError("Nothing to change: give an azimuth, an elevation, a zoom or frame: true.")
+                           }
+                           return await MainActor.run {
+                               let base = frame ? CameraShot() : currentShot(doc)
+                               let shot = CameraShot(azimuth: azimuth ?? base.azimuth, elevation: elevation ?? base.elevation,
+                                                     zoom: zoom ?? base.zoom)
+                               doc.cameraShot = shot
+                               let moved = doc.viewHandle.move(to: shot)
+                               return ToolOutput("Camera: \(Object3DPresent.cameraText(shot))." + (moved ? " The viewer moved." : ""))
+                           }
+                       }),
+
+            HelperTool(name: "render_still", effect: .studio,
+                       description: "Renders a picture of a version on this Mac (free), as it looks in the viewer now (view mode, environment, lights, camera), into the object's renders folder, and shows it to you. PNG or EXR (linear HDR); the camera arguments apply to this picture only.",
+                       parameters: obj([
+                           "version": int("The version number (default: the shown one)."),
+                           "size": oneOf(["512", "1024", "2048", "4096"], "The long side in pixels, default 2048."),
+                           "aspect": oneOf(Object3DPresent.aspectNames, "The picture's shape, default 1:1."),
+                           "format": oneOf(["png", "exr"], "Default png."),
+                           "background": oneOf(Object3DPresent.Background.allCases.map(\.rawValue), "Default transparent (PNG only; EXR keeps its alpha)."),
+                           "azimuth": num("Degrees around from the front, for this picture only."),
+                           "elevation": num("Degrees up, for this picture only."),
+                           "zoom": num("Zoom, for this picture only."),
+                       ]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Rendering a still") },
+                       run: { args in
+                           let v = try await version(args)
+                           let size = args.string("size") ?? "2048"
+                           guard ["512", "1024", "2048", "4096"].contains(size), let long = Int(size) else {
+                               throw ToolError("size must be \"512\", \"1024\", \"2048\" or \"4096\".")
+                           }
+                           let aspect = args.string("aspect") ?? "1:1"
+                           guard let (width, height) = Object3DPresent.aspectSize(long: long, aspect: aspect) else {
+                               throw ToolError("aspect must be one of: \(Object3DPresent.aspectNames.joined(separator: ", ")).")
+                           }
+                           let formatName = args.string("format") ?? "png"
+                           guard formatName == "png" || formatName == "exr" else { throw ToolError("format must be \"png\" or \"exr\".") }
+                           let backgroundName = args.string("background") ?? "transparent"
+                           guard let background = Object3DPresent.Background(rawValue: backgroundName) else {
+                               throw ToolError("background must be one of: \(Object3DPresent.Background.allCases.map(\.rawValue).joined(separator: ", ")).")
+                           }
+                           let azimuth = number(args, "azimuth"), elevation = number(args, "elevation"), zoom = number(args, "zoom")
+                           guard Model3DOffscreen.renderer != nil else { throw ToolError(Model3DOffscreen.unsupported) }
+                           let plan: (glb: URL, camera: Object3DPresent.StillCamera, mode: Model3DViewMode, lighting: Model3DLighting,
+                                      dest: URL, cameraText: String?) = try await MainActor.run {
+                               guard let glb = renderableGLB(v) else { throw ToolError("v\(v.number) has no GLB to render.") }
+                               let camera: Object3DPresent.StillCamera
+                               var text: String?
+                               if azimuth != nil || elevation != nil || zoom != nil {
+                                   let base = currentShot(doc)
+                                   let shot = CameraShot(azimuth: azimuth ?? base.azimuth, elevation: elevation ?? base.elevation,
+                                                         zoom: zoom ?? base.zoom)
+                                   camera = .shot(shot)
+                                   text = Object3DPresent.cameraText(shot)
+                               } else if v.number == doc.project.currentVersion?.number, let live = doc.viewHandle.camera {
+                                   camera = .camera(live)
+                               } else {
+                                   let shot = currentShot(doc)
+                                   camera = .shot(shot)
+                                   text = Object3DPresent.cameraText(shot)
+                               }
+                               let dest = Object3DPresent.nextFile(in: doc.folder.appendingPathComponent("renders", isDirectory: true),
+                                                                   base: "\(fileName(doc)) v\(v.number) still", ext: formatName)
+                               return (glb, camera, doc.viewMode, doc.lighting, dest, text)
+                           }
+                           let format: Model3DStill.Format = formatName == "png" ? .png : .exr
+                           let made = try await Task.detached(priority: .userInitiated) { () throws -> (String?, Double) in
+                               let still = try Object3DPresent.still(glb: plan.glb, camera: plan.camera, width: width, height: height,
+                                                                     mode: plan.mode, lighting: plan.lighting, format: format,
+                                                                     background: background, to: plan.dest)
+                               return (Object3DRender.dataURL(still.preview), still.seconds)
+                           }.value
+                           let seconds = String(format: "%.1f", made.1)
+                           return ToolOutput("Still of v\(v.number): \(width)×\(height) \(formatName.uppercased()), "
+                                             + "\(Object3DPresent.viewText(plan.mode, plan.lighting)), camera \(plan.cameraText ?? "the viewer's"), "
+                                             + "rendered in \(seconds) s → \(plan.dest.path). Look at it before you call it done.",
+                                             images: made.0.map { [$0] } ?? [])
+                       }),
+
+            HelperTool(name: "render_turntable", effect: .studio,
+                       description: "Renders an MP4 of a version turning once around, on this Mac (free), with the viewer's current view mode, environment, lights, elevation and zoom; it starts at the camera's azimuth. Into the object's renders folder.",
+                       parameters: obj([
+                           "version": int("The version number (default: the shown one)."),
+                           "size": oneOf(["512", "1024", "2160"], "Width and height in pixels, default 1024."),
+                           "seconds": int("Length, 1…20, default 6.", min: 1, max: 20),
+                           "background": oneOf(["dark", "white"], "Default dark."),
+                       ]),
+                       preview: { _ in ToolPreview(kind: .run, title: "Rendering a turntable") },
+                       run: { args in
+                           let v = try await version(args)
+                           let sizeName = args.string("size") ?? "1024"
+                           guard ["512", "1024", "2160"].contains(sizeName), let size = Int(sizeName) else {
+                               throw ToolError("size must be \"512\", \"1024\" or \"2160\".")
+                           }
+                           let seconds = args.int("seconds") ?? 6
+                           guard (1...20).contains(seconds) else { throw ToolError("seconds must be between 1 and 20.") }
+                           let backgroundName = args.string("background") ?? "dark"
+                           guard let background = ["dark": Object3DPresent.Background.dark, "white": .white][backgroundName]?.color else {
+                               throw ToolError("background must be \"dark\" or \"white\".")
+                           }
+                           guard Model3DOffscreen.renderer != nil else { throw ToolError(Model3DOffscreen.unsupported) }
+                           let plan: (glb: URL, shot: CameraShot, mode: Model3DViewMode, lighting: Model3DLighting,
+                                      dest: URL, number: Int) = try await MainActor.run {
+                               guard let glb = renderableGLB(v) else { throw ToolError("v\(v.number) has no GLB to render.") }
+                               guard !doc.isBusy else { throw ToolError("Another job is running for this object; wait for it.") }
+                               doc.job = Object3DJob(title: "Turntable", detail: "0%")
+                               let dest = Object3DPresent.nextFile(in: doc.folder.appendingPathComponent("renders", isDirectory: true),
+                                                                   base: "\(fileName(doc)) v\(v.number) turntable", ext: "mp4")
+                               let k = Int(dest.deletingPathExtension().lastPathComponent.split(separator: " ").last ?? "") ?? 1
+                               return (glb, currentShot(doc), doc.viewMode, doc.lighting, dest, k)
+                           }
+                           let start = Date()
+                           do {
+                               try FileManager.default.createDirectory(at: plan.dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                               try await Model3DTurntable.export(glb: plan.glb, to: plan.dest, size: size, seconds: Double(seconds),
+                                                                 mode: plan.mode, lighting: plan.lighting, shot: plan.shot,
+                                                                 background: background) { fraction in
+                                   Task { @MainActor in doc.job?.detail = "\(Int(fraction * 100))%" }
+                               }
+                           } catch {
+                               await MainActor.run { doc.job = nil }
+                               throw error
+                           }
+                           await MainActor.run { doc.job = nil }
+                           let took = String(format: "%.1f", Date().timeIntervalSince(start))
+                           let copy: URL? = await MainActor.run {
+                               let fm = FileManager.default
+                               let folder = fm.temporaryDirectory.appendingPathComponent("aistudio-3d-cards", isDirectory: true)
+                               let name = "\(doc.project.id.uuidString.prefix(8).lowercased())-v\(v.number)-turntable-\(plan.number).mp4"
+                               let dest = folder.appendingPathComponent(name)
+                               do {
+                                   try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                                   try? fm.removeItem(at: dest)
+                                   try fm.copyItem(at: plan.dest, to: dest)
+                                   return dest
+                               } catch { return nil }
+                           }
+                           return ToolOutput("Turntable of v\(v.number): \(size)×\(size), \(seconds) s at \(Model3DTurntable.fps) fps, "
+                                             + "\(Object3DPresent.viewText(plan.mode, plan.lighting)), rendered in \(took) s → \(plan.dest.path)",
+                                             attachments: copy.map { [$0] } ?? [])
+                       }),
         ]
+    }
+
+    /// The number argument however it was written; nil when absent or not a number.
+    private static func number(_ args: ToolArgs, _ key: String) -> Float? {
+        switch args.raw[key] {
+        case let d as Double: return Float(d)
+        case let i as Int: return Float(i)
+        case let s as String: return Float(s.trimmingCharacters(in: .whitespaces))
+        default: return nil
+        }
+    }
+
+    /// The object's name made safe for a file name ("object" when empty).
+    @MainActor private static func fileName(_ doc: Object3DDocument) -> String {
+        let name = doc.project.name.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n"))
+            .joined(separator: "-").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "object" : name
+    }
+
+    /// The camera the agent and renders start from: the live viewer's, else the agent's last, else the default.
+    @MainActor private static func currentShot(_ doc: Object3DDocument) -> CameraShot {
+        doc.viewHandle.orbit.map(CameraShot.init) ?? doc.cameraShot ?? CameraShot()
     }
 
     private static func versionLine(_ v: Object3DVersion, cost: Bool = true) -> String {
@@ -439,6 +661,8 @@ enum Object3DTools {
             }
             if !others.isEmpty { out.append("Open pins on other versions: " + others.joined(separator: ", ") + ".") }
         }
+        out.append("View: \(Object3DPresent.viewText(doc.viewMode, doc.lighting)).")
+        out.append("Camera: \(Object3DPresent.cameraText(currentShot(doc))).")
         out.append("Spent so far: \(CostEstimate.format(p.costSpent)).")
         let line = askOver
         out.append(line <= 0 ? "Every job shows the user a cost sheet first."
@@ -477,6 +701,7 @@ enum Object3DTools {
         2. \(n("make_model")) from the chosen concept, then \(n("judge_model")) and say plainly what is wrong (holes, melted or fused parts, floating bits, smeared or stretched texture, an odd back side, wrong proportions). Do not call a model good because it was made.
         3. Fix what is wrong. The shape is wrong: \(n("change_concept")), then \(n("make_model")). Only the look is wrong: \(n("change_concept")), then \(n("retexture")). Size, pivot, face count or turning: \(n("adjust")). Hunyuan3D cannot edit one area of a mesh, so every fix remakes the texture or the whole model; say which you did.
         4. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path.
+        5. Showing it, when asked: \(n("set_view")) (view mode, environment, lights, ground shadow, ray tracing, effects) and \(n("set_camera")) (degrees around from the front, degrees up, zoom), then \(n("render_still")) (PNG or EXR, into the object's renders folder) or \(n("render_turntable")) (MP4). They render on this Mac and cost nothing. Look at each still before calling it done. To check a texture: \(n("set_view")) mode base_color (colour only), roughness or uv_checker (seams, stretching), \(n("render_still")), then set the mode back to textured.
 
         Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (\(n("change_concept")): the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>".
 

@@ -332,7 +332,15 @@ public final class Render3DView: NSView {
     /// F: animates (0.25 s, ease-out) to `camera.framed(model.bounds)`.
     public func frameModel(animated: Bool = true) {
         guard let model else { return }
-        let goal = camera.framed(model.bounds)
+        move(to: camera.framed(model.bounds), animated: animated)
+    }
+
+    /// Where the camera is heading: the end of a running animation, else the camera itself (an agent's still taken
+    /// right after it moved the camera uses this).
+    public var cameraGoal: OrbitCamera { animation?.to ?? camera }
+
+    /// Moves the camera to `goal`: animated (0.25 s, ease-out) when the view is on screen, else at once.
+    public func move(to goal: OrbitCamera, animated: Bool = true) {
         if animated, window != nil {
             animation = Animation(from: camera, to: goal, start: CACurrentMediaTime())
             setNeedsRender()

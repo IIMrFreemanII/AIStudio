@@ -108,3 +108,40 @@ public struct OrbitCamera: Sendable, Equatable, Codable {
                  fieldOfView: fieldOfView, near: distance * 0.01, far: distance + radius * 4)
     }
 }
+
+/// A camera as an agent or a document describes it: degrees around the model, degrees up, and a zoom against the
+/// framing distance. Plain data; `orbit(_:)` turns it into an `OrbitCamera` on a model's bounds, `init(_:)` reads one
+/// back (the target's pan is not kept: a shot always looks at the bounds' centre).
+public struct CameraShot: Sendable, Equatable, Codable {
+    /// Degrees right of the front (+Z) around +Y, in −180…180 (90 looks from +X, the model's right side).
+    public var azimuth: Float
+    /// Degrees up, −89…89.
+    public var elevation: Float
+    /// 1 frames the whole model; 2 is twice as close; 0.25…8.
+    public var zoom: Float
+
+    public static let zoomRange: ClosedRange<Float> = 0.25...8
+
+    public init(azimuth: Float = 45, elevation: Float = 15, zoom: Float = 1) {
+        let a = azimuth.truncatingRemainder(dividingBy: 360)
+        self.azimuth = a > 180 ? a - 360 : (a <= -180 ? a + 360 : a)
+        self.elevation = min(max(elevation, -89), 89)
+        self.zoom = min(max(zoom, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
+    }
+
+    /// The shot's camera around `bounds` (same direction convention as `Camera3D.framing`).
+    public func orbit(_ bounds: Bounds3D, fieldOfView: Float = 40) -> OrbitCamera {
+        let radius = max(bounds.radius, 1e-4)
+        return OrbitCamera(target: bounds.center,
+                           distance: Camera3D.framingDistance(radius: radius, fieldOfView: fieldOfView) / zoom,
+                           yaw: azimuth * .pi / 180, pitch: elevation * .pi / 180, fieldOfView: fieldOfView,
+                           radius: radius)
+    }
+
+    /// The shot of `orbit` (its zoom against the framing distance of its own radius).
+    public init(_ orbit: OrbitCamera) {
+        let framing = Camera3D.framingDistance(radius: max(orbit.radius, 1e-4), fieldOfView: orbit.fieldOfView)
+        self.init(azimuth: orbit.yaw * 180 / .pi, elevation: orbit.pitch * 180 / .pi,
+                  zoom: framing / max(orbit.distance, 1e-6))
+    }
+}
