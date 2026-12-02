@@ -174,3 +174,66 @@ def test_bundle_with_picture_keeps_input_png(tmp_path):
     bundle = mesh3d.export_model(out, p, f, uv, uf, _texture(), picture_png=b"\x89PNGdata")
     with zipfile.ZipFile(bundle) as z:
         assert "input.png" in z.namelist() and z.read("input.png") == b"\x89PNGdata"
+
+
+def _quad_glb(tmp_path, n=6):
+    """An n x n grid of quads (triangles 2k, 2k+1 form quad k) with UVs, a texture and a normal map, exported with
+    quadPairs, smooth normals and tangents, the way the app's own remesh writes it."""
+    g = np.linspace(0, 1, n + 1)
+    pos = np.array([[x - 0.5, y - 0.5, 0.2 * np.sin(3 * x)] for y in g for x in g], np.float32)
+    uvs = np.array([[x, y] for y in g for x in g], np.float32)
+    faces = []
+    for j in range(n):
+        for i in range(n):
+            q = j * (n + 1) + i
+            faces += [(q, q + 1, q + n + 2), (q, q + n + 2, q + n + 1)]
+    faces = np.array(faces, np.int64)
+    normal_map = np.full((8, 8, 3), (128, 128, 255), np.uint8)
+    out = tmp_path / "quad"
+    out.mkdir()
+    bundle = mesh3d.export_model(out, pos, faces, uvs, faces, _texture(), picture_png=b"", normal_map_rgb=normal_map,
+                                 quad_pairs=True)
+    with zipfile.ZipFile(bundle) as z:
+        z.extract("model.glb", out)
+    return out / "model.glb"
+
+
+def _prim(path):
+    gltf, blob = mesh3d.read_glb(path)
+    return gltf, blob, gltf["meshes"][0]["primitives"][0]
+
+
+def _accessor(gltf, blob, prim, name, comps):
+    acc = gltf["accessors"][prim["attributes"][name]]
+    view = gltf["bufferViews"][acc["bufferView"]]
+    return np.frombuffer(blob, np.float32, acc["count"] * comps, view.get("byteOffset", 0)).reshape(-1, comps)
+
+
+def test_transform_keeps_quads_normal_map_and_tangents(tmp_path):
+    src = _quad_glb(tmp_path)
+    g1, b1, p1 = _prim(src)
+    assert p1["extras"] == {"quadPairs": True} and "TANGENT" in p1["attributes"]
+    assert "normalTexture" in g1["materials"][p1["material"]]
+    mesh = load_glb(src)
+    assert mesh.quad_pairs and mesh.normal_rgb is not None
+
+    _, _, info, _ = _run(tmp_path, src, rotate_z=90.0, size=2.0, pivot="bottom")
+    out = max(tmp_path.glob("out*"))
+    g2, b2, p2 = _prim(out / "model.glb")
+    assert p2["extras"] == {"quadPairs": True} and "TANGENT" in p2["attributes"]
+    assert "normalTexture" in g2["materials"][p2["material"]]
+    assert info["quads"] == len(mesh.faces) // 2
+    tan = _accessor(g2, b2, p2, "TANGENT", 4)
+    assert np.isfinite(tan).all() and abs(np.linalg.norm(tan[:, :3], axis=1) - 1).max() < 1e-3
+    # Same vertex count as the source: nothing was welded or reduced.
+    t1 = _accessor(g1, b1, p1, "TANGENT", 4)
+    assert len(t1) == len(tan)
+
+
+def test_faces_drops_quads_normal_map_and_tangents(tmp_path):
+    pytest.importorskip("pymeshlab")
+    src = _quad_glb(tmp_path)
+    _, _, info, _ = _run(tmp_path, src, faces=20)
+    _, _, prim = _prim(max(tmp_path.glob("out*")) / "model.glb")
+    assert "extras" not in prim and "TANGENT" not in prim["attributes"]
+    assert "quads" not in info

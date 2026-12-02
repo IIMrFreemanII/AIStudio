@@ -24,6 +24,7 @@ let package = Package(
         .library(name: "AIStudioServer", targets: ["AIStudioServer"]),
         .library(name: "Render3D", targets: ["Render3D"]),
         .library(name: "Retopo", targets: ["Retopo"]),
+        .library(name: "RetopoIO", targets: ["RetopoIO"]),
         .library(name: "RetopoBench", targets: ["RetopoBench"]),
         .executable(name: "retopo-bench", targets: ["retopo-bench"]),
         .executable(name: "ltx-probe-text", targets: ["ltx-probe-text"]),
@@ -440,6 +441,8 @@ let package = Package(
                 "UIControl",
                 "CodeEditing",
                 "Render3D",
+                "Retopo",
+                "RetopoIO",
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
@@ -548,8 +551,11 @@ let package = Package(
         // Our own retopology tool: polygon mesh core, OBJ I/O, surface index and the benchmark quality metrics.
         .target(name: "Retopo"),
         .testTarget(name: "RetopoTests", dependencies: ["Retopo"]),
+        // Loads GLBs for the retopology tool and runs the whole remesh → unwrap → bake → GLB job.
+        .target(name: "RetopoIO", dependencies: ["Retopo", "Render3D"]),
+        .testTarget(name: "RetopoIOTests", dependencies: ["RetopoIO", "Retopo", "Render3D"]),
         // Benchmark runner for retopology results: scores, a Markdown report and wireframe comparison sheets.
-        .target(name: "RetopoBench", dependencies: ["Retopo", "Render3D"]),
+        .target(name: "RetopoBench", dependencies: ["Retopo", "RetopoIO", "Render3D"]),
         .executableTarget(
             name: "retopo-bench",
             dependencies: [
@@ -557,7 +563,7 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
-        .testTarget(name: "RetopoBenchTests", dependencies: ["RetopoBench", "Retopo", "Render3D"]),
+        .testTarget(name: "RetopoBenchTests", dependencies: ["RetopoBench", "RetopoIO", "Retopo", "Render3D"]),
         // Converts fine-tuned transformers (Civitai single files, diffusers folders) into the local model layouts.
         .target(
             name: "ModelImport",

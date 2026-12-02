@@ -1408,11 +1408,6 @@ public struct RemoteMeshOpsNode: NodeImplementation {
             InputSpec("pivot", .string, default: .string("keep"), widget: .choice(["keep", "bottom", "center", "ground"])),
             // 0 keeps the faces.
             InputSpec("faces", .int, default: .int(0), widget: .number(min: 0, max: 300000, step: 1000)),
-            // Quad remesh: target quad count, 0 = off.
-            InputSpec("quads", .int, default: .int(0), widget: .number(min: 0, max: 100000, step: 1000)),
-            // Degrees between faces that stay sharp in the remesh; 0 = soften everything.
-            InputSpec("sharp_angle", .float, default: .double(30), widget: .number(min: 0, max: 90, step: 5)),
-            InputSpec("normal_map", .bool, default: .bool(true)),
         ],
         outputs: [OutputSpec("model", .model3d)])
     public init() {}
@@ -1423,8 +1418,7 @@ public struct RemoteMeshOpsNode: NodeImplementation {
             "rotate_x": try inputs.float("rotate_x"), "rotate_y": try inputs.float("rotate_y"),
             "rotate_z": try inputs.float("rotate_z"), "size": try inputs.float("size"),
             "size_axis": try inputs.string("size_axis"), "pivot": try inputs.string("pivot"),
-            "faces": try inputs.int("faces"), "quads": try inputs.int("quads"),
-            "sharp_angle": try inputs.float("sharp_angle"), "normal_map": try inputs.bool("normal_map"),
+            "faces": try inputs.int("faces"),
         ]
         let (url, kind) = try await runRemoteJob(task: "mesh-ops", params: params, meshes: ["mesh": model.glb],
                                                  inputs: inputs, context: context)

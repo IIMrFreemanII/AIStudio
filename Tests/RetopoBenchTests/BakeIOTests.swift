@@ -1,6 +1,7 @@
 import Foundation
 import Render3D
 import Retopo
+import RetopoIO
 import Testing
 import simd
 @testable import RetopoBench

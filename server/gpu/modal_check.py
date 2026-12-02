@@ -22,7 +22,6 @@ measured times and the cost. For checking a deployment and measuring cold and wa
     python server/gpu/modal_check.py hunyuan3d --image chair.png [--set texture=false] [--input mesh=old.glb]
     python server/gpu/modal_check.py mv-adapter --input image=chair.png [--set azimuths=0,90,180,270 --set steps=50]
     python server/gpu/modal_check.py mesh-ops --input mesh=model.glb --set faces=2000 --set size=1.2 --set pivot=bottom
-         (or --set quads=5000 for a quad remesh with baked textures and a normal map)
 
 ``--prompt`` fills the task's text (prompt, tags or text); ``--set name=value`` any other parameter (``@file`` reads
 the value from a file); ``--input name=path`` uploads a file input.

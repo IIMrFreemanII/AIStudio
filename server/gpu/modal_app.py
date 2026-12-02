@@ -408,16 +408,12 @@ HY3D = "/opt/hunyuan3d"
 mesh_image = (modal.Image.debian_slim(python_version="3.12")
               .apt_install("libgl1", "libglib2.0-0", "libgomp1", "libcom-err2", "libkrb5-3", "libgssapi-krb5-2",
                            "libopengl0", "libp11-kit0")
-              .uv_pip_install(*SERVER_DEPS, "trimesh==5.2.2", "pymeshlab==2025.7.post1", "usd-core==26.11",
-                              "scipy==1.18.1", "xatlas==0.0.11", "pynanoinstantmeshes==0.0.3")
+              .uv_pip_install(*SERVER_DEPS, "trimesh==5.2.2", "pymeshlab==2025.7.post1", "usd-core==26.11")
               .run_commands("python -c \"import pymeshlab, pxr.Usd; ms = pymeshlab.MeshSet(); ms.create_sphere(subdiv=4); "
                             "ms.meshing_decimation_quadric_edge_collapse(targetfacenum=200); "
                             "ms.compute_texcoord_parametrization_triangle_trivial_per_wedge(); "
                             "ms.meshing_decimation_quadric_edge_collapse_with_texture(targetfacenum=100); "
                             "print('pymeshlab ok', ms.current_mesh().face_number())\"")
-              .run_commands("python -c \"import pynanoinstantmeshes, xatlas, trimesh; m = trimesh.creation.icosphere(3); "
-                            "v, f = pynanoinstantmeshes.remesh(m.vertices.astype('float32'), m.faces.astype('uint32'), 100); "
-                            "print('remesh ok', f.shape)\"")
               .env(env).add_local_python_source("aistudio_gpu"))
 hunyuan3d_image = (
     modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11").entrypoint([])

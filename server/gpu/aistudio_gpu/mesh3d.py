@@ -329,6 +329,40 @@ def write_bundle(path: Path, glb: Path, usdz: Path, picture_png: bytes, info: di
         z.writestr("info.json", json.dumps(info, indent=1, sort_keys=True))
 
 
+def vertex_tangents(pos: np.ndarray, uv: np.ndarray, tris: np.ndarray, normals: np.ndarray) -> np.ndarray:
+    """Per-vertex tangents (n, 4): T = dP/du accumulated over the triangles at the vertex (area-weighted, unit per
+    triangle), made orthogonal to the normal; w = +1 when cross(N, T) points along dP/dv (v up), else -1."""
+    n = len(pos)
+    p, q = pos[tris], uv[tris].astype(np.float64)
+    e1, e2 = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]
+    du1, dv1 = q[:, 1, 0] - q[:, 0, 0], q[:, 1, 1] - q[:, 0, 1]
+    du2, dv2 = q[:, 2, 0] - q[:, 0, 0], q[:, 2, 1] - q[:, 0, 1]
+    det = du1 * dv2 - du2 * dv1
+    r = np.where(np.abs(det) > 1e-20, 1.0 / np.where(det == 0, 1, det), 0.0)[:, None]
+    t = (e1 * dv2[:, None] - e2 * dv1[:, None]) * r
+    b = (e2 * du1[:, None] - e1 * du2[:, None]) * r
+    area = np.linalg.norm(np.cross(e1, e2), axis=1)[:, None]
+    t = t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-30) * area
+    b = b / np.maximum(np.linalg.norm(b, axis=1, keepdims=True), 1e-30) * area
+    acc_t, acc_b = np.zeros((n, 3)), np.zeros((n, 3))
+    for k in range(3):
+        for c in range(3):
+            acc_t[:, c] += np.bincount(tris[:, k], weights=t[:, c], minlength=n)
+            acc_b[:, c] += np.bincount(tris[:, k], weights=b[:, c], minlength=n)
+    nrm = normals.astype(np.float64)
+    tg = acc_t - nrm * (acc_t * nrm).sum(axis=1, keepdims=True)
+    length = np.linalg.norm(tg, axis=1, keepdims=True)
+    bad = length[:, 0] < 1e-12
+    if bad.any():  # no usable UV direction: any perpendicular
+        axis = np.eye(3)[np.abs(nrm[bad]).argmin(axis=1)]
+        tg[bad] = np.cross(nrm[bad], axis)
+        length = np.linalg.norm(tg, axis=1, keepdims=True)
+    tg = tg / np.maximum(length, 1e-30)
+    w = np.where((np.cross(nrm, tg) * acc_b).sum(axis=1) >= 0, 1.0, -1.0)
+    w[bad] = 1.0
+    return np.concatenate([tg, w[:, None]], axis=1).astype(np.float32)
+
+
 def export_model(out_dir: Path, positions, faces, uvs=None, uv_faces=None, base_color_rgb=None, metallic=None,
                  roughness=None, picture_png: bytes = b"", info: dict | None = None, name: str = "model",
                  normals=None, tangents=None, normal_map_rgb=None, quad_pairs: bool = False) -> Path:
@@ -366,8 +400,6 @@ def export_model(out_dir: Path, positions, faces, uvs=None, uv_faces=None, base_
         Image.fromarray(np.asarray(normal_map_rgb, np.uint8)[..., :3], "RGB").save(buf, "PNG")
         normal_png = buf.getvalue()
         if tangents is None:  # the frame the bake used: smooth normals, tangents over the same triangles
-            from .tasks.remesh import vertex_tangents
-
             obj_uvs = gl_uvs.astype(np.float64).copy()
             obj_uvs[:, 1] = 1.0 - obj_uvs[:, 1]
             tangents = vertex_tangents(verts.astype(np.float64), obj_uvs, tris.astype(np.int64), normals)
