@@ -63,15 +63,22 @@ final class DenoisedUpscaler: @unchecked Sendable {
     private static let blend: Float = 0.2
 
     let inputWidth: Int, inputHeight: Int, outputWidth: Int, outputHeight: Int
-    /// The composited result: rgba16Float premultiplied HDR at the output size, read by the tone-map pass.
-    let output: any MTLTexture
-    /// Everything this object made that has to be resident (output, the scaler's output texture, the two alpha
-    /// history textures, the params buffer).
+    /// The latest composited result: rgba16Float premultiplied HDR at the output size, read by the tone-map pass.
+    var output: any MTLTexture { outputs[alphaIndex] }
+    /// The result of the frame before (frame interpolation reads both).
+    var previousOutput: any MTLTexture { outputs[alphaIndex ^ 1] }
+    /// The latest resolved coverage (r16Float at the output size) and the one before.
+    var alpha: any MTLTexture { alphaHistory[alphaIndex] }
+    var previousAlpha: any MTLTexture { alphaHistory[alphaIndex ^ 1] }
+    /// Everything this object made that has to be resident (the two outputs, the scaler's output texture, the two
+    /// alpha history textures, the params buffer).
     var allocations: [any MTLAllocation]
 
     private let device: RenderDevice
     private let scaler: any MTL4FXTemporalDenoisedScaler
     private let denoised: any MTLTexture
+    /// Ping-pong pairs indexed by `alphaIndex` (this frame's) and `alphaIndex ^ 1` (the frame before).
+    private let outputs: [any MTLTexture]
     private let alphaHistory: [any MTLTexture]
     private var alphaIndex = 0
     private let params: any MTLBuffer
@@ -139,7 +146,8 @@ final class DenoisedUpscaler: @unchecked Sendable {
             return t
         }
         denoised = try texture(.rgba16Float, s.outputTextureUsage)
-        output = try texture(.rgba16Float, [.shaderRead, .shaderWrite])
+        outputs = [try texture(.rgba16Float, [.shaderRead, .shaderWrite]),
+                   try texture(.rgba16Float, [.shaderRead, .shaderWrite])]
         alphaHistory = [try texture(.r16Float, [.shaderRead, .shaderWrite]),
                         try texture(.r16Float, [.shaderRead, .shaderWrite])]
         guard let buffer = device.device.makeBuffer(length: Self.slotStride * Self.slotCount,
@@ -155,7 +163,7 @@ final class DenoisedUpscaler: @unchecked Sendable {
         do { argumentTable = try device.device.makeArgumentTable(descriptor: td) } catch {
             throw Render3DError.resource("argument table: \(error.localizedDescription)")
         }
-        allocations = [output, denoised, alphaHistory[0], alphaHistory[1], params]
+        allocations = [outputs[0], outputs[1], denoised, alphaHistory[0], alphaHistory[1], params]
 
         s.isDepthReversed = true
         s.motionVectorScaleX = 1
@@ -188,7 +196,7 @@ final class DenoisedUpscaler: @unchecked Sendable {
         scaler.encode(commandBuffer: commandBuffer)
 
         alphaIndex ^= 1
-        let previous = alphaHistory[alphaIndex ^ 1], next = alphaHistory[alphaIndex]
+        let previous = alphaHistory[alphaIndex ^ 1], next = alphaHistory[alphaIndex], output = outputs[alphaIndex]
         let offset = slot * Self.slotStride
         (params.contents() + offset).storeBytes(
             of: DenoiseParamsGPU(inputSize: SIMD2(Float(inputWidth), Float(inputHeight)),
@@ -207,7 +215,7 @@ final class DenoisedUpscaler: @unchecked Sendable {
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw Render3DError.resource("denoise encoder")
         }
-        // Earlier frames may still read `output`.
+        // Earlier frames may still read this frame's output and coverage textures (the ping-pong of two frames ago).
         encoder.barrier(afterQueueStages: [.fragment, .dispatch], beforeStages: .dispatch, visibilityOptions: .device)
         encoder.waitForFence(fence, beforeEncoderStages: .dispatch)
         encoder.setComputePipelineState(pipeline)

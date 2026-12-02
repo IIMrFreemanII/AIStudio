@@ -101,12 +101,15 @@ struct Model3DLighting: Equatable, Sendable {
     var rayTracing = true
     /// While the camera moves: denoised ray-traced frames (MetalFX) instead of raster ones.
     var rayTraceWhileMoving = true
+    /// MetalFX frame interpolation of those moving frames when they can't keep up with the display (auto mode).
+    var smoothMotion = true
     func apply(to s: inout RenderSettings) {
         s.environment = environment
         s.lightRig = rig
         s.ground.enabled = ground
         s.rayTracing.enabled = rayTracing && (RenderDevice.shared?.supportsRayTracing ?? false)
         s.rayTracing.whileMoving = rayTraceWhileMoving
+        s.rayTracing.frameInterpolation = smoothMotion ? .auto : .off
     }
 }
 
@@ -135,6 +138,11 @@ struct Model3DLightingMenu: View {
             MGMenuItem.button("Ray trace while moving", checked: l.rayTraceWhileMoving && l.rayTracing && supported,
                               enabled: l.rayTracing && supported) {
                 binding.wrappedValue.rayTraceWhileMoving.toggle()
+            }
+            MGMenuItem.button("Smooth motion (frame interpolation)",
+                              checked: l.smoothMotion && l.rayTraceWhileMoving && l.rayTracing && supported,
+                              enabled: l.rayTraceWhileMoving && l.rayTracing && supported) {
+                binding.wrappedValue.smoothMotion.toggle()
             }
         }
         .mgHelp(supported ? "The environment, the lights, the ground shadow and ray tracing"
