@@ -54,10 +54,136 @@ public struct RenderSettings: Sendable, Equatable, Codable {
     /// accumulates samples once they're still; offscreen renders take `samples` samples per image.
     public var rayTracing = RayTracing()
 
+    /// Bloom, depth of field and vignette on the HDR image before the tone curve (all off by default).
+    public var post = PostEffects()
+
     /// The lights actually drawn: `customLights`, else the rig's preset (at most `Light3D.maxCount`, first ones win).
     public var lights: [Light3D] { Array((customLights ?? lightRig.lights).prefix(Light3D.maxCount)) }
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case viewMode, environment, environmentRotation, environmentIntensity, background, exposure, tonemap,
+             lightRig, customLights, ground, rayTracing, post
+    }
+
+    /// Missing keys keep their defaults, so settings saved or sent before a field existed still decode.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = RenderSettings()
+        viewMode = try c.decodeIfPresent(ViewMode.self, forKey: .viewMode) ?? d.viewMode
+        environment = try c.decodeIfPresent(BundledEnvironment.self, forKey: .environment) ?? d.environment
+        environmentRotation = try c.decodeIfPresent(Float.self, forKey: .environmentRotation) ?? d.environmentRotation
+        environmentIntensity = try c.decodeIfPresent(Float.self, forKey: .environmentIntensity)
+            ?? d.environmentIntensity
+        background = try c.decodeIfPresent(Background.self, forKey: .background) ?? d.background
+        exposure = try c.decodeIfPresent(Float.self, forKey: .exposure) ?? d.exposure
+        tonemap = try c.decodeIfPresent(Tonemap.self, forKey: .tonemap) ?? d.tonemap
+        lightRig = try c.decodeIfPresent(LightRig.self, forKey: .lightRig) ?? d.lightRig
+        customLights = try c.decodeIfPresent([Light3D].self, forKey: .customLights)
+        ground = try c.decodeIfPresent(Ground.self, forKey: .ground) ?? d.ground
+        rayTracing = try c.decodeIfPresent(RayTracing.self, forKey: .rayTracing) ?? d.rayTracing
+        post = try c.decodeIfPresent(PostEffects.self, forKey: .post) ?? d.post
+    }
+}
+
+/// Lens and camera effects on the HDR image, applied in this order before exposure and the tone curve: depth of
+/// field, bloom, vignette. They apply to the lit, clay and wireframe view modes (debug views stay untouched), in the
+/// live view and in offscreen renders (EXR stills included).
+public struct PostEffects: Sendable, Equatable, Codable {
+    public var depthOfField = DepthOfField()
+    public var bloom = Bloom()
+    public var vignette = Vignette()
+
+    public var anyEnabled: Bool { depthOfField.enabled || bloom.enabled || vignette.enabled }
+
+    public init(depthOfField: DepthOfField = DepthOfField(), bloom: Bloom = Bloom(), vignette: Vignette = Vignette()) {
+        self.depthOfField = depthOfField
+        self.bloom = bloom
+        self.vignette = vignette
+    }
+
+    /// A lens blur by distance: sharp at `focusDistance`, blurrier in front of and behind it. The blur radius in
+    /// pixels is `aperture × maxBlur × image height × |1 − focus / distance|` (capped at `maxBlur × height`), so it
+    /// depends only on distance ratios, not on the model's size: anything at infinity blurs by `aperture × maxBlur`.
+    public struct DepthOfField: Sendable, Equatable, Codable {
+        public var enabled = false
+        /// The sharp distance from the camera in world units; nil focuses on the orbit target (the model's centre
+        /// when framed).
+        public var focusDistance: Float?
+        /// Blur strength, 0…1.
+        public var aperture: Float = 0.5
+        /// The largest blur radius as a share of the image height (0.02 = 20 px on a 1000 px image).
+        public var maxBlur: Float = 0.02
+
+        public init(enabled: Bool = false, focusDistance: Float? = nil, aperture: Float = 0.5, maxBlur: Float = 0.02) {
+            self.enabled = enabled
+            self.focusDistance = focusDistance
+            self.aperture = aperture
+            self.maxBlur = maxBlur
+        }
+
+        private enum CodingKeys: String, CodingKey { case enabled, focusDistance, aperture, maxBlur }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let d = DepthOfField()
+            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+            focusDistance = try c.decodeIfPresent(Float.self, forKey: .focusDistance)
+            aperture = try c.decodeIfPresent(Float.self, forKey: .aperture) ?? d.aperture
+            maxBlur = try c.decodeIfPresent(Float.self, forKey: .maxBlur) ?? d.maxBlur
+        }
+    }
+
+    /// A soft glow around bright parts: the image blurred over a chain of half sizes, added back on top.
+    public struct Bloom: Sendable, Equatable, Codable {
+        public var enabled = false
+        /// How much of the blurred light is added, 0…1 (0.05 is a soft glow on highlights).
+        public var intensity: Float = 0.05
+        /// Spread of the glow: 1 is the default, 0.5 tighter, 2 wider.
+        public var radius: Float = 1
+
+        public init(enabled: Bool = false, intensity: Float = 0.05, radius: Float = 1) {
+            self.enabled = enabled
+            self.intensity = intensity
+            self.radius = radius
+        }
+
+        private enum CodingKeys: String, CodingKey { case enabled, intensity, radius }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let d = Bloom()
+            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+            intensity = try c.decodeIfPresent(Float.self, forKey: .intensity) ?? d.intensity
+            radius = try c.decodeIfPresent(Float.self, forKey: .radius) ?? d.radius
+        }
+    }
+
+    /// Darker corners, like a lens's light falloff.
+    public struct Vignette: Sendable, Equatable, Codable {
+        public var enabled = false
+        /// How dark the corners get, 0…1.
+        public var intensity: Float = 0.35
+        /// How far in the falloff reaches, 0…1 (larger is softer and wider).
+        public var smoothness: Float = 0.5
+
+        public init(enabled: Bool = false, intensity: Float = 0.35, smoothness: Float = 0.5) {
+            self.enabled = enabled
+            self.intensity = intensity
+            self.smoothness = smoothness
+        }
+
+        private enum CodingKeys: String, CodingKey { case enabled, intensity, smoothness }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let d = Vignette()
+            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+            intensity = try c.decodeIfPresent(Float.self, forKey: .intensity) ?? d.intensity
+            smoothness = try c.decodeIfPresent(Float.self, forKey: .smoothness) ?? d.smoothness
+        }
+    }
 }
 
 /// A directional light, fixed in world space (it doesn't follow the camera), so its shadows are built once per
