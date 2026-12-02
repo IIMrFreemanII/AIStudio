@@ -43,6 +43,11 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("bake-targets"), help: "Targets for --bake (comma separated; default: bench.json).") var bakeTargets: String?
     @Flag(name: .customLong("bake-cpu"), help: "Trace the bake's rays on the CPU.") var bakeCPU = false
     @Option(name: .customLong("remesh-symmetry"), help: "off, auto, x, y or z: remesh one half and mirror it, for --remesh.") var remeshSymmetry = "off"
+    @Flag(name: .customLong("remesh-loops"), help: "Find face and body loops on renders (CharacterLoops) and use them as guides, for --remesh.") var remeshLoops = false
+    @Option(name: .customLong("guide-snap"), help: "Move quad vertices this close to a guide onto it (quads), for --remesh.") var guideSnap: Float?
+    @Option(name: .customLong("guide-weight"), help: "Guide pull on the direction field, for --remesh.") var guideWeight: Float?
+    @Option(name: .customLong("guide-band"), help: "Guide pull reach (quads), for --remesh.") var guideBand: Float?
+    @Option(name: .customLong("guide-hard"), help: "Lock directions this close to a guide (dense edges), for --remesh.") var guideHard: Float?
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
     func run() throws {
@@ -57,8 +62,12 @@ struct RetopoBenchCommand: ParsableCommand {
             ro.extract.fillHoles = remeshFill
             ro.extract.zipChord = remeshZip
             if remeshSymmetry == "auto" { ro.autoSymmetry = true } else { ro.symmetry = SymmetryAxis(rawValue: remeshSymmetry) }
+            if let v = guideSnap { ro.guide.snap = v }
+            if let v = guideWeight { ro.guide.weight = v }
+            if let v = guideBand { ro.guide.band = v }
+            if let v = guideHard { ro.guide.hard = v }
             let ts = remeshTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts)
+            _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts, loops: remeshLoops)
             return
         }
         if bake || bakeScore {

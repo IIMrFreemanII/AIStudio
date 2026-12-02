@@ -67,7 +67,7 @@ private final class StageBox: @unchecked Sendable {
                      r.seconds, r.quads, r.remesh.seconds, r.unwrap.seconds, r.bake.seconds))
         #expect((450...800).contains(r.quads), "quads: \(r.quads)")
         #expect(r.seconds < 60)
-        #expect(box.stages == RetopoStage.allCases)
+        #expect(box.stages == RetopoStage.allCases.filter { $0 != .findingLoops })   // loops only when asked
 
         let asset = try GLTFLoader.load(glb: r.glb)
         #expect(asset.primitives.count == 1)

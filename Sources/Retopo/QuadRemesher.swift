@@ -26,6 +26,9 @@ public struct RemeshOptions: Sendable, Equatable {
     public var symmetry: SymmetryAxis? = nil
     /// Pick the axis whose mirror fits the model best (symmetry is then that axis, or none when nothing fits).
     public var autoSymmetry = false
+    /// Curves the quad edges should follow (drawn by the user or found by CharacterLoops). Empty = none.
+    public var guides = GuideCurves()
+    public var guide = GuideOptions()
     public var rebuild = RebuildOptions()
     public var field = FieldOptions()
     public var position = PositionOptions()
@@ -41,6 +44,11 @@ public struct RemeshReport: Sendable, Codable, Equatable {
     public var symmetryErrors: [Float] = []     // auto: each axis's mirror misfit (mean distance ÷ diagonal), x y z
     public var seamVertices = 0                 // vertices shared by the two halves
     public var symmetrySeconds = 0.0
+    public var guideCurves = 0                  // guide curves used
+    public var guidesSkipped = 0                // guide curves too small (or too close to another) for the quad size
+    public var guidedVertices = 0               // dense vertices the guides steered (direction or lattice line)
+    public var guideCoverage: Float = 0         // fraction of guide length with a quad edge along it (see GuideField.alignment)
+    public var guideDistance: Float = 0         // mean distance from the guides to the nearest quad edge ÷ quad size
     public var rebuild: RebuildReport?
     public var scale: Float = 0                 // lattice spacing (target quad edge), after calibration
     public var calibration: Float = 1           // scale change from the face-count calibration (1 = none)
@@ -115,8 +123,29 @@ public enum QuadRemesher {
         report.resampleSeconds = rs.seconds
         report.denseVertices = dense.vertexCount
 
+        // guide curves: split finely, put on the surface (and mirrored with symmetry, so curves on the cut-away side
+        // steer the kept half too)
+        var lines: GuideLines?
+        var guides = options.guides
+        if !guides.isEmpty {
+            (guides, report.guidesSkipped) = guides.fitting(scale: scale)
+        }
+        if !guides.isEmpty {
+            let denseEdge = ro.targetEdgeLength
+            let band = options.guide.band * scale, snap = options.guide.snap * scale
+            var g = GuideLines(guides, spacing: 0.5 * denseEdge, cell: max(band, snap)).projected(onto: surface)
+            if let plane { g = g.merged(g.mirrored(plane.vector)) }
+            if !g.isEmpty { lines = g }
+            report.guideCurves = guides.count
+        }
+        let fieldGuides = lines.map {
+            FieldHierarchy.Guides(lines: $0, hardRadius: options.guide.hard * ro.targetEdgeLength,
+                                  band: options.guide.band * scale, weight: options.guide.weight)
+        }
+
         let th = Date()
-        let h = FieldHierarchy.build(dense, options: options.field)
+        let h = FieldHierarchy.build(dense, options: options.field, guides: fieldGuides)
+        report.guidedVertices = h.guidedVertices
         let hierarchySeconds = Date().timeIntervalSince(th)
         let (field, fr0) = OrientationField.solve(h, mesh: dense, options: options.field)
         var fr = fr0
@@ -128,6 +157,7 @@ public enum QuadRemesher {
         func build(_ latticeScale: Float) -> (PolyMesh, PositionReport, QuadExtractReport) {
             var po = options.position, eo = options.extract
             if let plane { po.mirrorPlane = plane.vector; eo.mirrorPlane = plane.vector; eo.smoothing = 0 }
+            po.guides = lines
             let (origins, pr) = PositionField.solve(h, directions: field.directions, scale: latticeScale, options: po)
             var (q, er) = QuadExtract.extract(h.levels[0], directions: field.directions, origins: origins, scale: latticeScale,
                                               reference: plane == nil ? reference : nil, options: eo)
@@ -180,7 +210,14 @@ public enum QuadRemesher {
             er.vertices = quads.vertexCount; er.faces = quads.faceCount
             er.quads = quads.faceCount; er.triangles = 0; er.polygons = 0
         }
+        if let lines, options.guide.snap > 0, quads.vertexCount > 0 {
+            _ = lines.snap(&quads.positions, tolerance: options.guide.snap * report.scale)
+        }
         if let plane { Symmetry.symmetrize(&quads, plane: plane, tolerance: 0.25 * report.scale) }
+        if !guides.isEmpty {
+            let a = GuideField.alignment(quads, guides: guides, scale: report.scale)
+            report.guideCoverage = a.coverage; report.guideDistance = a.distance
+        }
         report.extract = er
         report.seconds = Date().timeIntervalSince(t0)
         return (quads, report)

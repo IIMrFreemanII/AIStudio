@@ -2,9 +2,11 @@ import AIStudioLibrary
 import AppKit
 import MLXDiffusionCore
 import Render3D
+import Retopo
 import RetopoIO
 import SwiftUI
 import UniformTypeIdentifiers
+import simd
 
 /// File helpers shared by the viewer and the panel.
 @MainActor
@@ -79,6 +81,7 @@ struct Object3DViewer: View {
     @State private var showAdjust = false
     @State private var showQuads = false
     @State private var dropTargeted = false
+    @State private var confirmClear = false
     /// Ray-tracing refinement of the main viewer (done, target); nil when finished.
     @State private var refine: (done: Int, target: Int)?
 
@@ -110,7 +113,12 @@ struct Object3DViewer: View {
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             Object3DFiles.handleDrop(providers, model: model, doc: doc)
         }
+        .confirmationDialog("Remove all guide loops from this version?", isPresented: $confirmClear) {
+            Button("Remove \(guideCount)", role: .destructive) { model.clearGuides(doc) }
+        }
     }
+
+    private var guideCount: Int { current.map { doc.project.guides(of: $0.number).count } ?? 0 }
 
     // MARK: toolbar
 
@@ -139,7 +147,7 @@ struct Object3DViewer: View {
                     .buttonStyle(.mg(.bordered))
                     .disabled(doc.isBusy)
                     .mgHelp("Remesh into clean quads on this Mac with the texture baked across: makes a new version")
-                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 340)) {
+                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 410)) {
                         if let v = current {
                             Object3DQuadsForm(doc: doc, version: v) { showQuads = false }.environment(model)
                         }
@@ -158,6 +166,12 @@ struct Object3DViewer: View {
                 .buttonStyle(.mg(doc.pinMode ? .prominent : .bordered))
                 .mgHelp("Click the model to pin a note on a spot")
                 .mgTestAnchor("object3d-pin-toggle")
+                Button { doc.guideMode.toggle() } label: {
+                    Label("Loops", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                }
+                .buttonStyle(.mg(doc.guideMode ? .prominent : .bordered))
+                .mgHelp("Click the model to draw guide loops the quad remesh follows, or find face and body loops")
+                .mgTestAnchor("object3d-loops-toggle")
                 compareMenu
                 exportMenu
             }
@@ -240,6 +254,19 @@ struct Object3DViewer: View {
     }
 
     private func pickHandler() -> ((SIMD3<Float>, SIMD3<Float>) -> Void)? {
+        if doc.guideMode {
+            return { p, _ in
+                // A click near the first point of a draft of 3 or more closes the loop.
+                if doc.guideDraft.count >= 3, let glb = current.map({ doc.glbURL($0) }),
+                   let bounds = Model3DLiveCache.cached(glb)?.bounds,
+                   simd_distance(p, doc.guideDraft[0]) <= 2 * Marker3D.defaultRadius(boundsRadius: bounds.radius) {
+                    commitDraft(closed: true)
+                } else {
+                    doc.guideDraft.append(p)
+                    doc.guideStatus = nil
+                }
+            }
+        }
         guard doc.pinMode else { return nil }
         return { p, n in
             let position: [Double] = [Double(p.x), Double(p.y), Double(p.z)]
@@ -258,7 +285,10 @@ struct Object3DViewer: View {
         let showHint = picking && doc.pinMode
         return ZStack(alignment: .top) {
             Object3DSceneHost(glb: doc.glbURL(v), mode: doc.viewMode, lighting: doc.lighting,
-                              pins: picking ? v.pins : [], onPick: picking ? pickHandler() : nil,
+                              pins: picking ? v.pins : [],
+                              // guides only while drawing them: elsewhere they would hide the model and its wireframe
+                              guides: picking && doc.guideMode ? (v.guides ?? GuideCurves()) : GuideCurves(),
+                              guideDraft: picking ? doc.guideDraft : [], onPick: picking ? pickHandler() : nil,
                               onAccumulation: report, handle: picking ? doc.viewHandle : nil)
             HStack {
                 chip(label)
@@ -266,9 +296,54 @@ struct Object3DViewer: View {
                 if showHint { chip("Click a spot on the model", accent: true) }
             }
             .padding(10).allowsHitTesting(false)
+            if picking && doc.guideMode {
+                VStack { Spacer(); guideBar }.padding(10)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .mgTestAnchor(anchor)
+    }
+
+    // MARK: guide loops
+
+    private func commitDraft(closed: Bool) {
+        model.addGuide(doc.guideDraft, closed: closed, to: doc)
+        doc.guideDraft = []
+    }
+
+    /// The bar over the bottom of the viewer while drawing guide loops.
+    private var guideBar: some View {
+        let n = doc.guideDraft.count
+        return HStack(spacing: 8) {
+            if doc.findingLoops {
+                ProgressView().controlSize(.small)
+                Text("Finding loops…").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+            } else {
+                Text(doc.guideStatus ?? "Click the model to draw a loop · \(n) point\(n == 1 ? "" : "s")")
+                    .font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button("Undo") { doc.guideDraft.removeLast() }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(n == 0)
+            Button("Close loop") { commitDraft(closed: true) }.disabled(n < 3)
+            Button("End curve") { commitDraft(closed: false) }.disabled(n < 2)
+            Button("Find character loops") {
+                doc.guideStatus = nil
+                Task { @MainActor in
+                    do {
+                        let found = try await model.findLoops(doc)
+                        doc.guideStatus = found.summary
+                    } catch { doc.error = error.localizedDescription }
+                }
+            }
+            .disabled(doc.findingLoops || doc.isBusy)
+            Button("Clear") { if guideCount > 0 { confirmClear = true } }.disabled(guideCount == 0 && n == 0)
+            Button("Done") { doc.guideMode = false }.keyboardShortcut(.cancelAction)
+        }
+        .buttonStyle(.mg(.bordered))
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(MG.barOverContent))
     }
 
     private func chip(_ text: String, accent: Bool = false) -> some View {
@@ -342,6 +417,8 @@ struct Object3DSceneHost: View {
     let mode: Model3DViewMode
     let lighting: Model3DLighting
     var pins: [Object3DPin] = []
+    var guides = GuideCurves()
+    var guideDraft: [SIMD3<Float>] = []
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     var onAccumulation: ((Int, Int) -> Void)? = nil
     var handle: Model3DViewHandle? = nil
@@ -351,7 +428,7 @@ struct Object3DSceneHost: View {
     var body: some View {
         ZStack {
             if let live {
-                Model3DLiveView(model: live, mode: mode, pins: pins, onPick: onPick, handle: handle, lighting: lighting,
+                Model3DLiveView(model: live, mode: mode, pins: pins, guides: guides, guideDraft: guideDraft, onPick: onPick, handle: handle, lighting: lighting,
                                 onAccumulation: onAccumulation)
             } else if RenderDevice.shared == nil {
                 MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",
@@ -527,6 +604,16 @@ struct Object3DQuadsForm: View {
             Toggle("Keep sharp edges", isOn: $settings.sharpEdges)
             Toggle("Bake a normal map", isOn: $settings.normalMap)
                 .mgHelp("Puts the small details the quads can't hold back as shading")
+            HStack(spacing: 8) {
+                Text("Loops").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 64, alignment: .leading)
+                let n = doc.project.guides(of: version.number).count
+                Text(n == 0 ? "No guide loops" : "\(n) guide loop\(n == 1 ? "" : "s")").font(.mgCallout)
+                Spacer(minLength: 0)
+                Button("Draw…") { doc.guideMode = true; done() }.buttonStyle(.mg(.bordered))
+                    .mgHelp("Draw loops on the model that the quad edges follow")
+            }
+            Toggle("Find face and body loops", isOn: $settings.characterLoops)
+                .mgHelp("Finds eyes, mouth, folds, neck, shoulders, elbows and knees on a character and follows them")
             Text("Runs on this Mac in a few seconds, free. Below about 5,000 quads small details move into the normal map and very thin parts can be lost. Symmetry remeshes one half and mirrors it. The GLB stores each quad as two triangles; Export OBJ keeps real quads.")
                 .font(.mgFootnote).foregroundStyle(MG.tertiaryLabel).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

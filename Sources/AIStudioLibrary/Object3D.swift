@@ -1,4 +1,5 @@
 import Foundation
+import Retopo
 
 /// A picture an object keeps: a reference (look) or a concept (what gets modelled).
 public struct Object3DPicture: Codable, Sendable, Equatable, Identifiable {
@@ -142,13 +143,16 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     public var size: [Double]?
     public var costUSD: Double?
     public var pins: [Object3DPin]
+    /// Guide loops the quad remesh follows (in the model's own space); nil = none.
+    public var guides: GuideCurves?
     /// The sides a generated/retextured version was made from (e.g. ["front", "left", "back", "right"]); nil for older/single-picture versions.
     public var pictureViews: [String]?
 
     public init(number: Int, glb: String, usdz: String? = nil, parent: Int? = nil, origin: Origin, note: String = "",
                 picture: String? = nil, made: Date = Date(), faces: Int? = nil, vertices: Int? = nil,
                 quads: Int? = nil, textured: Bool? = nil, size: [Double]? = nil, costUSD: Double? = nil, pins: [Object3DPin] = [],
-                pictureViews: [String]? = nil) {
+                pictureViews: [String]? = nil, guides: GuideCurves? = nil) {
+        self.guides = guides
         self.pictureViews = pictureViews
         self.quads = quads
         self.number = number
@@ -168,7 +172,7 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case number, glb, usdz, parent, origin, note, picture, made, faces, vertices, quads, textured, size, costUSD, pins, pictureViews
+        case number, glb, usdz, parent, origin, note, picture, made, faces, vertices, quads, textured, size, costUSD, pins, pictureViews, guides
     }
 
     public init(from decoder: Decoder) throws {
@@ -189,6 +193,7 @@ public struct Object3DVersion: Codable, Sendable, Equatable, Identifiable {
         costUSD = try c.decodeIfPresent(Double.self, forKey: .costUSD)
         pins = try c.decodeIfPresent([Object3DPin].self, forKey: .pins) ?? []
         pictureViews = try c.decodeIfPresent([String].self, forKey: .pictureViews)
+        guides = try c.decodeIfPresent(GuideCurves.self, forKey: .guides)
     }
 }
 
@@ -289,6 +294,15 @@ public struct Object3DProject: Codable, Sendable, Equatable, Identifiable {
     public mutating func setPins(_ pins: [Object3DPin], of number: Int) {
         guard let i = versions.firstIndex(where: { $0.number == number }) else { return }
         versions[i].pins = pins
+    }
+
+    /// The guide curves of a version (empty when there are none or no such version).
+    public func guides(of number: Int) -> GuideCurves { version(number)?.guides ?? GuideCurves() }
+
+    /// Replaces a version's guides (nil when empty); no-op for an unknown version.
+    public mutating func setGuides(_ guides: GuideCurves, of number: Int) {
+        guard let i = versions.firstIndex(where: { $0.number == number }) else { return }
+        versions[i].guides = guides.isEmpty ? nil : guides
     }
 
     /// Removes a reference or concept record by id (clears `chosenConcept` when it was the chosen one);
