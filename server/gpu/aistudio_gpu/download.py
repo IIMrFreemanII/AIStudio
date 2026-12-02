@@ -236,6 +236,12 @@ MODELS: dict[str, dict] = {
         ("facebook/dinov2-giant", "611a9d42f2335e0f921f1e313ad3c1b7178d206d", "dinov2-giant", [
             "config.json", "model.safetensors", "preprocessor_config.json"]),
     ]},
+    # Hunyuan3D-2mv (same community licence): the multi-view shape DiT (front/left/back/right pictures), its VAE and
+    # DINOv2 conditioner in one fp16 safetensors (4.93 GB), not the .ckpt copy or the turbo/fast variants. Loaded by
+    # 2.1's code (tasks/hunyuan3d.py rewrites the config's hy3dgen targets). From the listing at this revision, 2026-12-02.
+    "hunyuan3d-2mv": {"repo": "tencent/Hunyuan3D-2mv", "revision": "3a761b539b29fe4ff64714813aa9560fd66f5de0",
+                      "allow": ["hunyuan3d-dit-v2-mv/config.yaml", "hunyuan3d-dit-v2-mv/model.fp16.safetensors",
+                                "LICENSE", "NOTICE"]},
 }
 # What a task name expands to.
 GROUPS = {"wan22": ["wan22-t2v", "wan22-i2v", "wan22-lightning"], "wan22-s2v": ["wan22-s2v"],
@@ -249,7 +255,7 @@ GROUPS = {"wan22": ["wan22-t2v", "wan22-i2v", "wan22-lightning"], "wan22-s2v": [
           "sd35": ["sd35-large", "sd35-large-turbo"], "sdxl": ["sdxl", "sdxl-face"], "anima": ["anima"],
           "sdxl-face": ["sdxl-face"], "sd": ["sd35-large", "sd35-large-turbo", "sdxl", "sdxl-face"],
           "chroma": ["chroma", "chroma-flash", "chroma-face"], "chroma-face": ["chroma-face"],
-          "ltx23": ["ltx23", "ltx23-distilled"], "hunyuan3d": ["hunyuan3d-21"]}
+          "ltx23": ["ltx23", "ltx23-distilled"], "hunyuan3d": ["hunyuan3d-21", "hunyuan3d-2mv"]}
 SA3_CONVERTER = ("https://raw.githubusercontent.com/huggingface/diffusers/v0.42.1/scripts/"
                  "convert_stable_audio_3_to_diffusers.py",
                  "ee782fa2dfacc637251d00add7cee93f6c3aafcbed6abf111ff209947d98267f")

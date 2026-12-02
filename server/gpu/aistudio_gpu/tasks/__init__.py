@@ -522,7 +522,8 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
     # Hunyuan3D 2.1 (Tencent Hunyuan 3D 2.1 Community Licence: not the EU, UK or South Korea): a picture of an object
     # → a 3D model (tasks/hunyuan3d.py). Returns a "model3d" bundle: a stored ZIP of model.glb (PBR textures
     # embedded), model.usdz, input.png (the cut-out picture) and info.json. With a `mesh` (GLB/OBJ/PLY) only its
-    # texture is made.
+    # texture is made. Optional `left`/`back`/`right` pictures (the object turned 90° each, same scale as `image`, the
+    # front) switch the shape to Hunyuan3D-2mv (an optional download, hunyuan3d-2mv) and join the texture's references.
     TaskSpec("hunyuan3d", "Hunyuan3D 2.1 picture to 3D (licence: not EU/UK/South Korea)", "model3d", "hunyuan3d",
              GPU_HUNYUAN3D, {
         "seed": SEED,
@@ -535,7 +536,8 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "texture_size": Param("string", "2048", choices=("2048", "4096")),
         "views": Param("int", 6, min=6, max=9),  # views the paint model draws (more: fewer unseen patches)
         "view_size": Param("string", "512", choices=("512", "768")),
-    }, inputs=("image",), optional_inputs=("mesh",), models=("hunyuan3d-21",), fallback_gpus=HUNYUAN3D_FALLBACKS),
+    }, inputs=("image",), optional_inputs=("mesh", "left", "back", "right"), models=("hunyuan3d-21",),
+       fallback_gpus=HUNYUAN3D_FALLBACKS),
     # Mesh tools (tasks/mesh_ops.py): a GLB in, the same kind of "model3d" bundle out (without input.png) after
     # rotating, resizing, moving the pivot and reducing the faces (the texture kept), or remeshing to quads (Instant Meshes,
     # xatlas UVs, base colour, metallic-roughness and a normal map baked from the original). CPU only, its own container.
