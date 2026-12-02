@@ -202,10 +202,28 @@ extension SmokeTest {
             }
         }
 
+        // 3c. Side views: make them, look, use the concept as the front, multi-view on, model, remove one, off.
+        let versionsBefore = doc.project.versions.count
+        await send("use side views")
+        let pv = doc.project
+        check(pv.view(.front)?.method == .concept && pv.view(.left)?.method == .qwen && pv.view(.back) == nil,
+              "views: front is the concept, left is Qwen Edit, back removed (\(pv.views.map { "\($0.side.rawValue):\($0.method.rawValue)" }))")
+        check(!pv.multiView, "multi-view is off again")
+        check(pv.versions.count == versionsBefore + 1 && pv.versions.last?.pictureViews == ["front", "left", "back", "right"],
+              "the new version was made from 4 views (\(pv.versions.last?.pictureViews ?? []))")
+        check(kept("make_views") && kept("look"), "the views are kept as pictures on their tool cards")
+        check(toolTurns(chat, "make_model").last?.text.contains("from the front, left, back and right views") == true,
+              "make_model says it used the views")
+        let stateAfter = toolTurns(chat, "object_state").last?.text ?? ""
+        check(stateAfter.contains("Views: front (Concept)") || Object3DTools.stateText(doc).contains("Views: front (Concept)"),
+              "the state text lists the views")
+        check(script.systemPrompt.contains("make_views"), "the instructions mention make_views")
+        check(chat.transcript.turns.last?.text == "Views done.", "the reply ends with the agent's words")
+
         // 4. A declined cost sheet.
         defaults.set(0.0, forKey: AppModel.objectAskOverKey)
         await send("make it again", decline: true)
-        check(doc.project.versions.count == 3 && doc.pendingGate == nil && doc.job == nil, "declined: still 3 versions, nothing running")
+        check(doc.project.versions.count == versionsBefore + 1 && doc.pendingGate == nil && doc.job == nil, "declined: no new version, nothing running")
         check(toolTurns(chat, "make_model").last?.text.contains("declined") == true, "the agent hears the user declined")
         check(chat.transcript.turns.last?.text == "Declined.", "the reply ends with the agent's words")
         defaults.set(1.0, forKey: AppModel.objectAskOverKey)
@@ -291,6 +309,15 @@ final class ScriptedObjectChat: ChatStreaming, @unchecked Sendable {
                 ("set_view", ["mode": "textured", "bloom": false, "vignette": false]),
                 ("render_turntable", ["size": "512", "seconds": 1]),
             ], "Shown."),
+            ("use side views", [
+                ("make_views", [:]),
+                ("look", ["what": "views"]),
+                ("use_as_view", ["side": "front", "concept": 1]),
+                ("set_multi_view", ["on": true]),
+                ("make_model", [:]),
+                ("remove_view", ["side": "back"]),
+                ("set_multi_view", ["on": false]),
+            ], "Views done."),
             ("make it again", [
                 ("make_model", [:]),
             ], "Declined."),
