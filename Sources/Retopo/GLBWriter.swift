@@ -17,11 +17,13 @@ public enum GLBWriter {
         }
     }
 
-    public static func write(_ model: BakedModel, to url: URL, name: String = "retopo") throws {
-        try data(model, name: name).write(to: url, options: .atomic)
+    public static func write(_ model: BakedModel, to url: URL, name: String = "retopo",
+                             assetExtras: [String: String] = [:]) throws {
+        try data(model, name: name, assetExtras: assetExtras).write(to: url, options: .atomic)
     }
 
-    public static func data(_ model: BakedModel, name: String = "retopo") throws -> Data {
+    public static func data(_ model: BakedModel, name: String = "retopo",
+                            assetExtras: [String: String] = [:]) throws -> Data {
         let n = model.positions.count / 3
         guard n > 0, model.positions.count % 3 == 0, !model.triangles.isEmpty, model.triangles.count % 3 == 0 else {
             throw WriteError.emptyGeometry
@@ -85,8 +87,10 @@ public enum GLBWriter {
         var primitive: [String: Any] = ["attributes": attributes, "indices": indexAccessor, "mode": 4, "material": 0]
         if model.quadPairs { primitive["extras"] = ["quadPairs": true] }
 
+        var asset: [String: Any] = ["version": "2.0", "generator": "AIStudio Retopo"]
+        if !assetExtras.isEmpty { asset["extras"] = assetExtras }
         var root: [String: Any] = [
-            "asset": ["version": "2.0", "generator": "AIStudio Retopo"],
+            "asset": asset,
             "scene": 0,
             "scenes": [["nodes": [0]]],
             "nodes": [["name": name, "mesh": 0]],

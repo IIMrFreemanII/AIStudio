@@ -13,6 +13,9 @@ public struct QuadExtractOptions: Sendable, Equatable {
     public var zipChord: Float = 1.5
     /// Merge pairs of triangles that share an edge into quads (best shapes first) when every corner of the quad stays
     /// between 20° and 160°. Triangles are where the poles are (bench 2026-12-02: most poles touched one).
+    /// Symmetric remesh of one half: holes touching this plane (unit normal xyz, offset w) stay open, since the
+    /// mirrored half closes them; within half a lattice cell counts as touching.
+    public var mirrorPlane: SIMD4<Float>? = nil
     public var mergeTriangles = true
     public var smoothing = 3               // tangential smoothing rounds before the final projection
     public init() {}
@@ -248,7 +251,8 @@ public enum QuadExtract {
         }
 
         // 8. fill holes
-        let fill = fillHoles(&out, maxEdges: options.fillHoles, zipChord: options.zipChord * scale)
+        let fill = fillHoles(&out, maxEdges: options.fillHoles, zipChord: options.zipChord * scale,
+                             keepOpenNear: options.mirrorPlane, planeDistance: 0.5 * scale)
         report.filledHoles = fill.filled; report.openLoops = fill.open; report.zippedFaces = fill.zipped
         if options.mergeTriangles { report.mergedTriangles = mergeTrianglePairs(&out) }
 
@@ -330,6 +334,8 @@ public enum QuadExtract {
     }
 
     @inline(__always)
+    static func containsKey(_ sortedKeys: [UInt64], _ key: UInt64) -> Bool { contains(sortedKeys, key) }
+
     private static func contains(_ sortedKeys: [UInt64], _ key: UInt64) -> Bool {
         var lo = 0, hi = sortedKeys.count
         while lo < hi {
@@ -341,7 +347,9 @@ public enum QuadExtract {
 
     /// Fills boundary loops of up to `maxEdges` edges with faces (split into quads); longer loops are zipped when
     /// `zipChord` > 0 (see `zip`). Returns loops filled, loops left open and faces made by zipping.
-    static func fillHoles(_ mesh: inout PolyMesh, maxEdges: Int, zipChord: Float = 0) -> (filled: Int, open: Int, zipped: Int) {
+    /// `keepOpenNear`: loops with a vertex within `planeDistance` of this plane (normal xyz, offset w) stay open.
+    static func fillHoles(_ mesh: inout PolyMesh, maxEdges: Int, zipChord: Float = 0, keepOpenNear plane: SIMD4<Float>? = nil,
+                          planeDistance: Float = 0) -> (filled: Int, open: Int, zipped: Int) {
         let dkeys = directedKeys(mesh)
         var bd = [UInt64]()
         for k in dkeys {
@@ -412,6 +420,15 @@ public enum QuadExtract {
                 cur = best
             }
             if !closed { open += 1; continue }
+            if let plane {
+                let pn = SIMD3<Float>(plane.x, plane.y, plane.z)
+                var near = false
+                for v in loop {
+                    let i = Int(v) * 3
+                    if abs(dot(pn, SIMD3(pos[i], pos[i + 1], pos[i + 2])) - plane.w) <= planeDistance { near = true; break }
+                }
+                if near { open += 1; continue }
+            }
             // split at repeated vertices (pinches) into simple loops, each filled or zipped on its own
             path.removeAll(keepingCapacity: true)
             pieces.removeAll(keepingCapacity: true); pieceStart.removeAll(keepingCapacity: true)

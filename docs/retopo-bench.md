@@ -159,6 +159,32 @@ QuadWild leaves 42 / 34 / 35 open edges.
   trimmed), and because thin parts collapse at 1500.
 - **Time:** goes mostly to the dense resample; the fields and extraction take 0.1–0.3 s.
 
+## Symmetry (`--remesh-symmetry off|auto|x|y|z`)
+
+`RemeshOptions.symmetry` (an axis) or `autoSymmetry` remeshes one side of a mirror plane and mirrors it, so the
+result is exactly symmetric (vertex positions match their mirror twins to the bit):
+- **Plane:** `Symmetry.fit` mirrors 1,500 surface samples and measures their mean distance to the surface (÷ the
+  bounding diagonal) at the bounding-box centre and the area centroid, then refines the offset by halving steps.
+  `detect` takes the best axis when that misfit is at most 1 % (auto); otherwise no symmetry.
+- **Half:** `Symmetry.cut` clips the cleaned surface at the plane (new vertices exactly on it). The resampled half's
+  border vertices snap onto the plane; the direction field treats that border as a hard edge as usual.
+- **Seam:** the position field slides the lattice origin of plane-border vertices along the lattice direction that
+  crosses the plane, so a lattice line lies on it. The half's own hole filler leaves loops touching the plane open.
+- **Mirror:** `Symmetry.mirror` snaps border vertices within half a cell onto the plane and shares them with their
+  mirror images (an interior edge with both ends there keeps its farther end separate, else it would get four
+  faces). Then the seam gaps are filled, the whole mesh is smoothed and projected onto the half plus its mirror
+  image, subdivided, and `Symmetry.symmetrize` averages each vertex with its mirror twin.
+
+Findings (2026-12-02, auto, 11 models; the knight's best misfit is 1.00 % so auto leaves it alone; means at
+1500 / 5000 / 15000, plain → symmetric):
+- planes found: x on 9 models, z on the eagle and the teapot (spout along x), all at misfit ≤ 0.44 %, in 0.03–0.6 s;
+- folds 650 → 553, 737 → 620, 843 → 862; poles 9.6 → 9.6, 7.1 → 6.6, 5.4 → 5.4 %;
+- holes 8 → 12, 22 → 48, 14 → 20 (the chair at 5k is a mirrored pair of 24-edge holes on the seat sides the
+  filler couldn't close, not the seam); non-manifold edges 18 → 12, 24 → 12, 4 → 12 (mirrored pairs on thin parts);
+- mean error 0.57 → 0.61, 0.23 → 0.28, 0.14 → 0.17 % (the models aren't exactly symmetric), worst 8.3 → 7.7,
+  5.3 → 5.2, 3.2 → 3.1 %;
+- time 0.9 → 0.8, 2.3 → 1.5, 8.9 → 4.4 s (half the surface to resample and solve).
+
 ## Bake (`--bake`, `--bake-score`)
 
 `retopo-bench <dir> --bake [--only a,b] [--bake-targets 1500,5000] [--bake-size 2048] [--bake-cpu]` takes every

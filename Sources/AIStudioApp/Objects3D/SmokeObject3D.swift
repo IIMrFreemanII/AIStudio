@@ -4,6 +4,7 @@ import Foundation
 import MLXDiffusionCore
 import NodesRemote
 import Render3D
+import RetopoIO
 import AVFoundation
 import ImageIO
 import ModelIO
@@ -588,12 +589,12 @@ extension SmokeTest {
         do {
             let before = doc.project.versions.count
             let t = ContinuousClock.now
-            let vq = try? await model.adjustNow(doc, Object3DAdjust(quads: 600))
+            let vq = try? await model.remeshNow(doc, RetopoSettings(targetQuads: 600, textureSize: 512))
             let ms = Int((ContinuousClock.now - t) / .milliseconds(1))
             say("[perf] quad remesh job: \(ms) ms")
             check(vq != nil && doc.project.versions.count == before + 1, "the quad remesh made a new version")
             if let vq {
-                check((450...750).contains(vq.quads ?? 0), "it has about 600 quads: \(vq.quads ?? -1)")
+                check((450...800).contains(vq.quads ?? 0), "it has about 600 quads: \(vq.quads ?? -1)")
                 check(vq.origin == .adjusted && vq.note.hasPrefix("Quad remesh"), "origin adjusted, note: \(vq.note)")
                 let glb = doc.glbURL(vq)
                 let json = (try? Data(contentsOf: glb)).flatMap { try? GLBFile.json(of: $0) } ?? [:]

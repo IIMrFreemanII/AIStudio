@@ -4,6 +4,9 @@ import GraphRuntime
 import MLXDiffusionCore
 import MovieCore
 import NodesRemote
+import Retopo
+import RetopoIO
+import os
 
 /// Why an object's job couldn't run or failed (shown in the workspace's error bar, or told to the agent).
 struct Object3DError: LocalizedError {
@@ -322,6 +325,63 @@ extension AppModel {
         try await runVersionJob(doc, try adjustPlan(doc, adjust))
     }
 
+    /// The Remesh button: our own retopology on this Mac as a new version; errors go to the workspace's error bar.
+    func remesh(_ doc: Object3DDocument, _ settings: RetopoSettings) {
+        doc.error = nil
+        Task { @MainActor [weak self] in
+            do { _ = try await self?.remeshNow(doc, settings) }
+            catch is CancellationError {}
+            catch { doc.error = error.localizedDescription }
+        }
+    }
+
+    /// Runs the local retopology job on the shown version and adds the result as a new version. No GPU server and no
+    /// cost sheet: it runs on this Mac for free.
+    func remeshNow(_ doc: Object3DDocument, _ settings: RetopoSettings) async throws -> Object3DVersion {
+        guard let current = doc.project.currentVersion else { throw Object3DError("There is no model to remesh yet.") }
+        if doc.isBusy { throw Object3DError("Wait for \(doc.job?.title.lowercased() ?? "the job") to finish.") }
+        let flag = CancelFlag()
+        let job = Object3DJob(title: "Remeshing on this Mac")
+        doc.job = job
+        doc.job?.cancel = { flag.cancel() }
+        defer { if doc.job?.id == job.id { doc.job = nil } }
+        let source = doc.glbURL(current)
+        let work = Task.detached(priority: .userInitiated) { () throws -> RetopoResult in
+            try RetopoJob.run(source: source, settings: settings, progress: { stage in
+                Task { @MainActor in if doc.job?.id == job.id { doc.job?.detail = stage.label } }
+            }, isCancelled: { flag.isCancelled })
+        }
+        let result: RetopoResult
+        do {
+            result = try await withTaskCancellationHandler { try await work.value } onCancel: { flag.cancel() }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let e as RetopoIO.RetopoError {
+            throw Object3DError(e.message)
+        } catch {
+            throw Object3DError("Couldn't remesh the model: \(error.localizedDescription)")
+        }
+        try Task.checkCancellation()
+
+        let temp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aistudio-object3d", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        let glb = temp.appendingPathComponent("model.glb")
+        try result.glb.write(to: glb, options: .atomic)
+        let n = doc.project.nextVersionNumber
+        let stored = try objectStore.storeModel(glb: glb, usdz: nil, of: doc.id, version: n)
+        let info = (try? Model3D.load(glb: doc.url(stored.glb)))?.info
+        let v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
+                                origin: .adjusted, note: settings.summary(used: result.symmetry),
+                                faces: info?.faces, vertices: info?.vertices, quads: info?.quads,
+                                textured: info?.textured, size: info?.size, costUSD: nil)
+        doc.project.append(v)
+        saveObject3D(doc)
+        return v
+    }
+
     func stopObjectJob(_ doc: Object3DDocument) {
         doc.job?.cancel?()
         doc.job = nil
@@ -379,7 +439,7 @@ extension AppModel {
         guard let current = doc.project.currentVersion else { throw Object3DError("There is no model to adjust yet.") }
         guard !adjust.isEmpty else { throw Object3DError("Nothing to change.") }
         let mesh = doc.glbURL(current)
-        return ObjectJobPlan(title: adjust.quads > 0 ? "Remesh into quads" : "Adjust the model", tasks: ["mesh-ops"], graph: { temp in
+        return ObjectJobPlan(title: "Adjust the model", tasks: ["mesh-ops"], graph: { temp in
             Self.meshOpsGraph(model: mesh, adjust, temp: temp)
         }, makeVersion: { v in
             v.origin = .adjusted
@@ -426,9 +486,7 @@ extension AppModel {
                 "model": .link(node: "model", output: "model"),
                 "rotate_x": .value(.double(r[0])), "rotate_y": .value(.double(r[1])), "rotate_z": .value(.double(r[2])),
                 "size": .value(.double(a.size)), "size_axis": .value(.string(a.sizeAxis)),
-                "pivot": .value(.string(a.pivot)), "faces": .value(.int(a.quads > 0 ? 0 : a.faces)),
-                "quads": .value(.int(a.quads)), "sharp_angle": .value(.double(a.sharpEdges ? 30 : 0)),
-                "normal_map": .value(.bool(a.normalMap)),
+                "pivot": .value(.string(a.pivot)), "faces": .value(.int(a.faces)),
             ]),
             saveNode(from: "ops", temp: temp),
         ])
@@ -648,4 +706,11 @@ extension AppModel {
         doc.project.setPins(doc.project.pins(of: number).filter { $0.id != id }, of: number)
         saveObject3D(doc)
     }
+}
+
+/// The remesh job's stop switch, read from the background thread and set by the Stop button.
+final class CancelFlag: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock(initialState: false)
+    func cancel() { lock.withLock { $0 = true } }
+    var isCancelled: Bool { lock.withLock { $0 } }
 }

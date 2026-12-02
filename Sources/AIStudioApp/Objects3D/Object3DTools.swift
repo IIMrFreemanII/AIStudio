@@ -5,6 +5,7 @@ import LLMClient
 import MLXDiffusionCore
 import MovieCore
 import Render3D
+import RetopoIO
 
 /// The object agent's tools and instructions. Numbers (references, concepts, versions, pins) are 1-based, as the user
 /// sees them. Tools that touch the object run on the main actor; renders run off it.
@@ -372,23 +373,30 @@ enum Object3DTools {
                        }),
 
             HelperTool(name: "remesh", effect: .studio,
-                       description: "Remeshes the shown version into an even grid of quads (Instant Meshes) with its texture baked across, as a new version (CPU, a fraction of a cent). Above about 10,000 quads the shape stays close; below that small details become a baked normal map and thin parts can be lost, so judge it after. For sculpting, subdivision or engines that want quads; the GLB keeps quads as triangle pairs, export_glb with format obj gives real quads." + cost,
+                       description: "Remeshes the shown version into clean quads with our own retopology on this Mac (free, a few seconds), the texture and a normal map baked across, as a new version. Above about 5,000 quads the shape stays close; below that small details become the normal map and very thin parts can be lost, so judge it after. symmetry auto mirrors one half when the model is symmetric (characters, most props). For sculpting, subdivision or engines that want quads; the GLB keeps quads as triangle pairs, export_glb with format obj gives real quads.",
                        parameters: obj([
-                           "quads": int("Target quad count.", min: 1000, max: 100_000),
+                           "quads": int("Target quad count.", min: 500, max: 50_000),
                            "sharp_edges": bool("Keep sharp edges sharp, default true."),
                            "normal_map": bool("Bake a normal map for the small details, default true."),
+                           "symmetry": oneOf(["off", "auto", "x", "y", "z"], "Mirror plane: auto finds one; x left–right, y top–bottom, z front–back. Default off."),
                        ], ["quads"]),
                        preview: { _ in ToolPreview(kind: .run, title: "Remeshing into quads") },
                        run: { args in
-                           guard let q = args.int("quads"), (1000...100_000).contains(q) else {
-                               throw ToolError("quads must be between 1,000 and 100,000.")
+                           guard let q = args.int("quads"), RetopoSettings.quadRange.contains(q) else {
+                               throw ToolError("quads must be between 500 and 50,000.")
                            }
-                           var a = Object3DAdjust()
-                           a.quads = q
-                           a.sharpEdges = ToolArgs.flag(args.raw["sharp_edges"]) ?? true
-                           a.normalMap = ToolArgs.flag(args.raw["normal_map"]) ?? true
-                           guard let v = try await job({ try await app.adjustNow(doc, a) }) else { return ToolOutput(declined) }
-                           return ToolOutput("\(versionLine(v, cost: false)) (\(a.summary)).", images: [try await views(v)],
+                           var s = RetopoSettings(targetQuads: q)
+                           s.sharpEdges = ToolArgs.flag(args.raw["sharp_edges"]) ?? true
+                           s.normalMap = ToolArgs.flag(args.raw["normal_map"]) ?? true
+                           if let sym = args.string("symmetry") {
+                               guard let choice = SymmetryChoice(rawValue: sym) else {
+                                   throw ToolError("symmetry must be off, auto, x, y or z.")
+                               }
+                               s.symmetry = choice
+                           }
+                           let settings = s
+                           let v = try await job({ try await app.remeshNow(doc, settings) })
+                           return ToolOutput("\(versionLine(v, cost: false)) (\(v.note)).", images: [try await views(v)],
                                              attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
 
@@ -887,7 +895,7 @@ enum Object3DTools {
         2. \(n("make_model")) from the chosen concept, then \(n("judge_model")) and say plainly what is wrong (holes, melted or fused parts, floating bits, smeared or stretched texture, an odd back side, wrong proportions). Do not call a model good because it was made.
         3. Fix what is wrong. The shape is wrong: \(n("change_concept")), then \(n("make_model")). Only the look is wrong: \(n("change_concept")), then \(n("retexture")). Size, pivot, face count or turning: \(n("adjust")). Hunyuan3D cannot edit one area of a mesh, so every fix remakes the texture or the whole model; say which you did.
         4. Multi-view, when the back or sides would be guessed (animals, characters, vehicles, anything whose back differs from its front) or the user has pictures of the sides: \(n("make_views")) (qwen) from the chosen concept, \(n("look")) at the views and redo a bad side, \(n("set_multi_view")) on, then \(n("make_model")). Their own side photos go in with \(n("use_as_view")). On simple objects generated views change little, so don't add them unasked.
-        5. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path. For clean quad topology (sculpting, subdivision, an engine that wants quads): \(n("remesh")), 10k+ quads to keep the shape, then \(n("export_glb")) format obj.
+        5. Game prep, when asked or at the end: real-world size (from the brief, or ask), pivot "bottom" so it stands on the ground, faces (props 5k–20k, hero objects 20k–60k), then \(n("export_glb")) and give the path. For clean quad topology (sculpting, subdivision, an engine that wants quads): \(n("remesh")) is free and runs on the Mac in seconds; use symmetry auto for characters and symmetric props, and 5k+ quads to keep the shape, then \(n("export_glb")) format obj.
         6. Showing it, when asked: \(n("set_view")) (view mode, environment, lights, ground shadow, ray tracing, effects) and \(n("set_camera")) (degrees around from the front, degrees up, zoom), then \(n("render_still")) (PNG or EXR, into the object's renders folder) or \(n("render_turntable")) (MP4). They render on this Mac and cost nothing. Look at each still before calling it done. To check a texture: \(n("set_view")) mode base_color (colour only), roughness or uv_checker (seams, stretching), \(n("render_still")), then set the mode back to textured.
 
         Concept pictures are the input of Hunyuan3D, so write each prompt for that: exactly one whole object, centred, three-quarter view from slightly above, plain white background, soft even light, no ground shadow, no text, nothing else in the frame; describe its materials and colours. The user's references go to the drawing model as <Picture 1>, <Picture 2>… in the order you list them (\(n("change_concept")): the concept being changed is <Picture 1>); name them in the prompt, like "the style and materials of <Picture 1>". With multi-view on, ask for a straight front view instead of three-quarter.

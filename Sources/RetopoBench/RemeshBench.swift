@@ -27,6 +27,11 @@ public enum RemeshBench {
                 times[key] = r.seconds
                 reports[key] = r
                 let e = r.extract
+                if o.symmetry != nil || o.autoSymmetry {
+                    log(String(format: "%@ %d: symmetry %@ at %.4f, errors %@, seam %d vertices, %.2f s", model.name, target,
+                               r.symmetry?.rawValue ?? "none", r.symmetryOffset,
+                               r.symmetryErrors.map { String(format: "%.4f", $0) }.joined(separator: "/"), r.seamVertices, r.symmetrySeconds))
+                }
                 log(String(format: "%@ %@ %d: %d faces (%d quads, %d tris, %d polys), dense %d, calibration %.3f, poles field +%d/-%d, misfit %.3f, edges merge %d lattice %d ignored %d conflict %d refused %d, dropped %d, removed %d, filled %d, zipped %d, open %d, merged tris %d, traced %@ | clean %.2f s, rebuild %.2f s, resample %.2f s, field %.2f s, position %.2f s, extract %.2f s, total %.2f s",
                            model.name, method, target, e.faces, e.quads, e.triangles, e.polygons, r.denseVertices, r.calibration,
                            r.field.positiveSingularities, r.field.negativeSingularities, r.position.meanMisfit,

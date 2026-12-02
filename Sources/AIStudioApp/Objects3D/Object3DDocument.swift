@@ -2,6 +2,8 @@ import AIStudioLibrary
 import Foundation
 import Observation
 import Render3D
+import Retopo
+import RetopoIO
 
 /// An open 3D object: the project as edited, the job running for it, and what the workspace shows.
 @MainActor @Observable
@@ -74,13 +76,10 @@ struct Object3DAdjust: Equatable {
     var sizeAxis = "height"            // height | width | depth | longest
     var pivot = "keep"                 // keep | bottom | center | ground
     var faces = 0                      // 0 keeps
-    var quads = 0                      // 0 keeps; > 0 is a quad remesh
-    var sharpEdges = true
-    var normalMap = true
 
     /// Nothing would change.
     var isEmpty: Bool {
-        rotate.allSatisfy { $0 == 0 } && size <= 0 && pivot == "keep" && faces <= 0 && quads <= 0
+        rotate.allSatisfy { $0 == 0 } && size <= 0 && pivot == "keep" && faces <= 0
     }
 
     /// "Rotated X 90° · height 120 cm · pivot at the bottom · 20,000 faces": only the parts that change.
@@ -108,12 +107,25 @@ struct Object3DAdjust: Equatable {
         if faces > 0 {
             parts.append("\(f.string(from: NSNumber(value: faces)) ?? "\(faces)") faces")
         }
-        if quads > 0 {
-            var q = "Quad remesh, about \(f.string(from: NSNumber(value: quads)) ?? "\(quads)") quads"
-            if !normalMap { q += " · no normal map" }
-            if !sharpEdges { q += " · soft edges" }
-            parts.insert(q, at: 0)
-        }
         return parts.joined(separator: " · ")
+    }
+}
+
+extension RetopoSettings {
+    /// "Quad remesh, about 5,000 quads · symmetry X · no normal map · soft edges": the parts after the first only when
+    /// they apply. `used` is the mirror plane the remesher found or was given.
+    func summary(used: SymmetryAxis?) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US")
+        var q = "Quad remesh, about \(f.string(from: NSNumber(value: targetQuads)) ?? "\(targetQuads)") quads"
+        if let used {
+            q += " · symmetry \(used.rawValue.uppercased())"
+        } else if symmetry == .auto {
+            q += " · no symmetry found"
+        }
+        if !normalMap { q += " · no normal map" }
+        if !sharpEdges { q += " · soft edges" }
+        return q
     }
 }

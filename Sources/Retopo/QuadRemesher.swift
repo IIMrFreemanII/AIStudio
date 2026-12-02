@@ -1,6 +1,12 @@
 import Foundation
 import simd
 
+/// A mirror plane through the model: x = left–right, y = top–bottom, z = front–back (glTF: Y up).
+public enum SymmetryAxis: String, Sendable, Codable, CaseIterable {
+    case x, y, z
+    public var index: Int { switch self { case .x: 0; case .y: 1; case .z: 2 } }
+}
+
 public struct RemeshOptions: Sendable, Equatable {
     public var targetFaces = 5000
     /// The dense working mesh gets edges of scale / fieldResolution (Instant Meshes wants mesh edges well under the
@@ -16,6 +22,10 @@ public struct RemeshOptions: Sendable, Equatable {
     public var calibrationTolerance: Float = 0.03
     /// Rebuild the surface when SurfaceRebuild.needed says so (broken or very noisy input).
     public var autoRebuild = true
+    /// Remesh one side of this plane and mirror it, so the result is exactly symmetric. nil = no symmetry.
+    public var symmetry: SymmetryAxis? = nil
+    /// Pick the axis whose mirror fits the model best (symmetry is then that axis, or none when nothing fits).
+    public var autoSymmetry = false
     public var rebuild = RebuildOptions()
     public var field = FieldOptions()
     public var position = PositionOptions()
@@ -26,6 +36,11 @@ public struct RemeshOptions: Sendable, Equatable {
 public struct RemeshReport: Sendable, Codable, Equatable {
     public var cleanup = CleanupReport()
     public var rebuilt = false
+    public var symmetry: SymmetryAxis? = nil    // the mirror plane used (nil = none)
+    public var symmetryOffset: Float = 0        // the plane's position along the axis
+    public var symmetryErrors: [Float] = []     // auto: each axis's mirror misfit (mean distance ÷ diagonal), x y z
+    public var seamVertices = 0                 // vertices shared by the two halves
+    public var symmetrySeconds = 0.0
     public var rebuild: RebuildReport?
     public var scale: Float = 0                 // lattice spacing (target quad edge), after calibration
     public var calibration: Float = 1           // scale change from the face-count calibration (1 = none)
@@ -65,10 +80,38 @@ public enum QuadRemesher {
         let scale = Float((area / Double(max(options.targetFaces, 1))).squareRoot())
         report.scale = scale
 
-        let reference = SurfaceIndex(positions: base.positions, triangles: base.tris)
+        // symmetry: remesh the positive side of the plane, mirror it back (the projection surface is that side
+        // plus its mirror image, so both halves land on matching surfaces)
+        var plane: Symmetry.Plane?
+        if options.symmetry != nil || options.autoSymmetry {
+            let ts = Date()
+            let index = SurfaceIndex(positions: base.positions, triangles: base.tris)
+            if let axis = options.symmetry {
+                plane = Symmetry.Plane(axis: axis, offset: Symmetry.fit(base, index: index, axis: axis).offset)
+            } else {
+                let d = Symmetry.detect(base, index: index)
+                plane = d.plane
+                report.symmetryErrors = d.errors
+            }
+            report.symmetrySeconds = Date().timeIntervalSince(ts)
+        }
+        var work = base
+        let surface: SurfaceIndex
+        if let plane {
+            report.symmetry = plane.axis
+            report.symmetryOffset = plane.offset
+            work = Symmetry.cut(base, plane: plane, snap: scale * 1e-3)
+            let both = Symmetry.mirroredSurface(work, plane: plane)
+            surface = SurfaceIndex(positions: both.positions, triangles: both.triangles)
+        } else {
+            surface = SurfaceIndex(positions: base.positions, triangles: base.tris)
+        }
+        guard work.triangleSlots > 0 else { report.seconds = Date().timeIntervalSince(t0); return (PolyMesh(), report) }
+        let reference = plane == nil ? surface : SurfaceIndex(positions: work.positions, triangles: work.tris)
         var ro = ResampleOptions()
         ro.targetEdgeLength = scale / max(options.fieldResolution, 0.5)
-        let (dense, rs) = Resampler.isotropic(base, reference: reference, options: ro)
+        var (dense, rs) = Resampler.isotropic(work, reference: reference, options: ro)
+        if let plane { Self.snapBorder(&dense, plane: plane, tolerance: 0.25 * ro.targetEdgeLength) }
         report.resampleSeconds = rs.seconds
         report.denseVertices = dense.vertexCount
 
@@ -79,10 +122,41 @@ public enum QuadRemesher {
         var fr = fr0
         fr.hierarchySeconds = hierarchySeconds
         report.field = fr
+
+        // position field + extraction at one lattice spacing; with symmetry, the half is mirrored, the seam holes
+        // filled, then smoothed and projected as a whole
+        func build(_ latticeScale: Float) -> (PolyMesh, PositionReport, QuadExtractReport) {
+            var po = options.position, eo = options.extract
+            if let plane { po.mirrorPlane = plane.vector; eo.mirrorPlane = plane.vector; eo.smoothing = 0 }
+            let (origins, pr) = PositionField.solve(h, directions: field.directions, scale: latticeScale, options: po)
+            var (q, er) = QuadExtract.extract(h.levels[0], directions: field.directions, origins: origins, scale: latticeScale,
+                                              reference: plane == nil ? reference : nil, options: eo)
+            guard let plane else { return (q, pr, er) }
+            let tm = Date()
+            var (full, joined) = Symmetry.mirror(q, plane: plane, seam: 0.5 * latticeScale)
+            report.seamVertices = joined
+            let fill = QuadExtract.fillHoles(&full, maxEdges: options.extract.fillHoles,
+                                             zipChord: options.extract.zipChord * latticeScale)
+            er.filledHoles += fill.filled; er.openLoops = fill.open; er.zippedFaces += fill.zipped
+            if options.extract.mergeTriangles { er.mergedTriangles += QuadExtract.mergeTrianglePairs(&full) }
+            QuadExtract.compact(&full)
+            QuadExtract.smooth(&full, rounds: options.extract.smoothing)
+            if full.vertexCount > 0 { full.positions = surface.closestPoints(full.positions).points }
+            er.vertices = full.vertexCount; er.faces = full.faceCount
+            er.quads = 0; er.triangles = 0; er.polygons = 0
+            for f in 0..<full.faceCount {
+                switch full.faceSize(f) {
+                case 3: er.triangles += 1
+                case 4: er.quads += 1
+                default: er.polygons += 1
+                }
+            }
+            er.seconds += Date().timeIntervalSince(tm)
+            q = full
+            return (q, pr, er)
+        }
         var latticeScale = options.pureQuads ? scale * 2 : scale
-        var (origins, pr) = PositionField.solve(h, directions: field.directions, scale: latticeScale, options: options.position)
-        var (quads, er) = QuadExtract.extract(h.levels[0], directions: field.directions, origins: origins, scale: latticeScale,
-                                              reference: reference, options: options.extract)
+        var (quads, pr, er) = build(latticeScale)
         // faces after the optional subdivision: one quad per polygon corner
         func finalFaces(_ m: PolyMesh) -> Int { options.pureQuads ? m.faceVerts.count : m.faceCount }
         let got = finalFaces(quads)
@@ -93,9 +167,7 @@ public enum QuadRemesher {
                 latticeScale *= factor
                 report.calibration = factor
                 let secondsBefore = pr.seconds, extractBefore = er.seconds
-                (origins, pr) = PositionField.solve(h, directions: field.directions, scale: latticeScale, options: options.position)
-                (quads, er) = QuadExtract.extract(h.levels[0], directions: field.directions, origins: origins, scale: latticeScale,
-                                                  reference: reference, options: options.extract)
+                (quads, pr, er) = build(latticeScale)
                 pr.seconds += secondsBefore; er.seconds += extractBefore
             }
         }
@@ -104,12 +176,25 @@ public enum QuadRemesher {
         if options.pureQuads {
             quads = QuadExtract.subdivide(quads)
             QuadExtract.smooth(&quads, rounds: options.subdivisionSmoothing)
-            if quads.vertexCount > 0 { quads.positions = reference.closestPoints(quads.positions).points }
+            if quads.vertexCount > 0 { quads.positions = surface.closestPoints(quads.positions).points }
             er.vertices = quads.vertexCount; er.faces = quads.faceCount
             er.quads = quads.faceCount; er.triangles = 0; er.polygons = 0
         }
+        if let plane { Symmetry.symmetrize(&quads, plane: plane, tolerance: 0.25 * report.scale) }
         report.extract = er
         report.seconds = Date().timeIntervalSince(t0)
         return (quads, report)
+    }
+
+    /// Moves the dense half's open-border vertices within `tolerance` of the plane exactly onto it.
+    static func snapBorder(_ mesh: inout TriMesh, plane: Symmetry.Plane, tolerance: Float) {
+        let a = plane.axis.index
+        for c in 0..<mesh.tris.count where mesh.tris[c] >= 0 && mesh.opposite[c] < 0 {
+            // the edge opposite corner c is open: both its ends are border vertices
+            for v in [Int(mesh.tris[Int(TriMesh.next(Int32(c)))]), Int(mesh.tris[Int(TriMesh.prev(Int32(c)))])]
+            where abs(mesh.positions[v * 3 + a] - plane.offset) <= tolerance {
+                mesh.positions[v * 3 + a] = plane.offset
+            }
+        }
     }
 }
