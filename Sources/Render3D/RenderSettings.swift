@@ -57,6 +57,10 @@ public struct RenderSettings: Sendable, Equatable, Codable {
     /// Bloom, depth of field and vignette on the HDR image before the tone curve (all off by default).
     public var post = PostEffects()
 
+    /// Draw the opaque geometry with mesh shaders that skip clusters of triangles (meshlets) outside the view or
+    /// facing away; off draws every triangle through the vertex pipeline (same image).
+    public var meshletCulling = true
+
     /// The lights actually drawn: `customLights`, else the rig's preset (at most `Light3D.maxCount`, first ones win).
     public var lights: [Light3D] { Array((customLights ?? lightRig.lights).prefix(Light3D.maxCount)) }
 
@@ -64,7 +68,7 @@ public struct RenderSettings: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case viewMode, environment, environmentRotation, environmentIntensity, background, exposure, tonemap,
-             lightRig, customLights, ground, rayTracing, post
+             lightRig, customLights, ground, rayTracing, post, meshletCulling
     }
 
     /// Missing keys keep their defaults, so settings saved or sent before a field existed still decode.
@@ -84,6 +88,7 @@ public struct RenderSettings: Sendable, Equatable, Codable {
         ground = try c.decodeIfPresent(Ground.self, forKey: .ground) ?? d.ground
         rayTracing = try c.decodeIfPresent(RayTracing.self, forKey: .rayTracing) ?? d.rayTracing
         post = try c.decodeIfPresent(PostEffects.self, forKey: .post) ?? d.post
+        meshletCulling = try c.decodeIfPresent(Bool.self, forKey: .meshletCulling) ?? d.meshletCulling
     }
 }
 

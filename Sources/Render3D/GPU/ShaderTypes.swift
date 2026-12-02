@@ -219,7 +219,13 @@ enum ShaderSlot {
     static let pass = 8
     /// The `LightingGPU` table of the current lights (shadow maps, contact map, ground).
     static let lighting = 9
-    static let count = 10
+    /// The mesh-shader path: the meshlet table (`MeshletGPU`), its vertex and packed-triangle streams, and the
+    /// `MeshletRangeGPU` of the current mesh draw.
+    static let meshlets = 10
+    static let meshletVertices = 11
+    static let meshletTriangles = 12
+    static let meshletRange = 13
+    static let count = 14
     /// The tone-map pass reads the resolved HDR image from texture 0.
     static let hdrTexture = 0
     /// The accumulation pass also reads the running average from texture 1.
@@ -272,4 +278,10 @@ struct LightingGPU {
 struct PassGPU {
     var viewProjection: simd_float4x4
     var params: SIMD4<Float>
+}
+
+/// The meshlets one mesh draw covers (8 bytes). Mirrors `MeshletRange` in Shaders/PBR.metal.
+struct MeshletRangeGPU {
+    var first: UInt32
+    var count: UInt32
 }

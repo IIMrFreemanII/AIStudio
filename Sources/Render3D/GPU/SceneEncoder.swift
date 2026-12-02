@@ -73,13 +73,22 @@ final class SceneEncoder {
     /// Marker draws encoded and instances drawn since creation (for tests: 1000 markers are one draw).
     private(set) var markerDrawCalls = 0
     private(set) var markerInstancesDrawn = 0
+    /// Mesh draws encoded since creation (for tests: at most two per scene pass).
+    private(set) var meshletDrawCalls = 0
 
     private enum Kind: Hashable {
         case opaque, blend, background, tonemap, marker, shadow, contact, blur, ground
         /// The PBR and ground fragments specialised to trace rays (a function constant, so the raster ones carry no
         /// ray-tracing code), and the accumulation blend.
         case opaqueRT, blendRT, groundRT, accumulate
+        /// The opaque draws through the meshlet object and mesh shaders (raster and ray-traced fragments).
+        case opaqueMesh, opaqueMeshRT
     }
+
+    /// Meshlets per object threadgroup (one SIMD-group) and threads per mesh threadgroup (≥ 124 triangles, ≥ 64
+    /// vertices); the object shader's payload is one meshlet index per object thread.
+    static let meshletsPerObjectGroup = 32
+    static let meshThreads = 128
 
     private struct PipelineKey: Hashable {
         var device: ObjectIdentifier
@@ -136,8 +145,19 @@ final class SceneEncoder {
         Self.pipelineLock.lock()
         defer { Self.pipelineLock.unlock() }
         if let p = Self.pipelineCache[key] { return p }
+        if kind == .opaqueMesh || kind == .opaqueMeshRT {
+            let p = try device.makeMeshRenderPipeline(
+                object: "meshletObject", mesh: "meshletMesh", fragment: "pbrFragment",
+                colorFormats: gbuffer ? GBufferTargets.colorFormats : [colorFormat],
+                sampleCount: gbuffer ? 1 : sampleCount, objectThreads: Self.meshletsPerObjectGroup,
+                meshThreads: Self.meshThreads, payloadLength: Self.meshletsPerObjectGroup * 4,
+                constants: [0: kind == .opaqueMeshRT, 1: gbuffer])
+            Self.pipelineCache[key] = p
+            return p
+        }
         let (vertex, fragment): (String, String) = switch kind {
         case .opaque, .blend, .opaqueRT, .blendRT: ("pbrVertex", "pbrFragment")
+        case .opaqueMesh, .opaqueMeshRT: ("", "")   // handled above
         case .background: ("backgroundVertex", "backgroundFragment")
         case .tonemap: ("tonemapVertex", "tonemapFragment")
         case .marker: ("markerVertex", "markerFragment")
@@ -307,14 +327,17 @@ final class SceneEncoder {
     /// `markers` (if it holds any) are drawn right after the opaque draws as one instanced draw.
     /// `gbuffer`: the pass is on a `GBufferTargets.pass` (single sample): the pipelines write all six targets, and the
     /// ground (shadow maps only, masked G-buffer attachments) never traces rays.
+    /// `meshlets`: the opaque draws go through the meshlet mesh shaders (culling clusters outside the view or facing
+    /// away) instead of the vertex pipeline.
     func encodeScene(_ model: GPUModel?, markers: MarkerInstances? = nil, frame: MTLGPUAddress, drawBackground: Bool,
                      sampleCount: Int, width: Int, height: Int, into encoder: any MTL4RenderCommandEncoder,
-                     gbuffer: Bool = false) throws {
+                     gbuffer: Bool = false, meshlets: Bool = true) throws {
         precondition(!gbuffer || sampleCount == 1, "the G-buffer pass is single-sample")
         let format = Self.hdrFormat
         // The previous frame's tone-map pass (or its denoiser, a compute pass) may still be reading the targets this
         // pass clears.
-        encoder.barrier(afterQueueStages: [.fragment, .dispatch], beforeStages: .vertex, visibilityOptions: .device)
+        encoder.barrier(afterQueueStages: [.fragment, .dispatch], beforeStages: [.vertex, .object, .mesh],
+                        visibilityOptions: .device)
         encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(width), height: Double(height),
                                         znear: 0, zfar: 1))
         encoder.setFrontFacing(.counterClockwise)
@@ -327,7 +350,7 @@ final class SceneEncoder {
             argumentTable.setAddress(resources.markerMesh.positions.gpuAddress, index: ShaderSlot.markerMesh)
             argumentTable.setAddress(buffer.gpuAddress, index: ShaderSlot.markerInstances)
         }
-        encoder.setArgumentTable(argumentTable, stages: [.vertex, .fragment])
+        encoder.setArgumentTable(argumentTable, stages: [.vertex, .fragment, .object, .mesh])
 
         if drawBackground {
             encoder.setRenderPipelineState(try pipeline(.background, colorFormat: format, sampleCount: sampleCount,
@@ -338,7 +361,8 @@ final class SceneEncoder {
         }
         if let model, model.drawList.count > 0 {
             try encodeModel(model, markers: drawnMarkers, sampleCount: sampleCount,
-                            traced: lighting.tracesRays(model: model.generation), gbuffer: gbuffer, into: encoder)
+                            traced: lighting.tracesRays(model: model.generation), gbuffer: gbuffer,
+                            meshlets: meshlets, into: encoder)
         } else if let drawnMarkers {
             try encodeMarkers(drawnMarkers, sampleCount: sampleCount, gbuffer: gbuffer, into: encoder)
         }
@@ -346,7 +370,7 @@ final class SceneEncoder {
 
     /// The model's draws (opaque and mask, then the markers, then blend).
     private func encodeModel(_ model: GPUModel, markers: MarkerInstances?, sampleCount: Int, traced: Bool,
-                             gbuffer: Bool, into encoder: any MTL4RenderCommandEncoder) throws {
+                             gbuffer: Bool, meshlets: Bool, into encoder: any MTL4RenderCommandEncoder) throws {
         let list = model.drawList
         let indexBase = model.indices.gpuAddress
         var cull: Int8 = -1   // 0 back, 1 none, -1 not set yet
@@ -364,7 +388,27 @@ final class SceneEncoder {
                                               instanceCount: 1, baseVertex: 0, baseInstance: d)
             }
         }
-        if list.blendStart > 0 {
+        if list.blendStart > 0 && meshlets {
+            // Two mesh draws: the single-sided meshlets (back faces culled) and the double-sided ones. The object
+            // shader reads its draw's range from the range table.
+            encoder.setRenderPipelineState(try pipeline(traced ? .opaqueMeshRT : .opaqueMesh,
+                                                        colorFormat: Self.hdrFormat, sampleCount: sampleCount,
+                                                        gbuffer: gbuffer))
+            encoder.setDepthStencilState(depthWrite)
+            for (i, range) in model.meshletRanges.enumerated() where range.count > 0 {
+                encoder.setCullMode(i == 0 ? .back : .none)
+                argumentTable.setAddress(model.meshletRangeTable.gpuAddress
+                                         + UInt64(i * GPUModel.meshletRangeStride), index: ShaderSlot.meshletRange)
+                let groups = (Int(range.count) + Self.meshletsPerObjectGroup - 1) / Self.meshletsPerObjectGroup
+                encoder.drawMeshThreadgroups(threadgroupsPerGrid: MTLSize(width: groups, height: 1, depth: 1),
+                                             threadsPerObjectThreadgroup: MTLSize(width: Self.meshletsPerObjectGroup,
+                                                                                  height: 1, depth: 1),
+                                             threadsPerMeshThreadgroup: MTLSize(width: Self.meshThreads, height: 1,
+                                                                                depth: 1))
+                meshletDrawCalls += 1
+            }
+            cull = -1
+        } else if list.blendStart > 0 {
             encoder.setRenderPipelineState(try pipeline(traced ? .opaqueRT : .opaque, colorFormat: Self.hdrFormat,
                                                         sampleCount: sampleCount, gbuffer: gbuffer))
             encoder.setDepthStencilState(depthWrite)
@@ -445,6 +489,10 @@ final class SceneEncoder {
         argumentTable.setAddress(model.materials.gpuAddress, index: ShaderSlot.materials)
         argumentTable.setAddress(model.draws.gpuAddress, index: ShaderSlot.draws)
         argumentTable.setAddress(model.textureTransforms.gpuAddress, index: ShaderSlot.textureTransforms)
+        argumentTable.setAddress(model.meshlets.gpuAddress, index: ShaderSlot.meshlets)
+        argumentTable.setAddress(model.meshletVertices.gpuAddress, index: ShaderSlot.meshletVertices)
+        argumentTable.setAddress(model.meshletTriangles.gpuAddress, index: ShaderSlot.meshletTriangles)
+        argumentTable.setAddress(model.meshletRangeTable.gpuAddress, index: ShaderSlot.meshletRange)
     }
 
     // MARK: Lighting

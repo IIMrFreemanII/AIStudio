@@ -112,24 +112,65 @@ public final class RenderDevice: @unchecked Sendable {
             desc.fragmentFunctionDescriptor = specialised
         }
         desc.rasterSampleCount = sampleCount
-        for (i, format) in colorFormats.enumerated() {
-            let color = desc.colorAttachments[i]!
+        Self.configure(desc.colorAttachments, formats: colorFormats, blending: blending, colorOnly: colorOnly)
+        do {
+            return try compiler.makeRenderPipelineState(descriptor: desc)
+        } catch {
+            throw Render3DError.pipeline(error.localizedDescription)
+        }
+    }
+
+    /// A mesh-shader pipeline: `object` culls and launches `mesh` threadgroups whose outputs feed `fragment`
+    /// (specialised by `constants` like `makeRenderPipeline`). Thread counts per object and mesh threadgroup are fixed.
+    public func makeMeshRenderPipeline(object: String, mesh: String, fragment: String, colorFormats: [MTLPixelFormat],
+                                       sampleCount: Int, objectThreads: Int, meshThreads: Int, payloadLength: Int,
+                                       constants: [Int: Bool]) throws -> any MTLRenderPipelineState {
+        let desc = MTL4MeshRenderPipelineDescriptor()
+        func function(_ name: String) -> MTL4LibraryFunctionDescriptor {
+            let f = MTL4LibraryFunctionDescriptor()
+            f.name = name
+            f.library = library
+            return f
+        }
+        desc.objectFunctionDescriptor = function(object)
+        desc.meshFunctionDescriptor = function(mesh)
+        let values = MTLFunctionConstantValues()
+        for (index, value) in constants {
+            var v = value
+            values.setConstantValue(&v, type: .bool, index: index)
+        }
+        let specialised = MTL4SpecializedFunctionDescriptor()
+        specialised.functionDescriptor = function(fragment)
+        specialised.constantValues = values
+        desc.fragmentFunctionDescriptor = specialised
+        desc.maxTotalThreadsPerObjectThreadgroup = objectThreads
+        desc.maxTotalThreadsPerMeshThreadgroup = meshThreads
+        desc.payloadMemoryLength = payloadLength
+        desc.rasterSampleCount = sampleCount
+        Self.configure(desc.colorAttachments, formats: colorFormats, blending: false, colorOnly: false)
+        do {
+            return try compiler.makeRenderPipelineState(descriptor: desc)
+        } catch {
+            throw Render3DError.pipeline("mesh pipeline: \(error.localizedDescription)")
+        }
+    }
+
+    /// Colour formats, and premultiplied blending on attachment 0; `colorOnly` masks every attachment after it.
+    private static func configure(_ attachments: MTL4RenderPipelineColorAttachmentDescriptorArray,
+                                  formats: [MTLPixelFormat], blending: Bool, colorOnly: Bool) {
+        for (i, format) in formats.enumerated() {
+            let color = attachments[i]!
             color.pixelFormat = format
             if i > 0 && colorOnly { color.writeMask = [] }
         }
         if blending {
             // Premultiplied alpha: the shader already multiplied rgb by alpha.
-            let color = desc.colorAttachments[0]!
+            let color = attachments[0]!
             color.blendingState = .enabled
             color.sourceRGBBlendFactor = .one
             color.destinationRGBBlendFactor = .oneMinusSourceAlpha
             color.sourceAlphaBlendFactor = .one
             color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        }
-        do {
-            return try compiler.makeRenderPipelineState(descriptor: desc)
-        } catch {
-            throw Render3DError.pipeline(error.localizedDescription)
         }
     }
 
