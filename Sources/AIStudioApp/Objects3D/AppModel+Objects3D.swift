@@ -370,7 +370,7 @@ extension AppModel {
         guard let current = doc.project.currentVersion else { throw Object3DError("There is no model to adjust yet.") }
         guard !adjust.isEmpty else { throw Object3DError("Nothing to change.") }
         let mesh = doc.glbURL(current)
-        return ObjectJobPlan(title: "Adjust the model", tasks: ["mesh-ops"], graph: { temp in
+        return ObjectJobPlan(title: adjust.quads > 0 ? "Remesh into quads" : "Adjust the model", tasks: ["mesh-ops"], graph: { temp in
             Self.meshOpsGraph(model: mesh, adjust, temp: temp)
         }, makeVersion: { v in
             v.origin = .adjusted

@@ -116,7 +116,10 @@ public enum Model3DOBJ {
         let (json, bin) = try chunks(data, name: glb.lastPathComponent)
         let r = Reader(json: json, bin: bin)
         let folder = obj.deletingLastPathComponent()
+        // The MTL and textures are named without whitespace: `mtllib` takes a space-separated list of files and many
+        // readers split `map_Kd` lines on spaces too ("Treasure chest v3" → "Treasure_chest_v3.mtl").
         let stem = obj.deletingPathExtension().lastPathComponent
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: "_")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         var text = ""

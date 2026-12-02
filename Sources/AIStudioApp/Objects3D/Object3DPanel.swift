@@ -171,7 +171,7 @@ struct Object3DPanel: View {
     private func properties(_ v: Object3DVersion) -> some View {
         section("Properties") {
             VStack(alignment: .leading, spacing: 4) {
-                prop("Faces", v.faces.map { $0.formatted() } ?? "—")
+                if let q = v.quads { prop("Quads", q.formatted()) } else { prop("Faces", v.faces.map { $0.formatted() } ?? "—") }
                 prop("Vertices", v.vertices.map { $0.formatted() } ?? "—")
                 prop("Size", Object3DFormat.sizeCM(v) ?? "—")
                 prop("Texture", v.textured.map { $0 ? "Yes" : "No" } ?? "—")
