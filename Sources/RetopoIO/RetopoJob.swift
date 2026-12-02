@@ -11,19 +11,42 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
     public var normalMap = true
     public var symmetry: SymmetryChoice = .off
     public var textureSize = 2048
+    /// Curves the quad edges follow (drawn on the shown version, or found earlier by CharacterLoops).
+    public var guides = GuideCurves()
+    /// Find face and body loops (eyes, mouth, folds, neck, shoulders, elbows, knees) on renders before remeshing and
+    /// add them to `guides` (replacing found ones already there; drawn ones are kept).
+    public var characterLoops = false
     public static let quadRange = 500...50_000
     public init(targetQuads: Int = 10_000, sharpEdges: Bool = true, normalMap: Bool = true,
-                symmetry: SymmetryChoice = .off, textureSize: Int = 2048) {
+                symmetry: SymmetryChoice = .off, textureSize: Int = 2048, guides: GuideCurves = .init(),
+                characterLoops: Bool = false) {
         self.targetQuads = targetQuads; self.sharpEdges = sharpEdges; self.normalMap = normalMap
-        self.symmetry = symmetry; self.textureSize = textureSize
+        self.symmetry = symmetry; self.textureSize = textureSize; self.guides = guides
+        self.characterLoops = characterLoops
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = RetopoSettings()
+        targetQuads = try c.decodeIfPresent(Int.self, forKey: .targetQuads) ?? d.targetQuads
+        sharpEdges = try c.decodeIfPresent(Bool.self, forKey: .sharpEdges) ?? d.sharpEdges
+        normalMap = try c.decodeIfPresent(Bool.self, forKey: .normalMap) ?? d.normalMap
+        symmetry = try c.decodeIfPresent(SymmetryChoice.self, forKey: .symmetry) ?? d.symmetry
+        textureSize = try c.decodeIfPresent(Int.self, forKey: .textureSize) ?? d.textureSize
+        guides = try c.decodeIfPresent(GuideCurves.self, forKey: .guides) ?? d.guides
+        characterLoops = try c.decodeIfPresent(Bool.self, forKey: .characterLoops) ?? d.characterLoops
     }
 }
 
 public enum RetopoStage: String, Sendable, CaseIterable {
-    case loading, remeshing, unwrapping, baking, writing
+    case loading, findingLoops, remeshing, unwrapping, baking, writing
     public var label: String {
         switch self {
         case .loading: return "Loading the model"
+        case .findingLoops: return "Finding face and body loops"
         case .remeshing: return "Remeshing into quads"
         case .unwrapping: return "Unwrapping UVs"
         case .baking: return "Baking the textures"
@@ -36,6 +59,8 @@ public struct RetopoResult: Sendable {
     public var glb: Data
     public var quads: Int, triangles: Int, vertices: Int
     public var symmetry: SymmetryAxis?      // the mirror plane used; nil = none
+    public var loops: FoundLoops?           // what CharacterLoops found (characterLoops on)
+    public var guides: GuideCurves          // the guides the remesh used
     public var remesh: RemeshReport
     public var unwrap: UnwrapReport
     public var bake: BakeReport
@@ -72,6 +97,17 @@ public enum RetopoJob {
         let mesh = PolyMesh(positions: source.positions, triangles: source.triangles).welded()
         if source.triangles.isEmpty || mesh.faceCount == 0 { throw RetopoError("The model has no faces to remesh.") }
 
+        var guides = settings.guides
+        var loops: FoundLoops?
+        if settings.characterLoops {
+            if isCancelled() { throw CancellationError() }
+            progress(.findingLoops)
+            let found = try CharacterLoops.find(model: url)
+            guides.filter { $0.isEmpty }
+            guides.append(contentsOf: found.guides)
+            loops = found
+        }
+
         if isCancelled() { throw CancellationError() }
         progress(.remeshing)
         var o = RemeshOptions()
@@ -82,6 +118,7 @@ public enum RetopoJob {
         case .auto: o.autoSymmetry = true
         case .x, .y, .z: o.symmetry = SymmetryAxis(rawValue: settings.symmetry.rawValue)
         }
+        o.guides = guides
         let (low, report) = QuadRemesher.remesh(mesh, options: o)
         if low.faceCount == 0 { throw RetopoError("The remesh made no quads; the model may be too small or broken.") }
 
@@ -108,7 +145,7 @@ public enum RetopoJob {
         let infoText = String(decoding: try enc.encode(info), as: UTF8.self)
         let glb = try GLBWriter.data(baked, name: "model", assetExtras: [infoKey: infoText])
         return RetopoResult(glb: glb, quads: low.faceCount, triangles: triangles, vertices: vertices,
-                            symmetry: report.symmetry, remesh: report, unwrap: ur, bake: br,
+                            symmetry: report.symmetry, loops: loops, guides: guides, remesh: report, unwrap: ur, bake: br,
                             seconds: Date().timeIntervalSince(t0))
     }
 }

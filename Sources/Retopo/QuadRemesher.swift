@@ -26,6 +26,9 @@ public struct RemeshOptions: Sendable, Equatable {
     public var symmetry: SymmetryAxis? = nil
     /// Pick the axis whose mirror fits the model best (symmetry is then that axis, or none when nothing fits).
     public var autoSymmetry = false
+    /// Curves the quad edges should follow (drawn by the user or found by CharacterLoops). Empty = none.
+    public var guides = GuideCurves()
+    public var guide = GuideOptions()
     public var rebuild = RebuildOptions()
     public var field = FieldOptions()
     public var position = PositionOptions()
@@ -41,6 +44,10 @@ public struct RemeshReport: Sendable, Codable, Equatable {
     public var symmetryErrors: [Float] = []     // auto: each axis's mirror misfit (mean distance ÷ diagonal), x y z
     public var seamVertices = 0                 // vertices shared by the two halves
     public var symmetrySeconds = 0.0
+    public var guideCurves = 0                  // guide curves used
+    public var guidedVertices = 0               // dense vertices the guides steered (direction or lattice line)
+    public var guideCoverage: Float = 0         // fraction of guide length with a quad edge along it (see GuideField.alignment)
+    public var guideDistance: Float = 0         // mean distance from the guides to the nearest quad edge ÷ quad size
     public var rebuild: RebuildReport?
     public var scale: Float = 0                 // lattice spacing (target quad edge), after calibration
     public var calibration: Float = 1           // scale change from the face-count calibration (1 = none)
