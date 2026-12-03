@@ -79,23 +79,23 @@ struct SupportLoopsTests {
 
     // MARK: tests
 
+    static func allQuads(_ m: PolyMesh) -> Bool { (0..<m.faceCount).allSatisfy { m.faceSize($0) == 4 } }
+    static func closed(_ m: PolyMesh) -> Bool { let (lo, hi) = edgeFaceCounts(m); return lo == 2 && hi == 2 }
+
     @Test func cube() {
         var m = Self.quadCube(4)
         let before = m.faceCount
         #expect(before == 96)
-        let (lo0, hi0) = Self.edgeFaceCounts(m)
-        #expect(lo0 == 2 && hi0 == 2)
+        #expect(Self.closed(m))
         let width: Float = 0.05 * 2
         let r = SupportLoops.insert(&m, loops: 1, width: width, onCrease: Self.onCubeEdge)
         print("[support] cube \(r)")
         #expect(r.creaseEdges == 12 * 4)
-        #expect(r.rings > 0 && r.skippedRings == 0)
-        #expect(m.faceCount > before)
-        #expect(m.faceCount == before + r.ringFaces)
-        for f in 0..<m.faceCount { #expect(m.faceSize(f) == 4) }
-        let (lo, hi) = Self.edgeFaceCounts(m)
-        #expect(lo == 2 && hi == 2)
-        // every vertex of every face is valid
+        #expect(r.cornerVertices == 8)
+        #expect(m.faceCount == 6 * 6 * 6)
+        #expect(r.fanFaces == 0)
+        #expect(Self.allQuads(m))
+        #expect(Self.closed(m))
         #expect(m.faceVerts.allSatisfy { $0 >= 0 && Int($0) < m.vertexCount })
         // each cube edge has a parallel loop at the width on both adjacent faces
         let n = m.vertexCount
@@ -103,14 +103,12 @@ struct SupportLoopsTests {
             let axis = (0..<3).first { a[$0] != b[$0] }!
             for plane in 0..<3 where plane != axis {
                 for sign: Float in [-1, 1] where a[plane] == sign {
-                    // face plane: coordinate `plane` == sign; loop vertices at width from the edge line inside it
                     var count = 0
                     for v in 0..<n {
                         let p = m.position(v)
                         guard abs(p[plane] - sign) < 1e-4 else { continue }
-                        guard p[axis] > -1 + 1e-4 && p[axis] < 1 - 1e-4 || abs(abs(p[axis]) - 1) < 1e-4 else { continue }
-                        let d = Self.distToSegment(p, a, b)
-                        if abs(d - width) < 1e-3 { count += 1 }
+                        guard abs(p[axis]) < 1 + 1e-4 else { continue }
+                        if abs(Self.distToSegment(p, a, b) - width) < 1e-3 { count += 1 }
                     }
                     #expect(count >= 5, "edge \(a)-\(b) face plane \(plane)\(sign): \(count) loop vertices")
                 }
@@ -123,12 +121,8 @@ struct SupportLoopsTests {
         let r = SupportLoops.insert(&m, loops: 1, width: 0.2, onCrease: Self.onMiddle)
         print("[support] grid \(r)")
         #expect(r.creaseEdges == 6)
-        #expect(r.rings == 2)
-        #expect(r.ringFaces == 12)
-        #expect(r.skippedRings == 0)
         #expect(m.faceCount == 36 + 12)
-        for f in 0..<m.faceCount { #expect(m.faceSize(f) == 4) }
-        // loops at x = +-0.2, seven vertices each
+        #expect(Self.allQuads(m))
         for sx: Float in [-0.2, 0.2] {
             var c = 0
             for v in 0..<m.vertexCount where abs(m.position(v).x - sx) < 1e-5 { c += 1 }
@@ -140,11 +134,9 @@ struct SupportLoopsTests {
         var m = Self.openGrid()
         let r = SupportLoops.insert(&m, loops: 2, width: 0.2, onCrease: Self.onMiddle)
         print("[support] two loops \(r)")
-        #expect(r.rings == 4)
         #expect(r.creaseEdges == 6)
         #expect(m.faceCount == 36 + 24)
-        for f in 0..<m.faceCount { #expect(m.faceSize(f) == 4) }
-        // loop 1 at |x| = 0.2, loop 2 between it and the crease (0.4 of the 0.2 wide thin quad = 0.08)
+        #expect(Self.allQuads(m))
         for sign: Float in [-1, 1] {
             var first = 0, second = 0
             for v in 0..<m.vertexCount {
@@ -162,7 +154,7 @@ struct SupportLoopsTests {
         let copy = m
         let r = SupportLoops.insert(&m, loops: 2, width: 0.1, onCrease: { _ in false })
         #expect(m == copy)
-        #expect(r.creaseEdges == 0 && r.rings == 0 && r.ringFaces == 0 && r.skippedRings == 0)
+        #expect(r.creaseEdges == 0 && r.newVertices == 0 && r.gridFaces == 0 && r.cornerFaces == 0 && r.fanFaces == 0)
     }
 
     @Test func deterministic() {
@@ -170,7 +162,23 @@ struct SupportLoopsTests {
         let ra = SupportLoops.insert(&a, loops: 2, width: 0.05, onCrease: Self.onCubeEdge)
         let rb = SupportLoops.insert(&b, loops: 2, width: 0.05, onCrease: Self.onCubeEdge)
         #expect(a == b)
-        #expect(ra.rings == rb.rings && ra.ringFaces == rb.ringFaces && ra.creaseEdges == rb.creaseEdges)
+        #expect(ra.newVertices == rb.newVertices && ra.gridFaces == rb.gridFaces && ra.creaseEdges == rb.creaseEdges)
+    }
+
+    @Test func creaseEnd() {
+        // a crease along the cube edge y = 1, z = 1 that stops halfway (x in [-1, 0])
+        var m = Self.quadCube(4)
+        let before = m.faceCount
+        let r = SupportLoops.insert(&m, loops: 1, width: 0.1, onCrease: { p in
+            abs(p.y - 1) < 1e-4 && abs(p.z - 1) < 1e-4 && p.x > -1 - 1e-4 && p.x < 1e-4
+        })
+        print("[support] crease end \(r), \(before) -> \(m.faceCount) faces")
+        #expect(r.creaseEdges == 2)
+        #expect(Self.allQuads(m))
+        #expect(Self.closed(m))
+        #expect(r.fanFaces == 0)
+        #expect(m.faceCount - before < 30)
+        #expect(m.faceCount > before)
     }
 
     @Test func timing() {
@@ -179,10 +187,53 @@ struct SupportLoopsTests {
         let t0 = Date()
         let r = SupportLoops.insert(&m, loops: 1, width: 0.01, onCrease: Self.onCubeEdge)
         let ms = Date().timeIntervalSince(t0) * 1000
-        print("[perf] support loops \(faces) faces \(r.rings) rings: \(Int(ms)) ms")
+        print("[perf] support loops \(faces) faces \(r.newVertices) new vertices: \(Int(ms)) ms")
         #expect(ms < 3000)
-        #expect(r.rings > 0)
-        let (lo, hi) = Self.edgeFaceCounts(m)
-        #expect(lo == 2 && hi == 2)
+        #expect(r.newVertices > 0)
+        #expect(Self.closed(m))
+        #expect(Self.allQuads(m))
+    }
+
+    // MARK: real remeshes
+
+    static func roundedCube(rings: Int, segments: Int) -> PolyMesh {
+        var p = Fixture.sphere(rings: rings, segments: segments)
+        for v in 0..<p.vertexCount {
+            var q = normalize(SIMD3<Float>(p.positions[v * 3], p.positions[v * 3 + 1], p.positions[v * 3 + 2]))
+            for k in 0..<3 { q[k] = (q[k] < 0 ? -1 : 1) * pow(abs(q[k]), 0.4) }
+            p.positions[v * 3] = q.x; p.positions[v * 3 + 1] = q.y; p.positions[v * 3 + 2] = q.z
+        }
+        return p
+    }
+
+    @Test func realRemesh() {
+        var o = RemeshOptions()
+        o.targetFaces = 600
+        o.field.useGPU = false
+        o.hardSurface.enabled = true
+        o.hardSurface.supportLoops = 0
+        let (plain, _) = QuadRemesher.remesh(Fixture.triCube(24), options: o)
+        o.hardSurface.supportLoops = 1
+        let (m, r) = QuadRemesher.remesh(Fixture.triCube(24), options: o)
+        let s = r.supportLoops
+        print("[support] real remesh \(plain.faceCount) -> \(m.faceCount) faces: \(String(describing: s))")
+        #expect(s != nil)
+        #expect(Self.allQuads(m))
+        #expect(Self.closed(m))
+        #expect((s?.fanFaces ?? 0) * 10 <= (s?.gridFaces ?? 0) + (s?.cornerFaces ?? 0) + (s?.fanFaces ?? 0))   // fans only around rare box corners
+        #expect(m.faceCount < 2 * plain.faceCount)
+    }
+
+    @Test func realRemeshRoundedCube() {
+        var o = RemeshOptions()
+        o.targetFaces = 1500
+        o.field.useGPU = false
+        o.hardSurface.enabled = true
+        o.hardSurface.supportLoops = 1
+        o.hardSurface.crease.sharpAngle = 12
+        let (m, r) = QuadRemesher.remesh(Self.roundedCube(rings: 40, segments: 80), options: o)
+        print("[support] rounded cube \(m.faceCount) faces: \(String(describing: r.supportLoops))")
+        #expect(Self.allQuads(m))
+        #expect(Self.closed(m))
     }
 }

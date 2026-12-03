@@ -105,6 +105,23 @@ private final class StageBox: @unchecked Sendable {
         #expect(asset.primitives.first?.quadPairs == true)
     }
 
+    /// Triangle output: plain triangles (no quad-pair flag), info says 0 quads; hard surface with support loops still
+    /// runs end to end and loads.
+    @Test func runsWithTrianglesAndSupportLoops() throws {
+        let url = try Self.sphereGLB()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var s = RetopoSettings(targetQuads: 600, textureSize: 256)
+        s.hardSurface = true; s.supportLoops = true; s.triangles = true
+        let r = try RetopoJob.run(source: url, settings: s)
+        let asset = try GLTFLoader.load(glb: r.glb)
+        #expect(asset.primitives.first?.quadPairs == false)
+        #expect(r.triangles == 2 * r.quads)
+        let extras = try Self.assetExtras(r.glb)
+        let text = try #require(extras[RetopoJob.infoKey] as? String)
+        let info = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        #expect(info["quads"] as? Int == 0)
+    }
+
     @Test func cancelledJobThrows() throws {
         let url = try Self.sphereGLB()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

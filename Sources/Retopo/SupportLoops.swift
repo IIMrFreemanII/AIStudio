@@ -1,89 +1,46 @@
 import Foundation
 import simd
 
-/// What `SupportLoops.insert` did.
+/// What `SupportLoops.insert` did (counts are summed over the passes, except `creaseEdges`, which is from pass 0).
 public struct SupportLoopReport: Sendable, Codable, Equatable {
-    public var creaseEdges = 0     // quad mesh edges found lying on creases (before cutting)
-    public var rings = 0           // loop cuts made
-    public var ringFaces = 0       // quads split
-    public var skippedRings = 0    // rings that visit a face twice, or hit a non-quad face (left uncut)
+    public var creaseEdges = 0       // quad mesh edges found lying on creases
+    public var creaseVertices = 0    // ends of crease edges
+    public var cornerVertices = 0    // crease vertices all of whose edges are crease edges (box corners)
+    public var newVertices = 0       // edge points, centres and grid crossings added
+    public var gridFaces = 0         // faces re-tiled as a regular grid
+    public var cornerFaces = 0       // faces re-tiled as a turn / L around a corner
+    public var fanFaces = 0          // faces re-tiled as a fan around a centre
     public var seconds = 0.0
     public init() {}
 }
 
-/// Support (holding) edge loops beside creases of a finished quad mesh, made as loop cuts.
+/// Support (holding) edge loops beside creases of a finished quad mesh, made with per-face templates.
 ///
-/// The quads next to a crease edge form an edge ring (the rails, perpendicular to the crease, chained through opposite
-/// edges). Cutting every quad of the ring adds one edge loop parallel to the crease. Cutting a whole ring keeps the
-/// mesh pure quads with no T-junctions.
+/// Every edge that leaves a crease vertex (and every edge at a box corner) gets a point at `width` from that vertex
+/// (at most 40 % of the edge). Each face is then re-tiled from the points on its boundary: a grid when opposite edges
+/// carry equal numbers of points, a 3-quad turn / L for two points on adjacent edges, and a fan around a centre
+/// otherwise. The loops stay next to the creases and a face only ever changes next to a crease vertex.
 public enum SupportLoops {
     /// Cuts `loops` support loops beside every crease edge, on both sides, at `width` (absolute distance from the
     /// crease side; on each cut edge clamped to 40 % of its length). `onCrease(p)` says whether a point lies on a crease
     /// (the caller passes a closure over its crease guide lines). Positions of new vertices are linear on their edges;
     /// the caller projects them onto the surface afterwards.
     ///
-    /// With `loops` = 2 the crease edges are found again in the cut mesh, so the second pass's quad beside the crease is
-    /// the thin quad between the crease and loop 1: its cut lands between them. The distance is measured from the near
-    /// end (the end on the crease) of each cut edge, and that edge is only `width` long, so the cut sits at 40 % of
-    /// `width` from the crease.
+    /// With `loops` = 2 the crease edges are found again in the re-tiled mesh, so the second pass cuts the thin quads
+    /// between the crease and loop 1: that loop lands at 40 % of `width` from the crease.
     public static func insert(_ mesh: inout PolyMesh, loops: Int, width: Float,
                               onCrease: (SIMD3<Float>) -> Bool) -> SupportLoopReport {
         var report = SupportLoopReport()
         let t0 = Date()
         var w = Work()
         for pass in 0..<max(0, loops) {
-            w.buildTable(mesh)
-            // crease edges of the mesh as it is now, and one seed rail per quad beside each
-            w.seedNear.removeAll(keepingCapacity: true)
-            w.seedFar.removeAll(keepingCapacity: true)
-            var creaseCount = 0
-            let table = w.entries   // a copy of the reference: the closure below mutates other fields of `w`
-            table.withUnsafeBufferPointer { ent in
-                for i in 0..<mesh.faceVerts.count {
-                    let f = Int(w.cornerFace[i])
-                    let s = Int(mesh.faceStart[f]), n = Int(mesh.faceStart[f + 1]) - s
-                    let k = i - s
-                    let a = mesh.faceVerts[i], b = mesh.faceVerts[s + (k + 1) % n]
-                    if a == b { continue }
-                    let hasTwin = Work.find(ent, UInt64(UInt32(bitPattern: b)) << 32 | UInt64(UInt32(bitPattern: a))) >= 0
-                    if !(a < b || !hasTwin) { continue }
-                    let pa = mesh.position(Int(a)), pb = mesh.position(Int(b))
-                    guard onCrease(pa), onCrease(pb), onCrease((pa + pb) * 0.5) else { continue }
-                    creaseCount += 1
-                    // quad on the a->b side, and the twin quad on the b->a side
-                    if n == 4 {
-                        w.seedNear.append(b); w.seedFar.append(mesh.faceVerts[s + (k + 2) % 4])
-                    }
-                    let ti = Work.find(ent, UInt64(UInt32(bitPattern: b)) << 32 | UInt64(UInt32(bitPattern: a)))
-                    if ti >= 0 {
-                        let tf = Int(ent[ti].face), tc = Int(ent[ti].corner)
-                        let ts = Int(mesh.faceStart[tf])
-                        if Int(mesh.faceStart[tf + 1]) - ts == 4 {
-                            let tk = tc - ts   // corner of b; directed b->a, so the rail starts at a
-                            w.seedNear.append(a); w.seedFar.append(mesh.faceVerts[ts + (tk + 2) % 4])
-                        }
-                    }
-                }
-            }
-            if pass == 0 { report.creaseEdges = creaseCount }
-            if w.seedNear.isEmpty { break }
-
-            w.doneKeys.removeAll(keepingCapacity: true)
-            for si in 0..<w.seedNear.count {
-                let near = w.seedNear[si], far = w.seedFar[si]
-                if w.isDone(Work.undirected(near, far)) { continue }
-                // the faces and edges have shifted after earlier cuts; the rail is found again by its vertices
-                guard w.walkRing(mesh, near: near, far: far) else {
-                    report.skippedRings += 1
-                    w.markRingDone()
-                    continue
-                }
-                w.cut(&mesh, width: width)
-                report.rings += 1
-                report.ringFaces += w.ringFace.count
-                w.markRingDone()
-                w.buildTable(mesh)
-            }
+            let creases = w.prepare(mesh, onCrease: onCrease)
+            if pass == 0 { report.creaseEdges = creases }
+            report.creaseVertices += w.creaseVertexCount
+            report.cornerVertices += w.cornerVertexCount
+            if creases == 0 { break }
+            report.newVertices += w.addEdgePoints(&mesh, width: width)
+            w.retile(&mesh, report: &report)
         }
         report.seconds = Date().timeIntervalSince(t0)
         return report
@@ -91,170 +48,254 @@ public enum SupportLoops {
 
     // MARK: - scratch
 
-    struct Entry: Comparable {
-        var key: UInt64
-        var corner: Int32   // index into faceVerts of the edge's first vertex
-        var face: Int32
-        @inline(__always) static func < (a: Entry, b: Entry) -> Bool { a.key < b.key }
-    }
-
-    /// All scratch arrays, reused between rings.
+    /// All scratch arrays, reused between passes and faces.
     struct Work {
-        var entries = [Entry]()
-        var cornerFace = [Int32]()
-        var seedNear = [Int32](), seedFar = [Int32]()
-        var doneKeys = [UInt64]()
-        var faceStamp = [Int32]()
-        var stamp: Int32 = 0
-        // ring being built: edges (near, far) and faces (face, corner of the entering edge's first vertex, edge in, edge out)
-        var edgeNear = [Int32](), edgeFar = [Int32]()
-        var ringFace = [Int32](), ringCorner = [Int32](), ringIn = [Int32](), ringOut = [Int32]()
-        var faceRing = [Int32]()
-        var outStart = [Int32](), outVerts = [Int32](), outPos = [Float]()
+        var edgeKeys = [UInt64]()          // sorted unique undirected edges: lo << 32 | hi
+        var edgeCrease = [UInt8]()
+        var ptLo = [Int32](), ptHi = [Int32]()   // new vertex near the lower / higher end, -1 for none
+        var degree = [Int32](), creaseDegree = [Int32]()
+        var creaseVertexCount = 0, cornerVertexCount = 0
+        // one face's boundary: vertices, and for new points the end they were measured from (else -1)
+        var bnd = [Int32](), bndQ = [Int32]()
+        var edgePts = [Int32](repeating: 0, count: 8), cornerPos = [Int32](repeating: 0, count: 8)
+        var grid = [Int32]()
+        var outStart = [Int32](), outVerts = [Int32]()
 
-        @inline(__always) static func undirected(_ a: Int32, _ b: Int32) -> UInt64 {
+        @inline(__always) static func key(_ a: Int32, _ b: Int32) -> UInt64 {
             let lo = UInt64(UInt32(bitPattern: min(a, b))), hi = UInt64(UInt32(bitPattern: max(a, b)))
             return lo << 32 | hi
         }
 
-        static func find(_ ent: UnsafeBufferPointer<Entry>, _ key: UInt64) -> Int {
-            var lo = 0, hi = ent.count
+        @inline(__always) func edgeIndex(_ k: UInt64) -> Int {
+            var lo = 0, hi = edgeKeys.count
             while lo < hi {
                 let mid = (lo + hi) >> 1
-                if ent[mid].key < key { lo = mid + 1 } else { hi = mid }
+                if edgeKeys[mid] < k { lo = mid + 1 } else { hi = mid }
             }
-            return lo < ent.count && ent[lo].key == key ? lo : -1
+            return lo
         }
 
-        mutating func buildTable(_ mesh: PolyMesh) {
-            entries.removeAll(keepingCapacity: true)
-            cornerFace.removeAll(keepingCapacity: true)
+        /// Edge table, crease edges, degrees. Returns the number of crease edges.
+        mutating func prepare(_ mesh: PolyMesh, onCrease: (SIMD3<Float>) -> Bool) -> Int {
+            edgeKeys.removeAll(keepingCapacity: true)
             for f in 0..<mesh.faceCount {
-                let s = Int(mesh.faceStart[f]), e = Int(mesh.faceStart[f + 1]), n = e - s
+                let s = Int(mesh.faceStart[f]), n = Int(mesh.faceStart[f + 1]) - s
                 for k in 0..<n {
                     let a = mesh.faceVerts[s + k], b = mesh.faceVerts[s + (k + 1 == n ? 0 : k + 1)]
-                    entries.append(Entry(key: UInt64(UInt32(bitPattern: a)) << 32 | UInt64(UInt32(bitPattern: b)),
-                                         corner: Int32(s + k), face: Int32(f)))
-                    cornerFace.append(Int32(f))
+                    if a != b { edgeKeys.append(Work.key(a, b)) }
                 }
             }
-            entries.sort()
-            if faceStamp.count < mesh.faceCount {
-                faceStamp.append(contentsOf: [Int32](repeating: 0, count: mesh.faceCount - faceStamp.count))
-            }
-        }
-
-        func isDone(_ key: UInt64) -> Bool {
-            var lo = 0, hi = doneKeys.count
-            while lo < hi {
-                let mid = (lo + hi) >> 1
-                if doneKeys[mid] < key { lo = mid + 1 } else { hi = mid }
-            }
-            return lo < doneKeys.count && doneKeys[lo] == key
-        }
-
-        mutating func markRingDone() {
-            for i in 0..<edgeNear.count { doneKeys.append(Work.undirected(edgeNear[i], edgeFar[i])) }
-            doneKeys.sort()
-        }
-
-        mutating func addEdge(_ near: Int32, _ far: Int32) -> Int32 {
-            edgeNear.append(near); edgeFar.append(far)
-            return Int32(edgeNear.count - 1)
-        }
-
-        /// Walks the ring through the seed rail (near -> far, directed as in its quad) in both directions. Fills the ring
-        /// arrays. False when the ring visits a face twice or meets a non-quad face (or the rail is gone).
-        mutating func walkRing(_ mesh: PolyMesh, near: Int32, far: Int32) -> Bool {
-            edgeNear.removeAll(keepingCapacity: true); edgeFar.removeAll(keepingCapacity: true)
-            ringFace.removeAll(keepingCapacity: true); ringCorner.removeAll(keepingCapacity: true)
-            ringIn.removeAll(keepingCapacity: true); ringOut.removeAll(keepingCapacity: true)
-            stamp += 1
-            let seedKey = Work.undirected(near, far)
-            var ok = true
-            var closed = false
-            let table = entries
-            table.withUnsafeBufferPointer { ent in
-                let e0 = addEdge(near, far)
-                let fwd = Work.find(ent, UInt64(UInt32(bitPattern: near)) << 32 | UInt64(UInt32(bitPattern: far)))
-                if fwd < 0 { ok = false; return }
-                step(mesh, ent, face: Int(ent[fwd].face), corner: Int(ent[fwd].corner), edgeIn: e0,
-                     seedKey: seedKey, closed: &closed, ok: &ok)
-                if !ok || closed { return }
-                let back = Work.find(ent, UInt64(UInt32(bitPattern: far)) << 32 | UInt64(UInt32(bitPattern: near)))
-                if back < 0 { return }
-                step(mesh, ent, face: Int(ent[back].face), corner: Int(ent[back].corner), edgeIn: e0,
-                     seedKey: seedKey, closed: &closed, ok: &ok)
-                // a ring that closes on the backward walk would already have closed forward
-                if closed { ok = false }
-            }
-            return ok
-        }
-
-        /// One direction of the walk: enters `face` through the directed edge starting at `corner`.
-        private mutating func step(_ mesh: PolyMesh, _ ent: UnsafeBufferPointer<Entry>, face startFace: Int, corner startCorner: Int,
-                                   edgeIn startEdge: Int32, seedKey: UInt64, closed: inout Bool, ok: inout Bool) {
-            var face = startFace, corner = startCorner, edgeIn = startEdge
-            while true {
-                let s = Int(mesh.faceStart[face])
-                if Int(mesh.faceStart[face + 1]) - s != 4 { ok = false; return }
-                if faceStamp[face] == stamp { ok = false; return }
-                faceStamp[face] = stamp
-                let k = corner - s
-                let x = mesh.faceVerts[s + (k + 3) & 3], wv = mesh.faceVerts[s + (k + 2) & 3]
-                let near = edgeNear[Int(edgeIn)]
-                let u = mesh.faceVerts[corner]
-                // the opposite edge's near end is the corner adjacent to the entering edge's near end
-                let nNear = near == u ? x : wv
-                let nFar = nNear == x ? wv : x
-                if Work.undirected(wv, x) == seedKey {
-                    ringFace.append(Int32(face)); ringCorner.append(Int32(corner)); ringIn.append(edgeIn); ringOut.append(0)
-                    closed = true
-                    return
-                }
-                let exit = addEdge(nNear, nFar)
-                ringFace.append(Int32(face)); ringCorner.append(Int32(corner)); ringIn.append(edgeIn); ringOut.append(exit)
-                let t = Work.find(ent, UInt64(UInt32(bitPattern: x)) << 32 | UInt64(UInt32(bitPattern: wv)))
-                if t < 0 { return }   // border: open ring
-                face = Int(ent[t].face); corner = Int(ent[t].corner); edgeIn = exit
-            }
-        }
-
-        /// Splits every quad of the ring in two, with one new vertex per ring edge.
-        mutating func cut(_ mesh: inout PolyMesh, width: Float) {
+            edgeKeys.sort()
+            var m = 0
+            for i in 0..<edgeKeys.count where i == 0 || edgeKeys[i] != edgeKeys[i - 1] { edgeKeys[m] = edgeKeys[i]; m += 1 }
+            edgeKeys.removeLast(edgeKeys.count - m)
             let vc = mesh.vertexCount
-            for e in 0..<edgeNear.count {
-                let a = mesh.position(Int(edgeNear[e])), b = mesh.position(Int(edgeFar[e]))
+            degree.removeAll(keepingCapacity: true); degree.append(contentsOf: repeatElement(0, count: vc))
+            creaseDegree.removeAll(keepingCapacity: true); creaseDegree.append(contentsOf: repeatElement(0, count: vc))
+            edgeCrease.removeAll(keepingCapacity: true)
+            var creases = 0
+            for e in 0..<m {
+                let lo = Int(edgeKeys[e] >> 32), hi = Int(edgeKeys[e] & 0xFFFF_FFFF)
+                degree[lo] += 1; degree[hi] += 1
+                let pa = mesh.position(lo), pb = mesh.position(hi)
+                if onCrease(pa) && onCrease(pb) && onCrease((pa + pb) * 0.5) {
+                    edgeCrease.append(1); creases += 1
+                    creaseDegree[lo] += 1; creaseDegree[hi] += 1
+                } else { edgeCrease.append(0) }
+            }
+            creaseVertexCount = 0; cornerVertexCount = 0
+            for v in 0..<vc where creaseDegree[v] > 0 {
+                creaseVertexCount += 1
+                if creaseDegree[v] == degree[v] { cornerVertexCount += 1 }
+            }
+            return creases
+        }
+
+        /// One new vertex per edge slot that needs one. Returns how many.
+        mutating func addEdgePoints(_ mesh: inout PolyMesh, width: Float) -> Int {
+            let m = edgeKeys.count
+            ptLo.removeAll(keepingCapacity: true); ptLo.append(contentsOf: repeatElement(-1, count: m))
+            ptHi.removeAll(keepingCapacity: true); ptHi.append(contentsOf: repeatElement(-1, count: m))
+            var added = 0
+            for e in 0..<m {
+                let lo = Int(edgeKeys[e] >> 32), hi = Int(edgeKeys[e] & 0xFFFF_FFFF)
+                let isCrease = edgeCrease[e] != 0
+                let atLo = (creaseDegree[lo] > 0 && !isCrease) || (creaseDegree[lo] > 0 && creaseDegree[lo] == degree[lo])
+                let atHi = (creaseDegree[hi] > 0 && !isCrease) || (creaseDegree[hi] > 0 && creaseDegree[hi] == degree[hi])
+                if !atLo && !atHi { continue }
+                let a = mesh.position(lo), b = mesh.position(hi)
                 let len = distance(a, b)
                 let t: Float = len > 0 ? min(width / len, 0.4) : 0
-                let p = a + t * (b - a)
-                mesh.positions.append(p.x); mesh.positions.append(p.y); mesh.positions.append(p.z)
+                if atLo {
+                    let p = a + t * (b - a)
+                    ptLo[e] = Int32(mesh.vertexCount); added += 1
+                    mesh.positions.append(p.x); mesh.positions.append(p.y); mesh.positions.append(p.z)
+                }
+                if atHi {
+                    let p = b + t * (a - b)
+                    ptHi[e] = Int32(mesh.vertexCount); added += 1
+                    mesh.positions.append(p.x); mesh.positions.append(p.y); mesh.positions.append(p.z)
+                }
             }
-            let fc = mesh.faceCount
-            if faceRing.count < fc { faceRing.append(contentsOf: [Int32](repeating: -1, count: fc - faceRing.count)) }
-            for i in 0..<ringFace.count { faceRing[Int(ringFace[i])] = Int32(i) }
+            return added
+        }
+
+        @inline(__always) static func pos(_ mesh: PolyMesh, _ v: Int32) -> SIMD3<Float> { mesh.position(Int(v)) }
+
+        /// Midpoint of the closest points of segments p1-p2 and q1-q2.
+        static func crossing(_ p1: SIMD3<Float>, _ p2: SIMD3<Float>, _ q1: SIMD3<Float>, _ q2: SIMD3<Float>) -> SIMD3<Float> {
+            let d1 = p2 - p1, d2 = q2 - q1, r = p1 - q1
+            let a = dot(d1, d1), e = dot(d2, d2), b = dot(d1, d2), c = dot(d1, r), f = dot(d2, r)
+            let denom = a * e - b * b
+            var s: Float = 0.5, t: Float = 0.5
+            if denom > 1e-9 * a * e && a > 0 && e > 0 {
+                s = min(max((b * f - c * e) / denom, 0), 1)
+                t = min(max((a * f - b * c) / denom, 0), 1)
+            }
+            return ((p1 + s * d1) + (q1 + t * d2)) * 0.5
+        }
+
+        @inline(__always) mutating func newVertex(_ mesh: inout PolyMesh, _ p: SIMD3<Float>, _ report: inout SupportLoopReport) -> Int32 {
+            let id = Int32(mesh.vertexCount)
+            mesh.positions.append(p.x); mesh.positions.append(p.y); mesh.positions.append(p.z)
+            report.newVertices += 1
+            return id
+        }
+
+        @inline(__always) mutating func emit(_ a: Int32, _ b: Int32, _ c: Int32, _ d: Int32) {
+            outVerts.append(a); outVerts.append(b); outVerts.append(c); outVerts.append(d)
+            outStart.append(Int32(outVerts.count))
+        }
+
+        /// Re-tiles every face from the points on its boundary.
+        mutating func retile(_ mesh: inout PolyMesh, report: inout SupportLoopReport) {
             outStart.removeAll(keepingCapacity: true); outVerts.removeAll(keepingCapacity: true)
             outStart.append(0)
-            for f in 0..<fc {
-                let s = Int(mesh.faceStart[f]), e = Int(mesh.faceStart[f + 1])
-                let r = Int(faceRing[f])
-                if r < 0 {
-                    for i in s..<e { outVerts.append(mesh.faceVerts[i]) }
+            for f in 0..<mesh.faceCount {
+                let s = Int(mesh.faceStart[f]), n = Int(mesh.faceStart[f + 1]) - s
+                // boundary with the edge points in order
+                bnd.removeAll(keepingCapacity: true); bndQ.removeAll(keepingCapacity: true)
+                if edgePts.count < n { edgePts = [Int32](repeating: 0, count: n); cornerPos = edgePts }
+                var total = 0
+                for i in 0..<n {
+                    let a = mesh.faceVerts[s + i], b = mesh.faceVerts[s + (i + 1 == n ? 0 : i + 1)]
+                    cornerPos[i] = Int32(bnd.count)
+                    bnd.append(a); bndQ.append(-1)
+                    var cnt: Int32 = 0
+                    if a != b {
+                        let e = edgeIndex(Work.key(a, b))
+                        let lo = Int32(min(a, b)), hi = Int32(max(a, b))
+                        let first = a == lo ? ptLo[e] : ptHi[e], firstQ = a == lo ? lo : hi
+                        let second = a == lo ? ptHi[e] : ptLo[e], secondQ = a == lo ? hi : lo
+                        if first >= 0 { bnd.append(first); bndQ.append(firstQ); cnt += 1 }
+                        if second >= 0 { bnd.append(second); bndQ.append(secondQ); cnt += 1 }
+                    }
+                    edgePts[i] = cnt
+                    total += Int(cnt)
+                }
+                if total == 0 {
+                    for i in s..<(s + n) { outVerts.append(mesh.faceVerts[i]) }
                     outStart.append(Int32(outVerts.count))
                     continue
                 }
-                let k = Int(ringCorner[r]) - s
-                let u = mesh.faceVerts[s + k], v = mesh.faceVerts[s + (k + 1) & 3]
-                let wv = mesh.faceVerts[s + (k + 2) & 3], x = mesh.faceVerts[s + (k + 3) & 3]
-                let p = Int32(vc) + ringIn[r], q = Int32(vc) + ringOut[r]
-                outVerts.append(u); outVerts.append(p); outVerts.append(q); outVerts.append(x)
-                outStart.append(Int32(outVerts.count))
-                outVerts.append(p); outVerts.append(v); outVerts.append(wv); outVerts.append(q)
-                outStart.append(Int32(outVerts.count))
+                if n == 4 {
+                    if edgePts[0] == edgePts[2] && edgePts[1] == edgePts[3] {
+                        tileGrid(&mesh, a: Int(edgePts[0]), b: Int(edgePts[1]), report: &report)
+                        report.gridFaces += 1
+                        continue
+                    }
+                    if total == 2, tileCorner(&mesh, report: &report) {
+                        report.cornerFaces += 1
+                        continue
+                    }
+                }
+                tileFan(&mesh, report: &report)
+                report.fanFaces += 1
             }
-            for i in 0..<ringFace.count { faceRing[Int(ringFace[i])] = -1 }
             swap(&mesh.faceStart, &outStart)
             swap(&mesh.faceVerts, &outVerts)
+        }
+
+        /// (a+1) x (b+1) quads of a quad with a points on edges 0 and 2 and b points on edges 1 and 3.
+        mutating func tileGrid(_ mesh: inout PolyMesh, a A: Int, b B: Int, report: inout SupportLoopReport) {
+            let W = A + 2, H = B + 2
+            grid.removeAll(keepingCapacity: true); grid.append(contentsOf: repeatElement(-1, count: W * H))
+            @inline(__always) func at(_ i: Int, _ j: Int) -> Int { j * W + i }
+            let c0 = Int(cornerPos[0]), c1 = Int(cornerPos[1]), c2 = Int(cornerPos[2]), c3 = Int(cornerPos[3])
+            grid[at(0, 0)] = bnd[c0]; grid[at(A + 1, 0)] = bnd[c1]
+            grid[at(A + 1, B + 1)] = bnd[c2]; grid[at(0, B + 1)] = bnd[c3]
+            for m in 0..<A {
+                grid[at(m + 1, 0)] = bnd[c0 + 1 + m]            // edge 0, from corner 0
+                grid[at(A - m, B + 1)] = bnd[c2 + 1 + m]        // edge 2, from corner 2
+            }
+            for m in 0..<B {
+                grid[at(A + 1, m + 1)] = bnd[c1 + 1 + m]        // edge 1, from corner 1
+                grid[at(0, B - m)] = bnd[c3 + 1 + m]            // edge 3, from corner 3
+            }
+            if A > 0 && B > 0 {
+                for j in 1...B { for i in 1...A {
+                    let p = Work.crossing(Work.pos(mesh, grid[at(i, 0)]), Work.pos(mesh, grid[at(i, B + 1)]),
+                                          Work.pos(mesh, grid[at(0, j)]), Work.pos(mesh, grid[at(A + 1, j)]))
+                    grid[at(i, j)] = newVertex(&mesh, p, &report)
+                } }
+            }
+            for j in 0...B { for i in 0...A {
+                emit(grid[at(i, j)], grid[at(i + 1, j)], grid[at(i + 1, j + 1)], grid[at(i, j + 1)])
+            } }
+        }
+
+        /// Two points on adjacent edges: a turn around the shared corner, or an L around the opposite corner.
+        /// False when the points do not fit the pattern (the caller then fans).
+        mutating func tileCorner(_ mesh: inout PolyMesh, report: inout SupportLoopReport) -> Bool {
+            var i = -1
+            for k in 0..<4 where edgePts[k] == 1 && edgePts[(k + 1) & 3] == 1 { i = k; break }
+            if i < 0 { return false }
+            let j = (i + 1) & 3
+            let p1 = bnd[Int(cornerPos[i]) + 1], q1 = bndQ[Int(cornerPos[i]) + 1]
+            let p2 = bnd[Int(cornerPos[j]) + 1], q2 = bndQ[Int(cornerPos[j]) + 1]
+            let S = bnd[Int(cornerPos[j])], O = bnd[Int(cornerPos[(i + 3) & 3])]
+            // boundary has 6 entries; the start that puts both new points at even positions
+            var start = -1
+            var idx1 = -1, idx2 = -1
+            for k in 0..<6 where bndQ[k] >= 0 { if idx1 < 0 { idx1 = k } else { idx2 = k } }
+            for k in 0..<6 where (idx1 - k + 6) % 2 == 0 && (idx2 - k + 6) % 2 == 0 { start = k; break }
+            if start < 0 { return false }
+            let P1 = Work.pos(mesh, p1), P2 = Work.pos(mesh, p2)
+            let m: SIMD3<Float>
+            if q1 == S && q2 == S {
+                let s = Work.pos(mesh, S)
+                m = s + (P1 - s) + (P2 - s)
+            } else {
+                m = Work.pos(mesh, O) + (P1 - Work.pos(mesh, q1)) + (P2 - Work.pos(mesh, q2))
+            }
+            let mv = newVertex(&mesh, m, &report)
+            let b0 = bnd[start], b1 = bnd[(start + 1) % 6], b2 = bnd[(start + 2) % 6]
+            let b3 = bnd[(start + 3) % 6], b4 = bnd[(start + 4) % 6], b5 = bnd[(start + 5) % 6]
+            emit(b0, b1, b2, mv); emit(b2, b3, b4, mv); emit(b4, b5, b0, mv)
+            return true
+        }
+
+        /// Fan of quads around the boundary's centre, new points on the quads' corners where possible.
+        mutating func tileFan(_ mesh: inout PolyMesh, report: inout SupportLoopReport) {
+            let k = bnd.count
+            var best = -1, bestStart = 0
+            for st in 0..<k {
+                var c = 0, i = 0
+                while i < k { if bndQ[(st + i) % k] >= 0 { c += 1 }; i += 2 }
+                if c > best { best = c; bestStart = st }
+            }
+            var sum = SIMD3<Float>(repeating: 0)
+            for v in bnd { sum += Work.pos(mesh, v) }
+            let mv = newVertex(&mesh, sum / Float(k), &report)
+            var i = 0
+            while i + 2 <= k {
+                emit(bnd[(bestStart + i) % k], bnd[(bestStart + i + 1) % k], bnd[(bestStart + i + 2) % k], mv)
+                i += 2
+            }
+            if i < k {
+                outVerts.append(bnd[(bestStart + k - 1) % k]); outVerts.append(bnd[bestStart]); outVerts.append(mv)
+                outStart.append(Int32(outVerts.count))
+            }
         }
     }
 }
