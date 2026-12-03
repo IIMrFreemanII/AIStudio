@@ -58,6 +58,12 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("remesh-field-iterations"), help: "Field smoothing sweeps per level, for --remesh.") var remeshFieldIterations: Int?
     @Option(name: .customLong("remesh-curvature"), help: "Curvature guide weight of the field, for --remesh.") var remeshCurvature: Float?
     @Option(name: .customLong("patch-gate"), help: "Patch quality gate as mean,worst segment stretch (default 1.5,4).") var patchGate: String?
+    @Flag(name: .customLong("hard-surface"), help: "Quad edge loops follow the creases (Creases.find → guide curves), for --remesh.") var hardSurface = false
+    @Option(name: .customLong("crease-min-quads"), help: "Ignore crease groups shorter than this many quads, for --hard-surface (default 2).") var creaseMinQuads: Float?
+    @Flag(name: .customLong("crease-resample"), help: "Keep crease edges in the dense resample, for --hard-surface.") var creaseResample = false
+    @Flag(name: .customLong("no-crease-lines"), help: "No lattice lines on creases (field + snap only), for --hard-surface.") var noCreaseLines = false
+    @Option(name: .customLong("crease-join"), help: "Join crease pieces through junctions within this many degrees (default 35).") var creaseJoin: Float?
+    @Option(name: .customLong("crease-angle"), help: "Crease angle in degrees for --hard-surface (default 40).") var creaseAngle: Float?
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
     func run() throws {
@@ -78,6 +84,12 @@ struct RetopoBenchCommand: ParsableCommand {
             if let g = patchGate?.split(separator: ",").compactMap({ Float(String($0)) }), g.count == 2 {
                 ro.patchMaxMeanStretch = g[0]; ro.patchMaxWorstStretch = g[1]
             }
+            ro.hardSurface.enabled = hardSurface
+            if let creaseAngle { ro.hardSurface.crease.sharpAngle = creaseAngle }
+            if let creaseMinQuads { ro.hardSurface.minQuads = creaseMinQuads }
+            if creaseResample { ro.hardSurface.resampleCreases = true }
+            if noCreaseLines { ro.hardSurface.latticeLines = false }
+            if let creaseJoin { ro.hardSurface.crease.joinAngle = creaseJoin }
             if let remeshFieldIterations { ro.field.iterations = remeshFieldIterations }
             if let remeshCurvature { ro.field.curvatureWeight = remeshCurvature }
             ro.density.adaptive = remeshAdaptive

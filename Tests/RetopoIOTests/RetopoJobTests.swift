@@ -13,6 +13,16 @@ private final class StageBox: @unchecked Sendable {
     var stages: [RetopoStage] { lock.lock(); defer { lock.unlock() }; return items }
 }
 
+@Suite struct RetopoSettingsHardSurfaceTests {
+    @Test func hardSurfaceDecodesAndRoundTrips() throws {
+        let old = try JSONDecoder().decode(RetopoSettings.self, from: Data(#"{"targetQuads":800}"#.utf8))
+        #expect(old.hardSurface == false && old.targetQuads == 800)
+        var s = RetopoSettings(); s.hardSurface = true
+        let back = try JSONDecoder().decode(RetopoSettings.self, from: JSONEncoder().encode(s))
+        #expect(back.hardSurface)
+    }
+}
+
 @Suite struct RetopoJobTests {
     /// A UV sphere of radius 1 as a textured GLB in a fresh temp folder.
     static func sphereGLB() throws -> URL {
@@ -80,6 +90,19 @@ private final class StageBox: @unchecked Sendable {
         #expect(info["vertices"] as? Int == r.vertices)
         #expect(info["textured"] as? Bool == true)
         #expect((info["size"] as? [Double])?.count == 3)
+    }
+
+    /// Hard surface end to end: crease guides in the remesh, split normals in the bake; the GLB still loads as quads.
+    @Test func runsWithHardSurface() throws {
+        let url = try Self.sphereGLB()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var s = RetopoSettings(targetQuads: 600, textureSize: 256)
+        s.hardSurface = true
+        let r = try RetopoJob.run(source: url, settings: s)
+        #expect((450...800).contains(r.quads), "quads: \(r.quads)")
+        #expect(r.remesh.creases != nil)
+        let asset = try GLTFLoader.load(glb: r.glb)
+        #expect(asset.primitives.first?.quadPairs == true)
     }
 
     @Test func cancelledJobThrows() throws {

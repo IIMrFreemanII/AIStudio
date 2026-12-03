@@ -20,8 +20,10 @@ struct BakeRayParams {
 public enum Baker {
     // MARK: prepare
 
-    public static func prepare(_ mesh: PolyMesh, layout: UVLayout) -> BakedModel {
+    /// `hardAngle` (degrees): split vertices (and their normals) across edges sharper than this; nil = smooth everywhere.
+    public static func prepare(_ mesh: PolyMesh, layout: UVLayout, hardAngle: Float? = nil) -> BakedModel {
         let nf = mesh.faceCount, nc = mesh.faceVerts.count
+        let smoothing = hardAngle.map { smoothingGroups(mesh, hardAngle: $0) }   // per corner: the group's root corner
         // Split: one new vertex per (chart, vertex) key, found by sorting the keys.
         var keys = [UInt64](repeating: 0, count: nc)
         for f in 0..<nf {
@@ -31,11 +33,19 @@ public enum Baker {
             }
         }
         var order = [Int32](0..<Int32(nc))
-        order.sort { keys[Int($0)] < keys[Int($1)] }
+        if let group = smoothing {
+            order.sort {
+                let a = Int($0), b = Int($1)
+                return keys[a] != keys[b] ? keys[a] < keys[b] : group[a] < group[b]
+            }
+        } else {
+            order.sort { keys[Int($0)] < keys[Int($1)] }
+        }
         var cornerVertex = [Int32](repeating: 0, count: nc)
         var firstCorner = [Int32]()
         for (r, c) in order.enumerated() {
-            if r == 0 || keys[Int(c)] != keys[Int(order[r - 1])] { firstCorner.append(c) }
+            if r == 0 || keys[Int(c)] != keys[Int(order[r - 1])]
+                || (smoothing != nil && smoothing![Int(c)] != smoothing![Int(order[r - 1])]) { firstCorner.append(c) }
             cornerVertex[Int(c)] = Int32(firstCorner.count - 1)
         }
         let nv = firstCorner.count
@@ -49,7 +59,8 @@ public enum Baker {
         }
 
         // Normals: Newell (area-weighted) face vectors on the original vertices, then copied to the split vertices.
-        var acc = [Float](repeating: 0, count: mesh.vertexCount * 3)
+        // With hardAngle the sums are per smoothing group (indexed by the group's root corner) instead of per vertex.
+        var acc = [Float](repeating: 0, count: (smoothing != nil ? nc : mesh.vertexCount) * 3)
         for f in 0..<nf {
             let s = Int(mesh.faceStart[f]), e = Int(mesh.faceStart[f + 1])
             if e - s < 3 { continue }
@@ -60,13 +71,13 @@ public enum Baker {
             }
             if !(nrm.x.isFinite && nrm.y.isFinite && nrm.z.isFinite) || (nrm * nrm).sum() < 1e-30 { continue }
             for i in s..<e {
-                let v = Int(mesh.faceVerts[i]) * 3
+                let v = (smoothing != nil ? Int(smoothing![i]) : Int(mesh.faceVerts[i])) * 3
                 acc[v] += nrm.x; acc[v + 1] += nrm.y; acc[v + 2] += nrm.z
             }
         }
         var normals = [Float](repeating: 0, count: nv * 3)
         for v in 0..<nv {
-            let o = Int(origOf[v]) * 3
+            let o = (smoothing != nil ? Int(smoothing![Int(firstCorner[v])]) : Int(origOf[v])) * 3
             let a = SIMD3<Float>(acc[o], acc[o + 1], acc[o + 2])
             let l = (a * a).sum().squareRoot()
             let n = l > 1e-20 ? a / l : SIMD3<Float>(0, 1, 0)
@@ -95,6 +106,71 @@ public enum Baker {
         var model = BakedModel(positions: pos, normals: normals, tangents: [], uvs: uvs, triangles: tris, quadPairs: allQuads)
         model.tangents = tangentFrames(positions: pos, normals: normals, uvs: uvs, triangles: tris)
         return model
+    }
+
+    /// Smoothing groups: per corner the lowest corner index of its group. Around each vertex, faces joined through edges
+    /// whose dihedral angle (between unit Newell normals) is below `hardAngle` degrees share a group; degenerate faces
+    /// join their neighbours. Directed edges are found by binary search in a sorted key table.
+    static func smoothingGroups(_ mesh: PolyMesh, hardAngle: Float) -> [Int32] {
+        let nf = mesh.faceCount, nc = mesh.faceVerts.count
+        let cosLimit = cos(hardAngle * .pi / 180)
+        var faceN = [SIMD3<Float>](repeating: .zero, count: nf)
+        var cornerFace = [Int32](repeating: 0, count: nc)
+        for f in 0..<nf {
+            let s = Int(mesh.faceStart[f]), e = Int(mesh.faceStart[f + 1])
+            for i in s..<e { cornerFace[i] = Int32(f) }
+            if e - s < 3 { continue }
+            var nrm = SIMD3<Float>.zero
+            for i in s..<e {
+                let a = mesh.position(Int(mesh.faceVerts[i])), b = mesh.position(Int(mesh.faceVerts[i + 1 == e ? s : i + 1]))
+                nrm += SIMD3((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y))
+            }
+            let l2 = (nrm * nrm).sum()
+            if nrm.x.isFinite && nrm.y.isFinite && nrm.z.isFinite && l2 >= 1e-30 { faceN[f] = nrm / l2.squareRoot() }
+        }
+        // directed edge a→b (key a<<32|b) → its start corner, sorted
+        var keys = [UInt64](repeating: 0, count: nc)
+        var edgeOrder = [Int32](0..<Int32(nc))
+        @inline(__always) func nextCorner(_ c: Int) -> Int {
+            let f = Int(cornerFace[c])
+            return c + 1 == Int(mesh.faceStart[f + 1]) ? Int(mesh.faceStart[f]) : c + 1
+        }
+        for c in 0..<nc {
+            keys[c] = UInt64(UInt32(mesh.faceVerts[c])) << 32 | UInt64(UInt32(mesh.faceVerts[nextCorner(c)]))
+        }
+        edgeOrder.sort { keys[Int($0)] != keys[Int($1)] ? keys[Int($0)] < keys[Int($1)] : $0 < $1 }
+        func find(_ k: UInt64) -> Int {
+            var lo = 0, hi = nc
+            while lo < hi { let m = (lo + hi) / 2; if keys[Int(edgeOrder[m])] < k { lo = m + 1 } else { hi = m } }
+            return lo < nc && keys[Int(edgeOrder[lo])] == k ? Int(edgeOrder[lo]) : -1
+        }
+        // union-find over corners, the smaller index stays the root
+        var parent = [Int32](0..<Int32(nc))
+        func root(_ x: Int) -> Int {
+            var r = x
+            while Int(parent[r]) != r { r = Int(parent[r]) }
+            var y = x
+            while Int(parent[y]) != r { let n = Int(parent[y]); parent[y] = Int32(r); y = n }
+            return r
+        }
+        for c in 0..<nc {
+            let f = Int(cornerFace[c]), n = nextCorner(c)
+            // the edge c→n has v = verts[c] at its start; across it, the neighbour's edge n→v starts at corner g
+            let g = find(UInt64(UInt32(mesh.faceVerts[n])) << 32 | UInt64(UInt32(mesh.faceVerts[c])))
+            guard g >= 0, Int(cornerFace[g]) != f else { continue }
+            let nb = faceN[Int(cornerFace[g])], me = faceN[f]
+            let joined = nb == .zero || me == .zero || (nb * me).sum() >= cosLimit
+            if !joined { continue }
+            // v's corner in the neighbour is the end of its edge g
+            let a = root(c), b = root(nextCorner(g))
+            if a != b { if a < b { parent[b] = Int32(a) } else { parent[a] = Int32(b) } }
+            // the edge also joins the far end: n's corner in f with g's start corner
+            let a2 = root(n), b2 = root(g)
+            if a2 != b2 { if a2 < b2 { parent[b2] = Int32(a2) } else { parent[a2] = Int32(b2) } }
+        }
+        var out = [Int32](repeating: 0, count: nc)
+        for c in 0..<nc { out[c] = Int32(root(c)) }
+        return out
     }
 
     /// glTF tangents (xyz + handedness w, 4 per vertex): T = dP/du, bitangent = -dP/dv (v is down), area-weighted per
@@ -158,7 +234,7 @@ public enum Baker {
         var report = BakeReport()
         let S = max(1, options.size)
         report.size = S
-        var model = prepare(mesh, layout: layout)
+        var model = prepare(mesh, layout: layout, hardAngle: options.hardAngle)
 
         // 1. rasterise the low-poly triangles in UV space
         let (texTri, texBary) = rasterize(model, size: S)

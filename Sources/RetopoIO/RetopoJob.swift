@@ -25,6 +25,8 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
     public var faceDetail: Float = 4
     /// Quad layout: field (default) or patches (cleaner loops and fewer poles; falls back to field when it fails).
     public var layout = RemeshLayout.field
+    /// Quad edge loops follow the model's creases, and normals are split across them (hard edges).
+    public var hardSurface = false
     public static let quadRange = 500...50_000
     public init(targetQuads: Int = 10_000, sharpEdges: Bool = true, normalMap: Bool = true,
                 symmetry: SymmetryChoice = .off, textureSize: Int = 2048, guides: GuideCurves = .init(),
@@ -36,7 +38,7 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops, adaptive, density, faceDetail, layout
+        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops, adaptive, density, faceDetail, layout, hardSurface
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -52,6 +54,7 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
         density = try c.decodeIfPresent(DensityPaint.self, forKey: .density) ?? d.density
         faceDetail = try c.decodeIfPresent(Float.self, forKey: .faceDetail) ?? d.faceDetail
         layout = try c.decodeIfPresent(RemeshLayout.self, forKey: .layout) ?? d.layout
+        hardSurface = try c.decodeIfPresent(Bool.self, forKey: .hardSurface) ?? d.hardSurface
     }
 }
 
@@ -150,6 +153,7 @@ public enum RetopoJob {
         o.density.thickness = false   // bench 2026-12-02: more holes, no fewer folds
         o.density.paint = density
         o.layout = settings.layout
+        o.hardSurface.enabled = settings.hardSurface
         let (low, report) = QuadRemesher.remesh(mesh, options: o)
         if low.faceCount == 0 { throw RetopoError("The remesh made no quads; the model may be too small or broken.") }
 
@@ -161,6 +165,7 @@ public enum RetopoJob {
         if isCancelled() { throw CancellationError() }
         progress(.baking)
         var bo = BakeOptions(); bo.size = settings.textureSize; bo.normalMap = settings.normalMap
+        bo.hardAngle = settings.hardSurface ? 40 : nil
         let (baked, br) = Baker.bake(low, layout: layout, source: source, options: bo)
 
         if isCancelled() { throw CancellationError() }

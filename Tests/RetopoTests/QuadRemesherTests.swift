@@ -75,9 +75,19 @@ struct QuadRemesherTests {
         #expect(abs(Double(s.faces) / 600 - 1) < 0.1)
     }
 
-    /// A slab thinner than half a quad: its rims used to leave slits one lattice cell wide for the zipper to close
-    /// (68 open edges without it). Since the resampler flips after each split round the dense mesh is clean enough that
-    /// none form; the zipper itself is covered by QuadExtractTests.zipSlit.
+    /// Hard surface on a cube: the 12 edges come back as crease guides and quad edges run along them, closed and pure.
+    @Test func hardSurfaceFollowsCubeEdges() {
+        let (s, r) = Self.run(Fixture.triCube(24), target: 600, name: "hard cube") { $0.hardSurface.enabled = true }
+        print(String(format: "[info] hard cube: creases %d curves (%d used), coverage %.2f, distance %.3f",
+                     r.creases?.curves ?? 0, r.creaseGuides?.count ?? 0, r.creaseCoverage, r.creaseDistance))
+        #expect(r.creases?.curves == 12)
+        #expect(r.creaseCoverage > 0.9)
+        #expect(s.quads == s.faces)
+        #expect(s.boundaryEdges == 0)
+    }
+
+    /// A slab thinner than half a quad: its rims leave slits one lattice cell wide (overlapping faces there are dropped),
+    /// which the zipper closes.
     @Test func thinSlab() {
         var p = Fixture.triCube(24)
         for v in 0..<p.vertexCount { p.positions[v * 3 + 1] *= 0.03; p.positions[v * 3 + 2] *= 0.6 }
@@ -87,6 +97,6 @@ struct QuadRemesherTests {
         #expect(0.06 / r.scale < 0.7)
         #expect(s.quads == s.faces)
         #expect(s.boundaryEdges == 0)
-        #expect(off.boundaryEdges <= s.boundaryEdges + 8)
+        #expect(off.boundaryEdges > s.boundaryEdges)
     }
 }

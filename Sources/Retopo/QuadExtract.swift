@@ -255,7 +255,9 @@ public enum QuadExtract {
             }
         }
 
-        // 8. fill holes
+        // 8. fill holes (first drop faces that overlap: a split polygon or a clashing pair can reuse a directed edge or
+        // put a third face on one; the filler closes the gap they leave)
+        report.removedFaces += dropOverlappingFaces(&out, from: 0)
         let fill = fillHoles(&out, maxEdges: options.fillHoles, zipChord: options.zipChord * scale,
                              keepOpenNear: options.mirrorPlane, planeDistance: 0.5 * scale)
         report.filledHoles = fill.filled; report.openLoops = fill.open; report.zippedFaces = fill.zipped
@@ -355,6 +357,7 @@ public enum QuadExtract {
     /// `keepOpenNear`: loops with a vertex within `planeDistance` of this plane (normal xyz, offset w) stay open.
     static func fillHoles(_ mesh: inout PolyMesh, maxEdges: Int, zipChord: Float = 0, keepOpenNear plane: SIMD4<Float>? = nil,
                           planeDistance: Float = 0) -> (filled: Int, open: Int, zipped: Int) {
+        let facesBefore = mesh.faceCount
         let dkeys = directedKeys(mesh)
         var bd = [UInt64]()
         for k in dkeys {
@@ -470,7 +473,54 @@ public enum QuadExtract {
                 }
             }
         }
+        // A fill face that repeats a directed edge, or puts a third face on an edge, would overlap the mesh (a chord
+        // across a thin part that is already an edge, a loop that runs an edge twice): drop those faces and leave
+        // their spots open. Faces from the extraction are never touched.
+        let dropped = dropOverlappingFaces(&mesh, from: facesBefore)
+        if dropped > 0 { open += dropped }
         return (filled, open, zipped)
+    }
+
+    /// Removes faces with index ≥ `from` that use a directed edge some other face also uses, or an edge with more than
+    /// two faces. Returns how many were removed.
+    static func dropOverlappingFaces(_ mesh: inout PolyMesh, from first: Int) -> Int {
+        let nf = mesh.faceCount
+        guard first < nf else { return 0 }
+        var dk = [UInt64](), uk = [UInt64]()
+        dk.reserveCapacity(mesh.faceVerts.count); uk.reserveCapacity(mesh.faceVerts.count)
+        for f in 0..<nf {
+            let s = Int(mesh.faceStart[f]), e = Int(mesh.faceStart[f + 1])
+            for i in s..<e {
+                let a = UInt64(UInt32(mesh.faceVerts[i])), b = UInt64(UInt32(mesh.faceVerts[i + 1 == e ? s : i + 1]))
+                dk.append(a << 32 | b); uk.append(min(a, b) << 32 | max(a, b))
+            }
+        }
+        dk.sort(); uk.sort()
+        @inline(__always) func count(_ keys: [UInt64], _ k: UInt64) -> Int {
+            var lo = 0, hi = keys.count
+            while lo < hi { let m = (lo + hi) >> 1; if keys[m] < k { lo = m + 1 } else { hi = m } }
+            var n = 0
+            while lo + n < keys.count && keys[lo + n] == k { n += 1 }
+            return n
+        }
+        var drop = [Bool](repeating: false, count: nf)
+        var dropped = 0
+        for f in first..<nf {
+            let s = Int(mesh.faceStart[f]), e = Int(mesh.faceStart[f + 1])
+            for i in s..<e {
+                let a = UInt64(UInt32(mesh.faceVerts[i])), b = UInt64(UInt32(mesh.faceVerts[i + 1 == e ? s : i + 1]))
+                if count(dk, a << 32 | b) > 1 || count(uk, min(a, b) << 32 | max(a, b)) > 2 { drop[f] = true; dropped += 1; break }
+            }
+        }
+        if dropped == 0 { return 0 }
+        var fs: [Int32] = [0], fv = [Int32]()
+        fs.reserveCapacity(nf + 1 - dropped); fv.reserveCapacity(mesh.faceVerts.count)
+        for f in 0..<nf where !drop[f] {
+            fv.append(contentsOf: mesh.faceVerts[Int(mesh.faceStart[f])..<Int(mesh.faceStart[f + 1])])
+            fs.append(Int32(fv.count))
+        }
+        mesh.faceStart = fs; mesh.faceVerts = fv
+        return dropped
     }
 
     /// Zips a long narrow loop (`loop` in face order) shut from its narrow places: repeatedly cuts off the quad

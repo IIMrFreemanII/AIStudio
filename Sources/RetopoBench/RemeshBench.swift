@@ -68,6 +68,15 @@ public enum RemeshBench {
                     log(String(format: "%@ %d: density sizes %.2f…%.2f, thin %d, painted %d, %.3f s", model.name, target,
                                d.minSize, d.maxSize, d.thinVertices, d.paintedVertices, d.seconds))
                 }
+                if let c = r.creases {
+                    // crease coverage, against the plain results/ours remesh when there is one
+                    let plain = try? OBJ.read(dir.appendingPathComponent("results/ours/\(key).obj"))
+                    let b = r.creaseGuides.flatMap { g in plain.map { GuideField.alignment($0, guides: g, scale: r.scale).coverage } }
+                    log(String(format: "%@ %d: creases %d edges (kept %d), %d curves (%d closed, %d corners), %.2f long, used %d; coverage %.3f%@, distance %.3f, %.3f s",
+                               model.name, target, c.sharpEdges, c.keptEdges, c.curves, c.closedCurves, c.corners, c.length,
+                               r.creaseGuides?.count ?? 0, r.creaseCoverage, b.map { String(format: " (plain %.3f)", $0) } ?? "",
+                               r.creaseDistance, c.seconds))
+                }
                 if !o.guides.isEmpty {
                     // per loop kind (label prefix), ours with guides vs the plain results/ours remesh if there is one
                     let plainURL = dir.appendingPathComponent("results/ours/\(key).obj")
