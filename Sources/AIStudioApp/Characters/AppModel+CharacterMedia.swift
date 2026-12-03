@@ -3,6 +3,7 @@ import Foundation
 import LLMClient
 import MovieCore
 import NodesRemote
+import Characters
 
 /// The media in a character chat: the photos, voice messages, videos and video messages a reply's tags ask for, made
 /// on the chat's Cloud GPU server. A photo is SDXL or Chroma keeping the face of the chosen portrait; a voice message
@@ -10,20 +11,11 @@ import NodesRemote
 /// photo to a voice message (LongCat Avatar). Photos and voice run at once when they cost less than the limit;
 /// videos and video messages always wait for the user's OK.
 extension AppModel {
-    /// What a photo or voice message may cost without asking (UserDefaults; 5 cents when unset). The key keeps its
-    /// first name. Automated runs keep it in memory: they must not change the user's setting.
+    /// What a photo or voice message may cost without asking (kept by the characters feature, whose Look section sets it).
     package var characterAutoMediaUSD: Double {
-        get {
-            if Self.isAutomatedRun { return Self.automatedAutoMediaUSD }
-            return UserDefaults.standard.object(forKey: "characterAutoPhotoUSD") as? Double ?? 0.05
-        }
-        set {
-            if Self.isAutomatedRun { Self.automatedAutoMediaUSD = newValue }
-            else { UserDefaults.standard.set(newValue, forKey: "characterAutoPhotoUSD") }
-        }
+        get { charactersModel.characterAutoMediaUSD }
+        set { charactersModel.characterAutoMediaUSD = newValue }
     }
-
-    private static var automatedAutoMediaUSD = 0.05
 
     /// The server a chat's media is made on: the chat's own when it is a GPU server, else the first one.
     func photoServer(for doc: ChatDocument) -> String? {
@@ -39,41 +31,6 @@ extension AppModel {
         return c.sends.filter { k in
             CharacterMedia.jobs(k, character: c, text: "", hasVoiceSample: false).allSatisfy { info.task($0.task) != nil }
         }
-    }
-
-    /// The chosen voice sample's file, when it exists.
-    package func voiceSampleURL(_ c: Companion) -> URL? {
-        guard let name = c.selectedVoiceSample else { return nil }
-        let url = characterStore.voiceFolder(c.id).appendingPathComponent(name)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
-    }
-
-    /// What one more photo of `family` would cost on `server` (its job, plus loading the model when it's cold); nil
-    /// when the price isn't known.
-    func photoEstimate(server: String, family: ArtModel.Family = .sdxl) -> Double? {
-        var c = Companion(name: "", age: 18, gender: "")
-        c.artModel.family = family
-        return mediaEstimate(.photo, character: c, text: "", server: server)
-    }
-
-    /// What a request would cost on `server`: its jobs, plus loading each model that's cold (a voice sample is made
-    /// first when the character has none). nil when a price isn't known.
-    func mediaEstimate(_ kind: CharacterCore.MediaKind, character c: Companion, text: String, server: String) -> Double? {
-        guard case .gpuOnline(let info)? = connections.status[server] else { return nil }
-        let timings = GPUTimings.load(gpuTimingsURL)
-        let idle = Double(info.idleSeconds ?? 120)
-        return CharacterMedia.estimate(kind, character: c, text: text, hasVoiceSample: voiceSampleURL(c) != nil,
-                                       timings: timings, price: { info.task($0)?.pricePerSecond },
-                                       warm: { timings.isWarm(task: $0, idleSeconds: idle) })
-    }
-
-    /// What given jobs would cost on `server` (a Quality redo's).
-    func mediaEstimate(jobs: [CharacterMedia.Job], server: String) -> Double? {
-        guard case .gpuOnline(let info)? = connections.status[server] else { return nil }
-        let timings = GPUTimings.load(gpuTimingsURL)
-        let idle = Double(info.idleSeconds ?? 120)
-        return CharacterMedia.estimate(jobs: jobs, timings: timings, price: { info.task($0)?.pricePerSecond },
-                                       warm: { timings.isWarm(task: $0, idleSeconds: idle) })
     }
 
     // MARK: a reply's media
@@ -133,7 +90,7 @@ extension AppModel {
                                  error: c.sends.contains(r.kind) ? "The GPU server can't make these" : "Turned off for \(c.name)")
             }
             let asked = MediaAsk.asked(r.kind, in: asking)
-            let estimate = mediaEstimate(r.kind, character: c, text: r.text, server: server)
+            let estimate = charactersModel.mediaEstimate(r.kind, character: c, text: r.text, server: server)
             switch CharacterCost.decide(r.kind, estimate: estimate, autoLimit: characterAutoMediaUSD, asked: asked,
                                         initiativeLeft: left) {
             case .skip(let why):
@@ -173,7 +130,7 @@ extension AppModel {
     /// the user's OK (its cost shows on it, as every video's does).
     package func requestMotion(_ doc: ChatDocument, clip: String, character c: Companion) {
         guard !doc.isStreaming, let server = photoServer(for: doc) else { return }
-        let estimate = mediaEstimate(.motion, character: c, text: "", server: server)
+        let estimate = charactersModel.mediaEstimate(.motion, character: c, text: "", server: server)
         var t = ChatTurn(role: .assistant, text: "<video>the moves from your clip</video>", model: doc.transcript.modelID)
         t.speaker = c.id
         t.media = [ChatMedia(kind: CharacterCore.MediaKind.motion.rawValue, prompt: "", status: .waiting,
@@ -184,7 +141,7 @@ extension AppModel {
 
     /// The user said yes to waiting media.
     package func approveMedia(_ doc: ChatDocument, turnID: UUID, mediaID: UUID) {
-        guard let c = doc.transcript.turn(turnID)?.speaker.flatMap({ character($0) }) ?? characters(of: doc).first,
+        guard let c = doc.transcript.turn(turnID)?.speaker.flatMap({ charactersModel.character($0) }) ?? characters(of: doc).first,
               doc.transcript.turn(turnID)?.media?.first(where: { $0.id == mediaID })?.status == .waiting else { return }
         setMedia(doc, turnID, mediaID) { $0.status = .running; $0.error = nil }
         Task { @MainActor [weak self, weak doc] in
@@ -218,12 +175,12 @@ extension AppModel {
     func redoInQuality(_ doc: ChatDocument, turnID: UUID, mediaID: UUID) {
         guard !doc.isStreaming, let turn = doc.transcript.turn(turnID),
               let old = turn.media?.first(where: { $0.id == mediaID }),
-              let c = turn.speaker.flatMap({ character($0) }) ?? characters(of: doc).first,
+              let c = turn.speaker.flatMap({ charactersModel.character($0) }) ?? characters(of: doc).first,
               canRedoInQuality(old, character: c), var recipe = old.recipe,
               let kind = CharacterCore.MediaKind(rawValue: old.kind), let server = photoServer(for: doc) else { return }
         recipe.fast = false
         let job = kind == .photo ? CharacterMedia.photoJob(c, fast: false) : CharacterMedia.clipJob(c, fast: false)
-        let estimate = mediaEstimate(jobs: [job], server: server)
+        let estimate = charactersModel.mediaEstimate(jobs: [job], server: server)
         let decision = CharacterCost.decide(kind, estimate: estimate, autoLimit: characterAutoMediaUSD, asked: true,
                                             initiativeLeft: 0)
         let media = ChatMedia(kind: old.kind, prompt: old.prompt, status: decision == .run ? .running : .waiting,
@@ -282,10 +239,10 @@ extension AppModel {
                 file = folder.appendingPathComponent("\(base).png")
                 // A Quality redo carries the Fast photo's prompt and seed.
                 let fast = CharacterMedia.photoJob(c, fast: media.recipe?.fast).fast
-                let seed = media.recipe?.seed ?? Self.mediaSeed()
+                let seed = media.recipe?.seed ?? CharactersModel.mediaSeed()
                 let prompt = media.recipe?.prompt
-                    ?? CharacterArt.photoPrompt(c, request: media.prompt, scene: scene, context: artContext(c))
-                charge(try await drawPhoto(c, prompt: prompt, server: server, to: file, title: "\(c.name)'s photo",
+                    ?? CharacterArt.photoPrompt(c, request: media.prompt, scene: scene, context: charactersModel.artContext(c))
+                charge(try await charactersModel.drawPhoto(c, prompt: prompt, server: server, to: file, title: "\(c.name)'s photo",
                                            seed: seed, fast: fast, progress: phase("")))
                 recipe = .init(prompt: prompt, seed: seed, fast: fast)
             case .voice:
@@ -299,12 +256,12 @@ extension AppModel {
                     .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
                 let still = kept ?? folder.appendingPathComponent("\(base)-start.png")
                 if kept == nil {
-                    charge(try await drawPhoto(c, prompt: CharacterMedia.videoStillPrompt(c, request: media.prompt, scene: scene, context: artContext(c)),
+                    charge(try await charactersModel.drawPhoto(c, prompt: CharacterMedia.videoStillPrompt(c, request: media.prompt, scene: scene, context: charactersModel.artContext(c)),
                                                server: server, to: still, title: "\(c.name)'s video (picture)",
                                                progress: phase("picture")))
                 }
                 let fast = CharacterMedia.clipJob(c, fast: media.recipe?.fast).fast
-                let seed = media.recipe?.seed ?? Self.mediaSeed()
+                let seed = media.recipe?.seed ?? CharactersModel.mediaSeed()
                 let prompt = media.recipe?.prompt ?? CharacterMedia.motionPrompt(c, request: media.prompt)
                 let render = CharacterMedia.videoRender(c, prompt: prompt, start: still, seed: seed, server: server)
                 let (outputs, jobs) = try await runHeadlessGraph(template: CharacterMedia.videoTemplate(fast: fast), render: render,
@@ -321,21 +278,21 @@ extension AppModel {
                 let seconds = min(await MovieComposer.duration(of: clip) ?? CharacterMedia.maxMotionSeconds,
                                   CharacterMedia.maxMotionSeconds)
                 let still = folder.appendingPathComponent("\(base)-start.png")
-                charge(try await drawPhoto(c, prompt: CharacterMedia.motionStillPrompt(c, request: media.prompt, scene: scene, context: artContext(c)),
+                charge(try await charactersModel.drawPhoto(c, prompt: CharacterMedia.motionStillPrompt(c, request: media.prompt, scene: scene, context: charactersModel.artContext(c)),
                                            server: server, to: still, title: "\(c.name)'s video (picture)",
                                            extraNegative: CharacterMedia.motionStillNegative,
                                            faceStrength: CharacterMedia.motionFaceStrength,
                                            size: CharacterMedia.motionStillSize, progress: phase("picture")))
                 let render = CharacterMedia.motionRender(c, still: still, clip: clip, seconds: seconds,
                                                          scene: CharacterMedia.motionScene(media.prompt),
-                                                         seed: Self.mediaSeed(), server: server)
+                                                         seed: CharactersModel.mediaSeed(), server: server)
                 let (outputs, jobs) = try await runHeadlessGraph(template: CharacterMedia.motionTemplate(), render: render,
                                                                  title: "\(c.name)'s video", progress: phase("moves"))
                 charge(recordGPUJobs(jobs, work: CharacterMedia.motionWork(seconds: seconds)))
                 file = try copyOutput(outputs, .video, to: folder, base: base)
             case .talk:
                 let still = folder.appendingPathComponent("\(base)-start.png")
-                charge(try await drawPhoto(c, prompt: CharacterMedia.talkStillPrompt(c, scene: scene, context: artContext(c)), server: server,
+                charge(try await charactersModel.drawPhoto(c, prompt: CharacterMedia.talkStillPrompt(c, scene: scene, context: charactersModel.artContext(c)), server: server,
                                            to: still, title: "\(c.name)'s video message (picture)", progress: phase("picture")))
                 let (voice, spent) = try await speak(c, text: media.prompt, server: server, to: folder, base: "\(base)-voice",
                                                      phase: phase)
@@ -343,7 +300,7 @@ extension AppModel {
                 let seconds = await MovieComposer.duration(of: voice) ?? CharacterMedia.speechSeconds(media.prompt)
                 guard seconds <= CharacterMedia.maxTalkSeconds + 0.05 else { throw CharacterMediaError.tooLong(seconds) }
                 let render = CharacterMedia.talkRender(c, prompt: CharacterMedia.talkPrompt(c), start: still, voice: voice,
-                                                       seed: Self.mediaSeed(), server: server)
+                                                       seed: CharactersModel.mediaSeed(), server: server)
                 let (outputs, jobs) = try await runHeadlessGraph(template: CharacterMedia.talkTemplate(), render: render,
                                                                  title: "\(c.name)'s video message", progress: phase("clip"))
                 let s = CharacterMedia.videoSize
@@ -368,49 +325,22 @@ extension AppModel {
         }
     }
 
-    private static func mediaSeed() -> Int { Int.random(in: 0..<Int(Int32.max)) }
-
-    /// Draws one picture of the character (with the chosen portrait's face, cropped to it unless `wholePortrait`;
-    /// `face` instead, when given) into `file` (PNG); returns its cost.
-    package func drawPhoto(_ c: Companion, prompt: String, server: String, to file: URL, title: String, seed: Int? = nil,
-                   fast: Bool? = nil, wholePortrait: Bool = false, extraNegative: String = "", face given: URL? = nil,
-                   keepHair: Bool = true,
-                   faceStrength: Double = CharacterArt.faceStrength,
-                   size: (width: Int, height: Int) = CharacterArt.photoSize,
-                   progress: @escaping @MainActor (String) -> Void) async throws -> Double? {
-        let face: URL?
-        if let given { face = given } else { face = wholePortrait ? portraitURL(c) : await faceReference(c) }
-        let render = CharacterArt.render(c, prompt: prompt, seed: seed ?? Self.mediaSeed(), server: server, face: face,
-                                         keepHair: keepHair, extraNegative: extraNegative, context: artContext(c),
-                                         faceStrength: faceStrength, size: size)
-        // Chroma's mode is set on the graph here, so it follows the character's switch (or the redo's).
-        let template = CharacterArt.template(c.artModel.family, loras: c.loras.count,
-                                             fast: fast ?? CharacterMedia.photoJob(c).fast)
-        let (outputs, jobs) = try await runHeadlessGraph(template: template, render: render, title: title,
-                                                         progress: progress)
-        // The jobs cost money even if the picture then can't be saved.
-        let cost = recordGPUJobs(jobs)
-        guard let image = outputs.first(where: { $0.kind == .image })?.image else { throw MovieArtError.noImage }
-        try MovieComposer.writePNG(image, to: file)
-        return cost
-    }
-
     /// Says `text` in the character's voice (cloned from their chosen sample, made first when they have none) into
     /// `folder` as `base` plus the file's own extension; returns the file and the cost of its jobs. `phase` makes each
     /// step's progress callback.
     private func speak(_ c: Companion, text: String, server: String, to folder: URL, base: String,
                        phase: (String) -> @MainActor (String) -> Void) async throws -> (URL, Double?) {
         var cost: Double?
-        var sample = voiceSampleURL(c)
+        var sample = charactersModel.voiceSampleURL(c)
         var who = c
         if sample == nil {
-            let made = try await makeVoiceSample(for: c.id, server: server, progress: phase("voice sample"))
+            let made = try await charactersModel.makeVoiceSample(for: c.id, server: server, progress: phase("voice sample"))
             cost = made.cost
-            who = character(c.id) ?? c
-            sample = voiceSampleURL(who)
+            who = charactersModel.character(c.id) ?? c
+            sample = charactersModel.voiceSampleURL(who)
         }
         guard let sample else { throw CharacterMediaError.noVoice }
-        let render = CharacterMedia.voiceLineRender(who, text: text, sample: sample, seed: Self.mediaSeed(), server: server)
+        let render = CharacterMedia.voiceLineRender(who, text: text, sample: sample, seed: CharactersModel.mediaSeed(), server: server)
         let (outputs, jobs) = try await runHeadlessGraph(template: CharacterMedia.voiceLineTemplate(who), render: render,
                                                          title: "\(c.name)'s voice message", progress: phase("voice"))
         let file = try copyOutput(outputs, .audio, to: folder, base: base)
@@ -431,73 +361,5 @@ extension AppModel {
 
     // MARK: voice samples
 
-    /// Designs a voice from the character's description saying the sample sentence, on `server` (the first GPU
-    /// server when nil); it's added to their samples and chosen when they have none chosen. Returns its file name
-    /// and cost (also added to what the character has spent).
-    @discardableResult
-    package func makeVoiceSample(for id: UUID, server: String? = nil,
-                         progress: @escaping @MainActor (String) -> Void = { _ in }) async throws -> (name: String, cost: Double?) {
-        guard let c = character(id) else { throw PortraitError.noCharacter }
-        return try await makeVoiceSample(for: c, server: server, progress: progress)
-    }
-
-    /// The same for `c` as given, saved or not yet (the file goes to its voice folder either way; the stored
-    /// character, when there is one, gets it added).
-    @discardableResult
-    package func makeVoiceSample(for c: Companion, server: String? = nil,
-                         progress: @escaping @MainActor (String) -> Void = { _ in }) async throws -> (name: String, cost: Double?) {
-        let id = c.id
-        guard let server = server ?? connections.gpuServers.first?.id else { throw PortraitError.noServer }
-        let folder = characterStore.voiceFolder(id)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let render = CharacterMedia.voiceSampleRender(c, seed: Self.mediaSeed(), server: server)
-        let (outputs, jobs) = try await runHeadlessGraph(template: CharacterMedia.voiceSampleTemplate(c), render: render,
-                                                         title: "\(c.name)'s voice", progress: progress)
-        let file = try copyOutput(outputs, .audio, to: folder, base: "voice-\(UUID().uuidString.prefix(8).lowercased())")
-        let seconds = await MovieComposer.duration(of: file) ?? CharacterMedia.speechSeconds(MovieVoices.sampleText)
-        let cost = recordGPUJobs(jobs, work: MovieVoices.work(seconds: seconds))
-        var m = characterStore.memory(id)
-        m.spentUSD += cost ?? 0
-        try? characterStore.saveMemory(m, for: id)
-        try dropIfDiscarded(id)
-        if var stored = characterStore.load(id) {
-            stored.voiceSamples.append(file.lastPathComponent)
-            if voiceSampleURL(stored) == nil { stored.selectedVoiceSample = file.lastPathComponent }
-            saveCharacter(stored)
-        }
-        return (file.lastPathComponent, cost)
-    }
-
-    func selectVoiceSample(_ name: String, for id: UUID) {
-        guard var c = characterStore.load(id), c.voiceSamples.contains(name), c.selectedVoiceSample != name else { return }
-        c.selectedVoiceSample = name
-        saveCharacter(c)
-    }
-
-    /// Takes the sample out of the character and its file to the Trash.
-    /// Also for a character not saved yet (only the file goes).
-    func deleteVoiceSample(_ name: String, for id: UUID) {
-        if var c = characterStore.load(id), c.voiceSamples.contains(name) {
-            c.voiceSamples.removeAll { $0 == name }
-            if c.selectedVoiceSample == name { c.selectedVoiceSample = c.voiceSamples.last }
-            saveCharacter(c)
-        }
-        let url = characterStore.voiceFolder(id).appendingPathComponent(name)
-        if Self.isAutomatedRun { try? FileManager.default.removeItem(at: url) }
-        else { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
-    }
 }
 
-enum CharacterMediaError: Error, CustomStringConvertible {
-    case noServer, noVoice, noOutput(String), tooLong(Double), noClip
-    var description: String {
-        switch self {
-        case .noServer: "No GPU server for media"
-        case .noClip: "The clip to copy is gone from this chat"
-        case .noVoice: "They have no voice sample yet"
-        case .noOutput(let kind): "The server sent back no \(kind)"
-        case .tooLong(let s):
-            "The words take \(String(format: "%.0f", s)) s to say; a video message holds \(Int(CharacterMedia.maxTalkSeconds)) s at most"
-        }
-    }
-}

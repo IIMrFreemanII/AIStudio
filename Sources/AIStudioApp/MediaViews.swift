@@ -6,6 +6,7 @@ import NodesStandard
 import SwiftUI
 import UniformTypeIdentifiers
 import Viewer3D
+import StudioUI
 
 /// Plays a video or audio result in the canvas.
 struct MediaCanvas: View {
@@ -109,24 +110,6 @@ struct AudioResultView: View {
     func format(_ s: Double) -> String { String(format: "%d:%04.1f", Int(s) / 60, s.truncatingRemainder(dividingBy: 60)) }
 }
 
-struct Waveform: View {
-    let peaks: [Float]
-    var progress: Double = 0
-
-    var body: some View {
-        Canvas { ctx, size in
-            guard !peaks.isEmpty else { return }
-            let w = size.width / CGFloat(peaks.count)
-            for (i, p) in peaks.enumerated() {
-                let h = max(2, CGFloat(min(p, 1)) * size.height)
-                let rect = CGRect(x: CGFloat(i) * w + w * 0.15, y: (size.height - h) / 2, width: w * 0.7, height: h)
-                let played = Double(i) / Double(peaks.count) < progress
-                ctx.fill(Path(roundedRect: rect, cornerRadius: w * 0.3),
-                         with: .color(played ? MG.accent : MG.tertiaryLabel))
-            }
-        }
-    }
-}
 
 /// A small waveform thumbnail for history rows.
 struct AudioThumb: View {

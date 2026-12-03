@@ -55,9 +55,9 @@ extension SmokeTest {
 
         var mia = AppModel.Companion(name: "Smoke Chat Mia", age: 30, gender: "woman")
         mia.artModel = ArtModel(family: .sdxl)
-        check(model.saveCharacter(mia).isEmpty, "a saved character to draw")
-        model.reloadCharacters()
-        defer { model.deleteCharacter(mia.id) }
+        check(model.charactersModel.saveCharacter(mia).isEmpty, "a saved character to draw")
+        model.charactersModel.reloadCharacters()
+        defer { model.charactersModel.deleteCharacter(mia.id) }
 
         // A new prompt chat: its own kind, its own section in the sidebar.
         let doc = model.newPromptChat()

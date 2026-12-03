@@ -129,7 +129,7 @@ package final class LinkLibrary {
 
     /// Adds a LoRA file from disk: copied into `<models>/loras`, then uploaded to the chosen servers.
     @discardableResult
-    func addFile(_ url: URL, title: String, family: String?, servers: [String]) throws -> String {
+    package func addFile(_ url: URL, title: String, family: String?, servers: [String]) throws -> String {
         let id = Library.newID(for: title, existing: items)
         let folder = LoRADownloads.folder(models: models())
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

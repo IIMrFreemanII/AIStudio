@@ -3,12 +3,14 @@ import MGDesign
 import MovieCore
 import NodesStandard
 import SwiftUI
+import StudioUI
 
 /// The editor's "Character LoRA" section: training pictures (drawn with the character's face on their model), the
 /// ones to train on (15–30), and Train LoRA, whose result joins their LoRAs. Only for saved SDXL and MiniMax characters.
-struct CharacterTrainingSection: View {
-    @Environment(AppModel.self) private var model
-    @Binding var c: AppModel.Companion
+package struct CharacterTrainingSection: View {
+    @Environment(CharactersModel.self) private var model
+    @Binding package var c: CharactersModel.Companion
+    package init(c: Binding<CharactersModel.Companion>) { _c = c }
     /// The cost sheet of a paid step, shown before it starts.
     @State private var gate: CostGate?
 
@@ -21,7 +23,7 @@ struct CharacterTrainingSection: View {
     private var supported: Bool { CharacterTraining.task(c.artModel.family) != nil }
     private var saved: Bool { model.character(c.id) != nil }
 
-    var body: some View {
+    package var body: some View {
         MGSection("Character LoRA") {
             if !saved {
                 Text("Save the character first.").foregroundStyle(MG.secondaryLabel)
@@ -95,7 +97,7 @@ struct CharacterTrainingSection: View {
         if let d = e.draw { parts.append("pictures ≈ " + CostEstimate.format(d)) }
         if let t = e.train { parts.append("training ≈ " + CostEstimate.format(t)) }
         if s.spentUSD > 0 { parts.append("spent " + CostEstimate.format(s.spentUSD)) }
-        if let id = s.loraID, let item = model.store?.library.item(id) {
+        if let id = s.loraID, let item = model.host.loraLibrary?.item(id) {
             parts.append("trained: \(item.title)" + (s.trigger.map { ", trigger \($0)" } ?? ""))
         }
         return parts.joined(separator: " · ")

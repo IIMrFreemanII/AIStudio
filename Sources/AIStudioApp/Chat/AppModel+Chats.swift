@@ -940,7 +940,7 @@ extension AppModel {
 
     func restoreOpenChats() {
         reloadChats()
-        reloadCharacters()
+        charactersModel.reloadCharacters()
         guard persistSettings, !Self.isAutomatedRun else { return }
         for s in UserDefaults.standard.stringArray(forKey: "openChats") ?? [] {
             if let id = UUID(uuidString: s), var t = chatStore.load(id) {

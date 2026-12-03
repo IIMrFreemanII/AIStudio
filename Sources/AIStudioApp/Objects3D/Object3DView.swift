@@ -2,6 +2,7 @@ import AIStudioLibrary
 import MGDesign
 import SwiftUI
 import Objects3D
+import StudioUI
 
 /// The 3D object workspace: chat | 3D view | object panel.
 struct Object3DView: View {

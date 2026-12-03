@@ -5,6 +5,7 @@ import LLMClient
 import MGDesign
 import SwiftUI
 import UniformTypeIdentifiers
+import Characters
 
 /// A chat tab: the model and its GPU at the top, the conversation, and the message field.
 struct ChatView: View {
@@ -979,9 +980,9 @@ struct ChatTurnView: View {
 
     @ViewBuilder var assistantHead: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let who = turn.speaker, let c = model.character(who) {
+            if let who = turn.speaker, let c = model.charactersModel.character(who) {
                 HStack(spacing: 8) {
-                    CharacterAvatar(c, model: model, size: 22)
+                    CharacterAvatar(c, model: model.charactersModel, size: 22)
                     Text(c.name).font(.mgCallout.weight(.semibold))
                 }
             }

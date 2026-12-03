@@ -4,6 +4,7 @@ import CharacterCore
 import Foundation
 import LLMClient
 import MovieCore
+import Characters
 
 extension SmokeTest {
     /// `--smoke-characters <url>`: against a GPU server run with `AISTUDIO_FAKE_LLM=1`, checks the age guard, saving a
@@ -60,14 +61,14 @@ extension SmokeTest {
         // a. A character under 18 isn't saved.
         var young = CharacterTemplates.make(CharacterTemplates.all[0])
         young.age = 17
-        let problems = model.saveCharacter(young)
-        check(!problems.isEmpty && model.characterStore.load(young.id) == nil && !model.characters.contains { $0.id == young.id },
+        let problems = model.charactersModel.saveCharacter(young)
+        check(!problems.isEmpty && model.charactersModel.characterStore.load(young.id) == nil && !model.characters.contains { $0.id == young.id },
               "an age of 17 is refused and nothing is saved")
 
         // b. A template copy is saved.
         let c = CharacterTemplates.make(CharacterTemplates.all[0])
-        let saved = model.saveCharacter(c)
-        check(saved.isEmpty && model.characters.contains { $0.id == c.id } && model.characterStore.load(c.id)?.id == c.id,
+        let saved = model.charactersModel.saveCharacter(c)
+        check(saved.isEmpty && model.characters.contains { $0.id == c.id } && model.charactersModel.characterStore.load(c.id)?.id == c.id,
               "\(c.name) is saved and listed")
 
         // c. A chat with it.
@@ -85,10 +86,10 @@ extension SmokeTest {
 
         // e. A portrait, then a photo tag in a reply that becomes a picture.
         var portraits: [String] = []
-        do { portraits = try await model.generatePortraits(for: c.id, count: 1) } catch { say("portrait failed: \(error)") }
-        let portraitFile = portraits.first.map { model.characterStore.portraitsFolder(c.id).appendingPathComponent($0) }
+        do { portraits = try await model.charactersModel.generatePortraits(for: c.id, count: 1) } catch { say("portrait failed: \(error)") }
+        let portraitFile = portraits.first.map { model.charactersModel.characterStore.portraitsFolder(c.id).appendingPathComponent($0) }
         check(portraits.count == 1 && portraitFile.map { FileManager.default.fileExists(atPath: $0.path) } == true
-              && model.character(c.id)?.selectedPortrait == portraits.first, "a portrait is made and selected")
+              && model.charactersModel.character(c.id)?.selectedPortrait == portraits.first, "a portrait is made and selected")
         let selfie = await send(doc, "send a selfie")
         let requests = MediaTags.parse(selfie?.text ?? "").requests
         check(selfie?.error == nil && requests.count == 1 && requests.first?.kind == .photo, "a selfie reply has one photo tag")
@@ -103,10 +104,10 @@ extension SmokeTest {
         check(photo?.status == .done, "the photo is done (\(photo?.status.rawValue ?? "none") \(photo?.error ?? ""))")
         if let file = photo?.file {
             let inChat = model.chatStore.filesFolder(doc.id).appendingPathComponent(file)
-            let inAlbum = model.characterStore.albumFolder(c.id).appendingPathComponent(file)
+            let inAlbum = model.charactersModel.characterStore.albumFolder(c.id).appendingPathComponent(file)
             check(FileManager.default.fileExists(atPath: inChat.path), "the photo is in the chat's files")
             check(FileManager.default.fileExists(atPath: inAlbum.path), "the photo is in the album folder")
-            let album = model.characterStore.memory(c.id).album
+            let album = model.charactersModel.characterStore.memory(c.id).album
             check(album.count == 1 && album.first?.kind == .photo && album.first?.file == file, "the album lists the photo")
         } else {
             check(false, "the photo has a file")
@@ -121,10 +122,10 @@ extension SmokeTest {
         check(doc.transcript.turns.filter { $0.role == .assistant && $0.speaker == c.id }.count == 7,
               "every reply is written by \(c.name)")
         let deadline = Date().addingTimeInterval(10)
-        var memory = model.characterStore.memory(c.id)
+        var memory = model.charactersModel.characterStore.memory(c.id)
         while Date() < deadline, !memory.facts.contains(where: { $0.text.contains("Miso") }) {
             try? await Task.sleep(nanoseconds: 100_000_000)
-            memory = model.characterStore.memory(c.id)
+            memory = model.charactersModel.characterStore.memory(c.id)
         }
         check(memory.facts.contains { $0.text.contains("Miso") }, "the memory pass remembered Miso")
         check(memory.relationship.stage == .flirting && memory.relationship.affection == 23,
@@ -139,9 +140,9 @@ extension SmokeTest {
 
         // g2. The same character drawn by Chroma: the selfie runs the server's `chroma` task (full Chroma, with the
         // portrait as the face).
-        if var chroma = model.character(c.id) {
+        if var chroma = model.charactersModel.character(c.id) {
             chroma.artModel.family = .chroma
-            check(model.saveCharacter(chroma).isEmpty, "\(c.name) now draws with Chroma")
+            check(model.charactersModel.saveCharacter(chroma).isEmpty, "\(c.name) now draws with Chroma")
         }
         let chromaJobsBefore = GPUTimings.load(model.gpuTimingsURL).lastJob["chroma"]
         let chromaSelfie = await send(doc, "send a selfie")
@@ -156,12 +157,12 @@ extension SmokeTest {
         let chromaJob = GPUTimings.load(model.gpuTimingsURL).lastJob["chroma"]
         check(chromaPhoto?.status == .done && chromaJob != nil && chromaJob != chromaJobsBefore,
               "the Chroma photo is done by the chroma task (\(chromaPhoto?.status.rawValue ?? "none") \(chromaPhoto?.error ?? ""))")
-        check(model.characterStore.memory(c.id).album.count == 2, "the album lists both photos")
+        check(model.charactersModel.characterStore.memory(c.id).album.count == 2, "the album lists both photos")
 
         // g2b. And by MiniMax H3 Image: the selfie runs `h3-image` with the face crop as picture 1. Back to Chroma after.
-        if var minimax = model.character(c.id) {
+        if var minimax = model.charactersModel.character(c.id) {
             minimax.artModel.family = .minimax
-            check(model.saveCharacter(minimax).isEmpty, "\(c.name) now draws with MiniMax")
+            check(model.charactersModel.saveCharacter(minimax).isEmpty, "\(c.name) now draws with MiniMax")
         }
         let h3JobsBefore = GPUTimings.load(model.gpuTimingsURL).lastJob["h3-image"]
         let h3Selfie = await send(doc, "send a selfie")
@@ -176,9 +177,9 @@ extension SmokeTest {
         let h3Job = GPUTimings.load(model.gpuTimingsURL).lastJob["h3-image"]
         check(h3Photo?.status == .done && h3Job != nil && h3Job != h3JobsBefore,
               "the MiniMax photo is done by the h3-image task (\(h3Photo?.status.rawValue ?? "none") \(h3Photo?.error ?? ""))")
-        if var back = model.character(c.id) {
+        if var back = model.charactersModel.character(c.id) {
             back.artModel.family = .chroma
-            _ = model.saveCharacter(back)
+            _ = model.charactersModel.saveCharacter(back)
         }
 
         // g3. Voice, video and video messages.
@@ -195,9 +196,9 @@ extension SmokeTest {
         }
         func describe(_ m: ChatMedia?) -> String { "\(m?.status.rawValue ?? "none") \(m?.error ?? "")" }
         do {
-            let made = try await model.makeVoiceSample(for: c.id)
-            let sample = model.characterStore.voiceFolder(c.id).appendingPathComponent(made.name)
-            check(FileManager.default.fileExists(atPath: sample.path) && model.character(c.id)?.selectedVoiceSample == made.name,
+            let made = try await model.charactersModel.makeVoiceSample(for: c.id)
+            let sample = model.charactersModel.characterStore.voiceFolder(c.id).appendingPathComponent(made.name)
+            check(FileManager.default.fileExists(atPath: sample.path) && model.charactersModel.character(c.id)?.selectedVoiceSample == made.name,
                   "a voice sample is made and chosen")
         } catch {
             check(false, "the voice sample (\(error))")
@@ -225,7 +226,7 @@ extension SmokeTest {
         if let t = skippedTurn, let m = await settled(skippedTurn) { model.skipMedia(doc, turnID: t.id, mediaID: m.id) }
         check(skippedTurn.flatMap { doc.transcript.turn($0.id) }?.media?.first?.status == .skipped, "a skipped video stays skipped")
         // g3b. Motion: "Have her do this" on a clip, and a video asked for after sending one, copy its moves.
-        if let clip = video?.file, let her = model.character(c.id) {
+        if let clip = video?.file, let her = model.charactersModel.character(c.id) {
             check(model.motionCharacter(doc) != nil, "she can copy a clip's moves")
             model.requestMotion(doc, clip: clip, character: her)
             let motionTurn = doc.transcript.turns.last
@@ -243,10 +244,10 @@ extension SmokeTest {
         } else {
             check(false, "the motion step needs the approved video")
         }
-        let kinds = model.characterStore.memory(c.id).album.map(\.kind)
+        let kinds = model.charactersModel.characterStore.memory(c.id).album.map(\.kind)
         check(kinds == [.photo, .photo, .photo, .voice, .video, .talk, .motion],
               "the album lists the voice message, both videos and the motion video (\(kinds))")
-        check(model.characterStore.memory(c.id).ownMedia.isEmpty, "asked-for media uses none of her initiative")
+        check(model.charactersModel.characterStore.memory(c.id).ownMedia.isEmpty, "asked-for media uses none of her initiative")
 
         // g4. She texts first after time away (her chat's last message 9 hours ago), once.
         if let last = doc.transcript.turns.last {
@@ -267,7 +268,7 @@ extension SmokeTest {
         // g5. A group chat: everyone answers in turn, each from their own prompt, seeing the others' lines; a message
         // that names one of them gets only that one.
         let c2 = CharacterTemplates.make(CharacterTemplates.all[1])
-        check(model.saveCharacter(c2).isEmpty, "\(c2.name) is saved")
+        check(model.charactersModel.saveCharacter(c2).isEmpty, "\(c2.name) is saved")
         let group = model.newCharacterChat([c.id, c2.id], model: key)
         check(group.title == "\(c.name) and \(c2.name)" && group.transcript.turns.isEmpty, "a group chat is titled with both names (\(group.title)) and has no greeting")
         /// Sends and waits for the whole round (the next one answers once the previous reply wraps up).
@@ -295,7 +296,7 @@ extension SmokeTest {
         }
         let both = await round(group, "who are you", replies: 2)
         check(both.map(\.speaker) == [c.id, c2.id] && both.allSatisfy { $0.error == nil },
-              "both answer, \(c.name) first (\(both.map { $0.speaker.flatMap { model.character($0)?.name } ?? "?" }))")
+              "both answer, \(c.name) first (\(both.map { $0.speaker.flatMap { model.charactersModel.character($0)?.name } ?? "?" }))")
         check(both.first?.text == "I'm \(c.name)." && both.last?.text == "I'm \(c2.name).",
               "each answers from their own prompt (\(both.map(\.text)))")
         let echo = await round(group, "hello there", replies: 2)
@@ -306,17 +307,17 @@ extension SmokeTest {
         check(named.map(\.speaker) == [c2.id], "naming \(c2.name) gets only \(c2.name)'s answer")
 
         // g6. An album photo's look comes back as the scene of your chat with her (the group, in front).
-        if let photo = model.characterStore.memory(c.id).album.first(where: { $0.kind == .photo }) {
+        if let photo = model.charactersModel.characterStore.memory(c.id).album.first(where: { $0.kind == .photo }) {
             model.reuseAlbumLook(photo, characterID: c.id)
             let id = "album-\(photo.id.uuidString)"
-            let scene = model.characterStore.scenarios().first { $0.id == id }
+            let scene = model.charactersModel.characterStore.scenarios().first { $0.id == id }
             check(scene?.outfit == photo.prompt.trimmingCharacters(in: .whitespacesAndNewlines) && group.transcript.sceneID == id,
                   "the photo's look is a saved scene, set on the chat in front")
         } else {
             check(false, "an album photo to reuse")
         }
         model.deleteChat(group.id)
-        model.deleteCharacter(c2.id)
+        model.charactersModel.deleteCharacter(c2.id)
 
         // g7. The creator: a character picked from options gets a photo and a voice before it's saved; a cancelled
         // one leaves nothing behind.
@@ -330,36 +331,36 @@ extension SmokeTest {
         check(draft.fullVoice.contains("husky") && CharacterPrompt.system(draft, memory: CharacterMemory(), scene: nil)
               .contains("Habits: "), "the voice and the prompt have the picked options")
         var arrived: [String] = []
-        let drafted = (try? await model.generatePortraits(for: draft, count: 1, added: { arrived.append($0) })) ?? []
-        let draftSample = try? await model.makeVoiceSample(for: draft)
+        let drafted = (try? await model.charactersModel.generatePortraits(for: draft, count: 1, added: { arrived.append($0) })) ?? []
+        let draftSample = try? await model.charactersModel.makeVoiceSample(for: draft)
         check(drafted.count == 1 && arrived == drafted && draftSample != nil
-              && FileManager.default.fileExists(atPath: model.characterStore.portraitsFolder(draft.id)
+              && FileManager.default.fileExists(atPath: model.charactersModel.characterStore.portraitsFolder(draft.id)
                   .appendingPathComponent(drafted[0]).path)
               && !model.characters.contains { $0.id == draft.id },
               "an unsaved character gets a portrait and a voice sample, and isn't listed yet")
         draft.portraits = drafted
         draft.selectedPortrait = drafted.first
         if let s = draftSample { draft.voiceSamples = [s.name]; draft.selectedVoiceSample = s.name }
-        check(model.saveCharacter(draft).isEmpty && model.character(draft.id)?.selectedPortrait == drafted.first
-              && model.portraitURL(draft) != nil && model.voiceSampleURL(draft) != nil,
+        check(model.charactersModel.saveCharacter(draft).isEmpty && model.charactersModel.character(draft.id)?.selectedPortrait == drafted.first
+              && model.charactersModel.portraitURL(draft) != nil && model.charactersModel.voiceSampleURL(draft) != nil,
               "saved, its portrait is the profile photo and its sample the voice")
-        model.discardDraft(draft.id)
-        check(model.characterStore.load(draft.id) != nil, "a saved character isn't discarded as a draft")
-        model.deleteCharacter(draft.id)
+        model.charactersModel.discardDraft(draft.id)
+        check(model.charactersModel.characterStore.load(draft.id) != nil, "a saved character isn't discarded as a draft")
+        model.charactersModel.deleteCharacter(draft.id)
         let cancelled = CharacterTemplates.make(CharacterTemplates.all[1])
-        _ = try? await model.generatePortraits(for: cancelled, count: 1)
-        model.discardDraft(cancelled.id)
-        check(!FileManager.default.fileExists(atPath: model.characterStore.folder(cancelled.id).path),
+        _ = try? await model.charactersModel.generatePortraits(for: cancelled, count: 1)
+        model.charactersModel.discardDraft(cancelled.id)
+        check(!FileManager.default.fileExists(atPath: model.charactersModel.characterStore.folder(cancelled.id).path),
               "a cancelled draft leaves no folder")
         // Cancelled while its portrait is still being drawn: the portrait that arrives after is removed with the folder.
         let midway = CharacterTemplates.make(CharacterTemplates.all[2])
-        let drawing = Task { @MainActor in try await model.generatePortraits(for: midway, count: 2) }
+        let drawing = Task { @MainActor in try await model.charactersModel.generatePortraits(for: midway, count: 2) }
         try? await Task.sleep(nanoseconds: 200_000_000)
-        model.discardDraft(midway.id)
+        model.charactersModel.discardDraft(midway.id)
         let midResult = await drawing.result
         try? await Task.sleep(nanoseconds: 300_000_000)
         check((try? midResult.get()) == nil
-              && !FileManager.default.fileExists(atPath: model.characterStore.folder(midway.id).path),
+              && !FileManager.default.fileExists(atPath: model.charactersModel.characterStore.folder(midway.id).path),
               "a draft cancelled mid-portrait leaves no folder")
         // g8. Surprise Me: a random character, then its details written by the chat model.
         let rolled = CharacterSurprise.roll(CharacterTemplates.make(CharacterTemplates.all[0]))
@@ -379,15 +380,15 @@ extension SmokeTest {
             check(false, "the written details (\(error))")
         }
         // The face reference: the fake portraits have no face, so the whole portrait is used.
-        if let stored = model.character(c.id), let face = await model.faceReference(stored) {
-            check(face == model.portraitURL(stored), "with no face found, photos use the whole portrait")
+        if let stored = model.charactersModel.character(c.id), let face = await model.charactersModel.faceReference(stored) {
+            check(face == model.charactersModel.portraitURL(stored), "with no face found, photos use the whole portrait")
         } else {
             check(false, "a face reference for \(c.name)")
         }
         // g9. Option pictures: the example maker on the fake server (two files), and the bundled examples.
         let examplesOut = FileManager.default.temporaryDirectory.appendingPathComponent("option-examples-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: examplesOut) }
-        let (examples, _) = await OptionImageMaker.make(model, server: conn.id, out: examplesOut, categories: ["hairStyle"],
+        let (examples, _) = await OptionImageMaker.make(model.charactersModel, server: conn.id, out: examplesOut, categories: ["hairStyle"],
                                                         limit: 2, say: say)
         let sizes = examples.compactMap { NSImage(contentsOf: $0)?.representations.first }
             .map { ($0.pixelsWide, $0.pixelsHigh) }
@@ -403,9 +404,9 @@ extension SmokeTest {
 
         // g10. The Prompt Builder's preview: from the character (their own family, face and fine-tune), then plain
         // SDXL with the same seed, which the strip keeps newest first; video models draw no preview.
-        if let stored = model.character(c.id) {
+        if let stored = model.charactersModel.character(c.id) {
             var d = PromptBuilderDraft()
-            let context = model.artContext(stored)
+            let context = model.charactersModel.artContext(stored)
             d.apply(character: stored, model: CharacterArt.promptModel(stored, context: context),
                     triggerWords: context.triggerWords)
             d.action = "reading by the window"
@@ -446,8 +447,8 @@ extension SmokeTest {
 
         // i. Clean up.
         model.deleteChat(doc.id)
-        model.deleteCharacter(c.id)
-        check(!model.characters.contains { $0.id == c.id } && model.characterStore.load(c.id) == nil
+        model.charactersModel.deleteCharacter(c.id)
+        check(!model.characters.contains { $0.id == c.id } && model.charactersModel.characterStore.load(c.id) == nil
               && model.chatStore.load(doc.id) == nil, "the chat and the character are deleted")
         say(ok ? "ok all passed" : "FAIL some checks failed")
         return ok

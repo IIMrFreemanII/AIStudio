@@ -17,11 +17,11 @@ struct PromptBuilderCharacterPicker: View {
             MGPicker(selection: Binding<UUID?>(
                 get: { draft.characterID },
                 set: { id in
-                    guard let id, let c = model.character(id) else {
+                    guard let id, let c = model.charactersModel.character(id) else {
                         draft.detachCharacter()
                         return
                     }
-                    let context = model.artContext(c)
+                    let context = model.charactersModel.artContext(c)
                     let keep = draft.model
                     draft.apply(character: c, model: CharacterArt.promptModel(c, context: context),
                                 triggerWords: context.triggerWords)

@@ -5,15 +5,16 @@ import MLXDiffusionCore
 import SwiftUI
 
 /// A voice message in a chat: play/pause, its waveform (click or drag to seek) and its length.
-struct ChatAudioPlayer: View {
-    let url: URL
+package struct ChatAudioPlayer: View {
+    package let url: URL
+    package init(url: URL) { self.url = url }
     @State private var peaks: [Float] = []
     @State private var player: AVAudioPlayer?
     @State private var position: Double = 0
     @State private var playing = false
     private let timer = Timer.publish(every: 1.0 / 20, on: .main, in: .common).autoconnect()
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 10) {
             Button { toggle() } label: {
                 Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill")
@@ -65,4 +66,24 @@ struct ChatAudioPlayer: View {
     }
 
     private func format(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s.rounded(.down)) % 60) }
+}
+
+package struct Waveform: View {
+    package let peaks: [Float]
+    package var progress: Double = 0
+    package init(peaks: [Float], progress: Double = 0) { self.peaks = peaks; self.progress = progress }
+
+    package var body: some View {
+        Canvas { ctx, size in
+            guard !peaks.isEmpty else { return }
+            let w = size.width / CGFloat(peaks.count)
+            for (i, p) in peaks.enumerated() {
+                let h = max(2, CGFloat(min(p, 1)) * size.height)
+                let rect = CGRect(x: CGFloat(i) * w + w * 0.15, y: (size.height - h) / 2, width: w * 0.7, height: h)
+                let played = Double(i) / Double(peaks.count) < progress
+                ctx.fill(Path(roundedRect: rect, cornerRadius: w * 0.3),
+                         with: .color(played ? MG.accent : MG.tertiaryLabel))
+            }
+        }
+    }
 }

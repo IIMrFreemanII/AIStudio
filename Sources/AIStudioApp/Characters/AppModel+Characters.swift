@@ -2,42 +2,12 @@ import Agent
 import CharacterCore
 import Foundation
 import LLMClient
+import Characters
 
 /// Character chats: the saved characters, and what makes a chat with them reply as one.
 extension AppModel {
     /// `Character` would collide with Swift's own.
     package typealias Companion = CharacterCore.Character
-
-    package var characterStore: CharacterStore {
-        CharacterStore(root: library.root.appendingPathComponent("characters", isDirectory: true))
-    }
-
-    package func reloadCharacters() { characters = characterStore.list() }
-
-    package func character(_ id: UUID) -> Companion? {
-        characters.first { $0.id == id } ?? characterStore.load(id)
-    }
-
-    /// Saves (`updated` = now); returns the age-guard problems (nothing is saved) or [] when saved.
-    @discardableResult
-    package func saveCharacter(_ c: Companion) -> [String] {
-        let problems = AgeGuard.problems(c)
-        guard problems.isEmpty else { return problems }
-        var saved = c
-        saved.updated = Date()
-        do {
-            try characterStore.save(saved)
-        } catch {
-            return [error.localizedDescription]
-        }
-        reloadCharacters()
-        return []
-    }
-
-    package func deleteCharacter(_ id: UUID) {
-        characterStore.delete(id, useTrash: !Self.isAutomatedRun)
-        reloadCharacters()
-    }
 
     // MARK: chats
 
@@ -46,7 +16,7 @@ extension AppModel {
     @discardableResult
     package func newCharacterChat(_ ids: [UUID], model key: LLMKey? = nil) -> ChatDocument {
         let doc = newChat(model: key)
-        let people = ids.compactMap { character($0) }
+        let people = ids.compactMap { charactersModel.character($0) }
         doc.transcript.characterIDs = ids
         doc.transcript.sceneID = Scenario.defaultID
         doc.transcript.title = ListFormatter.localizedString(byJoining: people.map(\.name))
@@ -59,7 +29,7 @@ extension AppModel {
     }
 
     /// Opens the newest chat (not archived, saved or loaded) with just this character, else starts one.
-    func chat(withCharacter id: UUID) {
+    package func chat(withCharacter id: UUID) {
         var best: (id: UUID, updated: Date)?
         func consider(_ chat: UUID, _ updated: Date) {
             if best == nil || updated > best!.updated { best = (chat, updated) }
@@ -75,7 +45,7 @@ extension AppModel {
 
     /// The chat's characters in `characterIDs` order (deleted ones are skipped).
     package func characters(of doc: ChatDocument) -> [Companion] {
-        (doc.transcript.characterIDs ?? []).compactMap { character($0) }
+        (doc.transcript.characterIDs ?? []).compactMap { charactersModel.character($0) }
     }
 
     package func scene(of doc: ChatDocument) -> Scenario? {
@@ -111,7 +81,7 @@ extension AppModel {
         let store = characterStore
         let scene = scene(of: doc)
         let kinds = mediaKinds(c, server: photoServer(for: doc))
-        let adult = Self.adultOptions
+        let adult = CharactersModel.adultOptions
         var setup = AgentSetup(tools: [], root: library.root) {
             let memory = store.memory(c.id)
             return CharacterPrompt.system(c, memory: memory, scene: scene, others: others, media: kinds,
@@ -218,7 +188,7 @@ extension AppModel {
         let recent = doc.transcript.turns
             .filter { ($0.role == .user || $0.role == .assistant) && $0.summary != true && $0.error == nil }
             .suffix(12)
-            .map { t in (speaker: t.role == .user ? "User" : t.speaker.flatMap { self.character($0)?.name } ?? c.name, text: t.text) }
+            .map { t in (speaker: t.role == .user ? "User" : t.speaker.flatMap { self.charactersModel.character($0)?.name } ?? c.name, text: t.text) }
         let chatID = doc.id
         let snapshot = memory
         Task { @MainActor in
@@ -257,5 +227,5 @@ extension AppModel {
 
 enum CharacterDetailsError: Error, CustomStringConvertible {
     case noModel
-    var description: String { "Install a chat model on your GPU server first (Models › Chat)." }
+    package var description: String { "Install a chat model on your GPU server first (Models › Chat)." }
 }

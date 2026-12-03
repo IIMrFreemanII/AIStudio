@@ -402,7 +402,7 @@ extension AppModel {
     package func loadWelcomeRecents() async -> WelcomeRecents {
         let chatStore = chatStore, movieStore = movieStore, objectStore = objectStore
         var portraits: [UUID: URL] = [:]
-        for c in characters { if let u = portraitURL(c) { portraits[c.id] = u } }
+        for c in characters { if let u = charactersModel.portraitURL(c) { portraits[c.id] = u } }
         let saved = workflowTree.allWorkflows
         let outputs = history.map {
             RecentWork.Output(url: $0.url, date: $0.date, folder: $0.workflow, isImage: $0.kind == .image)

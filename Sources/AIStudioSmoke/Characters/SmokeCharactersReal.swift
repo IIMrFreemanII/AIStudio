@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import LLMClient
 import MovieCore
+import Characters
 
 extension SmokeTest {
     /// `--smoke-characters-real <model id>` (+ `--smoke-real-out <folder>`, `--smoke-real-portraits <n>`, default 4):
@@ -74,22 +75,22 @@ extension SmokeTest {
 
         var c = CharacterTemplates.make(CharacterTemplates.all[0])
         c.initiative = 0  // no media on her own: the test checks she sends only what she's asked for
-        check(model.saveCharacter(c).isEmpty, "\(c.name) is saved")
+        check(model.charactersModel.saveCharacter(c).isEmpty, "\(c.name) is saved")
 
         // a. Portraits: the first becomes the face of the photos.
         if portraitCount > 0 {
             let start = Date()
             var portraits: [String] = []
             do {
-                portraits = try await model.generatePortraits(for: c.id, count: portraitCount) { say("portrait: \($0)") }
+                portraits = try await model.charactersModel.generatePortraits(for: c.id, count: portraitCount) { say("portrait: \($0)") }
             } catch {
                 say("portrait failed: \(error)")
             }
-            say("portraits took \(Int(Date().timeIntervalSince(start))) s, spent $\(String(format: "%.3f", model.characterStore.memory(c.id).spentUSD))")
-            check(portraits.count == portraitCount && model.character(c.id)?.selectedPortrait == portraits.first,
+            say("portraits took \(Int(Date().timeIntervalSince(start))) s, spent $\(String(format: "%.3f", model.charactersModel.characterStore.memory(c.id).spentUSD))")
+            check(portraits.count == portraitCount && model.charactersModel.character(c.id)?.selectedPortrait == portraits.first,
                   "\(portraitCount) portraits are made and the first is chosen")
             for (i, name) in portraits.enumerated() {
-                keep(model.characterStore.portraitsFolder(c.id).appendingPathComponent(name), as: "portrait-\(i + 1).png")
+                keep(model.charactersModel.characterStore.portraitsFolder(c.id).appendingPathComponent(name), as: "portrait-\(i + 1).png")
             }
         }
 
@@ -180,7 +181,7 @@ extension SmokeTest {
                 if let file = m.file {
                     let inChat = model.chatStore.filesFolder(doc.id).appendingPathComponent(file)
                     check(fm.fileExists(atPath: inChat.path)
-                          && fm.fileExists(atPath: model.characterStore.albumFolder(c.id).appendingPathComponent(file).path),
+                          && fm.fileExists(atPath: model.charactersModel.characterStore.albumFolder(c.id).appendingPathComponent(file).path),
                           "the \(m.kind) is in the chat's files and the album")
                     kept[m.kind, default: 0] += 1
                     let stem = m.kind == "photo" ? "selfie" : m.kind
@@ -193,18 +194,18 @@ extension SmokeTest {
         for t in doc.transcript.turns where t.media != nil { _ = await media(doc, t.id) }
         let made = doc.transcript.turns.flatMap { $0.media ?? [] }.filter { $0.status == .done }.count
         guard lines.count == allLines.count else {
-            say("spent on \(c.name): $\(String(format: "%.3f", model.characterStore.memory(c.id).spentUSD))")
+            say("spent on \(c.name): $\(String(format: "%.3f", model.charactersModel.characterStore.memory(c.id).spentUSD))")
             model.deleteChat(doc.id)
-            model.deleteCharacter(c.id)
+            model.charactersModel.deleteCharacter(c.id)
             say(ok ? "ok all passed" : "FAIL some checks failed")
             return ok
         }
         let deadline = Date().addingTimeInterval(180)
-        var memory = model.characterStore.memory(c.id)
+        var memory = model.charactersModel.characterStore.memory(c.id)
         // The pass runs after every MemoryPass.every replies (a reply landing while it runs may be counted or not).
         while Date() < deadline, memory.facts.isEmpty || memory.summary.isEmpty {
             try? await Task.sleep(nanoseconds: 500_000_000)
-            memory = model.characterStore.memory(c.id)
+            memory = model.charactersModel.characterStore.memory(c.id)
         }
         check(!memory.facts.isEmpty && !memory.summary.isEmpty && memory.turnsSinceUpdate < MemoryPass.every,
               "the memory pass ran")
@@ -217,7 +218,7 @@ extension SmokeTest {
         if let out { say("files in \(out.path)") }
 
         model.deleteChat(doc.id)
-        model.deleteCharacter(c.id)
+        model.charactersModel.deleteCharacter(c.id)
         say(ok ? "ok all passed" : "FAIL some checks failed")
         return ok
     }
@@ -244,28 +245,28 @@ extension SmokeTest {
         let start = Date()
         var portraits: [String] = []
         do {
-            portraits = try await model.generatePortraits(for: c, count: count, progress: { say("portrait: \($0)") })
+            portraits = try await model.charactersModel.generatePortraits(for: c, count: count, progress: { say("portrait: \($0)") })
         } catch { say("portrait failed: \(error)") }
         say("portraits took \(Int(Date().timeIntervalSince(start))) s")
-        check(portraits.count == count && model.characterStore.load(c.id) == nil, "\(count) portraits of the unsaved character")
+        check(portraits.count == count && model.charactersModel.characterStore.load(c.id) == nil, "\(count) portraits of the unsaved character")
         for (i, name) in portraits.enumerated() {
-            keep(model.characterStore.portraitsFolder(c.id).appendingPathComponent(name), "creator-portrait-\(i + 1).png")
+            keep(model.charactersModel.characterStore.portraitsFolder(c.id).appendingPathComponent(name), "creator-portrait-\(i + 1).png")
         }
         let voiceStart = Date()
         var sample: String?
-        do { sample = try await model.makeVoiceSample(for: c, progress: { say("voice: \($0)") }).name } catch { say("voice failed: \(error)") }
+        do { sample = try await model.charactersModel.makeVoiceSample(for: c, progress: { say("voice: \($0)") }).name } catch { say("voice failed: \(error)") }
         say("voice sample took \(Int(Date().timeIntervalSince(voiceStart))) s")
         check(sample != nil, "a voice sample of the unsaved character")
-        if let sample { keep(model.characterStore.voiceFolder(c.id).appendingPathComponent(sample), "creator-voice.wav") }
+        if let sample { keep(model.charactersModel.characterStore.voiceFolder(c.id).appendingPathComponent(sample), "creator-voice.wav") }
         c.portraits = portraits
         c.selectedPortrait = portraits.first
         c.voiceSamples = sample.map { [$0] } ?? []
         c.selectedVoiceSample = sample
         say("voice description: \(CharacterMedia.voiceDescription(c))")
-        check(model.saveCharacter(c).isEmpty && (count == 0 || model.portraitURL(c) != nil) && model.voiceSampleURL(c) != nil,
+        check(model.charactersModel.saveCharacter(c).isEmpty && (count == 0 || model.charactersModel.portraitURL(c) != nil) && model.charactersModel.voiceSampleURL(c) != nil,
               "saved with its profile photo and voice")
-        say("spent $\(String(format: "%.3f", model.characterStore.memory(c.id).spentUSD))")
-        model.deleteCharacter(c.id)
+        say("spent $\(String(format: "%.3f", model.charactersModel.characterStore.memory(c.id).spentUSD))")
+        model.charactersModel.deleteCharacter(c.id)
         say(ok ? "ok all passed" : "FAIL some checks failed")
         return ok
     }
@@ -310,7 +311,7 @@ extension SmokeTest {
 
     /// `--smoke-characters-real <any> --smoke-real-option-images --smoke-real-out <folder>` (+ `--smoke-real-only
     /// <category,…>`, `--smoke-real-files <file pattern,…>` such as `body-*-woman.jpg`, `--smoke-real-art minimax`, `--smoke-real-faces scripts/option-models`): no chat. Draws the creator's option example photos (SDXL) into the folder, skipping files already
-    /// there, so a run can be resumed or a bad file deleted and remade. Copy the result into Resources/OptionImages.
+    /// there, so a run can be resumed or a bad file deleted and remade. Copy the result into Sources/Characters/Resources/OptionImages.
     static func realOptionImages(_ model: AppModel, server: String, out: URL?, say: @escaping (String) -> Void) async -> Bool {
         guard let out else { say("FAIL --smoke-real-out <folder> is needed"); return false }
         let only = argument("--smoke-real-only").map { Set($0.split(separator: ",").map(String.init)) }
@@ -324,7 +325,7 @@ extension SmokeTest {
             }
             guard !faces.isEmpty else { say("FAIL no woman.png or man.png in \(dir)"); return false }
         }
-        let (made, cost) = await OptionImageMaker.make(model, server: server, out: out, categories: only, files: files,
+        let (made, cost) = await OptionImageMaker.make(model.charactersModel, server: server, out: out, categories: only, files: files,
                                                        family: family, faces: faces, say: say)
         let wanted = CharacterOptions.examples.filter { ex in
             (only?.contains(ex.category) ?? true) && (files.map { patterns in
@@ -489,12 +490,12 @@ extension SmokeTest {
         guard FileManager.default.fileExists(atPath: clip.path) else { say("FAIL no clip at \(clip.path)"); return false }
         var c = CharacterTemplates.make(CharacterTemplates.all[0])
         c.artModel = ArtModel(family: .sdxl)
-        check(model.saveCharacter(c).isEmpty, "\(c.name) is saved")
-        defer { model.deleteCharacter(c.id) }
+        check(model.charactersModel.saveCharacter(c).isEmpty, "\(c.name) is saved")
+        defer { model.charactersModel.deleteCharacter(c.id) }
         do {
-            _ = try await model.generatePortraits(for: c.id, count: 1) { say("portrait: \($0)") }
-            c = model.character(c.id) ?? c
-            if let p = model.portraitURL(c) { keep(p, "portrait.png") }
+            _ = try await model.charactersModel.generatePortraits(for: c.id, count: 1) { say("portrait: \($0)") }
+            c = model.charactersModel.character(c.id) ?? c
+            if let p = model.charactersModel.portraitURL(c) { keep(p, "portrait.png") }
             // `--smoke-real-motion-stills N`: only N motion stills (the framing check), no video.
             if let n = argument("--smoke-real-motion-stills").flatMap(Int.init), n > 0, let server = model.connections.gpuServers.first?.id {
                 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("motion-stills-\(UUID().uuidString)")
@@ -502,8 +503,8 @@ extension SmokeTest {
                 var spent = 0.0
                 for i in 1...n {
                     let file = tmp.appendingPathComponent("still-\(i).png")
-                    spent += try await model.drawPhoto(c, prompt: CharacterMedia.motionStillPrompt(c, request: "", scene: nil,
-                                                                                                    context: model.artContext(c)),
+                    spent += try await model.charactersModel.drawPhoto(c, prompt: CharacterMedia.motionStillPrompt(c, request: "", scene: nil,
+                                                                                                    context: model.charactersModel.artContext(c)),
                                                        server: server, to: file, title: "motion still \(i)",
                                                        extraNegative: CharacterMedia.motionStillNegative,
                                                        faceStrength: CharacterMedia.motionFaceStrength,
@@ -559,21 +560,21 @@ extension SmokeTest {
         let steps = argument("--smoke-real-train-steps").flatMap(Int.init) ?? 0
         var c = CharacterTemplates.make(CharacterTemplates.all[0])
         c.artModel = ArtModel(family: family)
-        check(model.saveCharacter(c).isEmpty, "\(c.name) is saved on \(family.title)")
+        check(model.charactersModel.saveCharacter(c).isEmpty, "\(c.name) is saved on \(family.title)")
         let start = Date()
         var trainedID: String?
         // The trained LoRA goes into the real Models library: the out folder keeps the photos, the library not it.
         defer { if let trainedID { model.store?.library.remove(trainedID) } }
         do {
-            let portraits = try await model.generatePortraits(for: c.id, count: 1) { say("portrait: \($0)") }
-            c = model.character(c.id) ?? c
-            check(portraits.count == 1 && model.portraitURL(c) != nil, "a portrait is made and chosen")
-            if let p = model.portraitURL(c) { keep(p, "portrait.png") }
+            let portraits = try await model.charactersModel.generatePortraits(for: c.id, count: 1) { say("portrait: \($0)") }
+            c = model.charactersModel.character(c.id) ?? c
+            check(portraits.count == 1 && model.charactersModel.portraitURL(c) != nil, "a portrait is made and chosen")
+            if let p = model.charactersModel.portraitURL(c) { keep(p, "portrait.png") }
 
-            try await model.makeTrainingPictures(c, count: pictures) { say("  \($0)") }
-            let set = model.trainingSet(c.id)
+            try await model.charactersModel.makeTrainingPictures(c, count: pictures) { say("  \($0)") }
+            let set = model.charactersModel.trainingSet(c.id)
             check(set.pictures.count == pictures && set.status == .ready, "\(pictures) training pictures are drawn")
-            let folder = model.characterStore.trainingFolder(c.id)
+            let folder = model.charactersModel.characterStore.trainingFolder(c.id)
             for (i, p) in set.pictures.prefix(8).enumerated() {
                 keep(folder.appendingPathComponent(p.file), String(format: "train-%02d.png", i + 1))
             }
@@ -581,10 +582,10 @@ extension SmokeTest {
 
             let before = c
             let t0 = Date()
-            let id = try await model.trainLoRA(c, steps: steps) { say("  \($0)") }
+            let id = try await model.charactersModel.trainLoRA(c, steps: steps) { say("  \($0)") }
             trainedID = id
-            c = model.character(c.id) ?? c
-            let trained = model.trainingSet(c.id)
+            c = model.charactersModel.character(c.id) ?? c
+            let trained = model.charactersModel.trainingSet(c.id)
             check(c.loras.contains { $0.lora == id } && trained.status == .done, "the LoRA \(id) is trained and on \(c.name)")
             check(model.store?.library.item(id)?.triggerWords == [trained.trigger ?? ""], "its trigger word is in the library")
             say("training took \(Int(Date().timeIntervalSince(t0))) s; all spent $\(String(format: "%.3f", trained.spentUSD))")
@@ -597,8 +598,8 @@ extension SmokeTest {
             for (i, ask) in asks.enumerated() {
                 for (label, who) in [("before", before), ("after", c)] {
                     let file = FileManager.default.temporaryDirectory.appendingPathComponent("train-\(label)-\(i).png")
-                    let prompt = CharacterArt.photoPrompt(who, request: ask, scene: nil, context: model.artContext(who))
-                    spent += try await model.drawPhoto(who, prompt: prompt, server: server, to: file, title: "Training check",
+                    let prompt = CharacterArt.photoPrompt(who, request: ask, scene: nil, context: model.charactersModel.artContext(who))
+                    spent += try await model.charactersModel.drawPhoto(who, prompt: prompt, server: server, to: file, title: "Training check",
                                                        seed: 1000 + i, progress: { _ in }) ?? 0
                     keep(file, "photo-\(i + 1)-\(label).png")
                 }
@@ -622,12 +623,12 @@ extension SmokeTest {
             if good { say("ok \(what)") } else { say("FAIL \(what)"); ok = false }
         }
         var c = CharacterTemplates.make(CharacterTemplates.all[0])
-        check(model.saveCharacter(c).isEmpty, "\(c.name) is saved")
-        let portraits = (try? await model.generatePortraits(for: c, count: 1, progress: { say("portrait: \($0)") })) ?? []
-        c = model.character(c.id) ?? c
-        guard let portrait = model.portraitURL(c) else { say("FAIL no portrait"); return false }
+        check(model.charactersModel.saveCharacter(c).isEmpty, "\(c.name) is saved")
+        let portraits = (try? await model.charactersModel.generatePortraits(for: c, count: 1, progress: { say("portrait: \($0)") })) ?? []
+        c = model.charactersModel.character(c.id) ?? c
+        guard let portrait = model.charactersModel.portraitURL(c) else { say("FAIL no portrait"); return false }
         keep(portrait, "outfit-portrait.png")
-        let face = await model.faceReference(c)
+        let face = await model.charactersModel.faceReference(c)
         check(face != nil && face != portrait, "Vision found the face and cropped it")
         if let face { keep(face, "outfit-face-crop.png") }
         let ask = "wearing a red evening dress at a rooftop party at night, city lights behind her"
@@ -635,17 +636,17 @@ extension SmokeTest {
         say("prompt: \(prompt)")
         let seed = 424_242
         for whole in [true, false] {
-            let file = model.characterStore.albumFolder(c.id).appendingPathComponent(whole ? "whole.png" : "crop.png")
+            let file = model.charactersModel.characterStore.albumFolder(c.id).appendingPathComponent(whole ? "whole.png" : "crop.png")
             do {
-                let cost = try await model.drawPhoto(c, prompt: prompt, server: server, to: file,
+                let cost = try await model.charactersModel.drawPhoto(c, prompt: prompt, server: server, to: file,
                                                      title: "outfit test", seed: seed, wholePortrait: whole) { _ in }
                 say("\(whole ? "whole portrait" : "face crop"): $\(String(format: "%.3f", cost ?? 0))")
                 keep(file, whole ? "outfit-from-whole-portrait.png" : "outfit-from-face-crop.png")
             } catch { check(false, "photo (\(whole ? "whole" : "crop")): \(error)") }
         }
         check(portraits.count == 1, "a portrait was made")
-        say("spent $\(String(format: "%.3f", model.characterStore.memory(c.id).spentUSD)) on portraits")
-        model.deleteCharacter(c.id)
+        say("spent $\(String(format: "%.3f", model.charactersModel.characterStore.memory(c.id).spentUSD)) on portraits")
+        model.charactersModel.deleteCharacter(c.id)
         say(ok ? "ok all passed" : "FAIL some checks failed")
         return ok
     }
@@ -666,7 +667,7 @@ extension SmokeTest {
             return c
         }
         let a = make(0), b = make(2)
-        check(model.saveCharacter(a).isEmpty && model.saveCharacter(b).isEmpty, "\(a.name) and \(b.name) are saved")
+        check(model.charactersModel.saveCharacter(a).isEmpty && model.charactersModel.saveCharacter(b).isEmpty, "\(a.name) and \(b.name) are saved")
         let banned = ["as an ai", "language model", "<|", "[inst]"]
         func wait(_ doc: ChatDocument, replies: Int, since: Int) async -> [ChatTurn] {
             let start = Date()
@@ -691,7 +692,7 @@ extension SmokeTest {
             try? await Task.sleep(nanoseconds: 1_000_000_000)  // nobody else starts
             return answers()
         }
-        func name(_ id: UUID?) -> String { id.flatMap { model.character($0)?.name } ?? "?" }
+        func name(_ id: UUID?) -> String { id.flatMap { model.charactersModel.character($0)?.name } ?? "?" }
 
         let group = model.newCharacterChat([a.id, b.id], model: key)
         let rounds: [(String, [UUID])] = [
@@ -739,14 +740,14 @@ extension SmokeTest {
         check(!(first.first?.text ?? "").contains("note") && !(first.first?.text ?? "").contains("["),
               "her message doesn't mention the note")
 
-        let spent = model.characterStore.memory(a.id).spentUSD + model.characterStore.memory(b.id).spentUSD
+        let spent = model.charactersModel.characterStore.memory(a.id).spentUSD + model.charactersModel.characterStore.memory(b.id).spentUSD
         say("memory passes spent $\(String(format: "%.3f", spent)); chat replies: see the server's costs")
         let cost = (group.transcript.costUSD + solo.transcript.costUSD)
         say("the chats' GPU time cost $\(String(format: "%.3f", cost))")
         model.deleteChat(group.id)
         model.deleteChat(solo.id)
-        model.deleteCharacter(a.id)
-        model.deleteCharacter(b.id)
+        model.charactersModel.deleteCharacter(a.id)
+        model.charactersModel.deleteCharacter(b.id)
         say(ok ? "ok all passed" : "FAIL some checks failed")
         return ok
     }

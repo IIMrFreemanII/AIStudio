@@ -2,25 +2,24 @@ import CharacterCore
 import Foundation
 import ImageIO
 import Vision
-import LLMClient
 import MovieCore
 import NodesRemote
 
 /// A character's portraits: drawn on the first GPU server (no face reference) or imported, and which one is the face
 /// in their photos and videos.
-extension AppModel {
+extension CharactersModel {
     /// What the prompt writers need from the Models library for this character: the fine-tune's Civitai base model
     /// (its SDXL quality tags) and the trigger words of the LoRAs it uses.
     package func artContext(_ c: Companion) -> CharacterArt.Context {
-        let library = store?.library
+        let library = host.loraLibrary
         let base = c.artModel.variant.flatMap { library?.item($0)?.baseModel }
         let words = c.loras.prefix(CharacterArt.maxLoRAs).flatMap { library?.item($0.lora)?.triggerWords ?? [] }
         return CharacterArt.Context(baseModel: base, triggerWords: words, adult: Self.adultOptions)
     }
 
     /// The user's "Show 18+ options" switch (creator, editor, Prompt Builder).
-    nonisolated static let adultOptionsKey = "showAdultOptions"
-    nonisolated static var adultOptions: Bool { PromptBuilderDraft.adultOverride ?? UserDefaults.standard.bool(forKey: adultOptionsKey) }
+    package nonisolated static let adultOptionsKey = "showAdultOptions"
+    package nonisolated static var adultOptions: Bool { Self.adultOverride ?? UserDefaults.standard.bool(forKey: adultOptionsKey) }
 
     // MARK: portraits
 
@@ -39,7 +38,7 @@ extension AppModel {
                            added: @escaping @MainActor (String) -> Void = { _ in }) async throws -> [String]
     {
         let id = c.id
-        guard let server = connections.gpuServers.first?.id else { throw PortraitError.noServer }
+        guard let server = gpuServer else { throw PortraitError.noServer }
         let folder = characterStore.portraitsFolder(id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var names: [String] = []
@@ -48,14 +47,14 @@ extension AppModel {
             let context = artContext(c)
             let render = CharacterArt.render(c, prompt: CharacterArt.portraitPrompt(c, context: context),
                                              seed: Int.random(in: 0..<Int(Int32.max)), server: server, face: nil, context: context)
-            let (outputs, jobs) = try await runHeadlessGraph(
+            let run = try await host.runCharacterGraph(
                 template: CharacterArt.template(c.artModel.family, loras: c.loras.count), render: render,
                 title: "\(c.name)'s portrait \(i + 1) of \(count)", progress: progress)
-            let cost = recordGPUJobs(jobs)
+            let cost = host.recordCharacterJobs(run.jobs, work: nil)
             var m = characterStore.memory(id)
             m.spentUSD += cost ?? 0
             try? characterStore.saveMemory(m, for: id)
-            guard let image = outputs.first(where: { $0.kind == .image })?.image else { throw MovieArtError.noImage }
+            guard let image = run.images.first else { throw CharacterMediaError.noImage }
             let name = "portrait-\(UUID().uuidString.prefix(8).lowercased()).png"
             try MovieComposer.writePNG(image, to: folder.appendingPathComponent(name))
             try dropIfDiscarded(id)
@@ -68,7 +67,7 @@ extension AppModel {
 
     /// Copies a picture file into the character's portraits folder (saved or not yet), and into the stored
     /// character when there is one; returns its name.
-    func importPortrait(_ url: URL, for id: UUID) throws -> String {
+    package func importPortrait(_ url: URL, for id: UUID) throws -> String {
         let ext = url.pathExtension.lowercased()
         guard ["png", "jpg", "jpeg", "heic", "webp"].contains(ext) else { throw PortraitError.notAPicture }
         let folder = characterStore.portraitsFolder(id)
@@ -90,14 +89,14 @@ extension AppModel {
 
     /// After a portrait or voice of a cancelled draft is written (its job outlived the creator): removes the folder
     /// again and stops.
-    func dropIfDiscarded(_ id: UUID) throws {
+    package func dropIfDiscarded(_ id: UUID) throws {
         guard discardedDrafts.contains(id) else { return }
         try? FileManager.default.removeItem(at: characterStore.folder(id))
         throw CancellationError()
     }
 
     /// Folders of characters never saved and untouched for a day (the app quit while one was being created).
-    func sweepStaleDrafts(now: Date = Date()) {
+    package func sweepStaleDrafts(now: Date = Date()) {
         for id in characterStore.drafts(untouchedSince: now.addingTimeInterval(-86_400)) {
             try? FileManager.default.removeItem(at: characterStore.folder(id))
         }
@@ -140,7 +139,7 @@ extension AppModel {
         saveCharacter(c)
     }
 
-    func selectPortrait(_ name: String, for id: UUID) {
+    package func selectPortrait(_ name: String, for id: UUID) {
         guard var c = characterStore.load(id), c.portraits.contains(name), c.selectedPortrait != name else { return }
         c.selectedPortrait = name
         saveCharacter(c)
@@ -148,23 +147,23 @@ extension AppModel {
 
     /// Takes the portrait out of the character and its file to the Trash.
     /// Also for a character not saved yet (only the file goes).
-    func deletePortrait(_ name: String, for id: UUID) {
+    package func deletePortrait(_ name: String, for id: UUID) {
         if var c = characterStore.load(id), c.portraits.contains(name) {
             c.portraits.removeAll { $0 == name }
             if c.selectedPortrait == name { c.selectedPortrait = c.portraits.last }
             saveCharacter(c)
         }
         let url = characterStore.portraitsFolder(id).appendingPathComponent(name)
-        if Self.isAutomatedRun { try? FileManager.default.removeItem(at: url) }
+        if isAutomatedRun { try? FileManager.default.removeItem(at: url) }
         else { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent()
             .appendingPathComponent(".face-\(url.deletingPathExtension().lastPathComponent).png"))
     }
 }
 
-enum PortraitError: Error, CustomStringConvertible {
+package enum PortraitError: Error, CustomStringConvertible {
     case noCharacter, noServer, notAPicture
-    var description: String {
+    package var description: String {
         switch self {
         case .noCharacter: "This character doesn't exist."
         case .noServer: "Add a GPU server in Servers first."

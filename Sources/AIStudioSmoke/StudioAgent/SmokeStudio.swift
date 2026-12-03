@@ -306,8 +306,8 @@ extension SmokeTest {
         for t in PromptTools.tools(session.prompts, finish: false) { tools[t.name] = t }
         var mia = AppModel.Companion(name: "Smoke Mia", age: 30, gender: "woman")
         mia.artModel = ArtModel(family: .sdxl)
-        check(model.saveCharacter(mia).isEmpty, "a saved character to draw")
-        model.reloadCharacters()
+        check(model.charactersModel.saveCharacter(mia).isEmpty, "a saved character to draw")
+        model.charactersModel.reloadCharacters()
         out = await call("draft_models", ["kind": "image"])
         check(out.text.contains("Saved characters") && out.text.contains("Smoke Mia: draws on sdxl"),
               "draft_models lists the saved characters and their models")

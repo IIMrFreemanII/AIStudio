@@ -2,6 +2,7 @@ import LLMClient
 import MGDesign
 import MovieCore
 import SwiftUI
+import StudioUI
 
 // MARK: idea
 

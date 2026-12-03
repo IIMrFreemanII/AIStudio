@@ -3,6 +3,7 @@ import Foundation
 import GraphRuntime
 import MovieCore
 import NodesRemote
+import Characters
 
 /// What the Prompt Builder has picked: the model to write for, the subject (a person, with the character creator's
 /// look options, or anything typed), what happens, and the catalog's chips. `written` turns it into that model's
@@ -176,8 +177,11 @@ package struct PromptBuilderDraft: Codable, Equatable {
     }
 
     /// The 18+ options are on ("Show 18+ options"; automated runs set `adultOverride` instead of the user default).
-    var adult: Bool { AppModel.adultOptions }
-    nonisolated(unsafe) static var adultOverride: Bool?
+    var adult: Bool { CharactersModel.adultOptions }
+    nonisolated static var adultOverride: Bool? {
+        get { CharactersModel.adultOverride }
+        set { CharactersModel.adultOverride = newValue }
+    }
 
     /// The prompt for the picked model; nil when a free-text field describes someone under 18.
     package var written: WrittenPrompt? {
