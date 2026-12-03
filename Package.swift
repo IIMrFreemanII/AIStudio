@@ -424,9 +424,16 @@ let package = Package(
                 .product(name: "TreeSitterMarkdown", package: "tree-sitter-markdown"),
             ]
         ),
+        // The app's design system (MG): tokens, theme and typeface, controls, menus, floating surfaces, sheets.
+        .target(
+            name: "MGDesign",
+            dependencies: ["AIStudioLibrary"],
+            resources: [.copy("Resources/Fonts")]   // JetBrains Mono (OFL)
+        ),
         .executableTarget(
             name: "AIStudioApp",
             dependencies: [
+                "MGDesign",
                 "MLXDiffusionCore",
                 "GraphRuntime",
                 "NodesStandard",
@@ -446,9 +453,8 @@ let package = Package(
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
-            // JetBrains Mono (OFL), the design system's typeface; the creator's option example photos (made with
-            // OptionImageMaker).
-            resources: [.copy("Resources/Fonts"), .copy("Resources/OptionImages")],
+            // The creator's option example photos (made with OptionImageMaker).
+            resources: [.copy("Resources/OptionImages")],
             // AVKit's SwiftUI VideoPlayer (and the chat's PDF and Quick Look previews) need their frameworks linked
             // explicitly in a SwiftPM executable.
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),

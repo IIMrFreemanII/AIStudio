@@ -1,4 +1,5 @@
 import AppKit
+import MGDesign
 import SwiftUI
 
 /// A file's code editor: the buffer's text view with line numbers, under a bar for what needs the user's attention

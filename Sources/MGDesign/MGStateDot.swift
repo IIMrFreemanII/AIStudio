@@ -3,13 +3,15 @@ import SwiftUI
 /// One status language for servers and model engines, wherever they show (the header's model chip, the sidebar's
 /// server and model rows): a grey ring when idle or cold, an amber pulsing dot while something starts, loads, stops or
 /// is checked, green when ready or online, red when it failed or is offline.
-struct MGStateDot: View {
-    enum Kind { case idle, busy, ready, failed }
+package struct MGStateDot: View {
+    package enum Kind { case idle, busy, ready, failed }
 
-    let kind: Kind
-    var size: CGFloat = 7
+    package let kind: Kind
+    package var size: CGFloat = 7
 
-    var body: some View {
+    package init(kind: Kind, size: CGFloat = 7) { self.kind = kind; self.size = size }
+
+    package var body: some View {
         Group {
             switch kind {
             case .idle:
@@ -26,7 +28,7 @@ struct MGStateDot: View {
         .accessibilityLabel(label)
     }
 
-    var label: String {
+    package var label: String {
         switch kind {
         case .idle: "Idle"
         case .busy: "Working"
@@ -36,7 +38,7 @@ struct MGStateDot: View {
     }
 
     /// A model engine's state as the server reports it ("cold", "starting", "loading", "ready", "stopping", "failed").
-    static func engine(_ state: String) -> Kind {
+    package static func engine(_ state: String) -> Kind {
         switch state {
         case "starting", "loading", "stopping": .busy
         case "ready": .ready

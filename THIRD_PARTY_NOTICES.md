@@ -104,7 +104,7 @@ SOFTWARE.
 
 ## Fonts
 
-- **JetBrains Mono**: SIL Open Font License 1.1, Copyright the JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono). Full text: `Sources/AIStudioApp/Resources/Fonts/OFL.txt`.
+- **JetBrains Mono**: SIL Open Font License 1.1, Copyright the JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono). Full text: `Sources/MGDesign/Resources/Fonts/OFL.txt`.
 
 ## Terminal
 

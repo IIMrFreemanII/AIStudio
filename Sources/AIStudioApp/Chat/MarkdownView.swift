@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import AppKit
 import CodeEditing
+import MGDesign
 import SwiftUI
 
 /// A model's reply as Markdown: the blocks from `Markdown.blocks`, inline styles from `AttributedString(markdown:)`,

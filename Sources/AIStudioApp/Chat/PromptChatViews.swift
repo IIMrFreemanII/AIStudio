@@ -1,6 +1,7 @@
 import AppKit
 import CharacterCore
 import LLMClient
+import MGDesign
 import MovieCore
 import NodesStandard
 import SwiftUI

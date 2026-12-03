@@ -6,9 +6,9 @@ import SwiftUI
 // card for longer text. Like the system's, a second tooltip right after the first comes up at once.
 
 @MainActor
-final class MGTooltipController {
-    static let delay: TimeInterval = 0.8
-    static let quickDelay: TimeInterval = 0.1
+package final class MGTooltipController {
+    package static let delay: TimeInterval = 0.8
+    package static let quickDelay: TimeInterval = 0.1
 
     private let panel: MGFloatingPanel = {
         let p = MGFloatingPanel()
@@ -20,12 +20,12 @@ final class MGTooltipController {
     private var hiddenAt = Date.distantPast
     private var monitor: Any?
     /// The text on screen (for tests).
-    private(set) var shownText: String?
+    package private(set) var shownText: String?
 
-    var isShown: Bool { shownText != nil }
+    package var isShown: Bool { shownText != nil }
 
     /// The pointer entered a view with a tooltip.
-    func enter(_ id: UUID, text: String, window: NSWindow?) {
+    package func enter(_ id: UUID, text: String, window: NSWindow?) {
         guard !text.isEmpty else { return }
         timer?.invalidate()
         owner = id
@@ -40,14 +40,14 @@ final class MGTooltipController {
     }
 
     /// The pointer left it.
-    func exit(_ id: UUID) {
+    package func exit(_ id: UUID) {
         guard owner == id else { return }
         owner = nil
         timer?.invalidate()
         hide()
     }
 
-    func show(_ text: String, at point: CGPoint, window: NSWindow?) {
+    package func show(_ text: String, at point: CGPoint, window: NSWindow?) {
         let size = Self.size(of: text)
         let frame = SurfacePlacement.tooltip(at: point, size: size, screen: mgScreen(containing: point))
         panel.show(MGTooltipView(text: text, card: Self.isCard(text)), surface: frame, parent: window, interactive: false)
@@ -64,7 +64,7 @@ final class MGTooltipController {
         }
     }
 
-    func hide() {
+    package func hide() {
         timer?.invalidate()
         if isShown { hiddenAt = Date() }
         shownText = nil
@@ -73,10 +73,10 @@ final class MGTooltipController {
         monitor = nil
     }
 
-    static func isCard(_ text: String) -> Bool { text.contains("\n") || text.count > 60 }
+    package static func isCard(_ text: String) -> Bool { text.contains("\n") || text.count > 60 }
 
     /// One line on callout glass (8 by 4 padding), or a card at most 420 wide (8 by 6).
-    static func size(of text: String) -> CGSize {
+    package static func size(of text: String) -> CGSize {
         let font = MGType.callout.nsFont
         if !isCard(text) {
             let s = (text as NSString).size(withAttributes: [.font: font])
@@ -89,11 +89,12 @@ final class MGTooltipController {
     }
 }
 
-struct MGTooltipView: View {
-    let text: String
-    let card: Bool
+package struct MGTooltipView: View {
+    package let text: String
+    package let card: Bool
+    package init(text: String, card: Bool) { self.text = text; self.card = card }
 
-    var body: some View {
+    package var body: some View {
         let radius = card ? 8 : MGRadius.md
         Text(text)
             .font(.mgCallout)
@@ -133,5 +134,5 @@ extension MGHelpModifier {
 
 extension View {
     /// A design-system tooltip (the `.help` of this app).
-    func mgHelp(_ text: String) -> some View { modifier(MGHelpModifier(text: text)) }
+    package func mgHelp(_ text: String) -> some View { modifier(MGHelpModifier(text: text)) }
 }

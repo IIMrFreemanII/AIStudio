@@ -3,6 +3,7 @@ import CharacterCore
 import GraphRuntime
 import ImageIO
 import LLMClient
+import MGDesign
 import MovieCore
 import SwiftUI
 

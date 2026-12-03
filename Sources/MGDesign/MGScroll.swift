@@ -6,12 +6,12 @@ import SwiftUI
 // the edge, shown while scrolling or hovering and faded a second after. It can be dragged.
 
 /// Snapshots show the thumbs without scrolling first.
-@MainActor enum MGScrollDebug { static var alwaysVisible = false }
+@MainActor package enum MGScrollDebug { package static var alwaysVisible = false }
 
-struct MGScrollMetrics: Equatable {
-    var content: CGSize
-    var viewport: CGSize
-    var offset: CGPoint
+package struct MGScrollMetrics: Equatable {
+    package var content: CGSize
+    package var viewport: CGSize
+    package var offset: CGPoint
 }
 
 /// The thumbs over a scrolling view.
@@ -114,13 +114,13 @@ private struct MGScrollIndicators: ViewModifier {
 /// For views AppKit scrolls (List, TextEditor): finds the NSScrollView under this view, hides its scrollers and
 /// follows its clip view.
 @MainActor @Observable
-final class MGAppKitScrollModel {
-    var metrics: MGScrollMetrics?
-    var flash = 0
-    @ObservationIgnored weak var scrollView: NSScrollView?
+package final class MGAppKitScrollModel {
+    package var metrics: MGScrollMetrics?
+    package var flash = 0
+    @ObservationIgnored package weak var scrollView: NSScrollView?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    func attach(_ sv: NSScrollView) {
+    package func attach(_ sv: NSScrollView) {
         if sv !== scrollView {
             observers.forEach(NotificationCenter.default.removeObserver)
             observers.removeAll()
@@ -140,7 +140,7 @@ final class MGAppKitScrollModel {
         update(scrolled: false)
     }
 
-    func update(scrolled: Bool) {
+    package func update(scrolled: Bool) {
         guard let sv = scrollView, let doc = sv.documentView else { return }
         let insets = sv.contentInsets
         let clip = sv.contentView.bounds
@@ -156,7 +156,7 @@ final class MGAppKitScrollModel {
         }
     }
 
-    func scroll(to p: CGPoint) {
+    package func scroll(to p: CGPoint) {
         guard let sv = scrollView else { return }
         let insets = sv.contentInsets
         sv.contentView.scroll(to: NSPoint(x: p.x - insets.left, y: p.y - insets.top))
@@ -220,12 +220,12 @@ private struct MGAppKitScrollIndicators: ViewModifier {
 
 extension View {
     /// The design system's scroll indicators on a SwiftUI ScrollView.
-    func mgScrollIndicators(_ axes: Axis.Set = .vertical, position: Binding<ScrollPosition>? = nil) -> some View {
+    package func mgScrollIndicators(_ axes: Axis.Set = .vertical, position: Binding<ScrollPosition>? = nil) -> some View {
         modifier(MGScrollIndicators(axes: axes, external: position))
     }
 
     /// The design system's scroll indicators on a view AppKit scrolls (List, TextEditor).
-    func mgAppKitScrollIndicators(_ axes: Axis.Set = .vertical) -> some View {
+    package func mgAppKitScrollIndicators(_ axes: Axis.Set = .vertical) -> some View {
         modifier(MGAppKitScrollIndicators(axes: axes))
     }
 }

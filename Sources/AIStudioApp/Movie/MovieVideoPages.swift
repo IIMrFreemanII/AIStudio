@@ -2,6 +2,7 @@ import AVFoundation
 import AVKit
 import AppKit
 import Combine
+import MGDesign
 import MovieCore
 import SwiftUI
 

@@ -1,4 +1,5 @@
 import AIStudioLibrary
+import MGDesign
 import SwiftUI
 
 /// The object's view pictures (front, left, back, right) and the Multi-view switch.

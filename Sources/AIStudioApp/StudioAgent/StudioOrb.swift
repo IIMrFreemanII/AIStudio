@@ -1,5 +1,6 @@
 import Agent
 import AppKit
+import MGDesign
 import SwiftUI
 
 /// A four-point sparkle with gently curved sides: the architect's orbiting spark.

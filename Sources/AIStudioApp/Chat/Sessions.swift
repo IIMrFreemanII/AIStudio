@@ -2,6 +2,7 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
+import MGDesign
 
 /// A `propose_session` card: what the agent suggests starting.
 struct SessionProposal: Equatable {

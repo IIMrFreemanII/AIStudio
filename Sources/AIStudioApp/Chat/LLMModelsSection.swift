@@ -1,4 +1,5 @@
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// Asks for the Add a Model sheet (optionally on a given server).

@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import GraphRuntime
 import LLMClient
+import MGDesign
 import MLXDiffusionCore
 import MovieCore
 import NodesStandard

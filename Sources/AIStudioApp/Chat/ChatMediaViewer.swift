@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import AVKit
+import MGDesign
 import SwiftUI
 
 /// Files shown full-window from a chat (a message's attachments, an image in a reply), and the one in front.

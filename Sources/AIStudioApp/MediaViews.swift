@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import MGDesign
 import MLXDiffusionCore
 import NodesStandard
 import SwiftUI

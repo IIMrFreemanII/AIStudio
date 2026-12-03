@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import CharacterCore
+import MGDesign
 import MovieCore
 import GraphRuntime
 import ImageIO

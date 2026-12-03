@@ -2,6 +2,7 @@ import Agent
 import AppKit
 import CharacterCore
 import Foundation
+import MGDesign
 import SwiftUI
 import GraphRuntime
 import LLMClient

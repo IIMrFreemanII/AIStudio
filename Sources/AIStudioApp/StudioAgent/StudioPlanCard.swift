@@ -1,4 +1,5 @@
 import Agent
+import MGDesign
 import SwiftUI
 
 /// The architect's plan at the top of the panel: while it waits on you, its tasks with Approve, Change… and Reject;

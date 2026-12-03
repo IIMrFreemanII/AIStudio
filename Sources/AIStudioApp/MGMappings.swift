@@ -1,5 +1,6 @@
 import GraphRuntime
 import AIStudioLibrary
+import MGDesign
 import NodesRemote
 import SwiftUI
 

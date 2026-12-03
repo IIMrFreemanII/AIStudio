@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import MGDesign
 import SwiftUI
 import UniformTypeIdentifiers
 

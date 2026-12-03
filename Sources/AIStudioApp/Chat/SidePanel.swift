@@ -2,6 +2,7 @@ import AIStudioLibrary
 import Agent
 import AppKit
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// A coding chat's right-hand panel: the pane the rail picked (files, changes, plans, browser, terminal, or a flow's

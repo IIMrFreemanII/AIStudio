@@ -1,4 +1,5 @@
 import AIStudioLibrary
+import MGDesign
 import SwiftUI
 
 /// The 3D object workspace: chat | 3D view | object panel.

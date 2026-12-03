@@ -1,6 +1,7 @@
 import Agent
 import AppKit
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// One tool call in a coding chat: what it does, how it went, its diff or command output, and — while it waits —

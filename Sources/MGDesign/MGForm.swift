@@ -4,12 +4,16 @@ import SwiftUI
 // between rows, headers in callout and footers in subheadline.
 
 /// A scrolling column of sections on the grouped background (at most `maxWidth` wide, centred).
-struct MGForm<Content: View>: View {
-    var maxWidth: CGFloat = 600
-    var padding: CGFloat = MGSpace.lg
-    @ViewBuilder var content: Content
+package struct MGForm<Content: View>: View {
+    package var maxWidth: CGFloat = 600
+    package var padding: CGFloat = MGSpace.lg
+    @ViewBuilder package var content: Content
 
-    var body: some View {
+    package init(maxWidth: CGFloat = 600, padding: CGFloat = MGSpace.lg, @ViewBuilder content: () -> Content) {
+        self.maxWidth = maxWidth; self.padding = padding; self.content = content()
+    }
+
+    package var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: MGSpace.xl) { content }
                 .padding(padding)
@@ -23,12 +27,16 @@ struct MGForm<Content: View>: View {
 }
 
 /// A card of rows: each direct child is a row, separated by hairlines.
-struct MGSection<Content: View, Header: View, Footer: View>: View {
-    @ViewBuilder var content: Content
-    @ViewBuilder var header: Header
-    @ViewBuilder var footer: Footer
+package struct MGSection<Content: View, Header: View, Footer: View>: View {
+    @ViewBuilder package var content: Content
+    @ViewBuilder package var header: Header
+    @ViewBuilder package var footer: Footer
 
-    var body: some View {
+    package init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header, @ViewBuilder footer: () -> Footer) {
+        self.content = content(); self.header = header(); self.footer = footer()
+    }
+
+    package var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
                 .font(.mgCallout)
@@ -58,7 +66,7 @@ struct MGSection<Content: View, Header: View, Footer: View>: View {
 }
 
 extension MGSection where Header == EmptyView, Footer == EmptyView {
-    init(@ViewBuilder content: () -> Content) {
+    package init(@ViewBuilder content: () -> Content) {
         self.content = content()
         self.header = EmptyView()
         self.footer = EmptyView()
@@ -66,7 +74,7 @@ extension MGSection where Header == EmptyView, Footer == EmptyView {
 }
 
 extension MGSection where Header == Text, Footer == EmptyView {
-    init(_ title: String, @ViewBuilder content: () -> Content) {
+    package init(_ title: String, @ViewBuilder content: () -> Content) {
         self.content = content()
         self.header = Text(title)
         self.footer = EmptyView()
@@ -74,7 +82,7 @@ extension MGSection where Header == Text, Footer == EmptyView {
 }
 
 extension MGSection where Footer == EmptyView {
-    init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header) {
+    package init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header) {
         self.content = content()
         self.header = header()
         self.footer = EmptyView()
@@ -82,7 +90,7 @@ extension MGSection where Footer == EmptyView {
 }
 
 extension MGSection where Header == EmptyView {
-    init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+    package init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.content = content()
         self.header = EmptyView()
         self.footer = footer()
@@ -90,7 +98,7 @@ extension MGSection where Header == EmptyView {
 }
 
 extension MGSection where Header == Text {
-    init(_ title: String, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+    package init(_ title: String, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.content = content()
         self.header = Text(title)
         self.footer = footer()
@@ -98,16 +106,16 @@ extension MGSection where Header == Text {
 }
 
 /// A row with a label on the leading side and its control trailing.
-struct MGFormRow<Control: View>: View {
-    let label: String
-    @ViewBuilder var control: Control
+package struct MGFormRow<Control: View>: View {
+    package let label: String
+    @ViewBuilder package var control: Control
 
-    init(_ label: String, @ViewBuilder control: () -> Control) {
+    package init(_ label: String, @ViewBuilder control: () -> Control) {
         self.label = label
         self.control = control()
     }
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 8) {
             Text(label).foregroundStyle(MG.label)
                 .layoutPriority(1)  // a wide control shrinks, not the label ("GP Us" on two lines)

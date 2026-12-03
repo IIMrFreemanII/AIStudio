@@ -1,5 +1,6 @@
 import AppKit
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// The agent's plans in this chat, newest first, and the selected one (with Approve / Keep Planning while it waits).

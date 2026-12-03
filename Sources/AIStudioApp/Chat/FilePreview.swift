@@ -1,6 +1,7 @@
 import AVKit
 import AppKit
 import CodeEditing
+import MGDesign
 import PDFKit
 import QuickLookUI
 import SwiftUI

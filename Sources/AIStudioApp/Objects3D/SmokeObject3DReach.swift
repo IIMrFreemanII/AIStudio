@@ -3,6 +3,7 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
+import MGDesign
 import NodesRemote
 
 extension SmokeTest {

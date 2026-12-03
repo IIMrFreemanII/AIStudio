@@ -6,30 +6,32 @@ import UniformTypeIdentifiers
 // Open and save inside the app's own folders (the workflow library, Assets › Input and Output), drawn by the design
 // system. "Browse in Finder…" hands over to the system's panel for anywhere else on disk.
 
-struct MGFileRoot: Identifiable {
-    var id: String { url.path }
-    let title: String
-    let url: URL
+package struct MGFileRoot: Identifiable {
+    package var id: String { url.path }
+    package let title: String
+    package let url: URL
+
+    package init(title: String, url: URL) { self.title = title; self.url = url }
 }
 
-enum MGFilePickerMode {
+package enum MGFilePickerMode {
     case open(types: [UTType], multiple: Bool)
     case save(name: String, type: UTType)
 
-    var isSave: Bool { if case .save = self { return true } else { return false } }
+    package var isSave: Bool { if case .save = self { return true } else { return false } }
 }
 
-struct MGFileEntry: Identifiable, Hashable {
-    var id: URL { url }
-    let url: URL
-    let isFolder: Bool
-    let modified: Date
-    var name: String { url.lastPathComponent }
+package struct MGFileEntry: Identifiable, Hashable {
+    package var id: URL { url }
+    package let url: URL
+    package let isFolder: Bool
+    package let modified: Date
+    package var name: String { url.lastPathComponent }
 }
 
 /// Lists a folder for the picker: subfolders first, then the files of the wanted types, by name.
-enum MGFileListing {
-    static func list(_ dir: URL, types: [UTType]) -> [MGFileEntry] {
+package enum MGFileListing {
+    package static func list(_ dir: URL, types: [UTType]) -> [MGFileEntry] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .isPackageKey]
         let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys,
                                                                  options: [.skipsHiddenFiles])) ?? []
@@ -45,23 +47,23 @@ enum MGFileListing {
         }
     }
 
-    static func matches(_ url: URL, _ types: [UTType]) -> Bool {
+    package static func matches(_ url: URL, _ types: [UTType]) -> Bool {
         guard !types.isEmpty else { return true }
         guard let t = UTType(filenameExtension: url.pathExtension) else { return false }
         return types.contains { t.conforms(to: $0) }
     }
 }
 
-struct MGFilePicker: View {
-    let title: String
-    var message: String? = nil
-    let roots: [MGFileRoot]
-    let mode: MGFilePickerMode
+package struct MGFilePicker: View {
+    package let title: String
+    package var message: String? = nil
+    package let roots: [MGFileRoot]
+    package let mode: MGFilePickerMode
     /// A folder inside one of the roots to start in.
-    var startIn: URL? = nil
+    package var startIn: URL? = nil
     /// The system's panel, for anywhere else on disk (its result, or nil when cancelled).
-    let finder: () -> [URL]?
-    let onChoose: ([URL]) -> Void
+    package let finder: () -> [URL]?
+    package let onChoose: ([URL]) -> Void
 
     @Environment(\.mgDismiss) private var dismiss
     @Environment(MGPresenter.self) private var presenter: MGPresenter?
@@ -73,20 +75,20 @@ struct MGFilePicker: View {
     @State private var newFolder: String?
     @FocusState private var nameFocused: Bool
 
-    var types: [UTType] {
+    package var types: [UTType] {
         switch mode {
         case .open(let t, _): return t
         case .save(_, let t): return [t]
         }
     }
 
-    var root: MGFileRoot { roots[min(rootIndex, roots.count - 1)] }
-    var folder: URL { path.reduce(root.url) { $0.appendingPathComponent($1, isDirectory: true) } }
-    var imagesOnly: Bool {
+    package var root: MGFileRoot { roots[min(rootIndex, roots.count - 1)] }
+    package var folder: URL { path.reduce(root.url) { $0.appendingPathComponent($1, isDirectory: true) } }
+    package var imagesOnly: Bool {
         !types.isEmpty && types.allSatisfy { $0.conforms(to: .image) } && entries.contains { !$0.isFolder }
     }
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -140,7 +142,7 @@ struct MGFilePicker: View {
 
     // MARK: parts
 
-    var breadcrumbs: some View {
+    package var breadcrumbs: some View {
         HStack(spacing: 2) {
             crumb(root.title, depth: 0)
             ForEach(path.indices, id: \.self) { i in
@@ -165,14 +167,14 @@ struct MGFilePicker: View {
         .frame(height: 22)
     }
 
-    func crumb(_ title: String, depth: Int) -> some View {
+    package func crumb(_ title: String, depth: Int) -> some View {
         Button(title) { path = Array(path.prefix(depth)) }
             .buttonStyle(.mg(.borderless))
             .controlSize(.small)
             .fontWeight(depth == path.count ? .medium : .regular)
     }
 
-    @ViewBuilder var listing: some View {
+    @ViewBuilder package var listing: some View {
         if entries.isEmpty {
             MGEmptyState(symbol: "folder", title: "Nothing here",
                          message: "Use Browse in Finder… for files elsewhere on your Mac.")
@@ -231,7 +233,7 @@ struct MGFilePicker: View {
         }
     }
 
-    func icon(_ url: URL) -> String {
+    package func icon(_ url: URL) -> String {
         guard let t = UTType(filenameExtension: url.pathExtension) else { return "doc" }
         if t.conforms(to: .image) { return "photo" }
         if t.conforms(to: .movie) { return "film" }
@@ -241,12 +243,12 @@ struct MGFilePicker: View {
 
     // MARK: actions
 
-    func reload() {
+    package func reload() {
         entries = MGFileListing.list(folder, types: types)
         selection = selection.filter { s in entries.contains { $0.url == s } }
     }
 
-    func select(_ e: MGFileEntry) {
+    package func select(_ e: MGFileEntry) {
         if case .open(_, true) = mode, NSEvent.modifierFlags.contains(.command) {
             if selection.contains(e.url) { selection.remove(e.url) } else { selection.insert(e.url) }
         } else {
@@ -255,20 +257,20 @@ struct MGFilePicker: View {
         if case .save = mode, !e.isFolder { name = e.url.deletingPathExtension().lastPathComponent }
     }
 
-    func open(_ e: MGFileEntry) {
+    package func open(_ e: MGFileEntry) {
         if e.isFolder { path.append(e.name); return }
         selection = [e.url]
         commit()
     }
 
-    var canCommit: Bool {
+    package var canCommit: Bool {
         switch mode {
         case .open: return !selection.isEmpty
         case .save: return !name.trimmingCharacters(in: .whitespaces).isEmpty
         }
     }
 
-    func commit() {
+    package func commit() {
         switch mode {
         case .open:
             let picked = entries.filter { selection.contains($0.url) }
@@ -293,7 +295,7 @@ struct MGFilePicker: View {
         }
     }
 
-    func makeFolder() {
+    package func makeFolder() {
         guard let n = newFolder?.trimmingCharacters(in: .whitespaces), !n.isEmpty, !n.contains("/") else { return }
         try? FileManager.default.createDirectory(at: folder.appendingPathComponent(n, isDirectory: true),
                                                  withIntermediateDirectories: true)
@@ -301,18 +303,20 @@ struct MGFilePicker: View {
         path.append(n)
     }
 
-    func browse() {
+    package func browse() {
         dismiss()
         DispatchQueue.main.async { if let urls = finder(), !urls.isEmpty { onChoose(urls) } }
     }
 }
 
 /// A small image preview, made off the main thread.
-struct MGFileThumb: View {
-    let url: URL
+package struct MGFileThumb: View {
+    package let url: URL
     @State private var image: CGImage?
 
-    var body: some View {
+    package init(url: URL) { self.url = url }
+
+    package var body: some View {
         Group {
             if let image {
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill)
@@ -335,7 +339,7 @@ struct MGFileThumb: View {
 
 extension MGPresenter {
     /// Opens the in-app picker.
-    func chooseFile(title: String, message: String? = nil, roots: [MGFileRoot], mode: MGFilePickerMode,
+    package func chooseFile(title: String, message: String? = nil, roots: [MGFileRoot], mode: MGFilePickerMode,
                     startIn: URL? = nil, finder: @escaping () -> [URL]?, onChoose: @escaping ([URL]) -> Void) {
         present(id: "file-picker") {
             MGFilePicker(title: title, message: message, roots: roots, mode: mode, startIn: startIn, finder: finder,

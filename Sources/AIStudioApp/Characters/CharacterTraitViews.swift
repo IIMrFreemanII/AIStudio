@@ -1,5 +1,6 @@
 import AppKit
 import CharacterCore
+import MGDesign
 import SwiftUI
 
 /// One option category as a row of chips: tap to pick, tap again to drop. A pick-one category swaps its choice; a full

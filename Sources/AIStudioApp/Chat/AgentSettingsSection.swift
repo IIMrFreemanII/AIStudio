@@ -1,4 +1,5 @@
 import Agent
+import MGDesign
 import SwiftUI
 
 /// Settings for the coding agent: the web search key and the skills.

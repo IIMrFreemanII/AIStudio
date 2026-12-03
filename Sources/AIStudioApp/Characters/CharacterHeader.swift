@@ -1,4 +1,5 @@
 import CharacterCore
+import MGDesign
 import SwiftUI
 
 /// A character chat's items in the chat header: who, the scene, and how they get along.

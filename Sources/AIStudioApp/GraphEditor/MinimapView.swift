@@ -1,3 +1,4 @@
+import MGDesign
 import SwiftUI
 
 /// A small overview of the editing level: node and group rectangles, and the part the editor shows. Click or drag to

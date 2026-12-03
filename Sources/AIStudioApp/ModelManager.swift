@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MGDesign
 import MLXDiffusionCore
 import Observation
 import Security

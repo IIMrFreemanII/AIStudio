@@ -5,80 +5,86 @@ import SwiftUI
 // window and centres the Alert or Sheet on it. The window underneath is disabled while one is up, so its buttons and
 // keyboard shortcuts can't fire through.
 
-struct MGAlertAction {
-    enum Role { case cancel, destructive }
-    var label: String
-    var role: Role? = nil
-    var action: @MainActor () -> Void = {}
+package struct MGAlertAction {
+    package enum Role { case cancel, destructive }
+    package var label: String
+    package var role: Role? = nil
+    package var action: @MainActor () -> Void = {}
 
-    static func cancel(_ label: String = "Cancel", action: @escaping @MainActor () -> Void = {}) -> MGAlertAction {
+    package init(label: String, role: Role? = nil, action: @escaping @MainActor () -> Void = {}) {
+        self.label = label; self.role = role; self.action = action
+    }
+
+    package static func cancel(_ label: String = "Cancel", action: @escaping @MainActor () -> Void = {}) -> MGAlertAction {
         MGAlertAction(label: label, role: .cancel, action: action)
     }
-    static func destructive(_ label: String, action: @escaping @MainActor () -> Void) -> MGAlertAction {
+    package static func destructive(_ label: String, action: @escaping @MainActor () -> Void) -> MGAlertAction {
         MGAlertAction(label: label, role: .destructive, action: action)
     }
 }
 
 /// Closes the sheet it's read in (the presenter's version of SwiftUI's `dismiss`).
-struct MGDismissAction {
-    var run: @MainActor () -> Void = {}
-    @MainActor func callAsFunction() { run() }
+package struct MGDismissAction {
+    package var run: @MainActor () -> Void = {}
+    @MainActor package func callAsFunction() { run() }
 }
 
 extension EnvironmentValues {
-    @Entry var mgDismiss = MGDismissAction()
+    @Entry package var mgDismiss = MGDismissAction()
 }
 
 @MainActor @Observable
-final class MGPresenter {
-    enum Kind {
+package final class MGPresenter {
+    package enum Kind {
         /// Two actions or fewer side by side (Cancel on the left), more stacked.
         case alert
         /// Always stacked; Cancel is added when there's none.
         case dialog
     }
 
-    struct Entry: Identifiable {
-        let id: String
-        var kind: Kind? = nil
-        var title = ""
-        var message: String? = nil
-        var actions: [MGAlertAction] = []
-        var sheet: AnyView? = nil
-        var onDismiss: (@MainActor () -> Void)? = nil
+    package struct Entry: Identifiable {
+        package let id: String
+        package var kind: Kind? = nil
+        package var title = ""
+        package var message: String? = nil
+        package var actions: [MGAlertAction] = []
+        package var sheet: AnyView? = nil
+        package var onDismiss: (@MainActor () -> Void)? = nil
     }
 
-    private(set) var stack: [Entry] = []
+    package private(set) var stack: [Entry] = []
 
-    var isPresenting: Bool { !stack.isEmpty }
-    var top: Entry? { stack.last }
+    package init() {}
+
+    package var isPresenting: Bool { !stack.isEmpty }
+    package var top: Entry? { stack.last }
 
     /// Shows an alert. The first action without a role is the default (prominent, Return); Cancel answers Esc.
-    func alert(_ title: String, message: String? = nil, actions: [MGAlertAction]) {
+    package func alert(_ title: String, message: String? = nil, actions: [MGAlertAction]) {
         push(Entry(id: "alert-\(UUID().uuidString)", kind: .alert, title: title, message: message,
                    actions: actions.isEmpty ? [MGAlertAction(label: "OK")] : actions))
     }
 
-    func confirm(_ title: String, message: String? = nil, actions: [MGAlertAction]) {
+    package func confirm(_ title: String, message: String? = nil, actions: [MGAlertAction]) {
         var all = actions
         if !all.contains(where: { $0.role == .cancel }) { all.append(.cancel()) }
         push(Entry(id: "dialog-\(UUID().uuidString)", kind: .dialog, title: title, message: message, actions: all))
     }
 
     /// Shows `content` as a sheet; `id` keeps one sheet per id.
-    func present<Content: View>(id: String, onDismiss: (@MainActor () -> Void)? = nil, @ViewBuilder _ content: () -> Content) {
+    package func present<Content: View>(id: String, onDismiss: (@MainActor () -> Void)? = nil, @ViewBuilder _ content: () -> Content) {
         guard !stack.contains(where: { $0.id == id }) else { return }
         push(Entry(id: id, sheet: AnyView(content()), onDismiss: onDismiss))
     }
 
-    func dismiss(_ id: String) {
+    package func dismiss(_ id: String) {
         guard let i = stack.firstIndex(where: { $0.id == id }) else { return }
         let e = stack.remove(at: i)
         e.onDismiss?()
     }
 
     /// Runs an alert's action after taking the alert down.
-    func choose(_ action: MGAlertAction, in id: String) {
+    package func choose(_ action: MGAlertAction, in id: String) {
         stack.removeAll { $0.id == id }
         action.action()
     }
@@ -128,7 +134,7 @@ private struct MGPresentationHost: ViewModifier {
 
 extension View {
     /// The design system's Sheet around this content: sheet glass, radius 12, a hairline and the sheet shadow.
-    func mgSheetChrome() -> some View {
+    package func mgSheetChrome() -> some View {
         mgGlass(.sheet, radius: MGRadius.xl)
             .clipShape(RoundedRectangle(cornerRadius: MGRadius.xl, style: .continuous))
             .mgHairline(RoundedRectangle(cornerRadius: MGRadius.xl, style: .continuous))
@@ -136,29 +142,29 @@ extension View {
     }
 
     /// The window's presenter for alerts and sheets (put on each window's content, inside its environment).
-    func mgPresentationHost(_ presenter: MGPresenter) -> some View {
+    package func mgPresentationHost(_ presenter: MGPresenter) -> some View {
         modifier(MGPresentationHost(presenter: presenter))
     }
 }
 
 /// The design system's Alert and ConfirmationDialog: a 260-wide sheet, title centred, message, full-width buttons.
-struct MGAlertView: View {
-    let entry: MGPresenter.Entry
-    let kind: MGPresenter.Kind
-    let presenter: MGPresenter
+package struct MGAlertView: View {
+    package let entry: MGPresenter.Entry
+    package let kind: MGPresenter.Kind
+    package let presenter: MGPresenter
 
-    var stacked: Bool { kind == .dialog || entry.actions.count > 2 }
+    package var stacked: Bool { kind == .dialog || entry.actions.count > 2 }
 
     /// Cancel on the left when side by side; last when stacked.
-    var ordered: [MGAlertAction] {
+    package var ordered: [MGAlertAction] {
         let cancel = entry.actions.filter { $0.role == .cancel }
         let rest = entry.actions.filter { $0.role != .cancel }
         return stacked ? rest + cancel : cancel + rest
     }
 
-    var defaultIndex: Int? { ordered.firstIndex { $0.role == nil } }
+    package var defaultIndex: Int? { ordered.firstIndex { $0.role == nil } }
 
-    var body: some View {
+    package var body: some View {
         VStack(spacing: 12) {
             if !entry.title.isEmpty {
                 Text(entry.title).font(.mgHeadline).multilineTextAlignment(.center)
@@ -254,22 +260,22 @@ private struct MGAlertModifier: ViewModifier {
 }
 
 extension View {
-    func mgSheet<Content: View>(_ id: String, isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+    package func mgSheet<Content: View>(_ id: String, isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
                                 @ViewBuilder content: @escaping () -> Content) -> some View {
         modifier(MGSheetModifier(isPresented: isPresented, id: id, onDismiss: onDismiss, sheet: content))
     }
 
-    func mgSheet<Item: Identifiable, Content: View>(_ id: String, item: Binding<Item?>,
+    package func mgSheet<Item: Identifiable, Content: View>(_ id: String, item: Binding<Item?>,
                                                     @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         modifier(MGItemSheetModifier(item: item, id: id, sheet: content))
     }
 
-    func mgAlert(_ title: String, isPresented: Binding<Bool>, message: String? = nil,
+    package func mgAlert(_ title: String, isPresented: Binding<Bool>, message: String? = nil,
                  actions: @escaping () -> [MGAlertAction]) -> some View {
         modifier(MGAlertModifier(isPresented: isPresented, title: title, message: message, kind: .alert, actions: actions))
     }
 
-    func mgConfirmationDialog(_ title: String, isPresented: Binding<Bool>, message: String? = nil,
+    package func mgConfirmationDialog(_ title: String, isPresented: Binding<Bool>, message: String? = nil,
                               actions: @escaping () -> [MGAlertAction]) -> some View {
         modifier(MGAlertModifier(isPresented: isPresented, title: title, message: message, kind: .dialog, actions: actions))
     }
@@ -278,16 +284,22 @@ extension View {
 // MARK: - prompt
 
 /// A Sheet asking for one line of text (rename and the like).
-struct MGPromptSheet: View {
-    let title: String
-    var message: String? = nil
-    var actionTitle = "OK"
-    @State var text: String
-    let onCommit: (String) -> Void
+package struct MGPromptSheet: View {
+    package let title: String
+    package var message: String? = nil
+    package var actionTitle = "OK"
+    @State package var text: String
+    package let onCommit: (String) -> Void
     @Environment(\.mgDismiss) private var dismiss
     @FocusState private var focused: Bool
 
-    var body: some View {
+    package init(title: String, message: String? = nil, actionTitle: String = "OK", text: String, onCommit: @escaping (String) -> Void) {
+        self.title = title; self.message = message; self.actionTitle = actionTitle
+        _text = State(initialValue: text)
+        self.onCommit = onCommit
+    }
+
+    package var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.mgHeadline)
             if let message { Text(message).font(.mgCallout).foregroundStyle(MG.secondaryLabel) }
@@ -308,7 +320,7 @@ struct MGPromptSheet: View {
         .onAppear { focused = true }
     }
 
-    func commit() {
+    package func commit() {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return }
         dismiss()

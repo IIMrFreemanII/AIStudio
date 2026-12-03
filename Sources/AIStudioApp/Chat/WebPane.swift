@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import Agent
 import AppKit
+import MGDesign
 import SwiftUI
 import WebKit
 

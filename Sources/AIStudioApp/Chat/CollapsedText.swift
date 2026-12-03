@@ -1,5 +1,6 @@
 import Foundation
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// The text in your message's bubble. A long one (a paste) shows its first lines with a fade and "Show more · 4,512

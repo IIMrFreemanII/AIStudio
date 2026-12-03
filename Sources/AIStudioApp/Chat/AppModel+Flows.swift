@@ -3,6 +3,7 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
+import MGDesign
 import Observation
 
 // Flows in the app: a FlowController runs one script for a chat (its live record is what the card and the panel

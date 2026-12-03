@@ -2,6 +2,7 @@ import AIStudioLibrary
 import Agent
 import AppKit
 import LLMClient
+import MGDesign
 import SwiftUI
 import UniformTypeIdentifiers
 

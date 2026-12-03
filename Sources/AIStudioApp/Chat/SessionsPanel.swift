@@ -1,5 +1,6 @@
 import AppKit
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// One line of the sessions list: a saved chat, or a loaded one that isn't saved yet, with its live state.

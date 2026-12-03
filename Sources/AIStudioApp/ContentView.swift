@@ -1,3 +1,4 @@
+import MGDesign
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -21,15 +22,30 @@ struct ContentView: View {
             .overlay(alignment: .bottom) { ErrorBanner() }
     }
 
+    /// What's in front: the welcome page, a movie, a 3D object, a chat or the workflow.
+    private var windowTitle: String {
+        if model.welcomeInFront { return "Welcome" }
+        if let t = model.activeMovie?.movie.title { return t }
+        if let t = model.activeObject?.project.name { return t }
+        if let t = model.activeChat?.title { return t }
+        return model.active.name
+    }
+
+    /// The movie's stage, the object's job or version, or "Edited" for an unsaved workflow.
+    private var windowSubtitle: String? {
+        if let m = model.activeMovie { return m.stage.title }
+        if let o = model.activeObject {
+            if let job = o.job { return job.title }
+            if let v = o.project.currentVersion { return "v\(v.number)" }
+            return nil
+        }
+        return model.workflowInFront && model.active.isDirty ? "Edited" : nil
+    }
+
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            MGTitleBar(bar: .unified, title: model.welcomeInFront ? "Welcome"
-                           : model.activeMovie?.movie.title ?? model.activeObject?.project.name ?? model.activeChat?.title ?? model.active.name,
-                       subtitle: model.activeMovie.map { $0.stage.title }
-                           ?? model.activeObject.map { o in
-                               o.job?.title ?? o.project.currentVersion.map { "v\($0.number)" } }
-                           ?? (model.workflowInFront && model.active.isDirty ? "Edited" : nil)) {
+            MGTitleBar(bar: .unified, title: windowTitle, subtitle: windowSubtitle) {
                 Button { withAnimation(.easeOut(duration: 0.18)) { panelOpen.toggle() } } label: {
                     Image(systemName: "sidebar.left")
                 }

@@ -1,5 +1,6 @@
 import AIStudioLibrary
 import AppKit
+import MGDesign
 import MLXDiffusionCore
 import Render3D
 import Retopo

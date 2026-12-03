@@ -1,4 +1,5 @@
 import AppKit
+import MGDesign
 import SwiftUI
 
 /// The side panel's Terminal tab: the chat's terminals as tabs (+ for another), Add to Chat and Clear, and the shown
