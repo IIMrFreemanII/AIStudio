@@ -398,61 +398,41 @@ struct ChatTranscriptView: View {
         var atBottom: Bool
     }
 
+    // The body is split into pieces (each type-checked on its own): as one expression it cost ~1.9 s per compile.
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    // The path is walked once here (it's rebuilt from the message tree on each read), and each tool
-                    // call's result is looked up in a table instead of by scanning every message per call.
-                    let turns = doc.transcript.turns
-                    let shown = turns.filter { $0.role != .tool }
-                    let results = Dictionary(turns.compactMap { t in t.toolCallID.map { ($0, t) } },
-                                             uniquingKeysWith: { _, last in last })
-                    let runs = AgentRuns(shown, transcript: doc.transcript)
-                    // The Studio agent's panel lists every step (its step list), nothing folds.
-                    let folding = doc.isStudio ? nil : RunFolding(open: doc.openRuns, results: results, streaming: doc.isStreaming,
-                                                                  asking: doc.permission?.call.id)
-                    ForEach(TranscriptRow.rows(shown, live: doc.liveTurnID, files: doc.isCoding ? doc.fileIndex : nil,
-                                               bare: runs.bare, folding: folding,
-                                               display: doc.isCharacter ? { [phases = doc.mediaPhase] in CharacterDisplay.markdown($0, phases: phases) } : nil)) { row in
-                        ChatTurnView(doc: doc, turn: row.turn, results: results, part: row.part,
-                                     run: runs.steps[row.turn.id], latest: runs.latest.contains(row.turn.id))
-                            .background(RoundedRectangle(cornerRadius: MGRadius.lg, style: .continuous)
-                                .fill(MG.accent.opacity(doc.highlightTurnID == row.turn.id ? 0.10 : 0)).padding(-6))
-                            .animation(.easeOut(duration: 0.3), value: doc.highlightTurnID)
-                            .padding(.top, row.gap)
-                    }
-                    if let last = shown.last, last.role == .assistant, let items = last.followUps, !items.isEmpty,
-                       !doc.isStreaming, doc.question == nil {
-                        FollowUpChips(doc: doc, items: items).padding(.top, 18)
-                    }
-                    Color.clear.frame(height: 1).padding(.top, 18).id("bottom")
+            requestedScrolls(followStreaming(scrollArea, proxy), proxy)
+                .overlay(alignment: .bottom) {
+                    jumpButton(proxy)
                 }
-                .padding(.horizontal, doc.isStudio ? 12 : 24)
-                .padding(.vertical, 18)
-                .frame(maxWidth: 808)
-                .frame(maxWidth: .infinity)
-            }
-            .mgScrollIndicators(position: $position)
-            .onScrollGeometryChange(for: Spot.self) { g in
-                let bottom = g.contentOffset.y + g.containerSize.height
-                return Spot(offset: g.contentOffset.y, height: g.contentSize.height,
-                            atBottom: bottom >= g.contentSize.height - 80)
-            } action: { old, new in
-                atBottom = new.atBottom
-                if Self.debug {
-                    print("[scroll] \(Int(old.offset))→\(Int(new.offset)) h \(Int(old.height))→\(Int(new.height)) bottom \(new.atBottom) following \(following)")
-                }
-                // Moved up and away from the end: the user scrolled (text growing below, and our own scrolls to the
-                // end, only ever move the offset down; content shrinking at the end leaves it at the end).
-                if new.offset < old.offset - 2, !new.atBottom {
-                    if following { position.scrollTo(y: new.offset) }  // replaces the pending "bottom" target
-                    following = false
-                } else if new.atBottom {
-                    following = true
-                }
-            }
-            .onChange(of: doc.transcript.nodes.last.map { $0.text.count + ($0.reasoning?.count ?? 0) + $0.toolCalls.count }) { _, _ in
+                .animation(.easeOut(duration: 0.15), value: following || atBottom)
+        }
+    }
+
+    private var scrollArea: some View {
+        ScrollView {
+            transcriptRows
+        }
+        .mgScrollIndicators(position: $position)
+        .onScrollGeometryChange(for: Spot.self) { g in
+            let bottom = g.contentOffset.y + g.containerSize.height
+            return Spot(offset: g.contentOffset.y, height: g.contentSize.height,
+                        atBottom: bottom >= g.contentSize.height - 80)
+        } action: { old, new in
+            scrolled(from: old, to: new)
+        }
+    }
+
+    /// Grows while the newest message streams in (text, thinking, tool calls).
+    private var streamedSize: Int? {
+        guard let n = doc.transcript.nodes.last else { return nil }
+        return n.text.count + (n.reasoning?.count ?? 0) + n.toolCalls.count
+    }
+
+    /// Keeps the end in view while a reply streams in (and when it ends, or the window shows again).
+    private func followStreaming(_ content: some View, _ proxy: ScrollViewProxy) -> some View {
+        content
+            .onChange(of: streamedSize) { _, _ in
                 if Self.debug { print("[scroll] update, following \(following)") }
                 if doc.isStreaming && following { proxy.scrollTo("bottom", anchor: .bottom) }
             }
@@ -470,6 +450,11 @@ struct ChatTranscriptView: View {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
             }
+    }
+
+    /// Scrolls asked for: a new message or branch, opening, a highlighted turn, a card waiting on the user.
+    private func requestedScrolls(_ content: some View, _ proxy: ScrollViewProxy) -> some View {
+        content
             .onChange(of: doc.transcript.activeLeaf) { _, _ in  // a new message, or another branch shown
                 following = true
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -494,28 +479,89 @@ struct ChatTranscriptView: View {
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(row, anchor: .bottom) }
                 }
             }
-            .overlay(alignment: .bottom) {
-                if !following && !atBottom {
-                    Button {
-                        following = true
-                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
-                    } label: {
-                        Label(doc.isStreaming ? "Jump to Latest" : "Scroll to Bottom", systemImage: "arrow.down")
-                            .font(.mgFootnote.weight(.medium))
-                            .padding(.horizontal, 12).frame(height: 28)
-                            // Opaque: the control fill is see-through in dark mode and the reply showed through.
-                            .background(Capsule().fill(MG.windowBackground))
-                            .mgHairline(Capsule(), color: MG.border)
-                            .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 10)
-                    .transition(.opacity)
-                    .mgTestAnchor("jump-to-latest")
-                }
+    }
+
+    private var transcriptRows: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            // The path is walked once here (it's rebuilt from the message tree on each read), and each tool
+            // call's result is looked up in a table instead of by scanning every message per call.
+            let turns: [ChatTurn] = doc.transcript.turns
+            let shown: [ChatTurn] = turns.filter { $0.role != .tool }
+            let results: [String: ChatTurn] = Self.resultTable(turns)
+            let runs = AgentRuns(shown, transcript: doc.transcript)
+            // The Studio agent's panel lists every step (its step list), nothing folds.
+            let folding: RunFolding? = doc.isStudio ? nil
+                : RunFolding(open: doc.openRuns, results: results, streaming: doc.isStreaming, asking: doc.permission?.call.id)
+            let rows: [TranscriptRow] = TranscriptRow.rows(shown, live: doc.liveTurnID, files: doc.isCoding ? doc.fileIndex : nil,
+                                                           bare: runs.bare, folding: folding, display: rowDisplay)
+            ForEach(rows) { row in
+                ChatTurnView(doc: doc, turn: row.turn, results: results, part: row.part,
+                             run: runs.steps[row.turn.id], latest: runs.latest.contains(row.turn.id))
+                    .background(RoundedRectangle(cornerRadius: MGRadius.lg, style: .continuous)
+                        .fill(MG.accent.opacity(doc.highlightTurnID == row.turn.id ? 0.10 : 0)).padding(-6))
+                    .animation(.easeOut(duration: 0.3), value: doc.highlightTurnID)
+                    .padding(.top, row.gap)
             }
-            .animation(.easeOut(duration: 0.15), value: following || atBottom)
+            if let last = shown.last, last.role == .assistant, let items = last.followUps, !items.isEmpty,
+               !doc.isStreaming, doc.question == nil {
+                FollowUpChips(doc: doc, items: items).padding(.top, 18)
+            }
+            Color.clear.frame(height: 1).padding(.top, 18).id("bottom")
+        }
+        .padding(.horizontal, doc.isStudio ? 12 : 24)
+        .padding(.vertical, 18)
+        .frame(maxWidth: 808)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Who said what in a character chat is shown with its scene markup; other chats show the text as is.
+    private var rowDisplay: ((ChatTurn) -> String)? {
+        guard doc.isCharacter else { return nil }
+        let phases = doc.mediaPhase
+        return { CharacterDisplay.markdown($0, phases: phases) }
+    }
+
+    /// Each tool call's result by call ID (looked up per card instead of scanning every message per call).
+    private static func resultTable(_ turns: [ChatTurn]) -> [String: ChatTurn] {
+        var out: [String: ChatTurn] = [:]
+        for t in turns { if let id = t.toolCallID { out[id] = t } }
+        return out
+    }
+
+    private func scrolled(from old: Spot, to new: Spot) {
+        atBottom = new.atBottom
+        if Self.debug {
+            print("[scroll] \(Int(old.offset))→\(Int(new.offset)) h \(Int(old.height))→\(Int(new.height)) bottom \(new.atBottom) following \(following)")
+        }
+        // Moved up and away from the end: the user scrolled (text growing below, and our own scrolls to the
+        // end, only ever move the offset down; content shrinking at the end leaves it at the end).
+        if new.offset < old.offset - 2, !new.atBottom {
+            if following { position.scrollTo(y: new.offset) }  // replaces the pending "bottom" target
+            following = false
+        } else if new.atBottom {
+            following = true
+        }
+    }
+
+    @ViewBuilder private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
+        if !following && !atBottom {
+            Button {
+                following = true
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+            } label: {
+                Label(doc.isStreaming ? "Jump to Latest" : "Scroll to Bottom", systemImage: "arrow.down")
+                    .font(.mgFootnote.weight(.medium))
+                    .padding(.horizontal, 12).frame(height: 28)
+                    // Opaque: the control fill is see-through in dark mode and the reply showed through.
+                    .background(Capsule().fill(MG.windowBackground))
+                    .mgHairline(Capsule(), color: MG.border)
+                    .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 10)
+            .transition(.opacity)
+            .mgTestAnchor("jump-to-latest")
         }
     }
 

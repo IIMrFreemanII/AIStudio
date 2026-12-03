@@ -40,8 +40,9 @@ public struct Model3DAsset: Sendable {
                                          indices: [UInt32], material: Int? = nil, name: String? = nil,
                                          quadPairs: Bool = false) {
         let n = positions.count
-        precondition([normals?.count, tangents?.count, uv0?.count, uv1?.count, colors?.count].allSatisfy { $0 == nil || $0 == n },
-                     "every stream given to appendPrimitive has one value per position")
+        // typed array: the untyped literal of five optional counts cost ~1.2 s of type checking
+        let counts: [Int?] = [normals?.count, tangents?.count, uv0?.count, uv1?.count, colors?.count]
+        precondition(counts.allSatisfy { $0 == nil || $0 == n }, "every stream given to appendPrimitive has one value per position")
         let firstVertex = UInt32(mesh.positions.count)
         let firstIndex = UInt32(mesh.indices.count)
         var attributes: AttributeMask = []
