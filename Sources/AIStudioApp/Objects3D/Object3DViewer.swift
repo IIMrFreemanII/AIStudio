@@ -83,6 +83,7 @@ struct Object3DViewer: View {
     @State private var dropTargeted = false
     @State private var confirmClear = false
     @State private var confirmClearDetail = false
+    @State private var confirmDiscard = false
     /// Ray-tracing refinement of the main viewer (done, target); nil when finished.
     @State private var refine: (done: Int, target: Int)?
 
@@ -119,6 +120,9 @@ struct Object3DViewer: View {
         }
         .confirmationDialog("Remove all detail stamps from this version?", isPresented: $confirmClearDetail) {
             Button("Remove \(detailCount)", role: .destructive) { model.clearDetail(doc) }
+        }
+        .confirmationDialog("Discard \(doc.retopo?.session.edits ?? 0) unsaved edits?", isPresented: $confirmDiscard) {
+            Button("Discard", role: .destructive) { doc.retopoMode = false }
         }
     }
 
@@ -181,6 +185,10 @@ struct Object3DViewer: View {
                 .buttonStyle(.mg(doc.detailMode ? .prominent : .bordered))
                 .mgHelp("Paint where the quad remesh puts more or fewer quads")
                 .mgTestAnchor("object3d-detail-toggle")
+                Button { doc.retopoMode.toggle() } label: { Label("Retopo", systemImage: "square.grid.3x3") }
+                .buttonStyle(.mg(doc.retopoMode ? .prominent : .bordered))
+                .mgHelp("Edit the quads by hand on top of the model: move, merge and delete vertices, then save a version")
+                .mgTestAnchor("object3d-retopo-toggle")
                 compareMenu
                 exportMenu
             }
@@ -296,10 +304,15 @@ struct Object3DViewer: View {
             let next: (done: Int, target: Int)? = done < target ? (done, target) : nil
             if refine?.done != next?.done || refine?.target != next?.target { refine = next }
         } : nil
+        // In retopology the sculpt is shown under the cage.
+        let retopo = picking && doc.retopoMode ? doc.retopo : nil
+        let v = retopo.flatMap { doc.project.version($0.sculpt) } ?? v
         let label = compare == nil && picking ? "v\(v.number)" : "v\(v.number) · \(v.note)"
         let showHint = picking && doc.pinMode
         return ZStack(alignment: .top) {
             Object3DSceneHost(glb: doc.glbURL(v), mode: doc.viewMode, lighting: doc.lighting,
+                              lines: retopo?.lines ?? Lines3D(), extraMarkers: retopo?.markers ?? [],
+                              edit: retopo != nil ? doc.retopoHooks() : nil,
                               pins: picking ? v.pins : [],
                               // guides only while drawing them: elsewhere they would hide the model and its wireframe
                               guides: picking && doc.guideMode ? (v.guides ?? GuideCurves()) : GuideCurves(),
@@ -317,6 +330,9 @@ struct Object3DViewer: View {
             }
             if picking && doc.detailMode {
                 VStack { Spacer(); detailBar }.padding(10)
+            }
+            if picking && doc.retopoMode {
+                VStack { Spacer(); Object3DRetopoBar(doc: doc, confirmDiscard: $confirmDiscard) }.padding(10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -459,6 +475,9 @@ struct Object3DSceneHost: View {
     let glb: URL
     let mode: Model3DViewMode
     let lighting: Model3DLighting
+    var lines = Lines3D()
+    var extraMarkers: [Marker3D] = []
+    var edit: Model3DEditHooks? = nil
     var pins: [Object3DPin] = []
     var guides = GuideCurves()
     var guideDraft: [SIMD3<Float>] = []
@@ -473,7 +492,7 @@ struct Object3DSceneHost: View {
         ZStack {
             if let live {
                 Model3DLiveView(model: live, mode: mode, pins: pins, guides: guides, guideDraft: guideDraft, density: density, onPick: onPick, handle: handle, lighting: lighting,
-                                onAccumulation: onAccumulation)
+                                lines: lines, extraMarkers: extraMarkers, edit: edit, onAccumulation: onAccumulation)
             } else if RenderDevice.shared == nil {
                 MGEmptyState(symbol: "exclamationmark.triangle", title: "3D needs Apple silicon",
                              message: Model3DOffscreen.unsupported)

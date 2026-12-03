@@ -22,18 +22,28 @@ final class Object3DDocument: Identifiable {
     /// The version shown beside the current one (Compare); nil when not comparing.
     var compareWith: Int?
     /// Clicking the model adds a pin.
-    var pinMode = false { didSet { if pinMode { guideMode = false; detailMode = false } } }
+    var pinMode = false { didSet { if pinMode { guideMode = false; detailMode = false; retopoMode = false } } }
     /// Clicking the model draws a guide loop (exclusive with `pinMode`).
     var guideMode = false {
         didSet {
-            if guideMode { pinMode = false; detailMode = false }
+            if guideMode { pinMode = false; detailMode = false; retopoMode = false }
             if !guideMode { guideDraft = []; guideStatus = nil }
         }
     }
     /// The guide curve being drawn: surface points in the model's own space.
     var guideDraft: [SIMD3<Float>] = []
     /// Clicking the model stamps more or fewer quads there (exclusive with `pinMode` and `guideMode`).
-    var detailMode = false { didSet { if detailMode { pinMode = false; guideMode = false } } }
+    var detailMode = false { didSet { if detailMode { pinMode = false; guideMode = false; retopoMode = false } } }
+    /// Edit the quads by hand on top of the model (exclusive with the other three modes). Turning it off drops the session.
+    var retopoMode = false {
+        didSet {
+            if retopoMode { pinMode = false; guideMode = false; detailMode = false } else { retopo = nil }
+        }
+    }
+    /// The open retopology session; nil until a cage is loaded.
+    var retopo: RetopoState?
+    /// A cage is being loaded (or made) for the retopology.
+    var retopoLoading = false
     /// The stamp makes more quads (true) or fewer (false).
     var detailMore = true
     /// Stamp radius as a fraction of the model's bounding radius.

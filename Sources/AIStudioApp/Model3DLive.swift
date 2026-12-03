@@ -85,6 +85,19 @@ enum Model3DLiveCache {
         view.move(to: shot.orbit(bounds, fieldOfView: view.camera.fieldOfView))
         return true
     }
+    /// World to clip space for the current camera and view size (what CagePick wants).
+    var viewProjection: simd_float4x4? { view?.viewProjection }
+    var viewportSize: SIMD2<Float>? { view.map { $0.viewportSize } }
+    /// The camera's current position (not its goal).
+    var cameraPosition: SIMD3<Float>? { view?.camera.camera.position }
+    /// The world-space ray through a point of the view (AppKit y up).
+    func ray(_ point: CGPoint) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? { view?.ray(through: point) }
+    /// The model surface under a point of the view, through the view's picking mesh.
+    func surfaceHit(_ point: CGPoint) -> PickHit? {
+        guard let view, let picking = view.picking else { return nil }
+        let r = view.ray(through: point)
+        return picking.intersect(origin: r.origin, direction: r.direction)
+    }
     /// The viewer's width / height; 1 when unknown.
     var aspect: Float {
         guard let b = view?.bounds, b.width > 0, b.height > 0 else { return 1 }
@@ -180,6 +193,14 @@ struct Model3DLightingMenu: View {
     }
 }
 
+/// Edit gestures of the viewer (retopology): see Render3DView's onEditPress, onEditDrag, onEditRelease and onClick.
+struct Model3DEditHooks {
+    var press: (CGPoint, NSEvent.ModifierFlags) -> Bool
+    var drag: (CGPoint) -> Void
+    var release: (CGPoint) -> Void
+    var click: (CGPoint, NSEvent.ModifierFlags) -> Void
+}
+
 /// The live viewer: Render3DView in SwiftUI. `mode` maps to RenderSettings.viewMode (textured → .lit, clay, wireframe,
 /// normals); environment .studio, background .transparent (the app's own backdrop shows through, as before).
 /// Pins become markers: resolved green, open orange (MG's systemGreen/systemOrange as linear colours).
@@ -197,6 +218,11 @@ struct Model3DLiveView: NSViewRepresentable {
     var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
     var handle: Model3DViewHandle? = nil
     var lighting = Model3DLighting()
+    /// Overlay line segments (the retopology cage) and extra markers appended to the viewer's own.
+    var lines = Lines3D()
+    var extraMarkers: [Marker3D] = []
+    /// Edit gestures; nil = the view orbits and picks as usual.
+    var edit: Model3DEditHooks? = nil
     /// Ray-tracing refinement progress (samples done, target), on the main thread once per frame.
     var onAccumulation: ((Int, Int) -> Void)? = nil
     /// Samples the viewer refines to while it is still.
@@ -239,6 +265,9 @@ struct Model3DLiveView: NSViewRepresentable {
         var guideDraft: [SIMD3<Float>] = []
         var density = DensityPaint()
         var picks = false
+        var lines = Lines3D()
+        var extraMarkers: [Marker3D] = []
+        var edit: Model3DEditHooks?
         var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
         var onAccumulation: ((Int, Int) -> Void)?
     }
@@ -259,6 +288,10 @@ struct Model3DLiveView: NSViewRepresentable {
             Model3DLiveView.lastAccumulation = (done, target)
             c.onAccumulation?(done, target)
         }
+        container.live.onEditPress = { [c] p, m in c.edit?.press(p, m) ?? false }
+        container.live.onEditDrag = { [c] p in c.edit?.drag(p) }
+        container.live.onEditRelease = { [c] p in c.edit?.release(p) }
+        container.live.onClick = { [c] p, m in c.edit?.click(p, m) }
         return container
     }
 
@@ -285,12 +318,20 @@ struct Model3DLiveView: NSViewRepresentable {
             view.settings = s
         }
         c.onAccumulation = onAccumulation
-        if c.pins != pins || c.guides != guides || c.guideDraft != guideDraft || c.density != density {
+        c.edit = edit
+        if c.lines != lines {
+            c.lines = lines
+            view.lines = lines
+        }
+        if c.pins != pins || c.guides != guides || c.guideDraft != guideDraft || c.density != density
+            || c.extraMarkers != extraMarkers {
+            c.extraMarkers = extraMarkers
             c.pins = pins
             c.guides = guides
             c.guideDraft = guideDraft
             c.density = density
-            view.markers = Self.markers(pins: pins, guides: guides, draft: guideDraft, density: density, bounds: model.bounds)
+            view.markers = Self.markers(pins: pins, guides: guides, draft: guideDraft, density: density, bounds: model.bounds,
+                                     extraMarkers: extraMarkers)
         }
         c.onPick = onPick
         let picks = onPick != nil
@@ -335,7 +376,15 @@ struct Model3DLiveView: NSViewRepresentable {
     /// each straight segment, the loop's closing segment included) and the draft curve's points. A dot's normal is
     /// the direction from the model's centre to it, which is close enough to lift it off the surface.
     static func markers(pins: [Object3DPin], guides: GuideCurves, draft: [SIMD3<Float>],
-                        density: DensityPaint = DensityPaint(), bounds: Bounds3D) -> [Marker3D] {
+                        density: DensityPaint = DensityPaint(), bounds: Bounds3D,
+                        extraMarkers: [Marker3D] = []) -> [Marker3D] {
+        var out = baseMarkers(pins: pins, guides: guides, draft: draft, density: density, bounds: bounds)
+        out.append(contentsOf: extraMarkers)
+        return out
+    }
+
+    private static func baseMarkers(pins: [Object3DPin], guides: GuideCurves, draft: [SIMD3<Float>], density: DensityPaint,
+                                bounds: Bounds3D) -> [Marker3D] {
         var out = markers(pins)
         if guides.isEmpty && draft.isEmpty && density.isEmpty { return out }
         let radius = Marker3D.defaultRadius(boundsRadius: bounds.radius)

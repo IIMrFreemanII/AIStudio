@@ -164,6 +164,28 @@ public enum RetopoJob {
         let (low, report) = QuadRemesher.remesh(mesh, options: o)
         if low.faceCount == 0 { throw RetopoError("The remesh made no quads; the model may be too small or broken.") }
 
+        return try finish(low: low, source: source, settings: settings, remesh: report, guides: guides, loops: loops,
+                          symmetry: report.symmetry, started: t0, progress: progress, isCancelled: isCancelled)
+    }
+
+    /// For a hand-edited cage: loads the source and finishes.
+    public static func finish(low: PolyMesh, source url: URL, settings: RetopoSettings,
+                              progress: @Sendable (RetopoStage) -> Void = { _ in },
+                              isCancelled: @Sendable () -> Bool = { false }) throws -> RetopoResult {
+        let started = Date()
+        progress(.loading)
+        let source = try BakeSource.load(url)
+        return try finish(low: low, source: source, settings: settings, started: started, progress: progress, isCancelled: isCancelled)
+    }
+
+    /// Unwrap, bake and write the GLB for a low-poly cage (quads, triangles or n-gons; a mixed cage bakes as fan
+    /// triangles without quadPairs).
+    public static func finish(low: PolyMesh, source: BakeSource, settings: RetopoSettings, remesh: RemeshReport = RemeshReport(),
+                              guides: GuideCurves = GuideCurves(), loops: FoundLoops? = nil, symmetry: SymmetryAxis? = nil,
+                              started t0: Date = Date(),
+                              progress: @Sendable (RetopoStage) -> Void = { _ in },
+                              isCancelled: @Sendable () -> Bool = { false }) throws -> RetopoResult {
+        if low.faceCount == 0 { throw RetopoError("The cage has no faces.") }
         if isCancelled() { throw CancellationError() }
         progress(.unwrapping)
         var uo = UnwrapOptions(); uo.size = settings.textureSize
@@ -182,14 +204,16 @@ public enum RetopoJob {
         for i in 0..<(baked.positions.count / 3) {
             for c in 0..<3 { let v = Double(baked.positions[i * 3 + c]); lo[c] = min(lo[c], v); hi[c] = max(hi[c], v) }
         }
+        var quadCount = 0
+        if !settings.triangles { for f in 0..<low.faceCount where low.faceSize(f) == 4 { quadCount += 1 } }
         let triangles = baked.triangles.count / 3, vertices = baked.positions.count / 3
-        let info = Info(faces: triangles, vertices: vertices, quads: settings.triangles ? 0 : low.faceCount, textured: true,
+        let info = Info(faces: triangles, vertices: vertices, quads: quadCount, textured: true,
                         size: (0..<3).map { hi[$0] - lo[$0] })
         let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
         let infoText = String(decoding: try enc.encode(info), as: UTF8.self)
         let glb = try GLBWriter.data(baked, name: "model", assetExtras: [infoKey: infoText])
         return RetopoResult(glb: glb, quads: low.faceCount, triangles: triangles, vertices: vertices,
-                            symmetry: report.symmetry, loops: loops, guides: guides, remesh: report, unwrap: ur, bake: br,
+                            symmetry: symmetry, loops: loops, guides: guides, remesh: remesh, unwrap: ur, bake: br,
                             seconds: Date().timeIntervalSince(t0))
     }
 }

@@ -230,7 +230,10 @@ enum ShaderSlot {
     static let meshletVertices = 11
     static let meshletTriangles = 12
     static let meshletRange = 13
-    static let count = 14
+    /// The line overlay: the instance table (`LineGPU`) and this pass's `LineParamsGPU`.
+    static let lineInstances = 14
+    static let lineParams = 15
+    static let count = 16
     /// The tone-map pass reads the resolved HDR image from texture 0.
     static let hdrTexture = 0
     /// The accumulation pass also reads the running average from texture 1.

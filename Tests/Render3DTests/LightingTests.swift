@@ -22,7 +22,7 @@ struct LightingTests {
         #expect(MemoryLayout<LightingGPU>.offset(of: \.lightCount) == 304)
         #expect(MemoryLayout<LightingGPU>.offset(of: \.shadowMap) == 320)
         #expect(MemoryLayout<LightingGPU>.offset(of: \.linearClampSampler) == 344)
-        #expect(ShaderSlot.pass == 8 && ShaderSlot.lighting == 9 && ShaderSlot.meshletRange == 13 && ShaderSlot.count == 14)
+        #expect(ShaderSlot.pass == 8 && ShaderSlot.lighting == 9 && ShaderSlot.meshletRange == 13 && ShaderSlot.lineInstances == 14 && ShaderSlot.lineParams == 15 && ShaderSlot.count == 16)
     }
 
     @Test func lightDirectionsAreUnitVectors() {
