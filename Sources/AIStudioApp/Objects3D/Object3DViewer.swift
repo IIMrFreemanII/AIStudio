@@ -152,7 +152,7 @@ struct Object3DViewer: View {
                     .buttonStyle(.mg(.bordered))
                     .disabled(doc.isBusy)
                     .mgHelp("Remesh into clean quads on this Mac with the texture baked across: makes a new version")
-                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 580)) {
+                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 640)) {
                         if let v = current {
                             Object3DQuadsForm(doc: doc, version: v) { showQuads = false }.environment(model)
                         }
@@ -648,6 +648,12 @@ struct Object3DQuadsForm: View {
             Toggle("Keep sharp edges", isOn: $settings.sharpEdges)
             Toggle("Hard surface", isOn: $settings.hardSurface)
                 .mgHelp("Quad edge loops follow the creases and hard edges stay sharp in shading: for props, weapons, vehicles, furniture")
+            Toggle("Support loops", isOn: $settings.supportLoops)
+                .disabled(!settings.hardSurface)
+                .padding(.leading, 18)
+                .mgHelp("An extra edge loop beside each crease on both sides, so the edges stay sharp when the model is subdivided (Hard surface only)")
+            Toggle("Triangles", isOn: $settings.triangles)
+                .mgHelp("Export plain triangles (each quad split along its shorter diagonal) for game engines; the quad structure is not kept")
             Toggle("Bake a normal map", isOn: $settings.normalMap)
                 .mgHelp("Puts the small details the quads can't hold back as shading")
             HStack(spacing: 8) {

@@ -77,6 +77,10 @@ public enum RemeshBench {
                                r.creaseGuides?.count ?? 0, r.creaseCoverage, b.map { String(format: " (plain %.3f)", $0) } ?? "",
                                r.creaseDistance, c.seconds))
                 }
+                if let sl = r.supportLoops {
+                    log(String(format: "%@ %d: support loops on %d crease edges (%d box corners): %d new vertices, %d grid / %d corner / %d fan faces, %.3f s",
+                               model.name, target, sl.creaseEdges, sl.cornerVertices, sl.newVertices, sl.gridFaces, sl.cornerFaces, sl.fanFaces, sl.seconds))
+                }
                 if !o.guides.isEmpty {
                     // per loop kind (label prefix), ours with guides vs the plain results/ours remesh if there is one
                     let plainURL = dir.appendingPathComponent("results/ours/\(key).obj")

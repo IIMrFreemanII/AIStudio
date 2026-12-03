@@ -63,6 +63,8 @@ struct RetopoBenchCommand: ParsableCommand {
     @Flag(name: .customLong("crease-resample"), help: "Keep crease edges in the dense resample, for --hard-surface.") var creaseResample = false
     @Flag(name: .customLong("no-crease-lines"), help: "No lattice lines on creases (field + snap only), for --hard-surface.") var noCreaseLines = false
     @Option(name: .customLong("crease-join"), help: "Join crease pieces through junctions within this many degrees (default 35).") var creaseJoin: Float?
+    @Option(name: .customLong("support-loops"), help: "Support loops beside each crease (count), for --hard-surface.") var supportLoopsCount: Int?
+    @Option(name: .customLong("support-width"), help: "Support loop distance from the crease in quads (default 0.2).") var supportWidth: Float?
     @Option(name: .customLong("crease-angle"), help: "Crease angle in degrees for --hard-surface (default 40).") var creaseAngle: Float?
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
@@ -86,6 +88,8 @@ struct RetopoBenchCommand: ParsableCommand {
             }
             ro.hardSurface.enabled = hardSurface
             if let creaseAngle { ro.hardSurface.crease.sharpAngle = creaseAngle }
+            if let supportLoopsCount { ro.hardSurface.supportLoops = supportLoopsCount }
+            if let supportWidth { ro.hardSurface.supportWidth = supportWidth }
             if let creaseMinQuads { ro.hardSurface.minQuads = creaseMinQuads }
             if creaseResample { ro.hardSurface.resampleCreases = true }
             if noCreaseLines { ro.hardSurface.latticeLines = false }

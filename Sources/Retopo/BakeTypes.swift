@@ -98,6 +98,8 @@ public struct BakeOptions: Sendable, Equatable {
     public var normalMap = true
     /// Split the low-poly's vertex normals across edges sharper than this many degrees (hard edges); nil = smooth everywhere.
     public var hardAngle: Float? = nil
+    /// Write plain triangles (each quad split along its shorter diagonal, no quad-pair flag), for game engines.
+    public var triangles = false
     public init() {}
 }
 

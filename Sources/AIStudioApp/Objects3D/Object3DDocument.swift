@@ -145,7 +145,8 @@ extension RetopoSettings {
         }
         if !normalMap { q += " · no normal map" }
         if !sharpEdges { q += " · soft edges" }
-        if hardSurface { q += " · hard surface" }
+        if hardSurface { q += supportLoops ? " · hard surface with support loops" : " · hard surface" }
+        if triangles { q += " · triangles" }
         if !guides.isEmpty { q += " · \(guides.count) guide loop\(guides.count == 1 ? "" : "s")" }
         if adaptive > 0 { q += " · adaptive" }
         if layout == .patches { q += " · patch layout" }

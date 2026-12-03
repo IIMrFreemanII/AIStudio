@@ -27,6 +27,10 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
     public var layout = RemeshLayout.field
     /// Quad edge loops follow the model's creases, and normals are split across them (hard edges).
     public var hardSurface = false
+    /// With hardSurface: one support (holding) loop beside each crease on both sides, so subdivision keeps edges sharp.
+    public var supportLoops = false
+    /// Export plain triangles (quads split along the shorter diagonal) instead of quad pairs, for game engines.
+    public var triangles = false
     public static let quadRange = 500...50_000
     public init(targetQuads: Int = 10_000, sharpEdges: Bool = true, normalMap: Bool = true,
                 symmetry: SymmetryChoice = .off, textureSize: Int = 2048, guides: GuideCurves = .init(),
@@ -38,7 +42,7 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops, adaptive, density, faceDetail, layout, hardSurface
+        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops, adaptive, density, faceDetail, layout, hardSurface, supportLoops, triangles
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -55,6 +59,8 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
         faceDetail = try c.decodeIfPresent(Float.self, forKey: .faceDetail) ?? d.faceDetail
         layout = try c.decodeIfPresent(RemeshLayout.self, forKey: .layout) ?? d.layout
         hardSurface = try c.decodeIfPresent(Bool.self, forKey: .hardSurface) ?? d.hardSurface
+        supportLoops = try c.decodeIfPresent(Bool.self, forKey: .supportLoops) ?? d.supportLoops
+        triangles = try c.decodeIfPresent(Bool.self, forKey: .triangles) ?? d.triangles
     }
 }
 
@@ -154,6 +160,7 @@ public enum RetopoJob {
         o.density.paint = density
         o.layout = settings.layout
         o.hardSurface.enabled = settings.hardSurface
+        o.hardSurface.supportLoops = settings.hardSurface && settings.supportLoops ? 1 : 0
         let (low, report) = QuadRemesher.remesh(mesh, options: o)
         if low.faceCount == 0 { throw RetopoError("The remesh made no quads; the model may be too small or broken.") }
 
@@ -166,6 +173,7 @@ public enum RetopoJob {
         progress(.baking)
         var bo = BakeOptions(); bo.size = settings.textureSize; bo.normalMap = settings.normalMap
         bo.hardAngle = settings.hardSurface ? 40 : nil
+        bo.triangles = settings.triangles
         let (baked, br) = Baker.bake(low, layout: layout, source: source, options: bo)
 
         if isCancelled() { throw CancellationError() }
@@ -175,7 +183,7 @@ public enum RetopoJob {
             for c in 0..<3 { let v = Double(baked.positions[i * 3 + c]); lo[c] = min(lo[c], v); hi[c] = max(hi[c], v) }
         }
         let triangles = baked.triangles.count / 3, vertices = baked.positions.count / 3
-        let info = Info(faces: triangles, vertices: vertices, quads: low.faceCount, textured: true,
+        let info = Info(faces: triangles, vertices: vertices, quads: settings.triangles ? 0 : low.faceCount, textured: true,
                         size: (0..<3).map { hi[$0] - lo[$0] })
         let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
         let infoText = String(decoding: try enc.encode(info), as: UTF8.self)
