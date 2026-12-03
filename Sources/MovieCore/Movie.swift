@@ -146,9 +146,13 @@ public struct Take: Codable, Identifiable, Sendable, Equatable {
     /// Where someone speaks in a clip with its own sound (MiniMax H3), found when it was made (`MovieSpeech`); nil
     /// when not looked for yet, empty when no voice was found.
     public var voice: [VoiceSpan]?
+    /// The mode an H3 clip was made in: true Fast (Turbo, 8 steps), false Quality (49 steps); nil for clips made
+    /// before this was recorded (treat as fast) and for other engines' clips.
+    public var fast: Bool?
 
     public init(id: UUID = UUID(), file: String, poster: String? = nil, seed: Int? = nil, costUSD: Double? = nil,
-                date: Date = Date(), seconds: Double? = nil, gainDB: Double? = nil, engine: String? = nil) {
+                date: Date = Date(), seconds: Double? = nil, gainDB: Double? = nil, engine: String? = nil,
+                fast: Bool? = nil) {
         self.id = id
         self.file = file
         self.poster = poster
@@ -158,6 +162,7 @@ public struct Take: Codable, Identifiable, Sendable, Equatable {
         self.seconds = seconds
         self.gainDB = gainDB
         self.engine = engine
+        self.fast = fast
     }
 }
 
@@ -788,6 +793,8 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
     /// seconds for Qwen-Image and ≈ 10× for Qwen-Image-Edit), which ignores the negative prompt, so text or extra
     /// people can slip onto sheets and people onto plates. Off (the default): the full modes (`MovieArt.fastMode`).
     public var fastPictures: Bool
+    /// H3 clips' mode: on = Fast (Turbo, 8 steps, for iterating), off = Quality (49 steps, about 6× the GPU time).
+    public var fastClips: Bool
 
     public init(id: UUID = UUID(), title: String = "Untitled Movie", idea: String = "",
                 style: String = MovieStyle.cinematic.id, aspect: MovieAspect = .wide, targetSeconds: Int = 90,
@@ -799,7 +806,8 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
                 created: Date = Date(),
                 modified: Date = Date(), music: [MusicCue] = [], mix: MovieMix = MovieMix(), lipSync: Bool = true,
                 lipSyncEngine: LipSyncEngine = .wanS2V, voiceEngine: VoiceEngine = .qwen3,
-                videoEngine: VideoEngine = .wan22, fastPictures: Bool = false) {
+                videoEngine: VideoEngine = .wan22, fastPictures: Bool = false,
+                fastClips: Bool = true) {
         self.id = id
         self.title = title
         self.idea = idea
@@ -831,6 +839,7 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
         self.voiceEngine = voiceEngine
         self.videoEngine = videoEngine
         self.fastPictures = fastPictures
+        self.fastClips = fastClips
         // Per-sequence stages given in `approved` count for every sequence.
         for stage in approved where stage.isPerSequence { approve(stage) }
     }
@@ -839,7 +848,7 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
         case version, id, title, idea, style, aspect, targetSeconds, llm, logline, premise, tone, theme, characters,
              locations, scenes, critiqueNotes, critique, shots, sequences,
              approved, sequenceApproved, budget, costSpent, created, modified, music, mix, lipSync, lipSyncEngine,
-             voiceEngine, videoEngine, fastPictures
+             voiceEngine, videoEngine, fastPictures, fastClips
     }
 
     /// Movies saved before the sound stages have no music, mix or lip-sync setting.
@@ -890,6 +899,7 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
         voiceEngine = (try? c.decodeIfPresent(VoiceEngine.self, forKey: .voiceEngine)) ?? .qwen3
         videoEngine = (try? c.decodeIfPresent(VideoEngine.self, forKey: .videoEngine)) ?? .wan22
         fastPictures = try c.decodeIfPresent(Bool.self, forKey: .fastPictures) ?? false
+        fastClips = try c.decodeIfPresent(Bool.self, forKey: .fastClips) ?? true
     }
 
     public var runtime: Double { shots.reduce(0) { $0 + $1.duration } }

@@ -1214,7 +1214,9 @@ private func h3Inputs() -> [InputSpec] {
         InputSpec("seconds", .float, default: .double(5), widget: .number(min: 5, max: 15, step: 0.5)),
         InputSpec("size", .string, default: .string("768p"), widget: .choice(["768p", "544p"])),
         InputSpec("aspect", .string, default: .string("auto"), widget: .choice(["auto", "16:9", "9:16", "1:1"])),
-        InputSpec("fast", .bool, default: .bool(true)),
+        // Fast: the Turbo LoRA, 8 steps, for iterating. Off (Quality): the full model, 49 steps, about six times the
+        // GPU time, for the final render.
+        InputSpec("fast", .bool, default: .bool(true), widget: .toggle),
         // Model evaluations; 0 = automatic (8 fast, 49 full).
         InputSpec("steps", .int, default: .int(0), widget: .number(min: 0, max: 100, step: 1), zeroLabel: "auto"),
         // An H3 fine-tune from the library for this node's partition (empty: MiniMax H3 itself). Pruned-layout and

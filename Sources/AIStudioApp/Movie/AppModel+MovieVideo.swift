@@ -12,7 +12,11 @@ extension AppModel {
     /// Shots › Make Clips: one take per shot (`shots` nil: those without a clip from the movie's engine yet, else all),
     /// in film order; a
     /// continuing shot starts from its predecessor's new clip, the others render at the same time.
-    func requestClips(_ doc: MovieDocument, shots ids: [UUID]? = nil) {
+    ///
+    /// MiniMax H3 only: `fast` (nil: the movie's `fastClips`) picks Fast or Quality; `seeds` (shot id → seed) reuse a
+    /// take's seed instead of a new random one; `select` makes the new take the shot's chosen one when it lands.
+    func requestClips(_ doc: MovieDocument, shots ids: [UUID]? = nil, fast: Bool? = nil, seeds: [UUID: Int] = [:],
+                      select: Bool = false) {
         let scoped = doc.scopeShots
         let missing = scoped.filter { !$0.hasClip(by: doc.movie.videoEngine) }.map(\.id)
         let ids = ids ?? (missing.isEmpty ? scoped.map(\.id) : missing)
@@ -24,7 +28,7 @@ extension AppModel {
             return
         }
         if doc.movie.videoEngine == .minimaxH3 {
-            requestH3Clips(doc, shots: shots)
+            requestH3Clips(doc, shots: shots, fast: fast ?? doc.movie.fastClips, seeds: seeds, select: select)
             return
         }
         let size = doc.movie.aspect.videoSize
@@ -83,9 +87,31 @@ extension AppModel {
         }
     }
 
+    /// Shots › Final Render in Quality: each shot whose chosen clip is MiniMax H3's and was made in Fast is made
+    /// again in Quality with the same seed, and the new take becomes the chosen one (the Fast take stays in the
+    /// shot's takes). One cost sheet for all of them.
+    func requestFinalRender(_ doc: MovieDocument) {
+        guard doc.movie.videoEngine == .minimaxH3 else {
+            doc.error = "Final render in Quality is for MiniMax H3 clips: switch the clip engine to MiniMax H3 first."
+            return
+        }
+        let fastShots = doc.scopeShots.filter { shot in
+            guard let take = shot.selectedVideoTake else { return false }
+            return take.engine == VideoEngine.minimaxH3.rawValue && take.fast != false
+        }
+        guard !fastShots.isEmpty else {
+            doc.error = "Every chosen MiniMax H3 clip is already in Quality."
+            return
+        }
+        var seeds: [UUID: Int] = [:]
+        for shot in fastShots { if let seed = shot.selectedVideoTake?.seed { seeds[shot.id] = seed } }
+        requestClips(doc, shots: fastShots.map(\.id), fast: false, seeds: seeds, select: true)
+    }
+
     /// Make Clips with MiniMax H3: talking shots from references (keyframe, the speakers' sheets and voices), the
-    /// rest from their start picture; each clip with its own sound.
-    private func requestH3Clips(_ doc: MovieDocument, shots asked: [Shot]) {
+    /// rest from their start picture; each clip with its own sound. `fast`, `seeds`, `select`: see `requestClips`.
+    private func requestH3Clips(_ doc: MovieDocument, shots asked: [Shot], fast: Bool, seeds: [UUID: Int],
+                                select: Bool) {
         // Room for the lines first (H3 speaks them inside the clip), so the sheet prices the real lengths.
         let unfit = MovieH3.fitDurations(&doc.movie).compactMap { id in doc.movie.shots.first { $0.id == id } }
             .compactMap { number(of: $0, in: doc.movie) }
@@ -95,8 +121,9 @@ extension AppModel {
         let size = doc.movie.videoSize
         func avg(_ w: [Double]) -> Double { w.isEmpty ? 0 : w.reduce(0, +) / Double(w.count) }
         var notes = ["Clips are \(size.width)×\(size.height) at 24 fps with their own sound (lines, effects, "
-                     + "ambience), by MiniMax H3's fast 8-step mode; each is at least 5 s, and the edit plays the "
-                     + "shot's length.",
+                     + "ambience), by " + (fast ? "MiniMax H3's fast 8-step mode"
+                                           : "MiniMax H3's Quality mode (49 steps, about 6× the GPU time)")
+                     + "; each is at least 5 s, and the edit plays the shot's length.",
                      "MiniMax H3's licence excludes the US, EU, UK and Korea without MiniMax's own licence; products "
                      + "made with it must show \"MiniMax H3\"."]
         if !talking.isEmpty {
@@ -114,12 +141,12 @@ extension AppModel {
         }
         gateImages(doc, title: shots.count == 1 ? "Make a Clip" : "Make Clips", work: [
             ImageWork(label: plain.count == 1 ? "1 clip" : "\(plain.count) clips", task: "h3-video", jobs: plain.count,
-                      megapixels: avg(plain.map { MovieH3.work($0, in: doc.movie) })),
+                      megapixels: avg(plain.map { MovieH3.work($0, in: doc.movie) }), fast: fast),
             ImageWork(label: talking.count == 1 ? "1 talking clip" : "\(talking.count) talking clips",
                       task: "h3-references", jobs: talking.count,
-                      megapixels: avg(talking.map { MovieH3.work($0, in: doc.movie) })),
+                      megapixels: avg(talking.map { MovieH3.work($0, in: doc.movie) }), fast: fast),
         ], extraNotes: notes) { [weak self] in
-            self?.makeClips(doc, shots: shots.map(\.id))
+            self?.makeClips(doc, shots: shots.map(\.id), fast: fast, seeds: seeds, select: select)
         }
     }
 
@@ -127,7 +154,8 @@ extension AppModel {
         movie.shots.firstIndex { $0.id == shot.id }.map { $0 + 1 }
     }
 
-    private func makeClips(_ doc: MovieDocument, shots ids: [UUID]) {
+    private func makeClips(_ doc: MovieDocument, shots ids: [UUID], fast: Bool = true, seeds: [UUID: Int] = [:],
+                           select: Bool = false) {
         // A continuing shot starts from the clip before's last frame, so it waits for that clip; the rest run at once.
         let engine = doc.movie.lipSyncEngine
         let h3 = doc.movie.videoEngine == .minimaxH3
@@ -154,16 +182,20 @@ extension AppModel {
                     try MovieComposer.writePNG(frame, to: start)
                 }
             }
-            let seed = Int.random(in: 0..<Int(UInt32.max))
+            let seed = seeds[shot.id] ?? Int.random(in: 0..<Int(UInt32.max))
             let lipSync = !h3 && MovieShots.usesLipSync(shot, in: doc.movie)
             let render: MovieArt.Render
             let template: MovieTemplate
             if h3, tasks[i] == "h3-references", let key = shot.selectedKeyframeFile {
-                template = self.movieTemplate(MovieH3.TemplateName.references, for: doc) { MovieH3.referencesTemplate() }
+                template = MovieH3.clipMode(fast, self.movieTemplate(MovieH3.TemplateName.references, for: doc) {
+                    MovieH3.referencesTemplate()
+                })
                 render = MovieH3.referencesRender(shot, movie: doc.movie, folder: folder,
                                                   keyframe: folder.appendingPathComponent(key), seed: seed, server: server)
             } else if h3 {
-                template = self.movieTemplate(MovieH3.TemplateName.video, for: doc) { MovieH3.videoTemplate() }
+                template = MovieH3.clipMode(fast, self.movieTemplate(MovieH3.TemplateName.video, for: doc) {
+                    MovieH3.videoTemplate()
+                })
                 render = MovieH3.videoRender(shot, movie: doc.movie, folder: folder, startImage: start, ends: ends,
                                              seed: seed, server: server)
             } else if lipSync {
@@ -223,10 +255,11 @@ extension AppModel {
                 if let c { cost = (cost ?? 0) + c }
             }
             guard let j = doc.movie.shots.firstIndex(where: { $0.id == shot.id }) else { return }
-            var take = Take(file: file, poster: poster, seed: seed, costUSD: cost, engine: doc.movie.videoEngine.rawValue)
+            var take = Take(file: file, poster: poster, seed: seed, costUSD: cost, engine: doc.movie.videoEngine.rawValue,
+                            fast: h3 ? fast : nil)
             if h3 && !shot.dialogue.isEmpty { take.voice = try? await MovieSpeech.spans(in: url) }
             doc.movie.shots[j].videos.append(take)
-            if doc.movie.shots[j].selectedVideo == nil { doc.movie.shots[j].selectedVideo = take.id }
+            if select || doc.movie.shots[j].selectedVideo == nil { doc.movie.shots[j].selectedVideo = take.id }
         }
     }
 

@@ -1,0 +1,116 @@
+import Foundation
+import GraphRuntime
+@testable import MovieCore
+import Testing
+
+// MARK: MiniMax H3's clip mode: Fast (Turbo, 8 steps) or Quality (49 steps)
+
+private func decoder() -> JSONDecoder {
+    let d = JSONDecoder()
+    d.dateDecodingStrategy = .iso8601
+    return d
+}
+
+@Test func clipModeSetsBothH3NodeTypesAndOnlyThose() throws {
+    #expect(MovieH3.nodeTypes == ["RemoteH3Video", "RemoteH3References"])
+    for template in [MovieH3.videoTemplate(), MovieH3.referencesTemplate()] {
+        let quality = MovieH3.clipMode(false, template)
+        for node in quality.graph.nodes {
+            if MovieH3.nodeTypes.contains(node.type) {
+                #expect(node.inputs["fast"] == .value(.bool(false)))
+            } else {
+                #expect(node.inputs["fast"] == nil, "\(node.type) has no clip mode")
+            }
+        }
+        #expect(quality.slots == template.slots && quality.name == template.name)
+        #expect(MovieH3.clipMode(true, quality).graph.nodes.filter { MovieH3.nodeTypes.contains($0.type) }
+            .allSatisfy { $0.inputs["fast"] == .value(.bool(true)) })
+    }
+}
+
+@Test func clipModeDecidesForAnEditedCopyToo() throws {
+    var saved = MovieH3.videoTemplate()
+    let i = try #require(saved.graph.nodes.firstIndex { $0.type == "RemoteH3Video" })
+    saved.graph.nodes[i].inputs["fast"] = .value(.bool(true))
+    saved.graph.nodes[i].inputs["steps"] = .value(.int(12))
+    let quality = MovieH3.clipMode(false, saved)
+    #expect(quality.graph.nodes[i].inputs["fast"] == .value(.bool(false)))
+    #expect(quality.graph.nodes[i].inputs["steps"] == .value(.int(12)), "the user's other settings stay")
+    // A copy without a `fast` input gets one.
+    saved.graph.nodes[i].inputs["fast"] = nil
+    #expect(MovieH3.clipMode(false, saved).graph.nodes[i].inputs["fast"] == .value(.bool(false)))
+}
+
+@Test func fastClipsAndTakeFastDecodeForOldMovies() throws {
+    let old = """
+    {"version":1,"id":"\(UUID().uuidString)","title":"Old","idea":"x","style":"cinematic","aspect":"wide",
+     "targetSeconds":60,"logline":"","characters":[],"scenes":[],"shots":[],"approved":[],"costSpent":0,
+     "created":"2026-11-01T00:00:00Z","modified":"2026-11-01T00:00:00Z"}
+    """
+    #expect(try decoder().decode(MovieProject.self, from: Data(old.utf8)).fastClips == true)
+    #expect(MovieProject().fastClips == true)
+    var m = MovieProject(title: "Final")
+    m.fastClips = false
+    let e = JSONEncoder()
+    e.dateEncodingStrategy = .iso8601
+    #expect(try decoder().decode(MovieProject.self, from: e.encode(m)).fastClips == false)
+
+    let take = #"{"id":"\#(UUID().uuidString)","file":"shots/a.mp4","date":"2026-11-01T00:00:00Z"}"#
+    #expect(try decoder().decode(Take.self, from: Data(take.utf8)).fast == nil)
+    for fast in [true, false] {
+        let t = Take(file: "shots/b.mp4", seed: 7, engine: VideoEngine.minimaxH3.rawValue, fast: fast)
+        #expect(try decoder().decode(Take.self, from: e.encode(t)).fast == fast)
+    }
+    #expect(Take(file: "x.mp4").fast == nil)
+}
+
+@Test func qualityClipsAreTimedApart() {
+    #expect(GPUTimings.timingTask("h3-video", fast: false) == "h3-video:quality")
+    #expect(GPUTimings.timingTask("h3-references", fast: false) == "h3-references:quality")
+    #expect(GPUTimings.timingTask("h3-video", fast: true) == "h3-video")
+    #expect(GPUTimings.timingTask("h3-references", fast: true) == "h3-references")
+    // The Qwen and other tasks keep their rules.
+    #expect(GPUTimings.timingTask("qwen-image", fast: true) == "qwen-image:fast")
+    #expect(GPUTimings.timingTask("qwen-image", fast: false) == "qwen-image")
+    #expect(GPUTimings.timingTask("wan22-i2v", fast: false) == "wan22-i2v")
+    #expect(GPUTimings.serverTask("h3-video:quality") == "h3-video")
+    #expect(GPUTimings.defaults["h3-video:quality"] != nil && GPUTimings.defaults["h3-references:quality"] != nil)
+
+    var t = GPUTimings()
+    #expect(t.seconds(task: "h3-video:quality", megapixels: 128) > 4 * t.seconds(task: "h3-video", megapixels: 128))
+    #expect(t.loadSeconds(task: "h3-video:quality") == 35)
+    let now = Date()
+    t.record(task: "h3-video", megapixels: 128, gpuSeconds: 40, loadSeconds: 30, at: now)
+    t.record(task: "h3-video:quality", megapixels: 128, gpuSeconds: 250, loadSeconds: 0, at: now)
+    #expect(t.seconds(task: "h3-video", megapixels: 128) == 40, "a Quality job doesn't pull Fast's time up")
+    #expect(t.seconds(task: "h3-video:quality", megapixels: 128) == 250)
+    #expect(t.loads.keys.sorted() == ["h3-video"] && t.lastJob.keys.sorted() == ["h3-video"], "one worker for both")
+}
+
+@Test func theFilmEstimateFollowsTheClipMode() {
+    let timings = GPUTimings()
+    var m = MovieProject(targetSeconds: 60)
+    m.videoEngine = .minimaxH3
+    let fast = FilmEstimate(movie: m, timings: timings)
+    m.fastClips = false
+    let quality = FilmEstimate(movie: m, timings: timings)
+    func usd(_ e: FilmEstimate, _ label: String) -> Double { e.parts.first { $0.label == label }?.usd ?? 0 }
+    #expect(usd(fast, "Clips (MiniMax H3)") > 0)
+    #expect(usd(quality, "Clips (MiniMax H3)") == 0, "the Quality line has its own label")
+    #expect(usd(quality, "Clips (MiniMax H3, Quality)") > usd(fast, "Clips (MiniMax H3)"))
+}
+
+@Test func theH3DraftTakesItsModeFromTheCaller() throws {
+    func fast(_ t: MovieTemplate?) throws -> JSONValue? {
+        let node = try #require(t?.graph.nodes.first { $0.type == "RemoteH3Video" })
+        guard case .value(let v)? = node.inputs["fast"] else { return nil }
+        return v
+    }
+    #expect(try fast(PromptPreview.videoTemplate(.minimaxVideo, start: false, fast: false)) == .bool(false))
+    #expect(try fast(PromptPreview.videoTemplate(.minimaxVideo, start: false)) == .bool(true))
+    #expect(try fast(PromptPreview.videoTemplate(.minimaxVideo, start: true, loras: 1, fast: true)) == .bool(true))
+    // Wan and LTX keep fast on whatever is passed.
+    let wan = try #require(PromptPreview.videoTemplate(.wan, start: false, fast: false)?.graph.nodes.first { $0.id == "video" })
+    #expect(wan.inputs["fast"] == .value(.bool(true)))
+    #expect(PromptPreview.fastVideoModels == [.minimaxVideo] && !PromptPreview.fastModels.contains(.minimaxVideo))
+}

@@ -74,7 +74,8 @@ public struct FilmEstimate: Sendable, Equatable {
         let needClip = shots.filter { !$0.hasClip(by: engine) }
         if engine == .minimaxH3 {
             let jobs = needClip.map { MovieH3.work($0, in: movie) }
-            add("Clips (MiniMax H3)", task: "h3-video", jobs: jobs)
+            add(movie.fastClips ? "Clips (MiniMax H3)" : "Clips (MiniMax H3, Quality)", task: "h3-video", jobs: jobs,
+                fast: movie.fastClips)
         } else {
             let v = movie.aspect.videoSize
             let talking = needClip.filter { $0.talking && movie.lipSync && !$0.dialogue.isEmpty }

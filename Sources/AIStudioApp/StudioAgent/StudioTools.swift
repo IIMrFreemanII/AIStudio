@@ -603,8 +603,19 @@ final class StudioSession {
             return ("spoken lines", .voices, "movie-speak-lines", { app.requestLines(doc, shots: shots) },
                     { m().shots.reduce(0) { $0 + $1.dialogue.reduce(0) { $0 + $1.takes.count } } })
         case "clips", "video":
-            return ("clips", .video, "movie-make-clips", { app.requestClips(doc, shots: shots) },
-                    { m().shots.reduce(0) { $0 + $1.videos.count } })
+            // MiniMax H3's mode: fast for iterating, quality for the final render (kept in the movie, like the switch).
+            let mode = a.string("mode")?.lowercased()
+            if let mode, mode != "fast", mode != "quality" { throw ToolError("mode: fast or quality") }
+            return ("clips", .video, "movie-make-clips", {
+                if let mode, doc.movie.fastClips != (mode == "fast") {
+                    doc.movie.fastClips = mode == "fast"
+                    app.saveMovie(doc)
+                }
+                app.requestClips(doc, shots: shots)
+            }, { m().shots.reduce(0) { $0 + $1.videos.count } })
+        case "final", "final_render":
+            return ("the final render of the chosen clips in Quality", .video, "movie-final-render",
+                    { app.requestFinalRender(doc) }, { m().shots.reduce(0) { $0 + $1.videos.count } })
         case "effects", "sfx":
             return ("sound effects", .sound, "movie-make-effects", { app.requestEffects(doc, shots: shots) },
                     { m().shots.reduce(0) { $0 + $1.sounds.count } })
@@ -612,7 +623,7 @@ final class StudioSession {
             return ("music", .sound, "movie-make-music", { app.requestMusic(doc, scenes: scenes) },
                     { m().music.reduce(0) { $0 + $1.takes.count } })
         default:
-            throw ToolError("work: story, script, shots, cast, keyframes, voices, lines, clips, effects or music")
+            throw ToolError("work: story, script, shots, cast, keyframes, voices, lines, clips, final, effects or music")
         }
     }
 
@@ -1044,7 +1055,12 @@ final class StudioSession {
         let h = try helper()
         let wf = app.active
         if let err = app.validationError(of: wf.graph) { throw ToolError("the workflow can't run: \(err)") }
-        let remote = wf.graph.nodes.compactMap { RemoteNodes.taskID(forNodeType: $0.type) }
+        // Timing names: a node's own fast setting picks the mode timed apart (H3 Quality, Qwen fast).
+        let remote = wf.graph.nodes.compactMap { node -> String? in
+            guard let task = RemoteNodes.taskID(forNodeType: node.type) else { return nil }
+            guard case .value(.bool(let fast))? = node.inputs["fast"] else { return task }
+            return GPUTimings.timingTask(task, fast: fast)
+        }
         try await studio.act(StudioStep(doing: "Running the workflow", done: "Ran the workflow", target: "generate-button"),
                              at: .workflow(wf.id), callID: id) {}
         if !remote.isEmpty {

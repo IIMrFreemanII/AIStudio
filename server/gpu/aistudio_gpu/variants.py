@@ -458,7 +458,11 @@ def convert_ltx23(ckpt: Path, base_transformer: Path, out: Path) -> None:
 
 
 H3_PREFIXES = ("model.diffusion_model.", "diffusion_model.", "")
-H3_QUANT_FORMATS = ("int8", "float8")  # ComfyUI `comfy_quant` formats this reads (the rest: int4, w4a8, nvfp4…)
+H3_QUANT_FORMATS = ("int8", "float8", "asym_w4a8", "w4a8")  # ComfyUI formats this reads (not: int4, nvfp4…)
+# A W4A8 weight's side tensors (comfy-kitchen's storage): per-group relative scales, per-row scales, the 16-level
+# codebook and an optional per-group correction. They're read with their weight, never converted on their own.
+W4A8_SUFFIXES = (".weight_s_rel", ".weight_s_channel", ".weight_codebook", ".weight_correction")
+W4A8_ROWS = 4096  # rows decoded per batch: the codes and float32 values of one batch stay ≈ 0.5 GB for fc1
 
 
 def h3_layout(transformer: Path) -> str:
@@ -466,10 +470,34 @@ def h3_layout(transformer: Path) -> str:
     return "pruned" if "Pruned" in str(_read_json(transformer / "config.json").get("_class_name", "")) else "full"
 
 
-def _h3_quant_info(f, keys: set) -> dict:
-    """ComfyUI's per-layer quantization notes: ``X.weight`` → (format, convrot, group size), from the ``X.comfy_quant``
-    tensors (uint8 holding JSON). Refuses formats other than int8 and fp8."""
+def _h3_quant_note(fmt: str, note: dict) -> tuple:
+    """(format, convrot, ConvRot group size, quantization group size) from one layer's note. W4A8 weights are always
+    stored rotated (comfy-kitchen's decode rotates them back unconditionally), so their ConvRot is implied."""
+    if not fmt.startswith(H3_QUANT_FORMATS):
+        raise ValueError(f"this quantization ({fmt or 'unknown'}) isn't supported; pick the bf16, fp8, int8 or "
+                         "w4a8 file")
+    if "w4a8" in fmt:
+        return fmt, True, int(note.get("convrot_groupsize") or 256), int(note.get("group_size") or 16)
+    # ComfyUI writes e.g. {"format": "int8_tensorwise", "convrot": true, "convrot_groupsize": 256, "per_row": true}.
+    return fmt, bool(note.get("convrot")), int(note.get("convrot_groupsize") or note.get("group_size") or 256), 0
+
+
+def _h3_quant_info(f, keys: set, prefix: str = "") -> dict:
+    """ComfyUI's per-layer quantization notes: ``X.weight`` → (format, convrot, ConvRot group, quant group). They
+    come from the file's ``_quantization_metadata`` (``{"layers": {"blocks.0.attn.qkv_proj": {...}}}``, the only
+    place W4A8 files keep them) and from ``X.comfy_quant`` tensors (uint8 holding JSON), which win where both exist.
+    Refuses formats other than int8, fp8 and W4A8."""
     info = {}
+    meta = (f.metadata() or {}).get("_quantization_metadata")
+    if meta:
+        try:
+            layers = json.loads(meta).get("layers") or {}
+        except (ValueError, AttributeError) as e:
+            raise ValueError(f"unreadable _quantization_metadata ({e})") from e
+        for layer, note in layers.items():
+            key = prefix + layer + ".weight"
+            if key in keys and isinstance(note, dict):
+                info[key] = _h3_quant_note(str(note.get("format", "")), note)
     for k in sorted(keys):
         if not k.endswith(".comfy_quant"):
             continue
@@ -478,12 +506,53 @@ def _h3_quant_info(f, keys: set) -> dict:
             fmt = str(note.get("format", ""))
         except (ValueError, AttributeError) as e:
             raise ValueError(f"unreadable quantization note {k} ({e})") from e
-        if not fmt.startswith(H3_QUANT_FORMATS):
-            raise ValueError(f"this quantization ({fmt or 'unknown'}) isn't supported; pick the bf16, fp8 or int8 file")
-        # ComfyUI writes e.g. {"format": "int8_tensorwise", "convrot": true, "convrot_groupsize": 256, "per_row": true}.
-        group = int(note.get("convrot_groupsize") or note.get("group_size") or 256)
-        info[k[: -len("comfy_quant")] + "weight"] = (fmt, bool(note.get("convrot")), group)
+        info[k[: -len("comfy_quant")] + "weight"] = _h3_quant_note(fmt, note)
     return info
+
+
+def decode_w4a8(q, s_rel, s_channel, codebook=None, correction=None, group_size: int = 16,
+                convrot_group: int = 256):
+    """comfy-kitchen's W4A8 storage → the layer's float32 weight [N, K] in its original (unrotated) basis.
+
+    Mirrors ``comfy_kitchen.backends.eager.w4a8_int8.dequantize_w4a8_int8_weight`` (Apache-2.0), 4-bit only:
+    ``q`` int8 [N, K/2], two codes a byte (even column in the low nibble); a code picks one of the 16 ``codebook``
+    levels (none: the uniform ``code - 8``), times its group's ``s_rel`` (stored as float8 e4m3 bytes), rounded and
+    clamped to the int8 grid; that times the row's ``s_channel``, plus the group's ``correction`` if any; then each
+    ConvRot group is rotated back by the self-inverse Hadamard matrix. Rows go in batches of ``W4A8_ROWS`` into one
+    preallocated output, so the int64 codes never exist for the whole layer."""
+    import torch
+
+    from .tasks.h3_pruned import _hadamard
+
+    n, cols = q.shape
+    if s_rel.dim() != 2 or s_rel.shape[0] != n:
+        raise ValueError(f"s_rel must be [{n}, K/{group_size}], got {list(s_rel.shape)}")
+    groups = s_rel.shape[1]
+    k = groups * group_size
+    if cols * 2 != k:
+        raise ValueError(f"packed width {cols} isn't 4-bit for K={k} (3-, 5- and 6-bit W4A8 aren't supported)")
+    if k % convrot_group:
+        raise ValueError(f"K={k} isn't a multiple of the ConvRot group size {convrot_group}")
+    if s_rel.dtype == torch.uint8:  # safetensors keeps e4m3 scales as raw bytes
+        s_rel = s_rel.view(torch.float8_e4m3fn)
+    levels = (codebook.to(torch.float32) if codebook is not None
+              else torch.arange(16, dtype=torch.float32) - 8.0)
+    if levels.numel() != 16:
+        raise ValueError(f"a 4-bit codebook has 16 levels, got {levels.numel()}")
+    h = _hadamard(convrot_group, "cpu", torch.float32)
+    out = torch.empty((n, k), dtype=torch.float32)
+    packed = q.view(torch.uint8)
+    for r in range(0, n, W4A8_ROWS):
+        e = min(n, r + W4A8_ROWS)
+        b = packed[r:e]
+        codes = torch.stack((b & 15, b >> 4), dim=-1).reshape(e - r, k).long()
+        v = levels[codes].view(e - r, groups, group_size)
+        v.mul_(s_rel[r:e].to(torch.float32).unsqueeze(-1)).round_().clamp_(-127, 127)
+        v.mul_(s_channel[r:e].to(torch.float32).view(-1, 1, 1))
+        if correction is not None:
+            v.add_(correction[:, r:e].t().to(torch.float32).unsqueeze(-1))
+        out[r:e] = (v.view(e - r, k // convrot_group, convrot_group) @ h).view(e - r, k)
+    return out
 
 
 def _h3_tensor(f, keys: set, key: str, quant: dict):
@@ -492,10 +561,18 @@ def _h3_tensor(f, keys: set, key: str, quant: dict):
     import torch
 
     t = f.get_tensor(key)
+    if t.dtype == torch.int8 and key in quant and "w4a8" in quant[key][0]:
+        _, _, convrot_group, group_size = quant[key]
+        side = {s: f.get_tensor(key + s) if key + s in keys else None
+                for s in ("_s_rel", "_s_channel", "_codebook", "_correction")}
+        if side["_s_rel"] is None or side["_s_channel"] is None:
+            raise ValueError(f"{key} is W4A8 but its s_rel / s_channel scales are missing")
+        return decode_w4a8(t, side["_s_rel"], side["_s_channel"], side["_codebook"], side["_correction"],
+                           group_size, convrot_group).to(torch.bfloat16).contiguous()
     if t.dtype == torch.int8:
         if key not in quant or not quant[key][0].startswith("int8"):
-            raise ValueError(f"{key} is int8 but has no int8 quantization note; pick the bf16, fp8 or int8 file")
-        _, convrot, group = quant[key]
+            raise ValueError(f"{key} is int8 but has no int8 quantization note; pick the bf16, fp8, int8 or w4a8 file")
+        _, convrot, group, _ = quant[key]
         w = t.to(torch.float32) * f.get_tensor(key + "_scale").to(torch.float32)
         if convrot:
             from .tasks.h3_pruned import _hadamard
@@ -551,9 +628,9 @@ def convert_minimax_h3(ckpt: Path, base_transformer: Path, out: Path) -> None:
         prefix = next((p for p in H3_PREFIXES if any(k.startswith(p + "blocks.0.") for k in keys)), None)
         if prefix is None:
             raise ValueError("this file isn't a MiniMax H3 checkpoint (no blocks.0 weights)")
-        quant = _h3_quant_info(f, keys)
-        source = {k[len(prefix):]: k for k in keys if k.startswith(prefix) and not k.endswith(LTX_SCALE_SUFFIXES)
-                  and k != "scaled_fp8"}
+        quant = _h3_quant_info(f, keys, prefix)
+        source = {k[len(prefix):]: k for k in keys if k.startswith(prefix)
+                  and not k.endswith(LTX_SCALE_SUFFIXES + W4A8_SUFFIXES) and k != "scaled_fp8"}
         pruned = "adaln_t_table" in source
         # The converted names, from the shapes alone (meta tensors): completeness is known before anything is written.
         probe = {n: torch.empty(f.get_slice(k).get_shape(), device="meta") for n, k in source.items()}

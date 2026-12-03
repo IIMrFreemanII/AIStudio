@@ -118,12 +118,15 @@ extension AppModel {
         let idle = Double(info?.idleSeconds ?? 120)
         var counts: [String: Int] = [:]
         for t in tasks { counts[t, default: 0] += 1 }
-        for (task, count) in counts.sorted(by: { $0.key < $1.key }) {
+        // `tasks` are timing names (`h3-video:quality`…): the server task's price, warm state and loading.
+        for (timing, count) in counts.sorted(by: { $0.key < $1.key }) {
+            let task = GPUTimings.serverTask(timing)
             let t = info?.task(task)
             let price = t?.pricePerSecond ?? t.flatMap { MovieCost.price(gpu: $0.gpu) } ?? 0
             let warm = timings.isWarm(task: task, idleSeconds: idle)
-            let seconds = Double(count) * timings.seconds(task: task, megapixels: 1) + (warm ? 0 : timings.loadSeconds(task: task)) + idle
-            lines.append(CostEstimate.Line(label: t?.title ?? task, count: count, gpu: t?.gpu ?? "GPU", seconds: seconds, usd: seconds * price))
+            let seconds = Double(count) * timings.seconds(task: timing, megapixels: 1) + (warm ? 0 : timings.loadSeconds(task: task)) + idle
+            let label = (t?.title ?? task) + (timing.hasSuffix(":quality") ? " (Quality)" : "")
+            lines.append(CostEstimate.Line(label: label, count: count, gpu: t?.gpu ?? "GPU", seconds: seconds, usd: seconds * price))
         }
         notes.append("A rough figure: the job time is what this model took before (or a first guess), plus loading it when "
                      + "it's cold and the \(Int(idle)) s the GPU stays up after the last job. Billing is per GPU second.")
@@ -180,12 +183,13 @@ enum StudioTools {
                 ToolOutput(try await s.movieEdit(a, id))
             },
             StudioTool("movie_run",
-                       "Starts a stage's work (a long film's per-sequence stages for one sequence at a time): story (bible and outline), script (each scene, then the critique; scenes: [ids] for only those), shots, cast (character sheets and the places' plates), keyframes, voices (voice samples), lines (spoken dialogue), clips, effects or music. Pass shots / characters / scenes to make (or retake) only those. Paid work opens the app's cost sheet and waits: only the user can press Run there. Then it waits for the work to finish and says what was made.",
+                       "Starts a stage's work (a long film's per-sequence stages for one sequence at a time): story (bible and outline), script (each scene, then the critique; scenes: [ids] for only those), shots, cast (character sheets and the places' plates), keyframes, voices (voice samples), lines (spoken dialogue), clips, final, effects or music. MiniMax H3 clips have two modes (`mode` with clips): fast for iterating (Turbo, 8 steps), quality for the final render (49 steps, about 6× the GPU time); `final` re-renders the chosen fast H3 clips in quality with the same seeds. Pass shots / characters / scenes to make (or retake) only those. Paid work opens the app's cost sheet and waits: only the user can press Run there. Then it waits for the work to finish and says what was made.",
                        .object([
                            "type": .string("object"),
                            "properties": .object([
                                "movie": .object(["type": .string("string"), "description": .string("The movie's title (default: the one in front)")]),
-                               "work": .object(["type": .string("string"), "description": .string("story | script | shots | cast | keyframes | voices | lines | clips | effects | music")]),
+                               "work": .object(["type": .string("string"), "description": .string("story | script | shots | cast | keyframes | voices | lines | clips | final | effects | music")]),
+                               "mode": .object(["type": .string("string"), "enum": .array([.string("fast"), .string("quality")]), "description": .string("With clips (MiniMax H3): fast for iterating (8 steps), quality for the final render (49 steps, about 6× the GPU time). Sets the movie's clip mode (optional)")]),
                                "shots": .object(["type": .string("array"), "items": .object(["type": .string("integer")]), "description": .string("Shot numbers to (re)make (optional)")]),
                                "characters": .object(["type": .string("array"), "items": .object(["type": .string("string")]), "description": .string("Character ids (optional)")]),
                                "scenes": .object(["type": .string("array"), "items": .object(["type": .string("string")]), "description": .string("Scene ids (optional)")]),

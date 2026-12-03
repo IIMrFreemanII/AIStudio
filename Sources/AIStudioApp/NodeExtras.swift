@@ -224,8 +224,8 @@ struct NodeExtras: View {
                         + "alone, or from a first and/or last frame. "
                       : "A clip from reference pictures and voice or music clips (2–15 s each); name them in the "
                         + "prompt as <Picture 1>, <Audio 1>. ")
-                     + "Write dialogue as <d>[English] the line</d>. Fast: the Turbo LoRA, 8 steps; off: about six "
-                     + "times the GPU time. MiniMax H3's licence excludes the US, EU, UK and Korea without MiniMax's "
+                     + "Write dialogue as <d>[English] the line</d>. Fast: the Turbo LoRA, 8 steps, for iterating. "
+                     + "Off (Quality): the full model, 49 steps, about six times the GPU time, for the final render. MiniMax H3's licence excludes the US, EU, UK and Korea without MiniMax's "
                      + "own licence, and products made with it must show \"MiniMax H3\".")
                     .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
             }

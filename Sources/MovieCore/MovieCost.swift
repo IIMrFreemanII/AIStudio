@@ -208,6 +208,10 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         // 2026-11-29: 31–56 s to sample a clip (67–73 s with reference pictures), a 27–38 s cold load.
         "h3-video": (45, 128, 35),
         "h3-references": (70, 128, 35),
+        // Their Quality mode (49 steps): guesses from 49 vs 8 model evaluations (≈ 4.4 s an evaluation on a B200 in
+        // fp4, plus setup) until learned.
+        "h3-video:quality": (230, 128, 35),
+        "h3-references:quality": (290, 128, 35),
         // The 3D object's tasks, measured on Modal on 2026-12-01: an H3 Image concept (1024², 6 steps, fp4 on a B200)
         // 8.2 s with a 40 s cold load; a Hunyuan3D mesh with texture (L40S) 67 s with an 88 s load; mesh-ops (CPU) 1.3 s
         // with a 13 s cold start. Before these, the 60 s / 120 s fallbacks made the concept sheets 3–5× too high.
@@ -224,13 +228,19 @@ public struct GPUTimings: Codable, Sendable, Equatable {
     /// job's times are kept under `task:fast` (`timingTask`). Loading and the warm worker are the task's, shared.
     public static let modeTimed: Set<String> = ["qwen-image", "qwen-image-edit"]
 
-    /// The name a job's times are kept under: the task, or `task:fast` for a fast job of a `modeTimed` task.
+    /// Tasks whose Quality mode is timed apart under `task:quality`: the plain name keeps the fast mode's times
+    /// (MiniMax H3's history so far is all fast).
+    public static let qualityTimed: Set<String> = ["h3-video", "h3-references"]
+
+    /// The name a job's times are kept under: the task, `task:fast` for a fast job of a `modeTimed` task, or
+    /// `task:quality` for a non-fast job of a `qualityTimed` task.
     public static func timingTask(_ task: String, fast: Bool) -> String {
-        fast && modeTimed.contains(task) ? task + ":fast" : task
+        if !fast && qualityTimed.contains(task) { return task + ":quality" }
+        return fast && modeTimed.contains(task) ? task + ":fast" : task
     }
 
     /// The server task a timing name is for (`qwen-image:fast` → `qwen-image`).
-    static func serverTask(_ timing: String) -> String {
+    public static func serverTask(_ timing: String) -> String {
         timing.split(separator: ":", maxSplits: 1).first.map(String.init) ?? timing
     }
 

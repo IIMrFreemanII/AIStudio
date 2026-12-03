@@ -192,7 +192,8 @@ extension AppModel {
     func openEngineTry(_ t: EngineTry) {
         if t.model.isVideo {
             let start = t.start.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
-            guard let template = PromptPreview.videoTemplate(t.model, start: start != nil, loras: t.loras.count) else { return }
+            guard let template = PromptPreview.videoTemplate(t.model, start: start != nil, loras: t.loras.count,
+                                                             fast: t.fast) else { return }
             var values = PromptPreview.videoValues(WrittenPrompt(prompt: t.prompt, negative: t.negative), model: t.model, seed: t.seed,
                                                    aspect: t.aspect, seconds: PromptPreview.videoSeconds(t.model, asked: nil),
                                                    server: connections.gpuServers.first?.id ?? "",
