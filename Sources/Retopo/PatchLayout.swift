@@ -44,12 +44,29 @@ public struct LayoutOptions: Sendable, Equatable {
     public var maxLength: Float = 3
     /// Two separatrices leaving one singularity must differ by at least this many degrees.
     public var minSeparation: Float = 40
+    /// The target quad edge length (absolute). Thresholds that are about patch size (slivers, parallel separatrices)
+    /// are relative to it; 0 = use the dense mesh's mean edge × 4.
+    public var quadSize: Float = 0
     public init() {}
 }
 
 public struct LayoutReport: Sendable, Codable, Equatable {
     public var singularities = 0, separatrices = 0, unfinished = 0   // unfinished: hit maxLength
     public var regions = 0, validRegions = 0, segments = 0
+    public var nonDiskRegions = 0                       // regions with more than one boundary loop
+    public var cornerHistogram = [Int](repeating: 0, count: 9)   // disk regions by corner count (8 = 8 or more)
+    public var mergedSlivers = 0
+    public var validBeforeSplit = 0                     // valid regions before the split pass
+    public var splitRegions = 0                         // regions centre-split into k four-sided pieces
+    public var cutAnnuli = 0                            // two-loop regions cut into two disks
+    public var paddedCorners = 0                        // corners added to regions with 2 or fewer
+    public var balancedRegions = 0                      // valid regions whose opposite sides agree within 30 %
+    public var medianImbalance: Float = 1               // area-weighted median over valid regions of the worse opposite-side ratio
+    public var mergedLeftovers = 0                      // invalid regions merged into a neighbour and split again
+    public var unbalancedRegions = 0                    // valid regions whose opposite sides differ by more than 2x
+    public var meanImbalance: Float = 1                 // area-weighted mean of the worse opposite-side ratio over valid regions
+    public var cutShells = 0                            // closed shells (no boundary) cut into annuli or disks
+    public var droppedCorners = 0                       // surplus corners dropped (smallest turning first)
     public var traceSeconds = 0.0, partitionSeconds = 0.0
     public init() {}
 }
@@ -59,7 +76,7 @@ public enum PatchTracer {
     /// the field's level 0: `normals` 3 per vertex, unit) and partitions the triangles into regions.
     public static func layout(_ mesh: TriMesh, normals: [Float], field: OrientationField,
                               options: LayoutOptions = .init()) -> (layout: PatchLayout, report: LayoutReport) {
-        (PatchLayout(), LayoutReport())   // stub: implemented by the tracing task
+        traceLayout(mesh, normals: normals, field: field, options: options)   // PatchTrace.swift
     }
 }
 
@@ -72,6 +89,6 @@ public enum PatchGrid {
     /// boundary points equal the given samples exactly; interior points lie on the region's triangles. nil = failed.
     public static func grid(_ mesh: TriMesh, layout: PatchLayout, region r: Int, counts: [Int],
                             boundary: [[SIMD3<Float>]]) -> (points: [SIMD3<Float>], nu: Int, nv: Int)? {
-        nil   // stub: implemented by the gridding task
+        gridImpl(mesh, layout: layout, region: r, counts: counts, boundary: boundary)
     }
 }

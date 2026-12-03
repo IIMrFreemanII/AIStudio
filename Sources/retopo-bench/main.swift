@@ -38,6 +38,7 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("remesh-fill"), help: "Fill open loops up to this many edges (at the extraction scale), for --remesh.") var remeshFill = 24
     @Option(name: .customLong("remesh-zip"), help: "Zip longer open loops along chords up to this many lattice cells (0 = off), for --remesh.") var remeshZip: Float = 1.5
     @Flag(name: .customLong("bake"), help: "Unwrap and bake every results/ours remesh from its source GLB into baked/ours/ (run --remesh first).") var bake = false
+    @Flag(name: .customLong("gallery"), help: "Render one lit picture of every source model into report/gallery.png.") var gallery = false
     @Flag(name: .customLong("bake-score"), help: "Render the source and every baked/<method>/ GLB and score the image error (report/bake.md).") var bakeScore = false
     @Option(name: .customLong("bake-size"), help: "Texels per side for --bake.") var bakeSize = 2048
     @Option(name: .customLong("bake-targets"), help: "Targets for --bake (comma separated; default: bench.json).") var bakeTargets: String?
@@ -51,6 +52,12 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("remesh-adaptive"), help: "0–1: smaller quads where the surface curves (and on thin parts), for --remesh.") var remeshAdaptive: Float = 0
     @Flag(name: .customLong("remesh-thickness"), help: "Smaller quads on parts thinner than two quads, for --remesh.") var remeshThickness = false
     @Option(name: .customLong("face-detail"), help: "With --remesh-loops: quad density on the found face (1 = none).") var faceDetail: Float = 1
+    @Option(name: .customLong("remesh-layout"), help: "field or patches, for --remesh.") var remeshLayout = "field"
+    @Option(name: .customLong("patch-resolution"), help: "Dense mesh edges per quad for --remesh-layout patches.") var patchResolution: Float?
+    @Option(name: .customLong("patch-smoothing"), help: "Taubin passes on the patch field's mesh.") var patchSmoothing: Int?
+    @Option(name: .customLong("remesh-field-iterations"), help: "Field smoothing sweeps per level, for --remesh.") var remeshFieldIterations: Int?
+    @Option(name: .customLong("remesh-curvature"), help: "Curvature guide weight of the field, for --remesh.") var remeshCurvature: Float?
+    @Option(name: .customLong("patch-gate"), help: "Patch quality gate as mean,worst segment stretch (default 1.5,4).") var patchGate: String?
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
     func run() throws {
@@ -65,6 +72,14 @@ struct RetopoBenchCommand: ParsableCommand {
             ro.extract.fillHoles = remeshFill
             ro.extract.zipChord = remeshZip
             if remeshSymmetry == "auto" { ro.autoSymmetry = true } else { ro.symmetry = SymmetryAxis(rawValue: remeshSymmetry) }
+            ro.layout = RemeshLayout(rawValue: remeshLayout) ?? .field
+            if let patchResolution { ro.patchResolution = patchResolution }
+            if let patchSmoothing { ro.patchFieldSmoothing = patchSmoothing }
+            if let g = patchGate?.split(separator: ",").compactMap({ Float(String($0)) }), g.count == 2 {
+                ro.patchMaxMeanStretch = g[0]; ro.patchMaxWorstStretch = g[1]
+            }
+            if let remeshFieldIterations { ro.field.iterations = remeshFieldIterations }
+            if let remeshCurvature { ro.field.curvatureWeight = remeshCurvature }
             ro.density.adaptive = remeshAdaptive
             ro.density.thickness = remeshThickness
             if let v = guideSnap { ro.guide.snap = v }
@@ -75,6 +90,7 @@ struct RetopoBenchCommand: ParsableCommand {
             _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts, loops: remeshLoops, faceDetail: faceDetail)
             return
         }
+        if gallery { print(try BakeBench.gallery(dir: url, only: names).path); return }
         if bake || bakeScore {
             if bake {
                 let ts = bakeTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }

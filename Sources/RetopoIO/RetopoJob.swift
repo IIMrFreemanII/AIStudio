@@ -23,6 +23,8 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
     public var density = DensityPaint()
     /// With characterLoops: quad density on the face found (× quads per area; 1 = no extra), so its loops fit.
     public var faceDetail: Float = 4
+    /// Quad layout: field (default) or patches (cleaner loops and fewer poles; falls back to field when it fails).
+    public var layout = RemeshLayout.field
     public static let quadRange = 500...50_000
     public init(targetQuads: Int = 10_000, sharpEdges: Bool = true, normalMap: Bool = true,
                 symmetry: SymmetryChoice = .off, textureSize: Int = 2048, guides: GuideCurves = .init(),
@@ -34,7 +36,7 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops, adaptive, density, faceDetail
+        case targetQuads, sharpEdges, normalMap, symmetry, textureSize, guides, characterLoops, adaptive, density, faceDetail, layout
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -49,6 +51,7 @@ public struct RetopoSettings: Sendable, Equatable, Codable {
         adaptive = try c.decodeIfPresent(Float.self, forKey: .adaptive) ?? d.adaptive
         density = try c.decodeIfPresent(DensityPaint.self, forKey: .density) ?? d.density
         faceDetail = try c.decodeIfPresent(Float.self, forKey: .faceDetail) ?? d.faceDetail
+        layout = try c.decodeIfPresent(RemeshLayout.self, forKey: .layout) ?? d.layout
     }
 }
 
@@ -146,6 +149,7 @@ public enum RetopoJob {
         o.density.adaptive = min(max(settings.adaptive, 0), 1)
         o.density.thickness = false   // bench 2026-12-02: more holes, no fewer folds
         o.density.paint = density
+        o.layout = settings.layout
         let (low, report) = QuadRemesher.remesh(mesh, options: o)
         if low.faceCount == 0 { throw RetopoError("The remesh made no quads; the model may be too small or broken.") }
 

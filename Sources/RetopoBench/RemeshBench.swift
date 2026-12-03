@@ -57,6 +57,13 @@ public enum RemeshBench {
                 times[key] = r.seconds
                 reports[key] = r
                 let e = r.extract
+                if let p = r.patches {
+                    let l = p.layout
+                    log(String(format: "%@ %d: patches %@ — singularities %d, separatrices %d (unfinished %d), regions %d (valid %d), segments %d, steps %d, stretch worst %.1f mean %.2f, collapsed %d, trace %.2f s, partition %.2f s, total %.2f s",
+                               model.name, target, p.failure ?? "used", l.singularities, l.separatrices, l.unfinished,
+                               l.regions, l.validRegions, l.segments, p.quantizeSteps, p.worstStretch, p.meanStretch,
+                               p.collapsedRegions, l.traceSeconds, l.partitionSeconds, p.seconds))
+                }
                 if let d = r.density {
                     log(String(format: "%@ %d: density sizes %.2f…%.2f, thin %d, painted %d, %.3f s", model.name, target,
                                d.minSize, d.maxSize, d.thinVertices, d.paintedVertices, d.seconds))
