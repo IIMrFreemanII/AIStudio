@@ -37,7 +37,7 @@ extension AppModel {
         let sculpt = Self.sculptVersion(doc, of: base, isCage: cageVersion != nil || (current.quads ?? 0) > 0)
         let sculptURL = doc.glbURL(sculpt)
         let cageURL = cageVersion.map { doc.glbURL($0) }
-        let loaded = await Task.detached(priority: .userInitiated) { () throws -> (PolyMesh, SurfaceIndex, SIMD3<Float>, Float) in
+        let loaded = await Task.detached(priority: .userInitiated) { () throws -> (PolyMesh, SurfaceIndex, SIMD3<Float>, Float, [Float], [Int32]) in
             let cage = try cageURL.flatMap { try CageLoader.load($0) } ?? PolyMesh()
             let source = try BakeSource.load(sculptURL)
             var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
@@ -46,17 +46,21 @@ extension AppModel {
                 lo = simd_min(lo, p); hi = simd_max(hi, p)
             }
             let surface = SurfaceIndex(positions: source.positions, triangles: source.triangles)
-            return (cage, surface, (lo + hi) / 2, simd_length(hi - lo) / 2)
+            // Welded triangles (seams merged) for the contour tool's plane sections.
+            let welded = PlaneSection.weld(positions: source.positions, triangles: source.triangles)
+            return (cage, surface, (lo + hi) / 2, simd_length(hi - lo) / 2, source.positions, welded)
         }.result
         guard doc.retopoMode else { return }
         switch loaded {
         case .failure(let e):
             throw Object3DError("Couldn't open the retopology: \(e.localizedDescription)")
-        case .success(let (cage, surface, center, radius)):
+        case .success(let (cage, surface, center, radius, sculptPositions, sculptTriangles)):
             var state = RetopoState(session: CageSession(cage: cage), sculpt: sculpt.number, base: cageVersion?.number,
                                     surface: surface)
             state.center = center
             state.radius = radius
+            state.sculptPositions = sculptPositions
+            state.sculptTriangles = sculptTriangles
             state.refresh()
             doc.retopo = state
         }

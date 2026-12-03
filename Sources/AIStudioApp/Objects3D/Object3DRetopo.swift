@@ -6,7 +6,10 @@ import SwiftUI
 import simd
 
 /// The tool the pointer drives in retopology mode.
-enum RetopoTool: String, CaseIterable { case draw, select, relax, loopCut }
+enum RetopoTool: String, CaseIterable { case draw, strokes, select, relax, loopCut }
+
+/// The kind of stroke the Strokes tool makes.
+enum RetopoStroke: String, CaseIterable { case strip, contour, fill, bridge }
 
 /// An open manual retopology: the cage session, what it snaps to, and the cached overlay. Plain data; the overlay is
 /// rebuilt by `refresh()` after every change, never in a view body.
@@ -58,6 +61,20 @@ struct RetopoState {
     var extrudeMoved = false
     /// A short notice in the status (a rejected face).
     var drawMessage: String?
+    // Strokes tool.
+    var stroke: RetopoStroke = .strip
+    var stripWidth: Float = 30
+    var contourCount = 8
+    var bridgeSegments = 1
+    /// The sculpt's positions and welded triangles, for contour sections.
+    var sculptPositions: [Float] = []
+    var sculptTriangles: [Int32] = []
+    // Stroke scratch, reused across strokes: screen samples (x, y), surface hits and their normals (xyz).
+    var stroking = false
+    var strokeScreen: [Float] = []
+    var strokeHits: [Float] = []
+    var strokeNormals: [Float] = []
+    var strokeStartEdge: SIMD2<Int32> = SIMD2(-1, -1)
 
     init(session: CageSession, sculpt: Int, base: Int?, surface: SurfaceIndex?) {
         self.session = session
@@ -100,6 +117,27 @@ struct RetopoState {
                 }
             }
         }
+        if tool == .strokes {
+            // The live stroke on the surface, and the pending contour ring as a closed loop.
+            if stroking {
+                let nh = strokeHits.count / 3
+                if nh > 1 {
+                    for i in 1..<nh {
+                        pos.append(contentsOf: strokeHits[((i - 1) * 3)..<((i + 1) * 3)])
+                        colors.append(Self.drawLineColor)
+                    }
+                }
+            }
+            let ring = session.contourRing
+            if ring.count > 1 {
+                let cp = session.cage.positions
+                for i in 0..<ring.count {
+                    let a = Int(ring[i]) * 3, b = Int(ring[(i + 1) % ring.count]) * 3
+                    pos.append(contentsOf: [cp[a], cp[a + 1], cp[a + 2], cp[b], cp[b + 1], cp[b + 2]])
+                    colors.append(Self.drawLineColor)
+                }
+            }
+        }
         let draped = Self.drape(pos, colors, surface: surface, step: 0.015 * radius, lift: 0.002 * radius, center: center)
         lines = Lines3D(positions: draped.positions, colors: draped.colors, width: 1.5, xray: xray)
 
@@ -128,6 +166,15 @@ struct RetopoState {
             let picks = session.drawPicks
             for v in session.drawLoose where !picks.contains(v) { marker(v, 0.25) }
             for v in picks { marker(v, 0.4) }
+        }
+        if tool == .strokes {
+            for v in session.contourRing {
+                let q = SIMD3(p[Int(v) * 3], p[Int(v) * 3 + 1], p[Int(v) * 3 + 2])
+                let d = q - center
+                let len = simd_length(d)
+                out.append(Marker3D(position: q, normal: len > 1e-9 ? d / len : SIMD3(0, 1, 0),
+                                    color: Self.drawColor, scale: 0.25))
+            }
         }
         markers = out
         stats = session.stats
@@ -227,21 +274,43 @@ extension Object3DDocument {
     func retopoMerge() { editRetopo { $0.session.mergeSelection(surface: $0.surface) } }
     func retopoSetTool(_ tool: RetopoTool) {
         // Leaving the Draw tool drops half-built points; the overlay depends on the tool.
-        editRetopo { if $0.tool == .draw && tool != .draw { $0.session.drawCancel() }; $0.tool = tool }
+        editRetopo {
+            if $0.tool == .draw && tool != .draw { $0.session.drawCancel() }
+            if $0.tool == .strokes && tool != .strokes { $0.session.endContours(); $0.stroking = false }
+            $0.tool = tool
+        }
+    }
+    func retopoSetStroke(_ s: RetopoStroke) {
+        editRetopo { if $0.stroke == .contour && s != .contour { $0.session.endContours() }; $0.stroke = s }
+    }
+    func retopoEndContours() { editRetopo { $0.session.endContours() } }
+    /// Bridges the two selected border loops (or spans).
+    func retopoBridge() {
+        var text: String?
+        editRetopo { st in
+            guard let r = st.session.bridgeSelection(segments: st.bridgeSegments, surface: st.surface) else {
+                text = "Select two border loops (or two border spans) to bridge"; return
+            }
+            if r.quads + r.triangles == 0 { text = r.rejected > 0 ? "That bridge would overlap the cage" : "Nothing to bridge there" }
+            else if r.triangles > 0 { text = "Bridged with \(r.triangles) triangle(s): the loops have different counts" }
+        }
+        if let text { retopoNotice(text) }
     }
     func retopoDrawCancel() { editRetopo { $0.session.drawCancel(); $0.drawMessage = nil } }
     /// Makes a face from the picks; a rejected one (it would overlap the cage) says so for a few seconds.
     func retopoMakeFace() {
         var rejected = false
         editRetopo { st in
-            if st.session.drawCommit(normal: nil) == nil { st.drawMessage = "That face would overlap the cage"; rejected = true }
-            else { st.drawMessage = nil }
+            if st.session.drawCommit(normal: nil) == nil { rejected = true } else { st.drawMessage = nil }
         }
-        if rejected {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(4))
-                self?.retopo?.drawMessage = nil
-            }
+        if rejected { retopoNotice("That face would overlap the cage") }
+    }
+    /// Shows a notice in the status and clears it after 4 s (if it is still the same text).
+    private func retopoNotice(_ text: String) {
+        editRetopo(refresh: false) { $0.drawMessage = text }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if self?.retopo?.drawMessage == text { self?.retopo?.drawMessage = nil }
         }
     }
     func retopoSetSymmetry(_ axis: SymmetryAxis?) {
@@ -295,6 +364,7 @@ extension Object3DDocument {
         switch r.tool {
         case .loopCut: return false
         case .draw: return retopoDrawPress(point)
+        case .strokes: return retopoStrokePress(point)
         case .relax:
             guard viewHandle.surfaceHit(point) != nil else { return false }
             editRetopo(refresh: false) { st in
@@ -467,6 +537,7 @@ extension Object3DDocument {
     }
 
     private func retopoDrag(_ point: CGPoint) {
+        if retopo?.stroking == true { retopoStrokeDrag(point); return }
         if retopo?.brushing == true { retopoDab(point); return }
         if retopo?.extrudeIDs.x ?? -1 >= 0 {
             if let hit = viewHandle.surfaceHit(point) { retopoDrawDragStrip(hit) }
@@ -493,6 +564,7 @@ extension Object3DDocument {
     }
 
     private func retopoRelease() {
+        if retopo?.stroking == true { retopoStrokeRelease(); return }
         if retopo?.tool == .draw && (retopo?.drawPressVertex != nil || (retopo?.extrudeIDs.x ?? -1) >= 0) {
             retopoDrawRelease()
             return
@@ -514,11 +586,154 @@ extension Object3DDocument {
         }
     }
 
+    // MARK: strokes
+
+    /// Starts a strip or contour stroke. A strip needs a surface hit (else the camera moves); a contour always starts.
+    private func retopoStrokePress(_ point: CGPoint) -> Bool {
+        guard let r = retopo else { return false }
+        let hit = viewHandle.surfaceHit(point)
+        switch r.stroke {
+        case .fill, .bridge: return false
+        case .strip: if hit == nil { return false }
+        case .contour: break
+        }
+        var startEdge = SIMD2<Int32>(-1, -1)
+        if r.stroke == .strip, let (a, b) = retopoEdge(point, radius: 8), CageDraw.isBoundaryEdge(r.session.cage, a, b) {
+            startEdge = SIMD2(a, b)
+        }
+        editRetopo(refresh: false) { st in
+            st.stroking = true
+            st.strokeScreen.removeAll(keepingCapacity: true)
+            st.strokeHits.removeAll(keepingCapacity: true)
+            st.strokeNormals.removeAll(keepingCapacity: true)
+            st.strokeStartEdge = startEdge
+            st.strokeScreen.append(Float(point.x)); st.strokeScreen.append(Float(point.y))
+            if let hit { Self.appendHit(&st, hit) }
+            st.refresh()
+        }
+        return true
+    }
+
+    private static func appendHit(_ st: inout RetopoState, _ hit: PickHit) {
+        st.strokeHits.append(hit.position.x); st.strokeHits.append(hit.position.y); st.strokeHits.append(hit.position.z)
+        st.strokeNormals.append(hit.normal.x); st.strokeNormals.append(hit.normal.y); st.strokeNormals.append(hit.normal.z)
+    }
+
+    private func retopoStrokeDrag(_ point: CGPoint) {
+        let hit = viewHandle.surfaceHit(point)
+        editRetopo { st in
+            st.strokeScreen.append(Float(point.x)); st.strokeScreen.append(Float(point.y))
+            guard let hit else { return }
+            let n = st.strokeHits.count
+            if n >= 3 {
+                let last = SIMD3(st.strokeHits[n - 3], st.strokeHits[n - 2], st.strokeHits[n - 1])
+                if simd_distance(last, hit.position) < 0.002 * st.radius { return }
+            }
+            Self.appendHit(&st, hit)
+        }
+    }
+
+    /// World units per view point at `hit`: the distance to the camera times the angle of a 10-point step.
+    private func retopoWorldPerPoint(at hit: SIMD3<Float>, screen: SIMD2<Float>) -> Float? {
+        guard let cam = viewHandle.cameraPosition,
+              let r0 = viewHandle.ray(CGPoint(x: Double(screen.x), y: Double(screen.y))),
+              let r1 = viewHandle.ray(CGPoint(x: Double(screen.x) + 10, y: Double(screen.y))) else { return nil }
+        let cosA = max(-1, min(1, simd_dot(simd_normalize(r0.direction), simd_normalize(r1.direction))))
+        return simd_distance(cam, hit) * acos(cosA) / 10
+    }
+
+    private func retopoStrokeRelease() {
+        guard let r = retopo else { return }
+        var text: String?
+        switch r.stroke {
+        case .strip:
+            let nh = r.strokeHits.count / 3
+            if nh >= 2, r.strokeScreen.count >= 2 {
+                let first = SIMD3(r.strokeHits[0], r.strokeHits[1], r.strokeHits[2])
+                if let wpp = retopoWorldPerPoint(at: first, screen: SIMD2(r.strokeScreen[0], r.strokeScreen[1])), wpp > 0 {
+                    let w = r.stripWidth * wpp
+                    let edge = r.strokeStartEdge
+                    editRetopo(refresh: false) { st in
+                        let n = st.session.strokeStrip(st.strokeHits, normals: st.strokeNormals, width: w,
+                                                       startEdge: edge.x >= 0 ? (edge.x, edge.y) : nil,
+                                                       weldRadius: 0.4 * w, surface: st.surface)
+                        if n == 0 { text = "That strip would overlap the cage" }
+                    }
+                }
+            }
+        case .contour:
+            let ns = r.strokeScreen.count / 2, nh = r.strokeHits.count / 3
+            let x0 = ns >= 2 ? r.strokeScreen[0] : 0, y0 = ns >= 2 ? r.strokeScreen[1] : 0
+            let x1 = ns >= 2 ? r.strokeScreen[(ns - 1) * 2] : 0, y1 = ns >= 2 ? r.strokeScreen[(ns - 1) * 2 + 1] : 0
+            // The ring is the one under the middle of the stroke on screen (a fast drag gives few samples, so the
+            // middle sample can sit on a neighbouring arm); else the middle surface sample.
+            let midHit = ns >= 2 ? viewHandle.surfaceHit(CGPoint(x: Double((x0 + x1) / 2), y: Double((y0 + y1) / 2)))?.position : nil
+            if ns >= 2, nh >= 1 || midHit != nil {
+                if ((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)).squareRoot() >= 12,
+                   let cam = viewHandle.cameraPosition,
+                   let a = viewHandle.ray(CGPoint(x: Double(x0), y: Double(y0))),
+                   let b = viewHandle.ray(CGPoint(x: Double(x1), y: Double(y1))) {
+                    let cross = simd_cross(simd_normalize(a.direction), simd_normalize(b.direction))
+                    if simd_length(cross) > 1e-9 {
+                        let mid = nh / 2
+                        let middle = midHit ?? SIMD3(r.strokeHits[mid * 3], r.strokeHits[mid * 3 + 1], r.strokeHits[mid * 3 + 2])
+                        let loops = PlaneSection.section(positions: r.sculptPositions, triangles: r.sculptTriangles,
+                                                         point: cam, normal: simd_normalize(cross))
+                        if let i = PlaneSection.nearestLoop(loops, to: middle) {
+                            var flat = [Float]()
+                            flat.reserveCapacity(loops[i].count * 3)
+                            for p in loops[i] { flat.append(p.x); flat.append(p.y); flat.append(p.z) }
+                            editRetopo(refresh: false) { st in
+                                _ = st.session.addContour(flat, count: st.contourCount, surface: st.surface)
+                            }
+                        } else { text = "No ring there: draw across a limb" }
+                    }
+                }
+            }
+        case .fill, .bridge: break
+        }
+        editRetopo { st in
+            st.stroking = false
+            st.strokeScreen.removeAll(keepingCapacity: true)
+            st.strokeHits.removeAll(keepingCapacity: true)
+            st.strokeNormals.removeAll(keepingCapacity: true)
+            st.strokeStartEdge = SIMD2(-1, -1)
+        }
+        if let text { retopoNotice(text) }
+    }
+
+    /// Fill: click a hole's border. Bridge: click border loops to select them.
+    private func retopoStrokeClick(_ point: CGPoint) {
+        guard let r = retopo else { return }
+        switch r.stroke {
+        case .strip, .contour: return
+        case .fill:
+            guard let (a, b) = retopoEdge(point, radius: 14), CageDraw.isBoundaryEdge(r.session.cage, a, b) else {
+                retopoNotice("Click the border of a closed hole"); return
+            }
+            var ok = false
+            editRetopo { st in ok = st.session.fillHole(a, b, surface: st.surface) != nil }
+            if !ok { retopoNotice("Click the border of a closed hole") }
+        case .bridge:
+            if let (a, b) = retopoEdge(point, radius: 10), CageDraw.isBoundaryEdge(r.session.cage, a, b) {
+                editRetopo { $0.session.selectBorder(a, b, extend: true) }
+            } else {
+                editRetopo { $0.session.clearSelection() }
+            }
+        }
+    }
+
     /// The cage edge under the pointer (midpoint visible), within `radius` points.
     private func retopoEdge(_ point: CGPoint, radius: Float) -> (Int32, Int32)? {
         guard let r = retopo, let vp = viewHandle.viewProjection, let size = viewHandle.viewportSize else { return nil }
+        // A long edge (a contour ring's) is a chord whose midpoint sits inside the sculpt; the overlay drapes it on the
+        // surface, so test the midpoint put on the surface (only for the few candidates tried).
+        let surface = r.surface
         return CagePick.nearestEdge(r.session.cage, at: SIMD2(Float(point.x), Float(point.y)), radius: radius,
-                                    viewProjection: vp, viewport: size, isVisible: { retopoVisible($0) })
+                                    viewProjection: vp, viewport: size, isVisible: { p in
+            guard let q = surface?.closestPoints([p.x, p.y, p.z]).points, q.count == 3 else { return retopoVisible(p) }
+            return retopoVisible(SIMD3(q[0], q[1], q[2]))
+        })
     }
 
     private func retopoClick(_ point: CGPoint, _ mods: NSEvent.ModifierFlags) {
@@ -533,6 +748,9 @@ extension Object3DDocument {
         }
         switch r.tool {
         case .relax: return
+        case .strokes:
+            retopoStrokeClick(point)
+            return
         case .draw:
             if let hit = viewHandle.surfaceHit(point) {
                 editRetopo { st in _ = st.session.drawPoint(hit.position, normal: hit.normal); st.drawMessage = nil }
@@ -577,7 +795,7 @@ struct Object3DRetopoBar: View {
                 VStack(alignment: .leading, spacing: 6) {
                     // The tool's extra row (brush sliders, loop controls) goes on top: the bar grows upward from the
                     // bottom of the viewer, so the main rows below stay where they are when it comes and goes.
-                    if r.tool == .relax || r.tool == .draw || r.session.loop != nil {
+                    if r.tool == .relax || r.tool == .draw || r.tool == .strokes || r.session.loop != nil {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) { extras(r) }
                             VStack(alignment: .leading, spacing: 6) { extras(r, stacked: true) }
@@ -590,9 +808,13 @@ struct Object3DRetopoBar: View {
                             HStack(spacing: 8) { Spacer(minLength: 0); actions(r) }
                         }
                         VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) { info(r); modes(r, options: false) }
+                            HStack(spacing: 8) { viewOptions(r); Spacer(minLength: 0); actions(r) }
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
                             info(r)
-                            HStack(spacing: 8) { modes(r); Spacer(minLength: 0) }
-                            HStack(spacing: 8) { actions(r, compact: true) }
+                            HStack(spacing: 8) { modes(r, options: false); Spacer(minLength: 0) }
+                            HStack(spacing: 8) { viewOptions(r); actions(r, compact: true) }
                         }
                     }
                 }
@@ -673,7 +895,8 @@ struct Object3DRetopoBar: View {
         Text(status(r)).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1).fixedSize()
     }
 
-    @ViewBuilder private func modes(_ r: RetopoState) -> some View {
+    /// The mode and tool pickers, then (unless `options` is false) the Symmetry menu and X-ray.
+    @ViewBuilder private func modes(_ r: RetopoState, options: Bool = true) -> some View {
         Spacer(minLength: 8)
         MGSegmentedPicker(selection: Binding(get: { doc.retopo?.session.mode ?? .vertices },
                                              set: { doc.retopoSetMode($0) }),
@@ -681,10 +904,14 @@ struct Object3DRetopoBar: View {
             .frame(width: 150)
         MGSegmentedPicker(selection: Binding(get: { doc.retopo?.tool ?? .select },
                                              set: { doc.retopoSetTool($0) }),
-                          options: [(RetopoTool.draw, "Draw"), (RetopoTool.select, "Select"), (RetopoTool.relax, "Relax"), (RetopoTool.loopCut, "Loop Cut")])
-            .frame(width: 290)
-            .mgHelp("Draw quads on the model (click points, grow strips from border edges), select and move, brush to relax the cage, or click an edge to cut a loop up to the next poles (Shift: the whole ring). Option-click picks a loop (a ring in faces mode)")
+                          options: [(RetopoTool.draw, "Draw"), (RetopoTool.strokes, "Strokes"), (RetopoTool.select, "Select"), (RetopoTool.relax, "Relax"), (RetopoTool.loopCut, "Loop Cut")])
+            .frame(width: 400)
+            .mgHelp("Draw quads on the model (click points, grow strips from border edges), lay strips, rings, fills and bridges with Strokes, select and move, brush to relax the cage, or click an edge to cut a loop up to the next poles (Shift: the whole ring). Option-click picks a loop (a ring in faces mode)")
             .mgTestAnchor("object3d-retopo-tool")
+        if options { viewOptions(r) }
+    }
+
+    @ViewBuilder private func viewOptions(_ r: RetopoState) -> some View {
         MGMenuButton(kind: .bordered) {
             MGMenuItem.button("Off") { doc.retopoSetSymmetry(nil) }
             MGMenuItem.button("X") { doc.retopoSetSymmetry(.x) }
@@ -726,6 +953,47 @@ struct Object3DRetopoBar: View {
                     .mgHelp("Drop the picked points (Escape)")
             }
         }
+        if r.tool == .strokes {
+            MGSegmentedPicker(selection: Binding(get: { doc.retopo?.stroke ?? .strip },
+                                                 set: { doc.retopoSetStroke($0) }),
+                              options: [(RetopoStroke.strip, "Strip"), (RetopoStroke.contour, "Contour"),
+                                        (RetopoStroke.fill, "Fill"), (RetopoStroke.bridge, "Bridge")])
+                .frame(width: 300)
+                .mgTestAnchor("object3d-retopo-stroke")
+            switch r.stroke {
+            case .strip:
+                Text("Width").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
+                MGSlider(value: Binding(get: { doc.retopo?.stripWidth ?? 30 },
+                                        set: { v in doc.retopo?.stripWidth = v }), in: 10...120)
+                    .frame(width: 120)
+                strokeHint("Drag on the model to lay a strip · start on a border edge to continue it", stacked)
+            case .contour:
+                Text("Segments").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
+                Stepper(value: Binding(get: { doc.retopo?.contourCount ?? 8 }, set: { v in doc.retopo?.contourCount = v }),
+                        in: 4...32) { Text("\(r.contourCount)").font(.mgFootnote) }
+                    .fixedSize()
+                strokeHint("Draw across a limb for a ring · each next ring joins into a tube", stacked)
+                if !r.session.contourRing.isEmpty {
+                    Button("End Tube") { doc.retopoEndContours() }
+                        .keyboardShortcut(.cancelAction)
+                        .fixedSize()
+                        .mgHelp("Stop joining rings (Escape)")
+                }
+            case .fill:
+                strokeHint("Click the border of a hole to fill it with quads", stacked)
+            case .bridge:
+                strokeHint("Click two border loops (or select border vertices), then Bridge", stacked)
+                Text("Segments").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
+                Stepper(value: Binding(get: { doc.retopo?.bridgeSegments ?? 1 }, set: { v in doc.retopo?.bridgeSegments = v }),
+                        in: 1...8) { Text("\(r.bridgeSegments)").font(.mgFootnote) }
+                    .fixedSize()
+                Button("Bridge") { doc.retopoBridge() }
+                    .keyboardShortcut(.return, modifiers: [])
+                    .disabled(r.selectedCount == 0)
+                    .fixedSize()
+                    .mgHelp("Bridge the two selected border loops with quads (Return)")
+            }
+        }
         if r.tool == .relax {
             Text("Size").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
             MGSlider(value: Binding(get: { doc.retopo?.brushRadius ?? 60 },
@@ -749,6 +1017,14 @@ struct Object3DRetopoBar: View {
             Button("Dissolve Loop") { doc.retopoDissolveLoop() }
                 .fixedSize()
                 .mgHelp("Remove the selected loop, joining the faces on both sides")
+        }
+    }
+
+    @ViewBuilder private func strokeHint(_ hint: String, _ stacked: Bool) -> some View {
+        if stacked {
+            Text(hint).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(hint).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1).fixedSize()
         }
     }
 
@@ -788,8 +1064,9 @@ struct Object3DRetopoBar: View {
         .mgTestAnchor("object3d-retopo-save")
         Group {
             let done = { if (doc.retopo?.session.edits ?? 0) > 0 { confirmDiscard = true } else { doc.retopoMode = false } }
-            // While points are picked, Escape cancels them instead of closing.
-            if r.tool == .draw && !r.session.drawPicks.isEmpty {
+            // While points are picked (or a contour tube is open), Escape cancels them instead of closing.
+            if (r.tool == .draw && !r.session.drawPicks.isEmpty)
+                || (r.tool == .strokes && r.stroke == .contour && !r.session.contourRing.isEmpty) {
                 Button("Done", action: done)
             } else {
                 Button("Done", action: done).keyboardShortcut(.cancelAction)

@@ -889,6 +889,88 @@ extension SmokeTest {
                     check(doc.project.versions.count == drawVersions + 1 && (saved.quads ?? 0) >= 1, "the drawn cage saved with \(saved.quads ?? -1) quad(s)")
                 } catch { check(false, "saveRetopo (drawn) ran: \(error.localizedDescription)") }
                 doc.retopoMode = false
+
+                // 9d. Stroke tools (contours, fill, strip, bridge) on a fresh empty cage.
+                doc.retopoMode = true
+                do { try await model.enterRetopoStarting(doc, .empty) } catch { check(false, "enterRetopo(.empty) for strokes ran: \(error.localizedDescription)") }
+                if var st = doc.retopo {
+                    let t9d = ContinuousClock.now
+                    let r = st.radius, c = st.center
+                    check(!st.sculptPositions.isEmpty && !st.sculptTriangles.isEmpty, "the state keeps the welded sculpt for sections")
+                    // 1. Three contour rings joined into a tube.
+                    var counts: [Int] = []
+                    for off in [Float(-0.2), 0, 0.2] {
+                        let o = c + SIMD3(0, off * r, 0)
+                        let loops = PlaneSection.section(positions: st.sculptPositions, triangles: st.sculptTriangles,
+                                                         point: o, normal: SIMD3(0, 1, 0))
+                        let probe = st.surface?.closestPoints([o.x, o.y, o.z + r]).points ?? [o.x, o.y, o.z + r]
+                        guard let i = PlaneSection.nearestLoop(loops, to: SIMD3(probe[0], probe[1], probe[2])) else {
+                            check(false, "the plane at y offset \(off) found a section loop")
+                            continue
+                        }
+                        var flat = [Float]()
+                        for p in loops[i] { flat.append(p.x); flat.append(p.y); flat.append(p.z) }
+                        counts.append(st.session.addContour(flat, count: 8, surface: st.surface))
+                    }
+                    check(counts == [0, 8, 8], "contour rings made faces \(counts) (want [0, 8, 8])")
+                    check(st.session.cage.faceCount == 16 && st.session.stats.nonManifoldEdges == 0,
+                          "the tube has \(st.session.cage.faceCount) faces, non-manifold \(st.session.stats.nonManifoldEdges)")
+                    // 2. Fill one end of the tube.
+                    st.session.endContours()
+                    let faces0 = st.session.cage.faceCount
+                    let (pairs, boundary, _) = CageEdit.edges(st.session.cage)
+                    var ends: [(Int32, Int32)] = []
+                    var ys = Set<Float>()
+                    for e in 0..<boundary.count where boundary[e] {
+                        let a = pairs[2 * e], b = pairs[2 * e + 1]
+                        let ya = st.session.cage.position(Int(a)).y, yb = st.session.cage.position(Int(b)).y
+                        if abs(ya - yb) < 1e-5 * max(r, 1) { ends.append((a, b)); ys.insert(ya) }
+                    }
+                    check(ys.count == 2, "the tube has two border rings: \(ys.count)")
+                    if let (a, b) = ends.first {
+                        let filled = st.session.fillHole(a, b, surface: st.surface)
+                        check((filled?.faces ?? 0) > 0, "fillHole closed an end with \(filled?.faces ?? -1) faces")
+                        let fs = st.session.stats
+                        check(fs.triangles == 0 && fs.ngons == 0 && fs.nonManifoldEdges == 0,
+                              "the fill stays all-quad (\(fs.triangles) tri, \(fs.ngons) n-gons, \(fs.nonManifoldEdges) non-manifold)")
+                        st.session.undo()
+                        check(st.session.cage.faceCount == faces0, "undo takes the fill back: \(st.session.cage.faceCount) vs \(faces0)")
+                    }
+                    // 3. A strip on the surface.
+                    var raw = [Float]()
+                    for i in 0..<5 {
+                        let x = (-0.15 + 0.075 * Float(i)) * r
+                        raw.append(contentsOf: [c.x + x, c.y + 0.35 * r, c.z + r])
+                    }
+                    let hits = st.surface?.closestPoints(raw).points ?? raw
+                    var nrm = [Float]()
+                    for _ in 0..<5 { nrm.append(contentsOf: [0, 0, 1]) }
+                    let made = st.session.strokeStrip(hits, normals: nrm, width: 0.05 * r, startEdge: nil, weldRadius: 0, surface: st.surface)
+                    check(made >= 2, "the strip made \(made) faces")
+                    st.session.undo()
+                    // 4. Bridge two tube ends (one border edge per ring).
+                    var pick: [Float: (Int32, Int32)] = [:]
+                    for (a, b) in ends { pick[st.session.cage.position(Int(a)).y] = (a, b) }
+                    let two = pick.values.sorted { $0.0 < $1.0 }
+                    if two.count == 2 {
+                        st.session.selectBorder(two[0].0, two[0].1, extend: false)
+                        st.session.selectBorder(two[1].0, two[1].1, extend: true)
+                        let bridged = st.session.bridgeSelection(segments: 1, surface: st.surface)
+                        check(bridged != nil, "bridgeSelection took the two rings")
+                        st.session.undo()
+                    } else { check(false, "found one border edge on each tube end") }
+                    st.session.clearSelection()
+                    st.refresh()
+                    doc.retopo = st
+                    say("[perf] stroke tools (3 rings, fill, strip, bridge): \(Int((ContinuousClock.now - t9d) / .milliseconds(1))) ms")
+                }
+                let strokeVersions = doc.project.versions.count
+                do {
+                    let saved = try await model.saveRetopo(doc)
+                    check(doc.project.versions.count == strokeVersions + 1 && (saved.quads ?? 0) >= 16,
+                          "the tube cage saved with \(saved.quads ?? -1) quads")
+                } catch { check(false, "saveRetopo (strokes) ran: \(error.localizedDescription)") }
+                doc.retopoMode = false
             }
         }
 

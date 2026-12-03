@@ -39,6 +39,11 @@ public struct CageSession: Sendable, Equatable {
     private var extrudeA: Int32 = -1, extrudeB: Int32 = -1   // the strip's new vertices (-1: none)
     private var extrudeBase: [Float] = []    // their starting positions, 6 floats
 
+    // Contour state
+    /// The last contour ring, which the next contour bridges to (empty: no contour chain).
+    public private(set) var contourRing: [Int32] = []
+    private var contourBase: PolyMesh?       // the cage before a lone first ring (nil once it was bridged)
+
     public init(cage: PolyMesh) {
         self.cage = cage
         selectedVertices = [Bool](repeating: false, count: cage.vertexCount)
@@ -284,8 +289,16 @@ public struct CageSession: Sendable, Equatable {
 
     // MARK: quad draw
 
-    /// Ends a build or strip in progress: picks that formed no face are dropped, loose points stay as plain vertices.
+    /// Ends a build or strip in progress, and the contour chain: picks that formed no face are dropped, loose points stay
+    /// as plain vertices.
     private mutating func endDrawBuild() {
+        endQuadDraw()
+        contourRing = []
+        contourBase = nil
+    }
+
+    /// Ends a build or strip in progress (the contour chain is left alone).
+    private mutating func endQuadDraw() {
         drawPicks.removeAll()
         drawLoose.removeAll()
         drawBase = nil
@@ -410,6 +423,153 @@ public struct CageSession: Sendable, Equatable {
         checkpoint()
         CageDraw.weld(&cage, v, into: w)
         topologyChanged()
+    }
+
+    // MARK: strokes
+
+    /// Pops the last checkpoint back into the cage (no redo entry); redo is what it was before the checkpoint.
+    private mutating func restoreCheckpoint(redo: [PolyMesh]) {
+        if let last = undoStack.popLast() { cage = last }
+        redoStack = redo
+        edits = max(0, edits - 1)
+    }
+
+    /// Adds a quad strip along a stroke (one undo step). Returns faces made (0: nothing changed, no undo entry).
+    public mutating func strokeStrip(_ stroke: [Float], normals: [Float], width: Float, startEdge: (Int32, Int32)?, weldRadius: Float, surface: SurfaceIndex?) -> Int {
+        endDrawBuild()
+        let redo = redoStack
+        checkpoint()
+        let nv0 = cage.vertexCount
+        let r = CageStrokes.strip(&cage, stroke: stroke, normals: normals, width: width, startEdge: startEdge)
+        if r.faces == 0 { restoreCheckpoint(redo: redo); return 0 }
+        if let surface {
+            var ids = [Int32]()
+            for v in r.left where Int(v) >= nv0 { ids.append(v) }
+            for v in r.right where Int(v) >= nv0 { ids.append(v) }
+            CageEdit.snap(&cage, ids, to: surface)
+        }
+        if weldRadius > 0 {
+            var cand = [r.left[r.left.count - 1], r.right[r.right.count - 1]]
+            if startEdge == nil { cand.append(r.left[0]); cand.append(r.right[0]) }
+            var inStrip = [Bool](repeating: false, count: cage.vertexCount)
+            for v in r.left { inStrip[Int(v)] = true }
+            for v in r.right { inStrip[Int(v)] = true }
+            var pend = [Int32]()    // (vertex, target) pairs
+            let r2 = weldRadius * weldRadius
+            for v in cand {
+                let p = cage.position(Int(v))
+                var best: Int32 = -1
+                var bestD = r2
+                for w in 0..<nv0 where !inStrip[w] {
+                    var taken = false
+                    var k = 1
+                    while k < pend.count { if pend[k] == Int32(w) { taken = true; break }; k += 2 }
+                    if taken { continue }
+                    let q = cage.position(w) - p
+                    let d = (q * q).sum()
+                    if d <= bestD { bestD = d; best = Int32(w) }
+                }
+                if best >= 0 { pend.append(v); pend.append(best) }
+            }
+            var i = 0
+            while i + 1 < pend.count {
+                let v = pend[i], w = pend[i + 1]
+                i += 2
+                if v == w || v < 0 || w < 0 || Int(v) >= cage.vertexCount || Int(w) >= cage.vertexCount { continue }
+                let m = CageDraw.weld(&cage, v, into: w)
+                var j = i
+                while j < pend.count { pend[j] = pend[j] >= 0 ? m.map[Int(pend[j])] : -1; j += 1 }
+            }
+        }
+        topologyChanged()
+        return r.faces
+    }
+
+    /// Adds a contour ring from a closed section loop; from the second ring on, bridges it to the previous ring with quads (one undo step each). Returns faces made.
+    public mutating func addContour(_ loop: [Float], count: Int, surface: SurfaceIndex?) -> Int {
+        guard loop.count >= 9 else { return 0 }
+        endQuadDraw()
+        let n = min(256, max(3, count))
+        let redo = redoStack
+        if contourRing.isEmpty {
+            contourBase = cage
+            checkpoint()
+            contourRing = CageStrokes.ring(&cage, loop: loop, count: n)
+            topologyChanged()
+            return 0
+        }
+        checkpoint()
+        let prev0 = cage.position(Int(contourRing[0])), prev1 = cage.position(Int(contourRing[1 % contourRing.count]))
+        var prevC = SIMD3<Float>.zero, loopC = SIMD3<Float>.zero
+        for v in contourRing { prevC += cage.position(Int(v)) }
+        prevC /= Float(contourRing.count)
+        let lp = loop.count / 3
+        for i in 0..<lp { loopC += SIMD3(loop[i * 3], loop[i * 3 + 1], loop[i * 3 + 2]) }
+        loopC /= Float(lp)
+        let ring = CageStrokes.ring(&cage, loop: CageStrokes.aligned(loop, start: prev0, next: prev1, axis: loopC - prevC),
+                                    count: n)
+        let r = CageStrokes.bridge(&cage, contourRing, ring, closed: true, segments: 1, surface: surface)
+        if r.quads + r.triangles == 0 { restoreCheckpoint(redo: redo); return 0 }
+        contourBase = nil
+        contourRing = ring
+        topologyChanged()
+        return r.quads + r.triangles
+    }
+
+    /// Ends the contour chain; a lone first ring (never bridged) is removed again, with its undo entry.
+    public mutating func endContours() {
+        if let base = contourBase {
+            cage = base
+            _ = undoStack.popLast()
+            edits = max(0, edits - 1)
+            topologyChanged()
+        }
+        contourRing = []
+        contourBase = nil
+    }
+
+    /// Selects the whole boundary loop through border edge (a, b) (vertices mode); with symmetry, the partners too.
+    public mutating func selectBorder(_ a: Int32, _ b: Int32, extend: Bool) {
+        endDrawBuild()
+        guard let found = CageStrokes.boundaryLoop(cage, a, b) else { return }
+        mode = .vertices
+        loop = nil
+        if !extend {
+            for i in 0..<selectedVertices.count { selectedVertices[i] = false }
+            for i in 0..<selectedFaces.count { selectedFaces[i] = false }
+        }
+        for v in found.verts {
+            selectedVertices[Int(v)] = true
+            let p = partner(of: v)
+            if p >= 0 { selectedVertices[Int(p)] = true }
+        }
+    }
+
+    /// Bridges the two border chains in the vertex selection (one undo step). nil when the selection isn't exactly two chains of the same kind (both closed or both open).
+    public mutating func bridgeSelection(segments: Int, surface: SurfaceIndex?) -> BridgeResult? {
+        endDrawBuild()
+        let chains = CageStrokes.borderChains(cage, selected: selectedVertices)
+        guard chains.count == 2, chains[0].closed == chains[1].closed else { return nil }
+        let redo = redoStack
+        checkpoint()
+        let r = CageStrokes.bridge(&cage, chains[0].verts, chains[1].verts, closed: chains[0].closed, segments: segments, surface: surface)
+        if r.quads + r.triangles == 0 { restoreCheckpoint(redo: redo); return r }
+        topologyChanged()
+        return r
+    }
+
+    /// Patch-fills the closed boundary loop through border edge (a, b) (one undo step). nil when it isn't a closed hole.
+    public mutating func fillHole(_ a: Int32, _ b: Int32, surface: SurfaceIndex?) -> PatchFillResult? {
+        endDrawBuild()
+        guard let found = CageStrokes.boundaryLoop(cage, a, b), found.closed else { return nil }
+        let redo = redoStack
+        checkpoint()
+        guard let r = PatchFill.fillLoop(&cage, loop: found.verts, surface: surface) else {
+            restoreCheckpoint(redo: redo)
+            return nil
+        }
+        topologyChanged()
+        return r
     }
 
     // MARK: edits
