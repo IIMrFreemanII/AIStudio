@@ -29,6 +29,16 @@ public struct CageSession: Sendable, Equatable {
     public private(set) var loop: CageLoop?
     private var slideBase: [Float]?
 
+    // Quad Draw state
+    /// The vertices picked for the face being built, in order (existing ones and new points).
+    public private(set) var drawPicks: [Int32] = []
+    /// Points created by the current build that no face uses yet (removed if the build is cancelled).
+    public private(set) var drawLoose: [Int32] = []
+    private var drawBase: PolyMesh?          // the cage before the current build (nil: no build checkpoint)
+    private var drawDepth = 0                // undoStack.count right after the build's checkpoint
+    private var extrudeA: Int32 = -1, extrudeB: Int32 = -1   // the strip's new vertices (-1: none)
+    private var extrudeBase: [Float] = []    // their starting positions, 6 floats
+
     public init(cage: PolyMesh) {
         self.cage = cage
         selectedVertices = [Bool](repeating: false, count: cage.vertexCount)
@@ -105,6 +115,7 @@ public struct CageSession: Sendable, Equatable {
     // MARK: selection
 
     public mutating func selectVertex(_ v: Int32, extend: Bool) {
+        endDrawBuild()
         guard v >= 0, Int(v) < selectedVertices.count else { return }
         loop = nil
         let p = partner(of: v)
@@ -121,6 +132,7 @@ public struct CageSession: Sendable, Equatable {
 
     /// Takes the vertex (and its mirror partner) out of the selection.
     public mutating func deselectVertex(_ v: Int32) {
+        endDrawBuild()
         guard v >= 0, Int(v) < selectedVertices.count else { return }
         loop = nil
         selectedVertices[Int(v)] = false
@@ -129,6 +141,7 @@ public struct CageSession: Sendable, Equatable {
     }
 
     public mutating func selectFace(_ f: Int32, extend: Bool) {
+        endDrawBuild()
         guard f >= 0, Int(f) < selectedFaces.count else { return }
         loop = nil
         var pf: Int32 = -1
@@ -149,6 +162,7 @@ public struct CageSession: Sendable, Equatable {
 
     /// extend: toggles each id; else selects exactly these.
     public mutating func selectVertices(_ ids: [Int32], extend: Bool) {
+        endDrawBuild()
         loop = nil
         if !extend { for i in 0..<selectedVertices.count { selectedVertices[i] = false } }
         for v in ids where v >= 0 && Int(v) < selectedVertices.count {
@@ -157,6 +171,7 @@ public struct CageSession: Sendable, Equatable {
     }
 
     public mutating func clearSelection() {
+        endDrawBuild()
         loop = nil
         for i in 0..<selectedVertices.count { selectedVertices[i] = false }
         for i in 0..<selectedFaces.count { selectedFaces[i] = false }
@@ -166,6 +181,7 @@ public struct CageSession: Sendable, Equatable {
     /// selection, or takes it out when all of it is already selected. With symmetry the mirror loop's vertices are
     /// selected too, but only the first loop is stored.
     public mutating func selectLoop(_ a: Int32, _ b: Int32, extend: Bool) {
+        endDrawBuild()
         guard let found = CageLoops.edgeLoop(cage, a, b) else { return }
         mode = .vertices
         if !extend {
@@ -185,6 +201,7 @@ public struct CageSession: Sendable, Equatable {
 
     /// Selects the faces of the edge ring through edge (a, b) (faces mode); extend as for `selectLoop`.
     public mutating func selectRing(_ a: Int32, _ b: Int32, extend: Bool, stopAtPoles: Bool = true) {
+        endDrawBuild()
         guard let ring = CageLoops.edgeRing(cage, a, b, stopAtPoles: stopAtPoles) else { return }
         mode = .faces
         loop = nil
@@ -236,6 +253,7 @@ public struct CageSession: Sendable, Equatable {
     }
 
     public mutating func undo() {
+        endDrawBuild()
         guard let last = undoStack.popLast() else { return }
         redoStack.append(cage)
         cage = last
@@ -244,6 +262,7 @@ public struct CageSession: Sendable, Equatable {
     }
 
     public mutating func redo() {
+        endDrawBuild()
         guard let next = redoStack.popLast() else { return }
         undoStack.append(cage)
         cage = next
@@ -255,10 +274,141 @@ public struct CageSession: Sendable, Equatable {
 
     /// A new cage (start over): clears the selection and the history.
     public mutating func replace(_ cage: PolyMesh) {
+        endDrawBuild()
         self.cage = cage
         undoStack.removeAll()
         redoStack.removeAll()
         edits = 0
+        topologyChanged()
+    }
+
+    // MARK: quad draw
+
+    /// Ends a build or strip in progress: picks that formed no face are dropped, loose points stay as plain vertices.
+    private mutating func endDrawBuild() {
+        drawPicks.removeAll()
+        drawLoose.removeAll()
+        drawBase = nil
+        extrudeA = -1; extrudeB = -1
+        extrudeBase.removeAll()
+    }
+
+    private mutating func beginBuildIfNeeded() {
+        if drawBase == nil {
+            drawBase = cage
+            checkpoint()
+            drawDepth = undoStack.count
+        }
+    }
+
+    /// Picks an existing vertex for the face being built (the first pick of a build makes a checkpoint). Picking the
+    /// first pick again with 3 or more picks commits the face. A vertex already picked (other than that) is ignored.
+    /// Returns the new face when it committed.
+    public mutating func drawPick(_ v: Int32, normal: SIMD3<Float>?) -> Int32? {
+        guard v >= 0, Int(v) < cage.vertexCount else { return nil }
+        if drawPicks.count >= 3, v == drawPicks[0] { return drawCommit(normal: normal) }
+        if drawPicks.contains(v) || drawPicks.count >= 4 { return nil }
+        extrudeA = -1; extrudeB = -1
+        beginBuildIfNeeded()
+        drawPicks.append(v)
+        return drawPicks.count == 4 ? drawCommit(normal: normal) : nil
+    }
+
+    /// Adds a new point at `p` (already on the surface) and picks it. Returns the new face when it committed.
+    public mutating func drawPoint(_ p: SIMD3<Float>, normal: SIMD3<Float>?) -> Int32? {
+        if drawPicks.count >= 4 { return nil }
+        extrudeA = -1; extrudeB = -1
+        beginBuildIfNeeded()
+        let v = CageDraw.addVertex(&cage, p)
+        selectedVertices.append(false)
+        if symmetry != nil { partners.append(-1) }
+        drawLoose.append(v)
+        drawPicks.append(v)
+        return drawPicks.count == 4 ? drawCommit(normal: normal) : nil
+    }
+
+    /// Makes a face from 3 (triangle) or 4 picks. On success the picks are cleared and the build ends; if the face is
+    /// rejected (it would overlap the cage) the picks stay and nil is returned.
+    @discardableResult
+    public mutating func drawCommit(normal: SIMD3<Float>?) -> Int32? {
+        guard drawPicks.count == 3 || drawPicks.count == 4 else { return nil }
+        guard let f = CageDraw.addFace(&cage, drawPicks, normal: normal) else { return nil }
+        endDrawBuild()
+        topologyChanged()
+        return f
+    }
+
+    /// Cancels the build: restores the cage to the build's checkpoint (taking it off the undo stack, no redo entry) and
+    /// clears picks and loose points.
+    public mutating func drawCancel() {
+        if let base = drawBase {
+            let extra = min(undoStack.count, max(1, undoStack.count - drawDepth + 1))
+            undoStack.removeLast(extra)
+            edits = max(0, edits - extra)
+            cage = base
+            endDrawBuild()
+            topologyChanged()
+        } else {
+            endDrawBuild()
+        }
+    }
+
+    /// Begins growing a strip on boundary edge (a, b): checkpoint, then a quad whose new vertices start at a and b.
+    /// Returns the new vertices (next to a, next to b), or nil if (a, b) isn't a boundary edge.
+    public mutating func beginExtrude(_ a: Int32, _ b: Int32) -> (Int32, Int32)? {
+        endDrawBuild()
+        guard a >= 0, b >= 0, Int(a) < cage.vertexCount, Int(b) < cage.vertexCount,
+              CageDraw.isBoundaryEdge(cage, a, b) else { return nil }
+        let pa = cage.position(Int(a)), pb = cage.position(Int(b))
+        checkpoint()
+        guard let r = CageDraw.extrude(&cage, a, b, pa: pa, pb: pb) else { discardCheckpoint(); return nil }
+        topologyChanged()
+        extrudeA = r.na; extrudeB = r.nb
+        extrudeBase = [pa.x, pa.y, pa.z, pb.x, pb.y, pb.z]
+        return (r.na, r.nb)
+    }
+
+    /// Moves the strip's two new vertices (no checkpoint).
+    public mutating func moveExtrude(_ pa: SIMD3<Float>, _ pb: SIMD3<Float>) {
+        guard extrudeA >= 0 else { return }
+        CageEdit.move(&cage, [extrudeA, extrudeB], to: [pa.x, pa.y, pa.z, pb.x, pb.y, pb.z])
+    }
+
+    /// Ends the strip. If the new vertices never moved, the checkpoint is reverted. Otherwise each pair of `welds`
+    /// (new vertex, existing vertex to weld it into) is welded.
+    public mutating func endExtrude(welds: [(Int32, Int32)]) {
+        guard extrudeA >= 0 else { return }
+        let a = Int(extrudeA) * 3, b = Int(extrudeB) * 3
+        let moved = cage.positions[a] != extrudeBase[0] || cage.positions[a + 1] != extrudeBase[1] || cage.positions[a + 2] != extrudeBase[2]
+            || cage.positions[b] != extrudeBase[3] || cage.positions[b + 1] != extrudeBase[4] || cage.positions[b + 2] != extrudeBase[5]
+        endDrawBuild()
+        if !moved, let last = undoStack.popLast() {
+            edits = max(0, edits - 1)
+            cage = last
+            topologyChanged()
+            return
+        }
+        var pend = [Int32]()
+        for (v, w) in welds { pend.append(v); pend.append(w) }
+        var i = 0
+        while i + 1 < pend.count {
+            let v = pend[i], w = pend[i + 1]
+            i += 2
+            if v == w || v < 0 || w < 0 || Int(v) >= cage.vertexCount || Int(w) >= cage.vertexCount { continue }
+            let r = CageDraw.weld(&cage, v, into: w)
+            var j = i
+            while j < pend.count { pend[j] = pend[j] >= 0 ? r.map[Int(pend[j])] : -1; j += 1 }
+        }
+        topologyChanged()
+    }
+
+    /// Welds v into w as one undoable step (after a vertex drag that ends on another vertex).
+    public mutating func weld(_ v: Int32, into w: Int32) {
+        endDrawBuild()
+        let n = cage.vertexCount
+        guard v != w, v >= 0, w >= 0, Int(v) < n, Int(w) < n else { return }
+        checkpoint()
+        CageDraw.weld(&cage, v, into: w)
         topologyChanged()
     }
 
@@ -267,6 +417,7 @@ public struct CageSession: Sendable, Equatable {
     /// Deletes the selected vertices (vertices mode) or faces (faces mode), with a checkpoint. No-op without a selection.
     /// With symmetry the selection already holds both sides.
     public mutating func deleteSelection() {
+        endDrawBuild()
         let ids = mode == .vertices ? selectedVertexIDs : selectedFaceIDs
         if ids.isEmpty { return }
         checkpoint()
@@ -278,6 +429,7 @@ public struct CageSession: Sendable, Equatable {
     /// The merged vertex becomes the selection. With symmetry each side merges separately (vertices on the plane go with
     /// the positive side); a side with fewer than 2 vertices is skipped.
     public mutating func mergeSelection(surface: SurfaceIndex?) {
+        endDrawBuild()
         let ids = selectedVertexIDs
         if ids.count < 2 { return }
         guard let plane = symmetry else {
@@ -323,6 +475,7 @@ public struct CageSession: Sendable, Equatable {
     /// stored as `loop`. nil if (a, b) isn't an edge.
     @discardableResult
     public mutating func insertLoop(_ a: Int32, _ b: Int32, t: Float = 0.5, stopAtPoles: Bool = true, surface: SurfaceIndex?) -> CageLoop? {
+        endDrawBuild()
         guard let ring = CageLoops.edgeRing(cage, a, b, stopAtPoles: stopAtPoles) else { return nil }
         // the mirror edge, from the partners of the old vertices (a cut only appends vertices)
         var pa: Int32 = -1, pb: Int32 = -1
@@ -361,6 +514,7 @@ public struct CageSession: Sendable, Equatable {
 
     /// Starts a slide of the selected `loop`: remembers the positions and makes one checkpoint.
     public mutating func beginSlide() {
+        endDrawBuild()
         slideBase = cage.positions
         checkpoint()
     }
@@ -387,6 +541,7 @@ public struct CageSession: Sendable, Equatable {
 
     /// Removes the selected `loop` (and its mirror loop with symmetry, when different), with a checkpoint.
     public mutating func dissolveLoop() {
+        endDrawBuild()
         guard let loop else { return }
         var other: CageLoop?
         if symmetry != nil, loop.vertices.count >= 2 {
@@ -410,6 +565,7 @@ public struct CageSession: Sendable, Equatable {
     /// One relax step on the given vertices (weights 0...1, same order), snapped to `surface`; with symmetry the mirror
     /// side follows. No checkpoint: the app makes one per brush stroke.
     public mutating func relax(_ ids: [Int32], weights: [Float], strength: Float, surface: SurfaceIndex?) {
+        endDrawBuild()
         if ids.isEmpty { return }
         var pos = CageRelax.relax(cage, ids: ids, weights: weights, strength: strength)
         if let surface { pos = surface.closestPoints(pos).points }
