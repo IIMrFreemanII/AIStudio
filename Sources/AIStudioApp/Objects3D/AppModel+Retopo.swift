@@ -32,7 +32,9 @@ extension AppModel {
         // The retopology may have been closed while the remesh ran.
         guard doc.retopoMode else { return }
 
-        let sculpt = Self.sculptVersion(doc, of: cageVersion ?? current, isCage: cageVersion != nil)
+        // Starting empty on a quad version (a remesh or a saved retopo) still snaps to the real sculpt above it.
+        let base = cageVersion ?? current
+        let sculpt = Self.sculptVersion(doc, of: base, isCage: cageVersion != nil || (current.quads ?? 0) > 0)
         let sculptURL = doc.glbURL(sculpt)
         let cageURL = cageVersion.map { doc.glbURL($0) }
         let loaded = await Task.detached(priority: .userInitiated) { () throws -> (PolyMesh, SurfaceIndex, SIMD3<Float>, Float) in

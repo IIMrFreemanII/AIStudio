@@ -399,4 +399,191 @@ struct CageSessionTests {
         print("[perf] session on \(Fixture.quadCube(58).faceCount) quads: setSymmetry \(String(format: "%.1f", t1.timeIntervalSince(t0) * 1000)) ms, insertLoop \(String(format: "%.1f", t2.timeIntervalSince(t1) * 1000)) ms, dissolveLoop \(String(format: "%.1f", t3.timeIntervalSince(t2) * 1000)) ms")
         #expect(t3.timeIntervalSince(t0) * 1000 < 5000)
     }
+
+    // MARK: quad draw
+
+    static let up = SIMD3<Float>(0, 0, 1)
+
+    static func drawQuad(_ s: inout CageSession, _ pts: [(Float, Float)]) -> Int32? {
+        var f: Int32?
+        for p in pts { f = s.drawPoint(SIMD3(p.0, p.1, 0), normal: up) }
+        return f
+    }
+
+    static func unitQuadSession() -> CageSession {
+        var s = CageSession(cage: PolyMesh())
+        _ = drawQuad(&s, [(0, 0), (1, 0), (1, 1), (0, 1)])
+        return s
+    }
+
+    @Test func drawQuadFromFourPoints() {
+        var s = CageSession(cage: PolyMesh())
+        #expect(s.drawPoint(SIMD3(0, 0, 0), normal: Self.up) == nil)
+        #expect(s.drawPoint(SIMD3(1, 0, 0), normal: Self.up) == nil)
+        #expect(s.drawPoint(SIMD3(1, 1, 0), normal: Self.up) == nil)
+        #expect(s.drawPicks.count == 3 && s.drawLoose.count == 3)
+        #expect(s.drawPoint(SIMD3(0, 1, 0), normal: Self.up) == 0)
+        #expect(s.stats.quads == 1 && s.stats.vertices == 4)
+        #expect(s.drawPicks.isEmpty && s.drawLoose.isEmpty)
+        #expect(s.undoStack.count == 1)
+        #expect(s.selectedVertices.count == 4 && s.selectedFaces.count == 1)
+    }
+
+    @Test func drawTriangleWithCommit() {
+        var s = CageSession(cage: PolyMesh())
+        _ = Self.drawQuad(&s, [(0, 0), (1, 0), (0, 1)])
+        #expect(s.drawCommit(normal: Self.up) == 0)
+        #expect(s.stats.triangles == 1 && s.stats.quads == 0)
+        #expect(s.drawPicks.isEmpty)
+        // fewer than 3 picks cannot commit
+        _ = Self.drawQuad(&s, [(5, 5), (6, 5)])
+        #expect(s.drawCommit(normal: Self.up) == nil)
+        #expect(s.drawPicks.count == 2)
+    }
+
+    @Test func drawCancelRestores() {
+        var s = Self.unitQuadSession()
+        let cage = s.cage
+        let depth = s.undoStack.count, edits = s.edits
+        _ = Self.drawQuad(&s, [(5, 5), (6, 5)])
+        #expect(s.cage.vertexCount == 6 && s.undoStack.count == depth + 1)
+        s.drawCancel()
+        #expect(s.cage == cage)
+        #expect(s.undoStack.count == depth && s.edits == edits)
+        #expect(s.redoStack.isEmpty && s.drawPicks.isEmpty && s.drawLoose.isEmpty)
+        #expect(s.selectedVertices.count == 4)
+    }
+
+    @Test func clickingFirstPickCommitsTriangle() {
+        var s = CageSession(cage: PolyMesh())
+        _ = Self.drawQuad(&s, [(0, 0), (1, 0), (0, 1)])
+        let first = s.drawPicks[0]
+        // a vertex picked twice (not the first) is ignored
+        #expect(s.drawPick(s.drawPicks[1], normal: Self.up) == nil)
+        #expect(s.drawPicks.count == 3)
+        #expect(s.drawPick(first, normal: Self.up) == 0)
+        #expect(s.stats.triangles == 1 && s.drawPicks.isEmpty)
+    }
+
+    @Test func mixedPicksAttachToFace() {
+        var s = Self.unitQuadSession()   // vertices 0..3 at (0,0) (1,0) (1,1) (0,1)
+        #expect(s.drawPick(1, normal: Self.up) == nil)
+        #expect(s.drawPick(2, normal: Self.up) == nil)
+        #expect(s.drawPoint(SIMD3(2, 1, 0), normal: Self.up) == nil)
+        #expect(s.drawPoint(SIMD3(2, 0, 0), normal: Self.up) == 1)
+        #expect(s.stats.quads == 2 && s.stats.nonManifoldEdges == 0 && s.stats.boundaryEdges == 6)
+        #expect(CageDrawTests.directedUnique(s.cage))
+        #expect(s.undoStack.count == 2)
+        s.undo()
+        #expect(s.stats.quads == 1)
+    }
+
+    @Test func rejectedCommitKeepsPicks() {
+        var s = Self.unitQuadSession()
+        _ = s.drawPick(0, normal: Self.up)
+        _ = s.drawPick(1, normal: Self.up)
+        _ = s.drawPoint(SIMD3(1, -1, 0), normal: Self.up)
+        // edge 0-1 has one face, and the new face would put 0->1 against... both orders needed with 1->0 and 0->1? first
+        // make the edge full, then a third face on it is rejected
+        var t = Self.unitQuadSession()
+        _ = t.beginExtrude(0, 1)
+        t.moveExtrude(SIMD3(0, -1, 0), SIMD3(1, -1, 0))
+        t.endExtrude(welds: [])
+        _ = t.drawPick(0, normal: Self.up)
+        _ = t.drawPick(1, normal: Self.up)
+        _ = t.drawPoint(SIMD3(1, 5, 0), normal: Self.up)
+        let before = t.cage
+        #expect(t.drawCommit(normal: Self.up) == nil)
+        #expect(t.drawPicks.count == 3 && t.cage == before)
+    }
+
+    @Test func extrudeBeginMoveEnd() {
+        var s = Self.unitQuadSession()
+        let depth = s.undoStack.count
+        guard let (na, nb) = s.beginExtrude(0, 1) else { Issue.record("no extrude"); return }
+        #expect(s.stats.quads == 2 && s.undoStack.count == depth + 1)
+        #expect(s.cage.position(Int(na)) == s.cage.position(0) && s.cage.position(Int(nb)) == s.cage.position(1))
+        s.moveExtrude(SIMD3(0, -1, 0), SIMD3(1, -1, 0))
+        s.moveExtrude(SIMD3(0, -2, 0), SIMD3(1, -2, 0))
+        #expect(s.undoStack.count == depth + 1)   // no extra checkpoints
+        s.endExtrude(welds: [])
+        #expect(s.stats.quads == 2 && s.stats.nonManifoldEdges == 0 && s.stats.boundaryEdges == 6)
+        #expect(s.cage.position(Int(na)) == SIMD3(0, -2, 0))
+        #expect(CageDrawTests.directedUnique(s.cage))
+        s.undo()
+        #expect(s.stats.quads == 1)
+        // interior edge: no extrude
+        var t = Self.unitQuadSession()
+        #expect(t.beginExtrude(0, 2) == nil)
+    }
+
+    @Test func extrudeWithoutMovementReverts() {
+        var s = Self.unitQuadSession()
+        let cage = s.cage
+        let depth = s.undoStack.count, edits = s.edits
+        _ = s.beginExtrude(1, 2)
+        s.endExtrude(welds: [])
+        #expect(s.cage == cage && s.undoStack.count == depth && s.edits == edits)
+    }
+
+    @Test func extrudeWeldsIntoExistingVertices() {
+        var s = Self.unitQuadSession()
+        _ = Self.drawQuad(&s, [(3, 0), (4, 0), (4, 1), (3, 1)])   // vertices 4..7
+        #expect(s.stats.quads == 2 && s.stats.vertices == 8)
+        let depth = s.undoStack.count
+        guard let (na, nb) = s.beginExtrude(1, 2) else { Issue.record("no extrude"); return }
+        s.moveExtrude(SIMD3(3, 0, 0), SIMD3(3, 1, 0))
+        s.endExtrude(welds: [(na, 4), (nb, 7)])
+        #expect(s.stats.quads == 3 && s.stats.vertices == 8)
+        #expect(s.stats.nonManifoldEdges == 0 && s.stats.boundaryEdges == 8)
+        #expect(CageDrawTests.directedUnique(s.cage) && Self.noRepeats(s.cage))
+        #expect(s.undoStack.count == depth + 1)
+        s.undo()
+        #expect(s.stats.quads == 2 && s.stats.vertices == 8)
+    }
+
+    @Test func weldIsOneUndoStep() {
+        var s = Self.unitQuadSession()
+        _ = Self.drawQuad(&s, [(1, 0), (2, 0), (2, 1), (1, 1)])   // vertices 4..7, 4 and 7 coincide with 1 and 2
+        let before = s.cage
+        let depth = s.undoStack.count
+        s.weld(4, into: 1)
+        #expect(s.cage.vertexCount == 7 && s.undoStack.count == depth + 1)
+        s.weld(1, into: 1)   // no-op
+        #expect(s.undoStack.count == depth + 1)
+        s.undo()
+        #expect(s.cage == before)
+        s.redo()
+        #expect(s.cage.vertexCount == 7)
+    }
+
+    @Test func otherOperationEndsBuildKeepingPoints() {
+        var s = CageSession(cage: PolyMesh())
+        _ = Self.drawQuad(&s, [(0, 0), (1, 0)])
+        s.selectVertex(0, extend: false)
+        #expect(s.drawPicks.isEmpty && s.drawLoose.isEmpty)
+        #expect(s.cage.vertexCount == 2 && s.selectedVertexIDs == [0])
+        // a new build starts fresh
+        _ = s.drawPoint(SIMD3(2, 2, 0), normal: Self.up)
+        #expect(s.drawPicks.count == 1 && s.cage.vertexCount == 3)
+        // dragging a pick keeps the build
+        s.setPositions([2], [3, 3, 0])
+        #expect(s.drawPicks.count == 1 && s.cage.position(2) == SIMD3(3, 3, 0))
+    }
+
+    @Test func drawPerformance() {
+        var s = CageSession(cage: PolyMesh())
+        let t0 = Date()
+        for k in 0..<250 {
+            let x = Float(k) * 2
+            _ = s.drawPoint(SIMD3(x, 0, 0), normal: Self.up)
+            _ = s.drawPoint(SIMD3(x + 1, 0, 0), normal: Self.up)
+            _ = s.drawPoint(SIMD3(x + 1, 1, 0), normal: Self.up)
+            _ = s.drawPoint(SIMD3(x, 1, 0), normal: Self.up)
+        }
+        let ms = Date().timeIntervalSince(t0) * 1000
+        print("[perf] 1000 drawPoint calls building 250 quads: \(String(format: "%.1f", ms)) ms")
+        #expect(s.stats.quads == 250 && s.stats.vertices == 1000)
+        #expect(ms < 5000)
+    }
 }

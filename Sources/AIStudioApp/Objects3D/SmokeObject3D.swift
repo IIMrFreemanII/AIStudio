@@ -826,6 +826,69 @@ extension SmokeTest {
                 } catch { check(false, "saveRetopo ran: \(error.localizedDescription)") }
                 doc.retopoMode = false
                 check(doc.retopo == nil, "closing the retopology drops the session")
+
+                // 9c. Quad Draw on an empty cage.
+                doc.retopoMode = true
+                do { try await model.enterRetopoStarting(doc, .empty) } catch { check(false, "enterRetopo(.empty) ran: \(error.localizedDescription)") }
+                check(doc.retopo?.session.cage.faceCount == 0 && doc.retopo?.tool == .draw, "starting empty opens an empty cage with the Draw tool")
+                // The current version is now the saved manual retopo (quads): starting empty still snaps to the sculpt.
+                check(doc.retopo?.sculpt == vq.parent, "starting empty on a quad version uses the sculpt: \(doc.retopo?.sculpt ?? -1) vs \(vq.parent ?? -1)")
+                if var st = doc.retopo {
+                    let tDraw = ContinuousClock.now
+                    let r = st.radius, s = 0.1 * r
+                    var raw = [Float]()
+                    for (x, y) in [(Float(0), Float(0)), (s, 0), (s, s), (0, s)] {
+                        raw.append(contentsOf: [st.center.x + x, st.center.y + y, st.center.z + r])
+                    }
+                    let snapped = st.surface?.closestPoints(raw).points ?? raw
+                    var made: Int32?
+                    for i in 0..<4 {
+                        made = st.session.drawPoint(SIMD3(snapped[i * 3], snapped[i * 3 + 1], snapped[i * 3 + 2]), normal: SIMD3(0, 0, 1))
+                    }
+                    check(made != nil && st.session.cage.faceCount == 1 && st.session.stats.quads == 1 && st.session.drawPicks.isEmpty,
+                          "four points made one quad: \(st.session.stats.quads)")
+                    // Grow a strip from a border edge.
+                    let c = st.session.cage
+                    let (pairs, boundary, _) = CageEdit.edges(c)
+                    if let e = boundary.firstIndex(of: true) {
+                        let a = pairs[2 * e], b = pairs[2 * e + 1]
+                        let pa = c.position(Int(a)), pb = c.position(Int(b))
+                        var centroid = SIMD3<Float>.zero
+                        for v in 0..<c.vertexCount { centroid += c.position(v) }
+                        centroid /= Float(c.vertexCount)
+                        let out = simd_normalize((pa + pb) / 2 - centroid) * (0.1 * r)
+                        let target = st.surface?.closestPoints([pa.x + out.x, pa.y + out.y, pa.z + out.z,
+                                                                pb.x + out.x, pb.y + out.y, pb.z + out.z]).points
+                            ?? [pa.x + out.x, pa.y + out.y, pa.z + out.z, pb.x + out.x, pb.y + out.y, pb.z + out.z]
+                        check(st.session.beginExtrude(a, b) != nil, "beginExtrude took a border edge")
+                        st.session.moveExtrude(SIMD3(target[0], target[1], target[2]), SIMD3(target[3], target[4], target[5]))
+                        st.session.endExtrude(welds: [])
+                        let s2 = st.session.stats
+                        check(st.session.cage.faceCount == 2 && s2.quads == 2 && s2.nonManifoldEdges == 0 && s2.boundaryEdges == 6,
+                              "the strip made 2 quads, interior edges have 2 faces (boundary \(s2.boundaryEdges), non-manifold \(s2.nonManifoldEdges))")
+                        st.session.undo()
+                        check(st.session.cage.faceCount == 1, "undo takes the strip back: \(st.session.cage.faceCount)")
+                    } else { check(false, "the quad has a border edge") }
+                    // Half-built points cancel cleanly.
+                    let faces = st.session.cage.faceCount
+                    let p0 = st.session.cage.position(0)
+                    _ = st.session.drawPoint(p0 + SIMD3(0, 0, 0.3 * r), normal: nil)
+                    _ = st.session.drawPoint(p0 + SIMD3(0, 0.3 * r, 0.3 * r), normal: nil)
+                    st.session.drawCancel()
+                    check(st.session.cage.faceCount == faces && st.session.drawPicks.isEmpty && st.session.drawLoose.isEmpty,
+                          "cancelling the points leaves \(st.session.cage.faceCount) face(s)")
+                    st.refresh()
+                    doc.retopo = st
+                    say("[perf] quad draw (4 points, strip, undo, cancel): \(Int((ContinuousClock.now - tDraw) / .milliseconds(1))) ms")
+                }
+                let drawVersions = doc.project.versions.count
+                let tDrawSave = ContinuousClock.now
+                do {
+                    let saved = try await model.saveRetopo(doc)
+                    say("[perf] saveRetopo (drawn): \(Int((ContinuousClock.now - tDrawSave) / .milliseconds(1))) ms")
+                    check(doc.project.versions.count == drawVersions + 1 && (saved.quads ?? 0) >= 1, "the drawn cage saved with \(saved.quads ?? -1) quad(s)")
+                } catch { check(false, "saveRetopo (drawn) ran: \(error.localizedDescription)") }
+                doc.retopoMode = false
             }
         }
 

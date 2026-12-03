@@ -6,7 +6,7 @@ import SwiftUI
 import simd
 
 /// The tool the pointer drives in retopology mode.
-enum RetopoTool: String, CaseIterable { case select, relax, loopCut }
+enum RetopoTool: String, CaseIterable { case draw, select, relax, loopCut }
 
 /// An open manual retopology: the cage session, what it snaps to, and the cached overlay. Plain data; the overlay is
 /// rebuilt by `refresh()` after every change, never in a view body.
@@ -48,6 +48,16 @@ struct RetopoState {
     var avgEdge: Float = 0
     var mirrorPaired = 0
     var mirrorTotal = 0
+    // Draw tool scratch: a vertex pressed (a click picks it, a drag moves it, a drop on another welds), a strip being
+    // grown from a border edge (its two source and two new vertices, the press hit and the sources' start positions).
+    var drawPressVertex: Int32?
+    var extrudeIDs: SIMD4<Int32> = SIMD4(repeating: -1)   // a, b, na, nb
+    var extrudeHit = SIMD3<Float>.zero
+    var extrudeStart: [Float] = []
+    var extrudePoints: [Float] = []
+    var extrudeMoved = false
+    /// A short notice in the status (a rejected face).
+    var drawMessage: String?
 
     init(session: CageSession, sculpt: Int, base: Int?, surface: SurfaceIndex?) {
         self.session = session
@@ -68,14 +78,30 @@ struct RetopoState {
     ]
     private static let vertexColors: [SIMD4<Float>] = [linear(.systemBlue), linear(.systemRed), linear(.systemYellow)]
     private static let vertexScales: [Float] = [0.18, 0.3, 0.4]
+    private static let drawColor = linear(.systemGreen)
+    private static let drawLineColor = Lines3D.rgba8(linear(.systemGreen))
 
     /// Rebuilds the lines, markers and stats from the session.
     mutating func refresh() {
-        let (pos, kinds) = CageOverlay.edges(session)
+        let (edgePos, kinds) = CageOverlay.edges(session)
         var colors = [UInt32]()
         colors.reserveCapacity(kinds.count)
         for k in kinds { colors.append(Self.edgeColors[Int(min(k, 2))]) }
-        lines = Lines3D(positions: pos, colors: colors, width: 1.5, xray: xray)
+        var pos = edgePos
+        if tool == .draw {
+            // One line between consecutive picks, in the same batch as the cage edges.
+            let picks = session.drawPicks
+            if picks.count > 1 {
+                let cp = session.cage.positions
+                for i in 1..<picks.count {
+                    let a = Int(picks[i - 1]) * 3, b = Int(picks[i]) * 3
+                    pos.append(contentsOf: [cp[a], cp[a + 1], cp[a + 2], cp[b], cp[b + 1], cp[b + 2]])
+                    colors.append(Self.drawLineColor)
+                }
+            }
+        }
+        let draped = Self.drape(pos, colors, surface: surface, step: 0.015 * radius, lift: 0.002 * radius, center: center)
+        lines = Lines3D(positions: draped.positions, colors: draped.colors, width: 1.5, xray: xray)
 
         let vk = CageOverlay.vertices(session)
         let p = session.cage.positions
@@ -89,6 +115,19 @@ struct RetopoState {
             let k = Int(min(vk[v], 2))
             out.append(Marker3D(position: q, normal: len > 1e-9 ? d / len : SIMD3(0, 1, 0),
                                 color: Self.vertexColors[k], scale: Self.vertexScales[k]))
+        }
+        if tool == .draw {
+            // Placed points stay visible (loose ones small), picks on top.
+            func marker(_ v: Int32, _ scale: Float) {
+                let q = SIMD3(p[Int(v) * 3], p[Int(v) * 3 + 1], p[Int(v) * 3 + 2])
+                let d = q - center
+                let len = simd_length(d)
+                out.append(Marker3D(position: q, normal: len > 1e-9 ? d / len : SIMD3(0, 1, 0),
+                                    color: Self.drawColor, scale: scale))
+            }
+            let picks = session.drawPicks
+            for v in session.drawLoose where !picks.contains(v) { marker(v, 0.25) }
+            for v in picks { marker(v, 0.4) }
         }
         markers = out
         stats = session.stats
@@ -108,6 +147,59 @@ struct RetopoState {
         var paired = 0
         for q in partners where q >= 0 { paired += 1 }
         mirrorPaired = paired
+    }
+
+    /// Long edges (a hand-drawn quad's sides, a few strips across a limb) are straight chords that dip under a curved
+    /// sculpt and get hidden by the depth test. Each edge longer than `step` is drawn as up to 16 pieces whose inner
+    /// points are put on the surface (one closestPoints call for all of them) and lifted a little away from `center`.
+    /// Short edges (a dense cage) pass through untouched.
+    static func drape(_ pos: [Float], _ colors: [UInt32], surface: SurfaceIndex?, step: Float, lift: Float,
+                      center: SIMD3<Float>) -> (positions: [Float], colors: [UInt32]) {
+        guard let surface, step > 0 else { return (pos, colors) }
+        let n = colors.count
+        // Pass 1: pieces per segment and the inner points to snap.
+        var pieces = [Int32](repeating: 1, count: n)
+        var inner = [Float]()
+        for i in 0..<n {
+            let a = SIMD3(pos[i * 6], pos[i * 6 + 1], pos[i * 6 + 2]), b = SIMD3(pos[i * 6 + 3], pos[i * 6 + 4], pos[i * 6 + 5])
+            let k = min(16, Int((simd_distance(a, b) / step).rounded(.up)))
+            if k < 2 { continue }
+            pieces[i] = Int32(k)
+            for j in 1..<k {
+                let q = a + (b - a) * (Float(j) / Float(k))
+                inner.append(q.x); inner.append(q.y); inner.append(q.z)
+            }
+        }
+        if inner.isEmpty { return (pos, colors) }
+        let snapped = surface.closestPoints(inner).points
+        // Pass 2: write the pieces.
+        var outPos = [Float](), outCol = [UInt32]()
+        outPos.reserveCapacity(pos.count + inner.count * 2); outCol.reserveCapacity(n + inner.count / 3)
+        var c = 0
+        for i in 0..<n {
+            let k = Int(pieces[i])
+            if k < 2 {
+                outPos.append(contentsOf: pos[(i * 6)..<(i * 6 + 6)]); outCol.append(colors[i])
+                continue
+            }
+            var prev = SIMD3(pos[i * 6], pos[i * 6 + 1], pos[i * 6 + 2])
+            for j in 1...k {
+                var q: SIMD3<Float>
+                if j == k {
+                    q = SIMD3(pos[i * 6 + 3], pos[i * 6 + 4], pos[i * 6 + 5])
+                } else {
+                    q = SIMD3(snapped[c * 3], snapped[c * 3 + 1], snapped[c * 3 + 2]); c += 1
+                    let d = q - center
+                    let len = simd_length(d)
+                    if len > 1e-9 { q += d / len * lift }
+                }
+                outPos.append(prev.x); outPos.append(prev.y); outPos.append(prev.z)
+                outPos.append(q.x); outPos.append(q.y); outPos.append(q.z)
+                outCol.append(colors[i])
+                prev = q
+            }
+        }
+        return (outPos, outCol)
     }
 
     /// Selected count in the current mode.
@@ -133,7 +225,25 @@ extension Object3DDocument {
     func retopoToggleXray() { editRetopo { $0.xray.toggle() } }
     func retopoDelete() { editRetopo { $0.session.deleteSelection() } }
     func retopoMerge() { editRetopo { $0.session.mergeSelection(surface: $0.surface) } }
-    func retopoSetTool(_ tool: RetopoTool) { editRetopo(refresh: false) { $0.tool = tool } }
+    func retopoSetTool(_ tool: RetopoTool) {
+        // Leaving the Draw tool drops half-built points; the overlay depends on the tool.
+        editRetopo { if $0.tool == .draw && tool != .draw { $0.session.drawCancel() }; $0.tool = tool }
+    }
+    func retopoDrawCancel() { editRetopo { $0.session.drawCancel(); $0.drawMessage = nil } }
+    /// Makes a face from the picks; a rejected one (it would overlap the cage) says so for a few seconds.
+    func retopoMakeFace() {
+        var rejected = false
+        editRetopo { st in
+            if st.session.drawCommit(normal: nil) == nil { st.drawMessage = "That face would overlap the cage"; rejected = true }
+            else { st.drawMessage = nil }
+        }
+        if rejected {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                self?.retopo?.drawMessage = nil
+            }
+        }
+    }
     func retopoSetSymmetry(_ axis: SymmetryAxis?) {
         editRetopo { st in
             let tol = 0.005 * st.radius
@@ -184,6 +294,7 @@ extension Object3DDocument {
         guard let r = retopo else { return false }
         switch r.tool {
         case .loopCut: return false
+        case .draw: return retopoDrawPress(point)
         case .relax:
             guard viewHandle.surfaceHit(point) != nil else { return false }
             editRetopo(refresh: false) { st in
@@ -253,8 +364,114 @@ extension Object3DDocument {
         }
     }
 
+    /// Screen position of a point (nil when behind the camera).
+    private func retopoScreen(_ p: SIMD3<Float>) -> SIMD2<Float>? {
+        guard let vp = viewHandle.viewProjection, let size = viewHandle.viewportSize else { return nil }
+        let (xy, on) = CagePick.project([p.x, p.y, p.z], viewProjection: vp, viewport: size)
+        return on[0] ? SIMD2(xy[0], xy[1]) : nil
+    }
+
+    /// The visible cage vertex nearest a screen point within 10 points, leaving out `excluding`.
+    private func retopoVertex(at xy: SIMD2<Float>, excluding: [Int32]) -> Int32? {
+        guard let r = retopo, let vp = viewHandle.viewProjection, let size = viewHandle.viewportSize else { return nil }
+        let cage = r.session.cage
+        return CagePick.nearestVertex(cage, at: xy, radius: 10, viewProjection: vp, viewport: size,
+                                      isVisible: { !excluding.contains($0) && retopoVisible(cage.position(Int($0))) })
+    }
+
+    /// Quad Draw press: a cage vertex (pick / move / weld), a border edge (grow a strip), else the camera.
+    private func retopoDrawPress(_ point: CGPoint) -> Bool {
+        let xy = SIMD2(Float(point.x), Float(point.y))
+        if let v = retopoVertex(at: xy, excluding: []) {
+            editRetopo(refresh: false) { st in
+                st.session.checkpoint()
+                st.drawPressVertex = v
+                st.grabbed = v
+                st.dragIDs = [v]
+                st.grabIndex = 0
+                let o = Int(v) * 3
+                st.dragStart.removeAll(keepingCapacity: true)
+                st.dragStart.append(contentsOf: st.session.cage.positions[o..<(o + 3)])
+                st.grabStart = SIMD3(st.dragStart[0], st.dragStart[1], st.dragStart[2])
+                st.moved = false
+            }
+            return true
+        }
+        guard let (a, b) = retopoEdge(point, radius: 8), let r = retopo,
+              CageDraw.isBoundaryEdge(r.session.cage, a, b), let hit = viewHandle.surfaceHit(point) else { return false }
+        var began = false
+        editRetopo { st in
+            guard let (na, nb) = st.session.beginExtrude(a, b) else { return }
+            began = true
+            st.extrudeIDs = SIMD4(a, b, na, nb)
+            st.extrudeHit = hit.position
+            let pa = st.session.cage.position(Int(a)), pb = st.session.cage.position(Int(b))
+            st.extrudeStart = [pa.x, pa.y, pa.z, pb.x, pb.y, pb.z]
+            st.extrudeMoved = false
+        }
+        return began
+    }
+
+    private func retopoDrawDragStrip(_ hit: PickHit) {
+        editRetopo { st in
+            let d = hit.position - st.extrudeHit
+            let s = st.extrudeStart
+            st.extrudePoints.removeAll(keepingCapacity: true)
+            st.extrudePoints.append(contentsOf: [s[0] + d.x, s[1] + d.y, s[2] + d.z, s[3] + d.x, s[4] + d.y, s[5] + d.z])
+            if let surface = st.surface { st.extrudePoints = surface.closestPoints(st.extrudePoints).points }
+            let e = st.extrudePoints
+            st.session.moveExtrude(SIMD3(e[0], e[1], e[2]), SIMD3(e[3], e[4], e[5]))
+            st.extrudeMoved = true
+        }
+    }
+
+    private func retopoDrawRelease() {
+        guard let r = retopo else { return }
+        if r.extrudeIDs.x >= 0 {
+            let ids = r.extrudeIDs
+            let all = [ids.x, ids.y, ids.z, ids.w]
+            var welds: [(Int32, Int32)] = []
+            if r.extrudeMoved {
+                var used: [Int32] = []
+                for n in [ids.z, ids.w] {
+                    guard let xy = retopoScreen(r.session.cage.position(Int(n))),
+                          let w = retopoVertex(at: xy, excluding: all + used) else { continue }
+                    welds.append((n, w)); used.append(w)
+                }
+            }
+            editRetopo { st in
+                st.session.endExtrude(welds: welds)
+                st.extrudeIDs = SIMD4(repeating: -1)
+                st.extrudeMoved = false
+            }
+            return
+        }
+        guard let v = r.drawPressVertex else { return }
+        if !r.moved {
+            let normal = retopoScreen(r.session.cage.position(Int(v)))
+                .flatMap { viewHandle.surfaceHit(CGPoint(x: Double($0.x), y: Double($0.y))) }?.normal
+            editRetopo { st in
+                st.session.discardCheckpoint()
+                _ = st.session.drawPick(v, normal: normal)
+                st.drawMessage = nil
+            }
+        } else if let xy = retopoScreen(r.session.cage.position(Int(v))), let w = retopoVertex(at: xy, excluding: [v]) {
+            editRetopo { $0.session.weld(v, into: w) }
+        }
+        editRetopo(refresh: false) { st in
+            st.drawPressVertex = nil
+            st.grabbed = nil
+            st.moved = false
+            st.dragIDs.removeAll(keepingCapacity: true)
+        }
+    }
+
     private func retopoDrag(_ point: CGPoint) {
         if retopo?.brushing == true { retopoDab(point); return }
+        if retopo?.extrudeIDs.x ?? -1 >= 0 {
+            if let hit = viewHandle.surfaceHit(point) { retopoDrawDragStrip(hit) }
+            return
+        }
         guard retopo?.grabbed != nil, let hit = viewHandle.surfaceHit(point) else { return }
         editRetopo { st in
             let n = st.dragIDs.count
@@ -276,6 +493,10 @@ extension Object3DDocument {
     }
 
     private func retopoRelease() {
+        if retopo?.tool == .draw && (retopo?.drawPressVertex != nil || (retopo?.extrudeIDs.x ?? -1) >= 0) {
+            retopoDrawRelease()
+            return
+        }
         editRetopo { st in
             if st.brushing {
                 if !st.relaxMoved { st.session.discardCheckpoint() }
@@ -312,6 +533,11 @@ extension Object3DDocument {
         }
         switch r.tool {
         case .relax: return
+        case .draw:
+            if let hit = viewHandle.surfaceHit(point) {
+                editRetopo { st in _ = st.session.drawPoint(hit.position, normal: hit.normal); st.drawMessage = nil }
+            }
+            return
         case .loopCut:
             // A plain click cuts inside the quad patch (the cut ends in pentagons at the next poles); Shift cuts the
             // whole ring through poles (it can wind around an irregular remesh).
@@ -351,10 +577,10 @@ struct Object3DRetopoBar: View {
                 VStack(alignment: .leading, spacing: 6) {
                     // The tool's extra row (brush sliders, loop controls) goes on top: the bar grows upward from the
                     // bottom of the viewer, so the main rows below stay where they are when it comes and goes.
-                    if r.tool == .relax || r.session.loop != nil {
+                    if r.tool == .relax || r.tool == .draw || r.session.loop != nil {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) { extras(r) }
-                            VStack(alignment: .leading, spacing: 6) { extras(r) }
+                            VStack(alignment: .leading, spacing: 6) { extras(r, stacked: true) }
                         }
                     }
                     ViewThatFits(in: .horizontal) {
@@ -385,7 +611,7 @@ struct Object3DRetopoBar: View {
 
     private func start(_ how: RetopoStart) {
         Task { @MainActor in
-            do { try await model.enterRetopo(doc, how) }
+            do { try await model.enterRetopoStarting(doc, how) }
             catch is CancellationError {}
             catch { doc.error = error.localizedDescription }
         }
@@ -431,6 +657,7 @@ struct Object3DRetopoBar: View {
     }
 
     private func status(_ r: RetopoState) -> String {
+        if let m = r.drawMessage { return m }
         var parts = ["\(r.stats.quads) quads"]
         if r.stats.triangles > 0 { parts.append("\(r.stats.triangles) triangles") }
         if r.stats.ngons > 0 { parts.append("\(r.stats.ngons) n-gons") }
@@ -454,9 +681,9 @@ struct Object3DRetopoBar: View {
             .frame(width: 150)
         MGSegmentedPicker(selection: Binding(get: { doc.retopo?.tool ?? .select },
                                              set: { doc.retopoSetTool($0) }),
-                          options: [(RetopoTool.select, "Select"), (RetopoTool.relax, "Relax"), (RetopoTool.loopCut, "Loop Cut")])
-            .frame(width: 230)
-            .mgHelp("Select and move, brush to relax the cage, or click an edge to cut a loop up to the next poles (Shift: the whole ring). Option-click picks a loop (a ring in faces mode)")
+                          options: [(RetopoTool.draw, "Draw"), (RetopoTool.select, "Select"), (RetopoTool.relax, "Relax"), (RetopoTool.loopCut, "Loop Cut")])
+            .frame(width: 290)
+            .mgHelp("Draw quads on the model (click points, grow strips from border edges), select and move, brush to relax the cage, or click an edge to cut a loop up to the next poles (Shift: the whole ring). Option-click picks a loop (a ring in faces mode)")
             .mgTestAnchor("object3d-retopo-tool")
         MGMenuButton(kind: .bordered) {
             MGMenuItem.button("Off") { doc.retopoSetSymmetry(nil) }
@@ -479,7 +706,26 @@ struct Object3DRetopoBar: View {
     }
 
     /// The brush sliders (Relax tool) and the loop controls (a selected loop).
-    @ViewBuilder private func extras(_ r: RetopoState) -> some View {
+    @ViewBuilder private func extras(_ r: RetopoState, stacked: Bool = false) -> some View {
+        if r.tool == .draw {
+            let hint = "Click the model to place points · 4 make a quad · click a vertex to use it · drag a border edge to grow a strip · drop a vertex on another to weld"
+            if stacked {
+                Text(hint).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(hint).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1).fixedSize()
+            }
+            if !r.session.drawPicks.isEmpty {
+                Button("Make Face") { doc.retopoMakeFace() }
+                    .keyboardShortcut(.return, modifiers: [])
+                    .disabled(r.session.drawPicks.count < 3 || r.session.drawPicks.count > 4)
+                    .fixedSize()
+                    .mgHelp("Make a triangle or quad from the picked points (Return)")
+                Button("Cancel Points") { doc.retopoDrawCancel() }
+                    .keyboardShortcut(.cancelAction)
+                    .fixedSize()
+                    .mgHelp("Drop the picked points (Escape)")
+            }
+        }
         if r.tool == .relax {
             Text("Size").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
             MGSlider(value: Binding(get: { doc.retopo?.brushRadius ?? 60 },
@@ -540,10 +786,23 @@ struct Object3DRetopoBar: View {
         .disabled(r.session.edits == 0 || r.session.cage.faceCount == 0 || doc.isBusy)
         .mgHelp("Bake the cage onto the model as a new textured version")
         .mgTestAnchor("object3d-retopo-save")
-        Button("Done") {
-            if (doc.retopo?.session.edits ?? 0) > 0 { confirmDiscard = true } else { doc.retopoMode = false }
+        Group {
+            let done = { if (doc.retopo?.session.edits ?? 0) > 0 { confirmDiscard = true } else { doc.retopoMode = false } }
+            // While points are picked, Escape cancels them instead of closing.
+            if r.tool == .draw && !r.session.drawPicks.isEmpty {
+                Button("Done", action: done)
+            } else {
+                Button("Done", action: done).keyboardShortcut(.cancelAction)
+            }
         }
-        .keyboardShortcut(.cancelAction)
         .fixedSize()
+    }
+}
+
+extension AppModel {
+    /// `enterRetopo`, then the Draw tool when the cage starts empty (drawing is all there is to do).
+    func enterRetopoStarting(_ doc: Object3DDocument, _ how: RetopoStart) async throws {
+        try await enterRetopo(doc, how)
+        if how == .empty, let r = doc.retopo, r.session.cage.faceCount == 0 { doc.retopoSetTool(.draw) }
     }
 }
