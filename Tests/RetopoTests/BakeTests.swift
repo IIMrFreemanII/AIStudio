@@ -87,6 +87,37 @@ struct BakeTests {
         #expect((0..<(model.positions.count / 3)).allSatisfy { model.tangents[$0 * 4 + 3] == 1 })
     }
 
+    @Test("hardAngle splits normals per face on a cube, nil stays smooth and unchanged")
+    func hardNormals() {
+        let m = Fixture.quadCube(1)   // 8 vertices, 6 quads
+        var one = BakeFixture.cellLayout(m, size: 256)
+        one.chartOfFace = [Int32](repeating: 0, count: m.faceCount); one.chartCount = 1   // one chart: no chart splits
+        let hard = Baker.prepare(m, layout: one, hardAngle: 30)
+        #expect(hard.positions.count / 3 == 24)
+        var worst: Float = 0
+        for t in 0..<(hard.triangles.count / 3) {
+            let p = (0..<3).map { Baker.vec3(hard.positions, Int(hard.triangles[t * 3 + $0])) }
+            let fn = simd_normalize(simd_cross(p[1] - p[0], p[2] - p[0]))
+            for k in 0..<3 { worst = max(worst, simd_length(Baker.vec3(hard.normals, Int(hard.triangles[t * 3 + k])) - fn)) }
+        }
+        #expect(worst < 1e-4)
+        let soft = Baker.prepare(m, layout: one)
+        #expect(soft.positions.count / 3 == 8)
+        var dev: Float = 0
+        for v in 0..<8 {
+            let n = Baker.vec3(soft.normals, v), p = Baker.vec3(soft.positions, v)
+            dev = max(dev, simd_length(n - simd_normalize(p)))
+        }
+        #expect(dev < 1e-3)
+        let again = Baker.prepare(m, layout: one, hardAngle: nil)
+        #expect(again.positions == soft.positions && again.normals == soft.normals && again.tangents == soft.tangents
+                && again.triangles == soft.triangles && again.uvs == soft.uvs)
+        // a flat grid has no edge over the angle: hardAngle changes nothing
+        let g = BakeFixture.flatLow(lift: 0)
+        let gl = BakeFixture.cellLayout(g, size: 64)
+        #expect(Baker.prepare(g, layout: gl, hardAngle: 30).normals == Baker.prepare(g, layout: gl).normals)
+    }
+
     @Test("prepare fans non-quad faces")
     func prepareTriangles() {
         let m = Fixture.sphere(rings: 4, segments: 6)

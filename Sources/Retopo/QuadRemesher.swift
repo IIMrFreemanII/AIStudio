@@ -46,10 +46,26 @@ public struct RemeshOptions: Sendable, Equatable {
     /// The patch layout's quality gate: mean / worst segment stretch (quad count ÷ length in quads, or its inverse).
     public var patchMaxMeanStretch: Float = 1.5
     public var patchMaxWorstStretch: Float = 4
+    /// Hard surface: quad edge loops follow the model's creases (found once on the input, then used as guide curves).
+    public var hardSurface = HardSurfaceOptions()
     public var rebuild = RebuildOptions()
     public var field = FieldOptions()
     public var position = PositionOptions()
     public var extract = QuadExtractOptions()
+    public init() {}
+}
+
+/// Creases as guides: crease groups shorter than `minQuads` quads are ignored, polylines are smoothed and resampled
+/// at a quarter quad. `resampleCreases` keeps crease edges in the dense resample: off by default, since on the bench
+/// (2026-12-03) it nearly doubled the poles and slivers.
+public struct HardSurfaceOptions: Sendable, Codable, Equatable {
+    public var enabled = false
+    public var crease = CreaseOptions()
+    public var minQuads: Float = 2
+    public var resampleCreases = false
+    /// Also put lattice lines (quad edge rows) on the creases; off = the creases steer the directions and the quad
+    /// vertices near them are snapped on.
+    public var latticeLines = true
     public init() {}
 }
 
@@ -66,6 +82,10 @@ public struct RemeshReport: Sendable, Codable, Equatable {
     public var guidedVertices = 0               // dense vertices the guides steered (direction or lattice line)
     public var guideCoverage: Float = 0         // fraction of guide length with a quad edge along it (see GuideField.alignment)
     public var guideDistance: Float = 0         // mean distance from the guides to the nearest quad edge ÷ quad size
+    public var creases: CreaseReport? = nil     // hard surface: what Creases.find found
+    public var creaseGuides: GuideCurves? = nil // the crease curves the remesh used (after fitting)
+    public var creaseCoverage: Float = 0        // like guideCoverage, crease curves only
+    public var creaseDistance: Float = 0
     public var density: DensityReport? = nil    // nil when the sizes were even
     public var patches: PatchQuadsReport? = nil // the patch layout's report when it was tried
     public var layout = RemeshLayout.field      // the layout actually used
@@ -138,6 +158,7 @@ public enum QuadRemesher {
         let reference = plane == nil ? surface : SurfaceIndex(positions: work.positions, triangles: work.tris)
         var ro = ResampleOptions()
         ro.targetEdgeLength = scale / max(options.fieldResolution, 0.5)
+        if options.hardSurface.enabled && options.hardSurface.resampleCreases { ro.sharpAngle = options.hardSurface.crease.sharpAngle }
         // uneven quad sizes: a relative edge length per vertex, carried through the resample to the fields
         if options.density.isActive {
             var dopt = options.density
@@ -155,7 +176,16 @@ public enum QuadRemesher {
         // guide curves: split finely, put on the surface (and mirrored with symmetry, so curves on the cut-away side
         // steer the kept half too)
         var lines: GuideLines?
+        var positionLines: GuideLines?   // the lattice-line guides (without creases when hardSurface.latticeLines is off)
         var guides = options.guides
+        if options.hardSurface.enabled {
+            var co = options.hardSurface.crease
+            co.minLength = options.hardSurface.minQuads * scale
+            co.spacing = 0.25 * scale
+            let (cc, crep) = Creases.find(base, options: co)
+            report.creases = crep
+            guides.append(contentsOf: cc)
+        }
         if !guides.isEmpty {
             // with uneven sizes, each curve is judged against the quad size where it lies
             var curveScales: [Float]?
@@ -182,6 +212,18 @@ public enum QuadRemesher {
             if let plane { g = g.merged(g.mirrored(plane.vector)) }
             if !g.isEmpty { lines = g }
             report.guideCurves = guides.count
+            if options.hardSurface.enabled && !options.hardSurface.latticeLines {
+                var pg = guides
+                pg.filter { $0 != "crease" }
+                positionLines = pg.isEmpty ? nil
+                    : GuideLines(pg, spacing: 0.5 * denseEdge, cell: max(band, snap)).projected(onto: surface)
+                if let plane, let p = positionLines { positionLines = p.merged(p.mirrored(plane.vector)) }
+            } else {
+                positionLines = lines
+            }
+            var cg = guides
+            cg.filter { $0 == "crease" }
+            if !cg.isEmpty { report.creaseGuides = cg }
         }
         let fieldGuides = lines.map {
             FieldHierarchy.Guides(lines: $0, hardRadius: options.guide.hard * ro.targetEdgeLength,
@@ -202,7 +244,7 @@ public enum QuadRemesher {
         func build(_ latticeScale: Float) -> (PolyMesh, PositionReport, QuadExtractReport) {
             var po = options.position, eo = options.extract
             if let plane { po.mirrorPlane = plane.vector; eo.mirrorPlane = plane.vector; eo.smoothing = 0 }
-            po.guides = lines
+            po.guides = positionLines
             po.sizes = sizes; eo.sizes = sizes
             let (origins, pr) = PositionField.solve(h, directions: field.directions, scale: latticeScale, options: po)
             var (q, er) = QuadExtract.extract(h.levels[0], directions: field.directions, origins: origins, scale: latticeScale,
@@ -269,6 +311,10 @@ public enum QuadRemesher {
                         let a = GuideField.alignment(quads, guides: guides, scale: scale)
                         report.guideCoverage = a.coverage; report.guideDistance = a.distance
                     }
+                    if let cg = report.creaseGuides {
+                        let a = GuideField.alignment(quads, guides: cg, scale: scale)
+                        report.creaseCoverage = a.coverage; report.creaseDistance = a.distance
+                    }
                     report.seconds = Date().timeIntervalSince(t0)
                     return (quads, report)
                 }
@@ -307,6 +353,10 @@ public enum QuadRemesher {
         if !guides.isEmpty {
             let a = GuideField.alignment(quads, guides: guides, scale: report.scale)
             report.guideCoverage = a.coverage; report.guideDistance = a.distance
+        }
+        if let cg = report.creaseGuides {
+            let a = GuideField.alignment(quads, guides: cg, scale: report.scale)
+            report.creaseCoverage = a.coverage; report.creaseDistance = a.distance
         }
         report.extract = er
         report.seconds = Date().timeIntervalSince(t0)

@@ -96,6 +96,8 @@ public struct BakeOptions: Sendable, Equatable {
     public var useGPU = true
     /// Bake the source's shading normals (and its normal map) into a tangent-space normal map.
     public var normalMap = true
+    /// Split the low-poly's vertex normals across edges sharper than this many degrees (hard edges); nil = smooth everywhere.
+    public var hardAngle: Float? = nil
     public init() {}
 }
 
