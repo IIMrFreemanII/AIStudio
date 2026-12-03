@@ -358,8 +358,8 @@ private struct WelcomeMadeTile: View {
 // MARK: - the recents
 
 /// What the welcome page lists, newest first, about four of each.
-struct WelcomeRecents: Equatable {
-    enum Open: Equatable {
+package struct WelcomeRecents: Equatable {
+    package enum Open: Equatable {
         case chat(UUID)
         case movie(UUID)
         case object3d(UUID)
@@ -368,29 +368,29 @@ struct WelcomeRecents: Equatable {
         case workflowOutput(URL, name: String)
     }
 
-    struct Item: Identifiable, Equatable {
-        var id: String
-        var title: String
-        var kind: String
+    package struct Item: Identifiable, Equatable {
+        package var id: String
+        package var title: String
+        package var kind: String
         var date: Date
-        var picture: URL?
+        package var picture: URL?
         var icon: String
-        var open: Open
+        package var open: Open
     }
 
     /// A picture or video made anywhere, and where "Go to Source" takes it.
-    struct Made: Identifiable, Equatable {
-        var generation: RecentWork.Generation
-        var open: Open
-        var id: URL { generation.url }
+    package struct Made: Identifiable, Equatable {
+        package var generation: RecentWork.Generation
+        package var open: Open
+        package var id: URL { generation.url }
     }
 
-    var chats: [Item] = []
-    var movies: [Item] = []
+    package var chats: [Item] = []
+    package var movies: [Item] = []
     var objects: [Item] = []
-    var workflows: [Item] = []
+    package var workflows: [Item] = []
     /// Everything made lately, newest first (the strip).
-    var made: [Made] = []
+    package var made: [Made] = []
 
     static let limit = 4
     static let madeLimit = 40
@@ -398,7 +398,7 @@ struct WelcomeRecents: Equatable {
 
 extension AppModel {
     /// Reads the recents off the main thread (chat transcripts, movie folders, output folders).
-    func loadWelcomeRecents() async -> WelcomeRecents {
+    package func loadWelcomeRecents() async -> WelcomeRecents {
         let chatStore = chatStore, movieStore = movieStore, objectStore = objectStore
         var portraits: [UUID: URL] = [:]
         for c in characters { if let u = portraitURL(c) { portraits[c.id] = u } }
@@ -512,7 +512,7 @@ extension AppModel {
         return ("Chat", "bubble.left")
     }
 
-    func openRecent(_ open: WelcomeRecents.Open) {
+    package func openRecent(_ open: WelcomeRecents.Open) {
         switch open {
         case .chat(let id): openChat(id)
         case .movie(let id): openMovie(id)
@@ -555,13 +555,13 @@ extension AppModel {
     }
 
     /// The strip's pictures and videos in the full-window viewer at `index`, ← → through them, with "Go to Source".
-    func openWelcomeMade(_ made: [WelcomeRecents.Made], at index: Int) {
+    package func openWelcomeMade(_ made: [WelcomeRecents.Made], at index: Int) {
         chatViewer = ChatViewerItem(urls: made.map(\.generation.url), index: index,
                                     titles: made.map(\.generation.title), sources: made.map(\.open))
     }
 
     /// The welcome page's idea box: the Studio Agent's panel opens and the idea is sent as its next message.
-    func askStudioAgent(_ text: String) {
+    package func askStudioAgent(_ text: String) {
         openStudioAgent()
         guard let chat = studio.chat else { return }
         chat.draft = text

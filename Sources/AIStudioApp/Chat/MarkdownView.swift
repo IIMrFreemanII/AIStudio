@@ -36,7 +36,7 @@ struct MarkdownView: View {
 
 /// A reply split into prose (one attributed text per run of paragraphs, headings and quotes) and the blocks that stay
 /// views of their own (lists, code with its Copy button, tables, rules).
-enum MarkdownSegment {
+package enum MarkdownSegment {
     case prose(AttributedString)
     case block(MarkdownBlock)
 }
@@ -129,7 +129,7 @@ enum MarkdownSegments {
 /// Inline Markdown (emphasis, code spans, links); falls back to the plain text. With a project's files, code spans,
 /// relative links and bare paths in the text naming one of them (`Sources/a.swift`, `a.swift:42`) link to it
 /// (`ChatLinks`).
-func inlineMarkdown(_ s: String, files: ProjectFileIndex? = nil) -> AttributedString {
+package func inlineMarkdown(_ s: String, files: ProjectFileIndex? = nil) -> AttributedString {
     let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                           failurePolicy: .returnPartiallyParsedIfPossible)
     var a = (try? AttributedString(markdown: s, options: options)) ?? AttributedString(s)
@@ -161,14 +161,18 @@ func inlineMarkdown(_ s: String, files: ProjectFileIndex? = nil) -> AttributedSt
 
 /// What a chat's Markdown resolves paths against: the coding chat's project files (links to them), its folder
 /// (relative images), the chat's files folder (attachments).
-struct ChatFilesContext {
+package struct ChatFilesContext {
     var index: ProjectFileIndex?
     var folder: URL?
     var root: URL?
 
+    package init(index: ProjectFileIndex? = nil, folder: URL? = nil, root: URL? = nil) {
+        self.index = index; self.folder = folder; self.root = root
+    }
+
     /// An image's or video's `src`: a web URL, a file URL, an absolute path, or a path relative to the project (else
     /// the chat's folder).
-    func resolve(_ src: String) -> URL? {
+    package func resolve(_ src: String) -> URL? {
         if let u = URL(string: src), let scheme = u.scheme?.lowercased() {
             return ["http", "https", "file"].contains(scheme) ? u : nil
         }

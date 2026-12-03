@@ -39,24 +39,24 @@ extension AppModel {
     // MARK: state
 
     /// The LoadImage node feeding the first TextEncode's `image` input, if any.
-    var referenceImageNode: GraphNode? {
+    package var referenceImageNode: GraphNode? {
         guard let te = firstNode(ofType: "TextEncode"), case .link(let src, _)? = te.inputs["image"],
               let n = graph[src], n.type == "LoadImage" else { return nil }
         return n
     }
 
-    var referenceImagePath: String? {
+    package var referenceImagePath: String? {
         guard let n = referenceImageNode, case .value(.string(let p))? = n.inputs["path"], !p.isEmpty else { return nil }
         return resolvedPath(p)
     }
 
-    var maskPath: String? {
+    package var maskPath: String? {
         guard let n = graph[Self.inpaintIDs.mask], case .value(.string(let p))? = n.inputs["path"] else { return nil }
         return resolvedPath(p)
     }
 
-    var isOutpainting: Bool { graph[Self.outpaintIDs.pad] != nil }
-    var isHiResEnabled: Bool { graph[Self.hiresIDs.sampler] != nil }
+    package var isOutpainting: Bool { graph[Self.outpaintIDs.pad] != nil }
+    package var isHiResEnabled: Bool { graph[Self.hiresIDs.sampler] != nil }
 
     /// Where the final image enters the hi-res pass, or Save Image when there is none: the input that inpaint /
     /// outpaint composites are spliced in front of.
@@ -69,7 +69,7 @@ extension AppModel {
     // MARK: reference image
 
     /// Uses `url` as the condition image (editing / reference) and makes the output match its aspect ratio.
-    func setReferenceImage(_ url: URL, undoManager: UndoManager?) {
+    package func setReferenceImage(_ url: URL, undoManager: UndoManager?) {
         guard let te = firstNode(ofType: "TextEncode") else { lastError = "This graph has no TextEncode node."; return }
         mutate("Set Reference Image", undoManager: undoManager) { g in
             if let existing = referenceImageNode {
@@ -93,7 +93,7 @@ extension AppModel {
         }
     }
 
-    func clearReferenceImage(undoManager: UndoManager?) {
+    package func clearReferenceImage(undoManager: UndoManager?) {
         guard let ref = referenceImageNode else { return }
         mutate("Remove Reference Image", undoManager: undoManager) { g in
             g = Self.removingImg2Img(from: Self.removingOutpaint(from: Self.removingInpaint(from: g)))
@@ -113,7 +113,7 @@ extension AppModel {
     /// Switches the simple graph to inpainting with the mask at `url` (white = regenerate):
     /// reference → VAE Encode → Set Latent Mask (feathered mask) → Sampler, and the result composited back over the
     /// original with the same feathered mask, so the edit blends in without a seam.
-    func setMask(_ url: URL, feather: Int = 16, undoManager: UndoManager?) {
+    package func setMask(_ url: URL, feather: Int = 16, undoManager: UndoManager?) {
         guard let ref = referenceImageNode, let sampler = firstNode(ofType: "Sampler"),
               let model = firstNode(ofType: "LoadModel"), let consumer = finalImageConsumer(in: graph),
               case .link(let decodeID, let decodeOut)? = graph[consumer.node]?.inputs[consumer.input] else {
@@ -176,7 +176,7 @@ extension AppModel {
     /// Extends the reference image's canvas by the given pixels per side and generates the new border:
     /// reference → Pad Image → (feathered border mask) → VAE Encode → Set Latent Mask → Sampler, composited over the
     /// padded original. The prompt still sees the unpadded reference.
-    func setOutpaint(left: Int, top: Int, right: Int, bottom: Int, feather: Int = 32, undoManager: UndoManager?) {
+    package func setOutpaint(left: Int, top: Int, right: Int, bottom: Int, feather: Int = 32, undoManager: UndoManager?) {
         guard let ref = referenceImageNode, let sampler = firstNode(ofType: "Sampler"),
               let model = firstNode(ofType: "LoadModel"), let consumer0 = finalImageConsumer(in: graph),
               graph[consumer0.node]?.inputs[consumer0.input] != nil else {
@@ -241,7 +241,7 @@ extension AppModel {
 
     // MARK: image-to-image (Flux)
 
-    var isImg2Img: Bool { graph[Self.img2imgEncodeID] != nil }
+    package var isImg2Img: Bool { graph[Self.img2imgEncodeID] != nil }
 
     /// Adds or removes the image-to-image chain so it is present exactly when the graph's model can't use a reference
     /// image for editing (Flux), there is a reference image, and no inpaint or outpaint chain owns the Sampler's latent.
@@ -290,7 +290,7 @@ extension AppModel {
     }
 
     /// Points the image graph at another image model, rewiring image-to-image as that model needs.
-    func setImageModel(path: String, undoManager: UndoManager?) {
+    package func setImageModel(path: String, undoManager: UndoManager?) {
         guard firstNode(ofType: "LoadModel").map({ n in
             if case .value(.string(let p))? = n.inputs["path"] { return p != path }; return true
         }) == true else { return }
@@ -306,7 +306,7 @@ extension AppModel {
     /// The sampler a local LoRA chain feeds: the image Sampler, else a Wan graph's Video Sampler.
     var loraSampler: GraphNode? { firstNode(ofType: "Sampler") ?? firstNode(ofType: "VideoSampler") }
 
-    var simpleLoRAs: [GraphNode] {
+    package var simpleLoRAs: [GraphNode] {
         guard let sampler = loraSampler else { return [] }
         var chain: [GraphNode] = []
         var input = sampler.inputs["model"]
@@ -318,7 +318,7 @@ extension AppModel {
     }
 
     /// Adds a LoRA after the last one (or after the model loader) for every Sampler that used that model.
-    func addLoRA(_ url: URL?, strength: Double = 1, undoManager: UndoManager?) {
+    package func addLoRA(_ url: URL?, strength: Double = 1, undoManager: UndoManager?) {
         guard let sampler = loraSampler, let head = sampler.inputs["model"] else {
             lastError = "This graph has no Sampler to apply a LoRA to."; return
         }
@@ -338,7 +338,7 @@ extension AppModel {
         }
     }
 
-    func removeLoRA(_ id: String, undoManager: UndoManager?) {
+    package func removeLoRA(_ id: String, undoManager: UndoManager?) {
         guard let node = graph[id], node.type == "LoRA" else { return }
         mutate("Remove LoRA", undoManager: undoManager) { g in
             g.nodes.removeAll { $0.id == id }
@@ -356,7 +356,7 @@ extension AppModel {
     }
 
     /// The LoRA (Cloud GPU) nodes feeding the first cloud image node, in order from the first.
-    var cloudLoRAs: [GraphNode] {
+    package var cloudLoRAs: [GraphNode] {
         guard let flux = cloudImageNode else { return [] }
         var chain: [GraphNode] = []
         var input = flux.inputs["loras"]
@@ -368,7 +368,7 @@ extension AppModel {
     }
 
     /// Adds a LoRA (Cloud GPU) node after the last one, for every cloud image node that used that chain.
-    func addCloudLoRA(_ url: URL?, strength: Double = 1, undoManager: UndoManager?) {
+    package func addCloudLoRA(_ url: URL?, strength: Double = 1, undoManager: UndoManager?) {
         guard let flux = cloudImageNode else {
             lastError = "This graph has no cloud image node to apply a LoRA to."; return
         }
@@ -406,7 +406,7 @@ extension AppModel {
 
     /// Adds (or removes) a second pass: final image → Scale Image → VAE Encode → Sampler (low denoise, same prompt and
     /// seed) → VAE Decode → Save Image. Adds detail at a size the model can't start from directly.
-    func setHiRes(_ enabled: Bool, undoManager: UndoManager?) {
+    package func setHiRes(_ enabled: Bool, undoManager: UndoManager?) {
         if !enabled {
             guard isHiResEnabled else { return }
             mutate("Turn Off Hi-Res Fix", undoManager: undoManager) { g in g = Self.removingHiRes(from: g) }
@@ -502,7 +502,7 @@ extension AppModel {
     }
 
     /// Pins the clip's first frame to an image (image-to-video).
-    func setFirstFrame(_ url: URL, undoManager: UndoManager?) {
+    package func setFirstFrame(_ url: URL, undoManager: UndoManager?) {
         guard let s = firstNode(ofType: "VideoSampler") else { lastError = "This graph has no Video Sampler node."; return }
         mutate("Set First Frame", undoManager: undoManager) { g in
             if let existing = firstFrameNode {

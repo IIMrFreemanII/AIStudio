@@ -1,7 +1,7 @@
 import Foundation
 
 /// What can be in front of the main area: an open workflow, an open movie, a recent chat or the welcome page.
-enum FrontItem: Hashable {
+package enum FrontItem: Hashable {
     case workflow(UUID)
     case movie(UUID)
     case object3d(UUID)
@@ -13,7 +13,7 @@ enum FrontItem: Hashable {
 /// ⌘1–⌘9 through the Window menu's list. Only the most recent chats stay loaded.
 extension AppModel {
     /// How many chats stay loaded after the user leaves them (busy sessions stay loaded until they finish).
-    static let recentChatLimit = 6
+    package static let recentChatLimit = 6
 
     /// Chat views kept built (the one in front and the last ones used), so switching back to one is instant.
     static let keptChatViews = 3
@@ -27,7 +27,7 @@ extension AppModel {
         return chats.filter { ids.contains($0.id) }
     }
 
-    var frontItem: FrontItem {
+    package var frontItem: FrontItem {
         if welcomeInFront { return .welcome }
         if let m = activeMovieID { return .movie(m) }
         if let o = activeObjectID { return .object3d(o) }
@@ -35,7 +35,7 @@ extension AppModel {
     }
 
     /// The Window menu's list: open workflows in order, open movies, then recent chats in the order they were opened.
-    var openItems: [FrontItem] {
+    package var openItems: [FrontItem] {
         tabs.map { .workflow($0.id) } + movies.map { .movie($0.id) } + objects.map { .object3d($0.id) } + chats.filter(\.isRecent).map { .chat($0.id) }
     }
 
@@ -49,7 +49,7 @@ extension AppModel {
         }
     }
 
-    func title(of item: FrontItem) -> String {
+    package func title(of item: FrontItem) -> String {
         switch item {
         case .workflow(let id): return tabs.first { $0.id == id }?.name ?? "Workflow"
         case .movie(let id): return movies.first { $0.id == id }?.movie.title ?? "Movie"
@@ -61,7 +61,7 @@ extension AppModel {
         }
     }
 
-    func show(_ item: FrontItem) {
+    package func show(_ item: FrontItem) {
         switch item {
         case .workflow(let id): activate(id)
         case .movie(let id): activeMovieID = id
@@ -72,13 +72,13 @@ extension AppModel {
     }
 
     /// ⌃Tab: back to what was in front before this.
-    func switchToPrevious() {
+    package func switchToPrevious() {
         let current = frontItem
         if let item = frontHistory.first(where: { $0 != current && isOpen($0) }) { show(item) }
     }
 
     /// ⇧⌘] / ⇧⌘[: the next or previous item of `openItems`.
-    func selectOpenItem(offset: Int) {
+    package func selectOpenItem(offset: Int) {
         let items = openItems
         if frontItem == .welcome, let first = offset > 0 ? items.first : items.last { show(first); return }
         guard items.count > 1, let i = items.firstIndex(of: frontItem) else { return }
@@ -127,7 +127,7 @@ extension AppModel {
 
     /// Nothing worth showing is open: no movies or recent chats (besides `item`, which is closing), and the only
     /// workflow is a blank one. Then the welcome page shows instead of that blank graph.
-    func isSessionEmpty(excluding item: FrontItem? = nil) -> Bool {
+    package func isSessionEmpty(excluding item: FrontItem? = nil) -> Bool {
         let otherMovies = movies.filter { item != .movie($0.id) }
         let otherObjects = objects.filter { item != .object3d($0.id) }
         let otherChats = chats.filter { $0.isRecent && item != .chat($0.id) }
@@ -136,20 +136,20 @@ extension AppModel {
     }
 
     /// At launch, once the last session is restored: the welcome page when nothing came back.
-    func showWelcomeIfNothingOpen() { if isSessionEmpty() { welcomeInFront = true } }
+    package func showWelcomeIfNothingOpen() { if isSessionEmpty() { welcomeInFront = true } }
 
     /// Window › Welcome and the rail's house button.
-    func showWelcome() { welcomeInFront = true }
+    package func showWelcome() { welcomeInFront = true }
 
     /// The welcome page's New Workflow › Blank: the blank workflow behind the page when there is one, else a new tab.
-    func showBlankWorkflow() {
+    package func showBlankWorkflow() {
         if isSessionEmpty(), let blank = tabs.first(where: \.isBlank) { activate(blank.id) } else { newTab() }
     }
 }
 
 extension WorkflowDocument {
     /// A workflow nobody has used yet: the untitled default graph, never saved, edited or run, not from a preset.
-    var isBlank: Bool {
+    package var isBlank: Bool {
         fileURL == nil && presetID == nil && !isDirty && outputs.isEmpty && nodeStates.isEmpty && helperChatID == nil
             && name.hasPrefix("Untitled")
     }

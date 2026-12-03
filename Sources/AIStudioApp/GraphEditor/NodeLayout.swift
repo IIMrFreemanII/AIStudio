@@ -3,10 +3,10 @@ import SwiftUI
 
 /// Geometry of a node card in graph coordinates. Node views, wires and socket hit-testing all use this, so they
 /// always agree on where a socket is.
-enum NodeLayout {
+package enum NodeLayout {
     static let width: CGFloat = 250
     // The design system's sizes: rows 24 tall, a 28 pt title bar.
-    static let header: CGFloat = 28
+    package static let header: CGFloat = 28
     static let row: CGFloat = 24
     static let bottomPadding: CGFloat = 8
     /// A Reroute is a small pill: input socket on the left, output on the right.
@@ -70,7 +70,7 @@ enum NodeLayout {
         CGPoint(x: node.position?.x ?? 0, y: node.position?.y ?? 0)
     }
 
-    static func inputPoint(_ node: GraphNode, _ schema: NodeSchema, _ name: String) -> CGPoint? {
+    package static func inputPoint(_ node: GraphNode, _ schema: NodeSchema, _ name: String) -> CGPoint? {
         if isReroute(node) { let o = origin(node); return CGPoint(x: o.x, y: o.y + rerouteSize.height / 2) }
         guard let i = rows(node, schema).sockets.firstIndex(where: { $0.name == name }) else { return nil }
         let o = origin(node)
@@ -78,7 +78,7 @@ enum NodeLayout {
         return CGPoint(x: o.x, y: o.y + header + row * (CGFloat(i) + 0.5))
     }
 
-    static func outputPoint(_ node: GraphNode, _ schema: NodeSchema, _ name: String) -> CGPoint? {
+    package static func outputPoint(_ node: GraphNode, _ schema: NodeSchema, _ name: String) -> CGPoint? {
         if isReroute(node) {
             let o = origin(node)
             return CGPoint(x: o.x + rerouteSize.width, y: o.y + rerouteSize.height / 2)

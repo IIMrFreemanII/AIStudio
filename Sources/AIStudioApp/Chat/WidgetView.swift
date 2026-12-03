@@ -104,15 +104,15 @@ enum WidgetRules {
 }
 
 /// The web view: passes wheel scrolling on to the chat while the page itself has nothing to scroll.
-final class WidgetWKWebView: WKWebView {
+package final class WidgetWKWebView: WKWebView {
     var scrollsItself = false
-    override func scrollWheel(with event: NSEvent) {
+    package override func scrollWheel(with event: NSEvent) {
         if scrollsItself { super.scrollWheel(with: event) } else { nextResponder?.scrollWheel(with: event) }
     }
 }
 
 /// One widget's page in a web view, reporting its height, prompts and state.
-struct WidgetWebView: NSViewRepresentable {
+package struct WidgetWebView: NSViewRepresentable {
     let html: String
     let title: String
     /// Changing it loads the page again (Reload).
@@ -122,9 +122,16 @@ struct WidgetWebView: NSViewRepresentable {
     var onPrompt: (String) -> Void = { _ in }
     var onState: (String) -> Void = { _ in }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    package init(html: String, title: String, reload: Int = 0, maxHeight: CGFloat = 600,
+                 onHeight: @escaping (CGFloat) -> Void = { _ in }, onPrompt: @escaping (String) -> Void = { _ in },
+                 onState: @escaping (String) -> Void = { _ in }) {
+        self.html = html; self.title = title; self.reload = reload; self.maxHeight = maxHeight
+        self.onHeight = onHeight; self.onPrompt = onPrompt; self.onState = onState
+    }
 
-    func makeNSView(context: Context) -> WidgetWKWebView {
+    package func makeCoordinator() -> Coordinator { Coordinator() }
+
+    package func makeNSView(context: Context) -> WidgetWKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(WeakHandler(context.coordinator), name: "aistudio")
@@ -139,18 +146,18 @@ struct WidgetWebView: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: WidgetWKWebView, context: Context) {
+    package func updateNSView(_ view: WidgetWKWebView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.load(html: html, title: title, reload: reload)
     }
 
-    static func dismantleNSView(_ view: WidgetWKWebView, coordinator: Coordinator) {
+    package static func dismantleNSView(_ view: WidgetWKWebView, coordinator: Coordinator) {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "aistudio")
         view.stopLoading()
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    package final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         weak var view: WidgetWKWebView?
         var parent: WidgetWebView?
         private var loaded: (String, Int)?
@@ -179,7 +186,7 @@ struct WidgetWebView: NSViewRepresentable {
             }
         }
 
-        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        package func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let type = body["type"] as? String, let parent else { return }
             switch type {
             case "height":
@@ -204,7 +211,7 @@ struct WidgetWebView: NSViewRepresentable {
             }
         }
 
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        package func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             // The page itself (loadHTMLString: about:blank), and in-page anchors.
             if !firstLoadDone, action.navigationType == .other { return .allow }
             if let url = action.request.url, url.scheme == "about" { return .allow }  // in-page anchors
@@ -215,15 +222,15 @@ struct WidgetWebView: NSViewRepresentable {
             return .cancel
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { firstLoadDone = true }
+        package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { firstLoadDone = true }
 
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+        package func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if let url = action.request.url, ["http", "https"].contains(url.scheme ?? ""), interacted { openAfterAsking(url) }
             return nil
         }
 
-        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+        package func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                      initiatedByFrame frame: WKFrameInfo) async {}
 
         private func openAfterAsking(_ url: URL) {
@@ -240,7 +247,7 @@ struct WidgetWebView: NSViewRepresentable {
     @MainActor
     final class WeakHandler: NSObject, WKScriptMessageHandler {
         weak var target: (any WKScriptMessageHandler)?
-        init(_ target: any WKScriptMessageHandler) { self.target = target }
+        package init(_ target: any WKScriptMessageHandler) { self.target = target }
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
             target?.userContentController(c, didReceive: message)
         }

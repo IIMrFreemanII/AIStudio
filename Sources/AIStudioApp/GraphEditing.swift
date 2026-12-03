@@ -25,7 +25,7 @@ extension AppModel {
     }
 
     /// The graph the editor shows and edits. Setting it writes back into the document (no undo by itself).
-    var editorGraph: Graph {
+    package var editorGraph: Graph {
         get { levelGraph(editingPath) ?? graph }
         set {
             if let defID = editingDefID { graph.subgraphs?[defID]?.graph = newValue } else { graph = newValue }
@@ -215,7 +215,7 @@ extension AppModel {
     }
 
     /// Nodes whose top-left corner lies inside the group (they move with it).
-    func nodes(in groupID: String) -> Set<String> {
+    package func nodes(in groupID: String) -> Set<String> {
         guard let grp = editorGraph.groups?.first(where: { $0.id == groupID }) else { return [] }
         return Set(editorGraph.nodes.filter { n in
             grp.contains(x: n.position?.x ?? 0, y: n.position?.y ?? 0)

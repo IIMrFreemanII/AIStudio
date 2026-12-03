@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The code editor's text view: TextKit 1 (storage → layout manager → container → this view), plain text, a current-line
 /// highlight, auto-indent on Return, Tab inserts the indent unit.
-final class CodeTextView: NSTextView {
+package final class CodeTextView: NSTextView {
     /// Where an edit may go to the buffer's own undo manager (the window's would be shared by every tab).
     var undoOwner: UndoManager?
     var indentUnit = "    "
@@ -16,7 +16,7 @@ final class CodeTextView: NSTextView {
     /// The selection settled (not while dragging) or the view scrolled: the reply chip moves.
     var onSelectionSettled: (() -> Void)?
 
-    var wraps = false {
+    package var wraps = false {
         didSet { if oldValue != wraps { applyWrapping() } }
     }
 
@@ -88,11 +88,11 @@ final class CodeTextView: NSTextView {
         needsDisplay = true
     }
 
-    override var undoManager: UndoManager? { undoOwner ?? super.undoManager }
+    package override var undoManager: UndoManager? { undoOwner ?? super.undoManager }
 
     // MARK: editing
 
-    override func insertNewline(_ sender: Any?) {
+    package override func insertNewline(_ sender: Any?) {
         guard isEditable else { return super.insertNewline(sender) }
         let ns = string as NSString
         let caret = selectedRange().location
@@ -108,14 +108,14 @@ final class CodeTextView: NSTextView {
         insertText("\n" + indent, replacementRange: selectedRange())
     }
 
-    override func insertTab(_ sender: Any?) {
+    package override func insertTab(_ sender: Any?) {
         guard isEditable else { return super.insertTab(sender) }
         insertText(indentUnit, replacementRange: selectedRange())
     }
 
     // MARK: keys
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    package override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
         let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
         if mods.contains(.command), !mods.contains(.option), !mods.contains(.control) {
@@ -138,7 +138,7 @@ final class CodeTextView: NSTextView {
 
     // MARK: reply hook
 
-    @objc func mgReplyWithSelection(_ sender: Any?) {
+    @objc package func mgReplyWithSelection(_ sender: Any?) {
         var r = selectedRange()
         if r.length == 0 {
             let ns = string as NSString
@@ -149,32 +149,32 @@ final class CodeTextView: NSTextView {
 
     // MARK: current line
 
-    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+    package override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         needsDisplay = true
         if !stillSelecting { onSelectionSettled?() }
     }
 
-    override func mouseDown(with event: NSEvent) {
+    package override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)  // tracks the drag until the button is up
         onSelectionSettled?()
     }
 
     // The reply chip shows only while the editor has focus.
-    override func becomeFirstResponder() -> Bool {
+    package override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
         if ok { DispatchQueue.main.async { [weak self] in self?.onSelectionSettled?() } }
         return ok
     }
 
-    override func resignFirstResponder() -> Bool {
+    package override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
         // A beat later, so a click on the chip itself still lands if the click moved focus.
         if ok { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.onSelectionSettled?() } }
         return ok
     }
 
-    override func drawBackground(in rect: NSRect) {
+    package override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         guard isEditable, selectedRange().length == 0, let lm = layoutManager, textStorage != nil else { return }
         let caret = selectedRange().location
@@ -199,12 +199,12 @@ final class CodeTextView: NSTextView {
 // MARK: reply from file
 
 extension CodeTextView: MGTextReplying {
-    var canReply: Bool { onReply != nil }
+    package var canReply: Bool { onReply != nil }
 
     /// The lines ⌘L would quote: the selection's, or the caret's line.
     var replyLines: ClosedRange<Int> { TextLines(string).lineSpan(of: selectedRange()) }
 
-    var mgExtraItems: [MGMenuItem] {
+    package var mgExtraItems: [MGMenuItem] {
         guard canReply else { return [] }
         let lines = replyLines
         let label = lines.count > 1 ? "Lines \(lines.lowerBound)–\(lines.upperBound)" : "Line \(lines.lowerBound)"

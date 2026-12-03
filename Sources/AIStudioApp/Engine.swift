@@ -20,29 +20,29 @@ enum EngineEvent {
     case cancelled
 }
 
-enum MediaKind: String, Sendable { case image, video, audio, model3d }
+package enum MediaKind: String, Sendable { case image, video, audio, model3d }
 
 /// One result of a run: an image (with its file, if saved) or a video/audio file.
-struct EngineOutput {
+package struct EngineOutput {
     let node: String
-    let kind: MediaKind
-    let image: CGImage?
+    package let kind: MediaKind
+    package let image: CGImage?
     let url: URL?
     /// Written to the temporary preview folder rather than the output folder.
     var isPreview = false
 }
 
 /// A model held in memory, for the toolbar's model list.
-struct LoadedModel: Identifiable, Hashable {
+package struct LoadedModel: Identifiable, Hashable {
     let key: String
     let bytes: Int
     let pinned: Bool
-    var id: String { key }
-    var name: String { URL(fileURLWithPath: String(key.dropFirst("model:".count))).lastPathComponent }
+    package var id: String { key }
+    package var name: String { URL(fileURLWithPath: String(key.dropFirst("model:".count))).lastPathComponent }
 }
 
 /// Owns the graph executor and the loaded models; every MLX computation runs on this actor.
-actor Engine {
+package actor Engine {
     private let executor: GraphExecutor
     /// The executor's resource cache, readable without waiting for the actor (it is lock-protected).
     nonisolated(unsafe) private let cache: ResourceCache
@@ -70,15 +70,15 @@ actor Engine {
             .map { LoadedModel(key: $0.key, bytes: $0.bytes, pinned: $0.pinned) }
     }
 
-    func unload(_ key: String) { executor.resources.remove(key) }
+    package func unload(_ key: String) { executor.resources.remove(key) }
 
     /// For the media smoke test: occupies `bytes` of budget under `key` (an empty object), evicting as needed.
-    func debugReserve(_ key: String, bytes: Int) async throws {
+    package func debugReserve(_ key: String, bytes: Int) async throws {
         let _: NSObject = try await executor.resources.get(key, estimatedBytes: bytes) { NSObject() }
     }
 
     /// Loaded models without waiting for a run to finish.
-    nonisolated func loadedModelsSnapshot() -> [LoadedModel] {
+    package nonisolated func loadedModelsSnapshot() -> [LoadedModel] {
         cache.entries.filter { $0.key.hasPrefix("model:") }.map { LoadedModel(key: $0.key, bytes: $0.bytes, pinned: $0.pinned) }
     }
 
@@ -134,7 +134,7 @@ actor Engine {
     }
 
     /// Loads a model into the shared resource cache so the first run doesn't pay for it.
-    func preload(modelPath: String) async throws -> String {
+    package func preload(modelPath: String) async throws -> String {
         let url = URL(fileURLWithPath: (modelPath as NSString).expandingTildeInPath).standardizedFileURL
         let model: GenerativeModel = try await executor.resources.get(
             "model:\(url.path)", estimatedBytes: ModelRegistry.weightBytes(at: url)) {
@@ -162,16 +162,16 @@ actor Engine {
         }
     }
 
-    func isLoaded(modelPath: String) -> Bool {
+    package func isLoaded(modelPath: String) -> Bool {
         let url = URL(fileURLWithPath: (modelPath as NSString).expandingTildeInPath).standardizedFileURL
         return executor.resources.contains("model:\(url.path)")
     }
 
-    func unloadModels() {
+    package func unloadModels() {
         executor.resources.removeAll()
         executor.clearCache()
         Memory.clearCache()
     }
 
-    nonisolated static func activeMemory() -> Int { Memory.activeMemory }
+    package nonisolated static func activeMemory() -> Int { Memory.activeMemory }
 }

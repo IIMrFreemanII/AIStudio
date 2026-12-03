@@ -368,7 +368,7 @@ struct SessionGroupHeader: View {
 }
 
 /// One session: its status (or kind), its title, and when it was last active; pin and archive buttons on hover.
-struct SessionRow: View {
+package struct SessionRow: View {
     let item: SessionItem
     let active: Bool
     var query: String?
@@ -385,7 +385,7 @@ struct SessionRow: View {
         item.studio ? "sparkles" : item.prompt ? "wand.and.stars" : item.character ? "heart" : item.helper ? "wand.and.sparkles" : item.coding ? "chevron.left.forwardslash.chevron.right" : "bubble.left"
     }
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 8) {
             glyph.frame(width: 14, height: 14)
             VStack(alignment: .leading, spacing: 2) {
@@ -459,7 +459,7 @@ struct SessionRow: View {
     }
 
     /// "now", "5m", "3h", "4d", then the date ("Nov 3").
-    static func ago(_ date: Date, now: Date = Date()) -> String {
+    package static func ago(_ date: Date, now: Date = Date()) -> String {
         let s = max(0, now.timeIntervalSince(date))
         if s < 60 { return "now" }
         if s < 3600 { return "\(Int(s / 60))m" }

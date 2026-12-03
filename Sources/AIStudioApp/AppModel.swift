@@ -12,7 +12,7 @@ import NodesRemote
 import NodesStandard
 import Observation
 
-enum NodeRunState: Equatable {
+package enum NodeRunState: Equatable {
     case pending
     case running(step: Int, total: Int)
     case cached
@@ -20,8 +20,8 @@ enum NodeRunState: Equatable {
     case failed(String)
 }
 
-struct QueueItem: Identifiable, Equatable {
-    enum Status: Equatable {
+package struct QueueItem: Identifiable, Equatable {
+    package enum Status: Equatable {
         case pending
         case running(step: Int, total: Int)
         case done(seconds: Double)
@@ -29,25 +29,25 @@ struct QueueItem: Identifiable, Equatable {
         case cancelled
     }
 
-    let id = UUID()
-    let graph: Graph
-    let title: String
+    package let id = UUID()
+    package let graph: Graph
+    package let title: String
     let seed: Int?
-    var status: Status = .pending
+    package var status: Status = .pending
     /// What the running node says it is doing ("Starting GPU 0:41").
     var statusText: String? = nil
     /// Set for the cells of an XY plot: which plot, and the cell index (row-major).
-    var groupID: UUID? = nil
-    var cell: Int? = nil
+    package var groupID: UUID? = nil
+    package var cell: Int? = nil
     /// The tab that queued it (its results and node states go there), and that tab's name at the time.
     var docID: UUID? = nil
     var workflow: String = ""
     /// Where it runs: "local" or a server connection id.
     var backendID: String = BackendID.local
 
-    static func == (a: QueueItem, b: QueueItem) -> Bool { a.id == b.id && a.status == b.status }
+    package static func == (a: QueueItem, b: QueueItem) -> Bool { a.id == b.id && a.status == b.status }
 
-    var isFinished: Bool {
+    package var isFinished: Bool {
         switch status {
         case .done, .failed, .cancelled: return true
         default: return false
@@ -55,40 +55,46 @@ struct QueueItem: Identifiable, Equatable {
     }
 }
 
-struct HistoryItem: Identifiable, Hashable {
-    let url: URL
+package struct HistoryItem: Identifiable, Hashable {
+    package let url: URL
     let date: Date
-    var kind: MediaKind = .image
+    package var kind: MediaKind = .image
     /// The first Text Encode prompt from the embedded graph (filled in the background).
-    var prompt: String?
+    package var prompt: String?
     var isFavorite = false
     /// The workflow subfolder it was saved in (nil: the output folder itself).
-    var workflow: String? = nil
-    var id: URL { url }
+    package var workflow: String? = nil
+    package var id: URL { url }
+
+    package init(url: URL, date: Date, kind: MediaKind = .image, prompt: String? = nil, isFavorite: Bool = false,
+                 workflow: String? = nil) {
+        self.url = url; self.date = date; self.kind = kind; self.prompt = prompt; self.isFavorite = isFavorite
+        self.workflow = workflow
+    }
 }
 
 @MainActor @Observable
-final class AppModel {
+package final class AppModel {
     // MARK: tabs
 
     /// The open workflows, in tab order; there is always at least one.
-    var tabs: [WorkflowDocument]
+    package var tabs: [WorkflowDocument]
     /// The active workflow; choosing one brings it in front of a chat.
-    var activeTabID: UUID {
+    package var activeTabID: UUID {
         didSet {
             if activeTabID != oldValue { activeChatID = nil; activeMovieID = nil; activeObjectID = nil; welcomeInFront = false }
             markFrontViewed(); noteFront()
         }
     }
-    var active: WorkflowDocument { tabs.first { $0.id == activeTabID } ?? tabs[0] }
-    var activeUndoManager: UndoManager { active.undoManager }
+    package var active: WorkflowDocument { tabs.first { $0.id == activeTabID } ?? tabs[0] }
+    package var activeUndoManager: UndoManager { active.undoManager }
 
     // MARK: chats
 
     /// Loaded chats: the recent ones (`isRecent`) and hidden sessions that are still working.
-    var chats: [ChatDocument] = []
+    package var chats: [ChatDocument] = []
     /// Saved characters (CharacterCore), newest first.
-    var characters: [CharacterCore.Character] = []
+    package var characters: [CharacterCore.Character] = []
     var showCharacterGallery = false
     var editingCharacter: CharacterEdit?
     /// The step-by-step creator of a new character (File › New Character Chat… › New Character).
@@ -102,7 +108,7 @@ final class AppModel {
     @ObservationIgnored var trainingTasks: [UUID: Task<Void, Never>] = [:]
     var memoryCharacter: CharacterRef?
     /// The chat in front of the graph (nil: the active workflow is in front).
-    var activeChatID: UUID? {
+    package var activeChatID: UUID? {
         didSet {
             if activeChatID != nil, activeMovieID != nil { activeMovieID = nil }
             if activeChatID != nil, activeObjectID != nil { activeObjectID = nil }
@@ -112,14 +118,14 @@ final class AppModel {
     }
     /// What was in front, most recent first (⌃Tab goes back to the one before).
     var frontHistory: [FrontItem] = []
-    var activeChat: ChatDocument? { chats.first { $0.id == activeChatID } }
+    package var activeChat: ChatDocument? { chats.first { $0.id == activeChatID } }
 
     // MARK: movies
 
     /// Open movies (loaded, in the Window menu's list).
     var movies: [MovieDocument] = []
     /// The movie in front (nil: a chat or the active workflow is).
-    var activeMovieID: UUID? {
+    package var activeMovieID: UUID? {
         didSet {
             if activeMovieID != nil, activeChatID != nil { activeChatID = nil }
             if activeMovieID != nil, activeObjectID != nil { activeObjectID = nil }
@@ -128,7 +134,7 @@ final class AppModel {
         }
     }
     /// Open 3D objects (loaded, in the Window menu's list).
-    var objects: [Object3DDocument] = []
+    package var objects: [Object3DDocument] = []
     /// The 3D object in front (nil: a chat, movie or the active workflow is).
     var activeObjectID: UUID? {
         didSet {
@@ -140,45 +146,45 @@ final class AppModel {
     }
     var activeObject: Object3DDocument? { objects.first { $0.id == activeObjectID } }
     /// Saved 3D objects, newest first (3D Objects panel).
-    var objectSummaries: [Object3DSummary] = []
+    package var objectSummaries: [Object3DSummary] = []
     /// The welcome page is in front (over the active workflow, which stays open behind it).
-    var welcomeInFront = false {
+    package var welcomeInFront = false {
         didSet {
             guard welcomeInFront != oldValue else { return }
             if welcomeInFront { activeChatID = nil; activeMovieID = nil; activeObjectID = nil }
             noteFront()
         }
     }
-    var activeMovie: MovieDocument? { movies.first { $0.id == activeMovieID } }
+    package var activeMovie: MovieDocument? { movies.first { $0.id == activeMovieID } }
     /// Saved movies, newest first (Movies panel).
-    var movieSummaries: [MovieSummary] = []
+    package var movieSummaries: [MovieSummary] = []
     /// The active workflow is in front (no chat, movie or welcome page over it): its toolbar, inspector and helper show.
-    var workflowInFront: Bool { activeChat == nil && activeMovie == nil && activeObject == nil && !welcomeInFront }
+    package var workflowInFront: Bool { activeChat == nil && activeMovie == nil && activeObject == nil && !welcomeInFront }
     /// The graph helpers of workflow tabs, while open (docked, not tabs).
-    var helperChats: [ChatDocument] = []
+    package var helperChats: [ChatDocument] = []
     /// The Studio agent: its floating panel, the focus it shows in this window, and its gate.
-    @ObservationIgnored let studio = StudioController()
+    @ObservationIgnored package let studio = StudioController()
     /// The cost sheet of a workflow run the Studio agent started on the cloud GPU (Run or Cancel is the user's).
-    var studioRunGate: CostGate?
+    package var studioRunGate: CostGate?
     /// The prompt engine's cost sheet before a draft (`PromptEngineSession.approve`).
-    var promptEngineGate: CostGate?
+    package var promptEngineGate: CostGate?
     /// The harness answers prompt chats' cost cards itself (true: Run, false: Cancel); nil: the user does.
     var promptChatAutoRun: Bool?
     /// The prompt chat docked beside the graph for one node (a node's builder sheet › Engine Chat…); also in
     /// `helperChats`, so its status and saving work like a helper's.
-    var promptDock: ChatDocument?
+    package var promptDock: ChatDocument?
     /// A scripted model for prompt chats' replies (the fake-server smoke test).
-    @ObservationIgnored var promptChatClient: (any ChatStreaming)?
+    @ObservationIgnored package var promptChatClient: (any ChatStreaming)?
     /// A scripted model for 3D objects' agent chats (the fake-server smoke test).
-    @ObservationIgnored var object3DChatClient: (any ChatStreaming)?
+    @ObservationIgnored package var object3DChatClient: (any ChatStreaming)?
     /// The Prompt Engine node's run in progress (its cost sheets go to `promptEngineGate`).
-    var promptEngineNodeSession: PromptEngineSession?
+    package var promptEngineNodeSession: PromptEngineSession?
     /// A scripted model for the Prompt Engine node's runs (the fake-server smoke test).
-    @ObservationIgnored var promptEngineNodeClient: (any ChatStreaming)?
+    @ObservationIgnored package var promptEngineNodeClient: (any ChatStreaming)?
     /// The smoke test's scripted model for the Studio agent's workers (nil: the chat's own client).
     @ObservationIgnored var studioWorkerClient: (any ChatStreaming)?
     /// The graph helper panel next to the graph.
-    var showHelper = UserDefaults.standard.bool(forKey: "showHelper") {
+    package var showHelper = UserDefaults.standard.bool(forKey: "showHelper") {
         didSet {
             if persistSettings && !Self.isAutomatedRun { UserDefaults.standard.set(showHelper, forKey: "showHelper") }
             // The helper and the engine chat share the spot beside the graph.
@@ -187,9 +193,9 @@ final class AppModel {
         }
     }
     /// Saved chats, newest first (Chats panel).
-    var chatSummaries: [ChatSummary] = []
+    package var chatSummaries: [ChatSummary] = []
     /// The LLMs on the GPU servers, and keeping a chat's model warm.
-    @ObservationIgnored lazy var llm: LLMCatalog = {
+    @ObservationIgnored package lazy var llm: LLMCatalog = {
         let c = LLMCatalog(connections: connections)
         c.focus = { [weak self] in
             // The chat in front, unless its reply has waited on its tools for long (see keepWarmToolCap).
@@ -201,11 +207,11 @@ final class AppModel {
     }()
 
     // The active tab's document state, so editing code reads like there is one graph.
-    var graph: Graph {
+    package var graph: Graph {
         get { active.graph }
         set { active.graph = newValue }
     }
-    var selection: Set<String> {
+    package var selection: Set<String> {
         get { active.selection }
         set { active.selection = newValue }
     }
@@ -213,7 +219,7 @@ final class AppModel {
         get { active.editingPath }
         set { active.editingPath = newValue }
     }
-    var selectedGroup: String? {
+    package var selectedGroup: String? {
         get { active.selectedGroup }
         set { active.selectedGroup = newValue }
     }
@@ -223,10 +229,10 @@ final class AppModel {
 
     // MARK: run state
 
-    var queue: [QueueItem] = []
+    package var queue: [QueueItem] = []
     /// The tab whose job is running.
     var runningDocID: UUID?
-    var nodeStates: [String: NodeRunState] {
+    package var nodeStates: [String: NodeRunState] {
         get { active.nodeStates }
         set { active.nodeStates = newValue }
     }
@@ -234,16 +240,16 @@ final class AppModel {
         get { active.previewImage }
         set { active.previewImage = newValue }
     }
-    var displayedImage: CGImage? {
+    package var displayedImage: CGImage? {
         get { active.displayedImage }
         set { active.displayedImage = newValue }
     }
-    var displayedURL: URL? {
+    package var displayedURL: URL? {
         get { active.displayedURL }
         set { active.displayedURL = newValue }
     }
     /// A video or audio result shown in the results pane (nil for images).
-    var displayedMedia: (url: URL, kind: MediaKind)? {
+    package var displayedMedia: (url: URL, kind: MediaKind)? {
         get { active.displayedMediaURL.map { ($0, active.displayedMediaKind) } }
         set { active.displayedMediaURL = newValue?.url; active.displayedMediaKind = newValue?.kind ?? .image }
     }
@@ -258,16 +264,16 @@ final class AppModel {
             Task { await engine.setBudget(fraction: f) }
         }
     }
-    var lastError: String?
-    var history: [HistoryItem] = []
-    var randomizeSeed = true
+    package var lastError: String?
+    package var history: [HistoryItem] = []
+    package var randomizeSeed = true
     var batchCount = 1
     var showPalette = false
     var paletteLocation: GraphPoint?
 
     // MARK: engine state
 
-    var activeMemory: Int = 0
+    package var activeMemory: Int = 0
     var modelStatus: String = "Model not loaded"
     var modelLoading = false
 
@@ -279,7 +285,7 @@ final class AppModel {
     // MARK: prompt assistant
 
     /// The assistant task in progress (Enhance / Describe), if any.
-    var assistantMode: PromptAssistant.Mode?
+    package var assistantMode: PromptAssistant.Mode?
     /// The Text Encode node it writes into.
     var assistantNode: String?
     @ObservationIgnored var assistantTask: Task<Void, Never>?
@@ -292,7 +298,7 @@ final class AppModel {
         didSet { if persistSettings, let d = try? JSONEncoder().encode(styles) { UserDefaults.standard.set(d, forKey: "promptStyles") } }
     }
     /// XY plots in progress, by group ID.
-    @ObservationIgnored var plots: [UUID: PlotJob] = [:]
+    @ObservationIgnored package var plots: [UUID: PlotJob] = [:]
     /// A/B compare: the image shown against the displayed one, and how.
     var compareURL: URL? {
         get { active.compareURL }
@@ -306,7 +312,7 @@ final class AppModel {
     /// Prompts read from history PNGs, so reloads don't re-read files.
     @ObservationIgnored var promptCache: [URL: String] = [:]
 
-    @ObservationIgnored let engine = Engine()
+    @ObservationIgnored package let engine = Engine()
     @ObservationIgnored let registry = RemoteNodes.makeRegistry()
     @ObservationIgnored lazy var localBackend = LocalBackend(engine: engine)
     /// Runs movies' renders (sheets, keyframes) one at a time, outside the workflow queue.
@@ -318,12 +324,12 @@ final class AppModel {
         for (item, event) in batch { self.handle(event, item: item) }
     }
     /// Server connections (Servers panel) and the run targets made from them.
-    let connections: ConnectionStore
+    package let connections: ConnectionStore
     @ObservationIgnored private var memoryTimer: Timer?
     @ObservationIgnored var sessionTimer: Timer?
     @ObservationIgnored var lastManifest: SessionManifest?
     /// The model downloads/installs, for resolving presets' model folders (set by the window).
-    @ObservationIgnored weak var store: ModelStore?
+    @ObservationIgnored package weak var store: ModelStore?
     /// The Add from Link / Add File sheet, opened from a LoRA node's menu.
     var libraryRequest: LibraryAddRequest?
     /// The Add a Model from a Link sheet (language models on a GPU server).
@@ -334,25 +340,25 @@ final class AppModel {
     // MARK: library
 
     /// Where workflows, presets and assets live.
-    let library: LibraryPaths
+    package let library: LibraryPaths
     /// The main window's alerts and sheets.
-    let presenter = MGPresenter()
-    var workflowTree: WorkflowFolder
-    var presets: [Preset] = []
+    package let presenter = MGPresenter()
+    package var workflowTree: WorkflowFolder
+    package var presets: [Preset] = []
     /// The files in the input folder (Assets › Input).
-    var assets: [AssetItem] = []
+    package var assets: [AssetItem] = []
     /// The preset gallery sheet.
     var showPresetGallery = false
     /// Set to open the Servers panel (from the run target menu).
     var showServersPanel = false
     /// The results pane under the graph, and the full-window viewer.
-    var showResultsPane = true
-    var viewerResult: NodeResult?
+    package var showResultsPane = true
+    package var viewerResult: NodeResult?
     /// A chat's attachment or media shown full-window (`ChatMediaViewer`).
-    var chatViewer: ChatViewerItem?
+    package var chatViewer: ChatViewerItem?
     /// An app-level cost sheet (the viewer's Upscale to 4K) and the status line of each file being upscaled.
-    var pendingCostGate: CostGate?
-    var upscaling: [URL: String] = [:]
+    package var pendingCostGate: CostGate?
+    package var upscaling: [URL: String] = [:]
     /// The Node Library asked the editor to add a node; Assets asked for a Load node for a file.
     var nodeAddRequest: NodeAddRequest?
     var assetAddRequest: URL?
@@ -362,14 +368,14 @@ final class AppModel {
     /// The node the Prompt Builder sheet writes into.
     var promptBuilderTarget: PromptBuilderTarget?
     /// Live previews received during the current/last run (for the smoke test).
-    @ObservationIgnored var previewCount = 0
+    @ObservationIgnored package var previewCount = 0
 
     // MARK: settings
 
-    var modelPath: String {
+    package var modelPath: String {
         didSet { if persistSettings { UserDefaults.standard.set(modelPath, forKey: "modelPath") } }
     }
-    var outputDirectory: String {
+    package var outputDirectory: String {
         didSet {
             if persistSettings { UserDefaults.standard.set(outputDirectory, forKey: "outputDirectory") }
             reloadHistory()
@@ -381,7 +387,7 @@ final class AppModel {
 
     /// `library` nil: the user's library (or a throwaway one when the app runs a smoke test or snapshot);
     /// `restoreSession` false starts with one new tab.
-    init(persistSettings: Bool = true, autoloadModel: Bool = true, library: LibraryPaths? = nil,
+    package init(persistSettings: Bool = true, autoloadModel: Bool = true, library: LibraryPaths? = nil,
          restoreSession: Bool? = nil) {
         self.persistSettings = persistSettings
         self.autoloadModel = autoloadModel
@@ -442,7 +448,7 @@ final class AppModel {
 
     // MARK: schemas
 
-    func schema(for node: GraphNode) -> NodeSchema? {
+    package func schema(for node: GraphNode) -> NodeSchema? {
         if node.type == Graph.subgraphType { return graph.subgraphSchema(node) }
         return registry.schema(node.type)
     }
@@ -451,7 +457,7 @@ final class AppModel {
     // MARK: undoable edits
 
     /// Replaces a tab's graph (the active one by default), registering the inverse with `undoManager`.
-    func setGraph(_ new: Graph, in doc: WorkflowDocument? = nil, actionName: String, undoManager: UndoManager?) {
+    package func setGraph(_ new: Graph, in doc: WorkflowDocument? = nil, actionName: String, undoManager: UndoManager?) {
         let doc = doc ?? active
         let old = doc.graph
         guard old != new else { return }
@@ -474,7 +480,7 @@ final class AppModel {
         undoManager?.setActionName(actionName)
     }
 
-    func mutate(_ actionName: String, undoManager: UndoManager?, _ body: (inout Graph) -> Void) {
+    package func mutate(_ actionName: String, undoManager: UndoManager?, _ body: (inout Graph) -> Void) {
         var g = graph
         body(&g)
         setGraph(g, actionName: actionName, undoManager: undoManager)
@@ -490,20 +496,20 @@ final class AppModel {
 
     // MARK: node helpers
 
-    func firstNode(ofType type: String) -> GraphNode? { graph.nodes.first { $0.type == type } }
+    package func firstNode(ofType type: String) -> GraphNode? { graph.nodes.first { $0.type == type } }
 
-    func literal(_ nodeID: String, _ input: String) -> JSONValue? {
+    package func literal(_ nodeID: String, _ input: String) -> JSONValue? {
         guard let node = graph[nodeID] else { return nil }
         if case .value(let v)? = node.inputs[input] { return v }
         return schema(for: node)?.input(input)?.defaultValue
     }
 
-    func setLiteral(_ value: JSONValue, node: String, input: String, undoManager: UndoManager?) {
+    package func setLiteral(_ value: JSONValue, node: String, input: String, undoManager: UndoManager?) {
         guard literal(node, input) != value else { return }
         mutate("Change \(input)", undoManager: undoManager) { g in try? g.setValue(value, node: node, input: input) }
     }
 
-    func addNode(type: String, at point: GraphPoint, undoManager: UndoManager?) {
+    package func addNode(type: String, at point: GraphPoint, undoManager: UndoManager?) {
         guard let schema = registry.schema(type) else { return }
         var n = 1
         let base = type.lowercased()
@@ -549,9 +555,9 @@ final class AppModel {
     }
 
     /// Validation error for the current graph, or nil when it can run.
-    var validationError: String? { validationError(of: graph) }
+    package var validationError: String? { validationError(of: graph) }
 
-    func validationError(of g: Graph) -> String? {
+    package func validationError(of g: Graph) -> String? {
         do { _ = try GraphExecutor(registry: registry).validate(g); return nil }
         catch { return String(describing: error) }
     }
@@ -565,13 +571,13 @@ final class AppModel {
     var isRunning: Bool { queue.contains { if case .running = $0.status { return true } else { return false } } }
     var pendingCount: Int { queue.filter { $0.status == .pending }.count }
 
-    func enqueue(undoManager: UndoManager?) { enqueue(doc: active) }
+    package func enqueue(undoManager: UndoManager?) { enqueue(doc: active) }
 
     /// Queues a tab's workflow `count` times (default: the batch count), with the toolbar's seed rule; the seeds used
     /// are written back to the tab's samplers. Returns the queued items (none when the graph doesn't validate: then
     /// `lastError` says why, unless `quiet`).
     @discardableResult
-    func enqueue(doc: WorkflowDocument, count: Int? = nil, quiet: Bool = false) -> [UUID] {
+    package func enqueue(doc: WorkflowDocument, count: Int? = nil, quiet: Bool = false) -> [UUID] {
         if let err = validationError(of: doc.graph) {
             if !quiet { lastError = err; NSSound.beep() }
             return []
@@ -611,7 +617,7 @@ final class AppModel {
     }
 
     /// Speaks a short sample in `voice` through the queue; the clip is shown and played, not saved to history.
-    func previewVoice(_ voice: String, speed: Double, modelPath: String) {
+    package func previewVoice(_ voice: String, speed: Double, modelPath: String) {
         let g = GraphTemplates.voicePreview(modelPath: modelPath, voice: voice, speed: speed)
         let name = SpeechVoices.all.first { $0.id == voice }?.label ?? voice
         queue.append(QueueItem(graph: g, title: "Voice preview: \(name)", seed: nil, docID: active.id, workflow: active.name))
@@ -619,9 +625,9 @@ final class AppModel {
     }
 
     /// What titles a queue row: the prompt-like text of the first generating node, speech text included.
-    static let titleFields = promptFields.merging(["TextToSpeech": "text", "RemoteTextToSpeech": "text", "RemoteBreezeSpeech": "text"]) { a, _ in a }
+    package static let titleFields = promptFields.merging(["TextToSpeech": "text", "RemoteTextToSpeech": "text", "RemoteBreezeSpeech": "text"]) { a, _ in a }
 
-    func title(for g: Graph) -> String {
+    package func title(for g: Graph) -> String {
         // In the order of the graph, like the history's titles.
         for n in g.nodes {
             if let field = Self.titleFields[n.type], case .value(.string(let s))? = n.inputs[field], !s.isEmpty { return s }
@@ -732,7 +738,7 @@ final class AppModel {
         }
     }
 
-    func cancelCurrent() { runTasks.values.forEach { $0.cancel() } }
+    package func cancelCurrent() { runTasks.values.forEach { $0.cancel() } }
 
     func cancelAll() {
         for i in queue.indices where queue[i].status == .pending { queue[i].status = .cancelled }
@@ -755,7 +761,7 @@ final class AppModel {
 
     /// Loads the image model at `modelPath`. At launch a model that isn't on disk (never downloaded, or deleted) is
     /// skipped quietly; asked for by hand, it says so.
-    func preloadModel(atLaunch: Bool = false) {
+    package func preloadModel(atLaunch: Bool = false) {
         guard !modelLoading else { return }
         let missing = !modelPath.isEmpty && !FileManager.default.fileExists(atPath: (modelPath as NSString).expandingTildeInPath)
         if missing {
@@ -814,7 +820,7 @@ final class AppModel {
     // MARK: history & files
 
     /// The output folder and its per-workflow subfolders (one level; not `masks`).
-    func reloadHistory() {
+    package func reloadHistory() {
         let dir = URL(fileURLWithPath: (outputDirectory as NSString).expandingTildeInPath)
         let fm = FileManager.default
         let top = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey],
@@ -847,7 +853,7 @@ final class AppModel {
         loadHistoryPrompts()
     }
 
-    func show(_ item: HistoryItem) {
+    package func show(_ item: HistoryItem) {
         if item.kind != .image {
             displayedMedia = (item.url, item.kind)
             displayedURL = item.url
@@ -867,7 +873,7 @@ final class AppModel {
     }
 
     /// Graph embedded in a PNG saved by SaveImage, or in a GLB saved by SaveModel3D (its asset extras).
-    nonisolated static func embeddedGraph(in url: URL) -> Graph? {
+    package nonisolated static func embeddedGraph(in url: URL) -> Graph? {
         if url.pathExtension.lowercased() == "glb" {
             guard let json = GLBFile.extras(of: url)[GLBFile.graphKey] else { return nil }
             return try? JSONDecoder().decode(Graph.self, from: Data(json.utf8))

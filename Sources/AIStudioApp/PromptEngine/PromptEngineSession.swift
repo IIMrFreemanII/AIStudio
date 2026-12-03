@@ -7,33 +7,33 @@ import MovieCore
 /// One prompt-engine run, headless: the agent loop with the prompt tools on the engine's vision LLM, from an idea to
 /// a checked draft. Each draft waits on a cost sheet (`app.promptEngineGate`, or `gate` for a host that shows its own).
 @MainActor @Observable
-final class PromptEngineSession: PromptToolHost {
-    weak var app: AppModel?
-    let record = PromptEngineRecord()
+package final class PromptEngineSession: PromptToolHost {
+    package weak var app: AppModel?
+    package let record = PromptEngineRecord()
     let idea: String
     let video: Bool
-    let fixedModel: PromptModel?
-    let characterID: UUID?
+    package let fixedModel: PromptModel?
+    package let characterID: UUID?
     let llm: LLMKey
     /// Every draft's shape (a node's aspect), nil: the agent picks.
-    var aspect: PromptPreview.Aspect?
+    package var aspect: PromptPreview.Aspect?
     /// Presses Run on every cost sheet (the harness, after the user approved the run).
-    var autoRun = false
+    package var autoRun = false
     /// A scripted model instead of the LLM (the fake-server smoke test).
-    var clientOverride: (any ChatStreaming)?
+    package var clientOverride: (any ChatStreaming)?
     /// The cost sheet waiting for the user, when the host shows it itself (`showsOwnGate`: the Prompt Builder's
     /// Engine pane, in its own window or sheet); otherwise it goes to `app.promptEngineGate` (the main window).
     var gate: CostGate?
     var showsOwnGate = false
     /// The step titles, newest last ("Reading the rules for sdxl").
-    private(set) var steps: [String] = []
+    package private(set) var steps: [String] = []
     /// The model's last words (its one-line summary after `finish`).
-    private(set) var reply = ""
-    private(set) var running = false
-    private(set) var error: String?
+    package private(set) var reply = ""
+    package private(set) var running = false
+    package private(set) var error: String?
     private var task: Task<Void, Never>?
 
-    init(app: AppModel, idea: String, video: Bool = false, fixedModel: PromptModel? = nil, characterID: UUID? = nil,
+    package init(app: AppModel, idea: String, video: Bool = false, fixedModel: PromptModel? = nil, characterID: UUID? = nil,
          llm: LLMKey) {
         self.app = app
         self.idea = idea
@@ -45,21 +45,21 @@ final class PromptEngineSession: PromptToolHost {
 
     var character: String? { characterID.flatMap { app?.character($0)?.name } }
 
-    func start() {
+    package func start() {
         guard task == nil else { return }
         task = Task { await run() }
     }
 
-    func stop() {
+    package func stop() {
         task?.cancel()
         gate = nil
         if app?.promptEngineGate != nil { app?.promptEngineGate = nil }
     }
 
     /// Waits for the run to end (the harness).
-    func wait() async { await task?.value }
+    package func wait() async { await task?.value }
 
-    func approve(_ estimate: CostEstimate) async throws -> Bool {
+    package func approve(_ estimate: CostEstimate) async throws -> Bool {
         if autoRun { return true }
         guard let app else { return false }
         final class Pressed { var run = false }

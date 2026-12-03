@@ -8,10 +8,10 @@ import Render3D
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum Model3DViewMode: String, CaseIterable, Identifiable {
+package enum Model3DViewMode: String, CaseIterable, Identifiable {
     case textured, clay, wireframe, normals
     case baseColor = "base_color", roughness, metallic, occlusion = "ao", uvChecker = "uv_checker"
-    var id: String { rawValue }
+    package var id: String { rawValue }
     var title: String {
         switch self {
         case .textured: return "Textured"
@@ -49,7 +49,7 @@ struct Model3DInspectMenu: View {
 
 // MARK: poster
 
-enum Model3DPoster {
+package enum Model3DPoster {
     /// The USDZ to show for `url`: url itself when its extension is "usdz"; else the sibling with extension "usdz"
     /// when it exists; else nil.
     static func usdz(for url: URL) -> URL? {
@@ -94,7 +94,7 @@ enum Model3DPoster {
     /// A size×size poster of the model: from its GLB a three-quarter view framing the bounding sphere on a
     /// transparent background (rendered one at a time on the Metal 4 renderer); else, from its USDZ, a Quick Look
     /// thumbnail. Caches it. nil when there's neither or loading fails.
-    static func image(for url: URL, size: Int = 512) async -> CGImage? {
+    package static func image(for url: URL, size: Int = 512) async -> CGImage? {
         guard let file = source(url) else { return nil }
         let k = key(file, size)
         if let hit = lookup(k) { return hit }
@@ -144,9 +144,11 @@ struct Model3DThumb: View {
 
 // MARK: viewer
 
-struct Model3DView: View {
+package struct Model3DView: View {
     let url: URL
     var controls: Bool = true
+
+    package init(url: URL, controls: Bool = true) { self.url = url; self.controls = controls }
 
     @Environment(MGPresenter.self) private var presenter: MGPresenter?
     @State private var live: LiveModel3D?
@@ -164,7 +166,7 @@ struct Model3DView: View {
 
     private var wantsLive: Bool { glb != nil && RenderDevice.shared != nil }
 
-    var body: some View {
+    package var body: some View {
         if usdz != nil || glb != nil {
             VStack(spacing: 0) {
                 ZStack {
@@ -330,8 +332,8 @@ struct Model3DView: View {
 
 // MARK: still
 
-enum Model3DStill {
-    enum Format { case png, exr }
+package enum Model3DStill {
+    package enum Format { case png, exr }
 
     /// Width and height for a picture whose long side is `px` and shape `aspect` (width / height); the short side
     /// rounded to an even number.
@@ -343,7 +345,7 @@ enum Model3DStill {
 
     /// Renders the model from `camera` onto a transparent background and writes a PNG, or an EXR with the linear
     /// scene colour. Blocking: call off the main thread.
-    static func export(glb: URL, camera: Camera3D, width: Int, height: Int, mode: Model3DViewMode,
+    package static func export(glb: URL, camera: Camera3D, width: Int, height: Int, mode: Model3DViewMode,
                        lighting: Model3DLighting = .init(), samples: Int = 64, format: Format, to dest: URL) throws {
         guard let renderer = Model3DOffscreen.renderer else { throw Model3DOffscreen.Failure(errorDescription: Model3DOffscreen.unsupported) }
         defer { renderer.purgeTargets() }
@@ -371,14 +373,14 @@ enum Model3DStill {
 
 // MARK: turntable
 
-enum Model3DTurntable {
+package enum Model3DTurntable {
     static let fps = 30
     /// The app's dark surface colour (`MG.contentBackground`, dark).
     static let background = NSColor(srgbRed: 0.1216, green: 0.1216, blue: 0.1412, alpha: 1)
 
     /// An MP4 of the model turning once, `size`×`size`, HEVC above 2048 px else H.264. Frames are rendered in
     /// batches (transparent), then drawn over the dark `background` into the writer's pixel buffers.
-    static func export(glb: URL, to dest: URL, size: Int = 1024, seconds: Double = 4, mode: Model3DViewMode = .textured,
+    package static func export(glb: URL, to dest: URL, size: Int = 1024, seconds: Double = 4, mode: Model3DViewMode = .textured,
                        lighting: Model3DLighting = .init(), shot: CameraShot = CameraShot(),
                        background fill: CGColor = Model3DTurntable.background.cgColor,
                        progress: @escaping @Sendable (Double) -> Void) async throws {

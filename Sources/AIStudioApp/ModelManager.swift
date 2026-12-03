@@ -44,7 +44,7 @@ enum HFToken {
 
 /// Installed models: catalog downloads in the models folder, plus folders the user added.
 @MainActor @Observable
-final class ModelStore {
+package final class ModelStore {
     enum Status: Equatable {
         case notInstalled
         case checking
@@ -71,7 +71,7 @@ final class ModelStore {
         var url: URL { URL(fileURLWithPath: path) }
     }
 
-    var modelsDirectory: URL {
+    package var modelsDirectory: URL {
         didSet {
             UserDefaults.standard.set(modelsDirectory.path, forKey: "modelsDirectory")
             ModelPaths.directory = modelsDirectory
@@ -80,7 +80,7 @@ final class ModelStore {
         }
     }
     /// LoRAs (and models) added from links and files: `<models>/library.json`.
-    let library: LinkLibrary
+    package let library: LinkLibrary
     var manualFolders: [ManualFolder] {
         didSet { if let d = try? JSONEncoder().encode(manualFolders) { UserDefaults.standard.set(d, forKey: "modelFolders") } }
     }
@@ -90,7 +90,7 @@ final class ModelStore {
     private(set) var plans: [String: [[RemoteFile]]] = [:]
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
 
-    init() {
+    package init() {
         let d = UserDefaults.standard
         let dir = d.string(forKey: "modelsDirectory").map { URL(fileURLWithPath: $0) } ?? ModelPaths.defaultDirectory
         ModelPaths.directory = dir
@@ -103,7 +103,7 @@ final class ModelStore {
     func folder(for entry: CatalogEntry) -> URL { modelsDirectory.appendingPathComponent(entry.folder) }
 
     /// A folder counts as installed when it has weights and no unfinished `.part` files.
-    static func isComplete(_ url: URL) -> Bool {
+    package static func isComplete(_ url: URL) -> Bool {
         guard ModelRegistry.weightBytes(at: url) > 0,
               let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { return false }
         for case let f as URL in e where f.pathExtension == "part" { return false }

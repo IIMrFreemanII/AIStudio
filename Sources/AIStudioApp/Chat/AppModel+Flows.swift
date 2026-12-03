@@ -31,8 +31,8 @@ extension FlowRun {
 
 /// One flow run: the live record, and the runtime that fills it.
 @MainActor @Observable
-final class FlowController: Identifiable {
-    var run: FlowRun
+package final class FlowController: Identifiable {
+    package var run: FlowRun
     let chatID: UUID
     /// The agent row open in the panel.
     var expandedAgent: String?
@@ -43,7 +43,7 @@ final class FlowController: Identifiable {
     @ObservationIgnored private var launch: Launch?
     @ObservationIgnored private var session: URLSession?
 
-    nonisolated var id: String { runID }
+    package nonisolated var id: String { runID }
     nonisolated let runID: String
 
     struct Launch {
@@ -52,7 +52,7 @@ final class FlowController: Identifiable {
         var session: URLSession?
     }
 
-    init(run: FlowRun, chatID: UUID, readOnly: Bool = false) {
+    package init(run: FlowRun, chatID: UUID, readOnly: Bool = false) {
         self.run = run
         self.chatID = chatID
         self.readOnly = readOnly
@@ -71,7 +71,7 @@ final class FlowController: Identifiable {
         private var scheduled = false
         private let drain: @Sendable ([FlowRunEvent]) -> Void
 
-        init(drain: @escaping @Sendable ([FlowRunEvent]) -> Void) { self.drain = drain }
+        package init(drain: @escaping @Sendable ([FlowRunEvent]) -> Void) { self.drain = drain }
 
         func push(_ e: FlowRunEvent) {
             lock.lock()
@@ -120,7 +120,7 @@ final class FlowController: Identifiable {
         }
     }
 
-    func stop() { runtime?.stop() }
+    package func stop() { runtime?.stop() }
 
     private func apply(_ events: [FlowRunEvent]) {
         for e in events { run.apply(e) }
@@ -144,10 +144,10 @@ final class FlowController: Identifiable {
 
 /// Runs by id: the ones started in this session, and finished ones read back from disk.
 @MainActor
-enum FlowRegistry {
-    static var controllers: [String: FlowController] = [:]
+package enum FlowRegistry {
+    package static var controllers: [String: FlowController] = [:]
 
-    nonisolated static var folder: URL {
+    package nonisolated static var folder: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("AIStudio/flow-runs", isDirectory: true)
@@ -220,7 +220,7 @@ extension AppModel {
     /// Starts a run for the chat. With `resumeFrom`, the agents that finished in that run (and whose branches still
     /// exist) aren't run again.
     @discardableResult
-    func startFlow(script: String, meta: FlowMeta, args: JSONValue?, chatID: UUID, resumeFrom: String? = nil) throws -> FlowController {
+    package func startFlow(script: String, meta: FlowMeta, args: JSONValue?, chatID: UUID, resumeFrom: String? = nil) throws -> FlowController {
         guard let doc = chats.first(where: { $0.id == chatID }) ?? loadSession(chatID), let root = doc.projectURL else {
             throw ToolError("Flows run in coding chats.")
         }
@@ -246,7 +246,7 @@ extension AppModel {
     }
 
     /// The live controller of a run, or a read-only one loaded from disk.
-    func flowController(_ runID: String) -> FlowController? {
+    package func flowController(_ runID: String) -> FlowController? {
         if let c = FlowRegistry.controllers[runID] { return c }
         guard let run = FlowRegistry.load(runID) else { return nil }
         let c = FlowController(run: run, chatID: run.chatID ?? UUID(), readOnly: true)
@@ -394,7 +394,7 @@ extension AppModel {
     }
 
     /// Shows a run in the side panel's Flow pane (it stays on the rail until Close Run).
-    func openFlowPanel(_ runID: String, in doc: ChatDocument) {
+    package func openFlowPanel(_ runID: String, in doc: ChatDocument) {
         doc.flowPanelRunID = runID
         showSidePanel(doc, .flow)
     }

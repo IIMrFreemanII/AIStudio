@@ -60,7 +60,7 @@ extension AppModel {
 
     /// Makes the given views from the source picture and stores them (replacing any on those sides). Nil when the cost
     /// sheet was declined.
-    func makeViewsNow(_ doc: Object3DDocument, method: Object3DViewMethod,
+    package func makeViewsNow(_ doc: Object3DDocument, method: Object3DViewMethod,
                       sides: [Object3DViewSide]) async throws -> [AIStudioLibrary.Object3DView]? {
         guard !sides.isEmpty else { throw Object3DError("Pick which views to make.") }
         guard method == .qwen || method == .h3Image || method == .mvAdapter else {
@@ -183,7 +183,7 @@ extension AppModel {
         }
     }
 
-    func useConceptAsFront(_ doc: Object3DDocument) {
+    package func useConceptAsFront(_ doc: Object3DDocument) {
         guard let concept = doc.project.concept else { doc.error = "Choose a concept first."; return }
         useConceptAsView(concept.id, side: .front, in: doc)
     }
@@ -198,14 +198,14 @@ extension AppModel {
         saveObject3D(doc)
     }
 
-    func removeView(_ side: Object3DViewSide, from doc: Object3DDocument) {
+    package func removeView(_ side: Object3DViewSide, from doc: Object3DDocument) {
         if let old = doc.project.removeView(side), old.file.hasPrefix("views/") {
             objectStore.removeFile(old.file, of: doc.id)
         }
         saveObject3D(doc)
     }
 
-    func setMultiView(_ on: Bool, in doc: Object3DDocument) {
+    package func setMultiView(_ on: Bool, in doc: Object3DDocument) {
         doc.project.multiView = on
         saveObject3D(doc)
     }

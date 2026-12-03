@@ -6,21 +6,21 @@ import Observation
 /// A file open in the code editor: its text view, its state against the disk, autosave and a watcher that reconciles
 /// changes made elsewhere (reload, three-way merge, conflict, deleted). Read-only buffers never write.
 @MainActor @Observable
-final class FileBuffer {
-    enum State: Equatable { case clean, dirty, conflict(disk: String), deleted }
+package final class FileBuffer {
+    package enum State: Equatable { case clean, dirty, conflict(disk: String), deleted }
 
     let url: URL
     /// Project-relative path; nil for a file outside a project (an attachment).
     let relPath: String?
-    private(set) var editable: Bool
-    private(set) var mode: EditorMode = .editable
+    package private(set) var editable: Bool
+    package private(set) var mode: EditorMode = .editable
     private(set) var language: CodeLanguage?
-    private(set) var state: State = .clean
-    private(set) var loaded = false
-    private(set) var loadError: String?
+    package private(set) var state: State = .clean
+    package private(set) var loaded = false
+    package private(set) var loadError: String?
     /// A short-lived notice ("Reloaded — changed on disk."), cleared after 2.5 s.
     private(set) var note: String?
-    var isDirty: Bool {
+    package var isDirty: Bool {
         switch state {
         case .dirty, .conflict: true
         default: false
@@ -28,20 +28,20 @@ final class FileBuffer {
     }
 
     @ObservationIgnored let undo = UndoManager()
-    @ObservationIgnored let textView: CodeTextView
-    @ObservationIgnored let scrollView: NSScrollView
+    @ObservationIgnored package let textView: CodeTextView
+    @ObservationIgnored package let scrollView: NSScrollView
     /// The user typed (the owner pins a transient tab).
     @ObservationIgnored var onEdited: (() -> Void)?
     /// Written to disk (the owner refreshes git).
     @ObservationIgnored var onSaved: (() -> Void)?
     /// Forwarded from the text view (selection chip, ⌘L).
-    @ObservationIgnored var onReply: ((NSRange) -> Void)? {
+    @ObservationIgnored package var onReply: ((NSRange) -> Void)? {
         didSet { updateReplyAnchor() }
     }
     /// Where the Reply chip goes: under the end of the selection, in the editor's coordinates (top-left origin); nil
     /// with no selection, while dragging, when it is scrolled out of view, or when replies aren't wired.
-    private(set) var replyAnchor: CGPoint?
-    var text: String { textView.string }
+    package private(set) var replyAnchor: CGPoint?
+    package var text: String { textView.string }
     /// Counts text changes (typing, undo), so SwiftUI can follow edits.
     private(set) var edits = 0
 
@@ -59,7 +59,7 @@ final class FileBuffer {
     @ObservationIgnored private var pendingReveal: ClosedRange<Int>?
     @ObservationIgnored private var revealWaitsForSize = false
 
-    init(url: URL, relPath: String?, editable: Bool, watch: Bool) {
+    package init(url: URL, relPath: String?, editable: Bool, watch: Bool) {
         self.url = url
         self.relPath = relPath
         self.wantsEditable = editable
@@ -106,7 +106,7 @@ final class FileBuffer {
         var stamp: FileStamp?
     }
 
-    func load() async {
+    package func load() async {
         if let loadTask { await loadTask.value; return }
         let task = Task { [self] in
             let result = await Self.read(url)
@@ -242,7 +242,7 @@ final class FileBuffer {
     // MARK: reveal
 
     /// Selects the lines and scrolls them to the centre (after the load when it isn't done).
-    func reveal(lines: ClosedRange<Int>) {
+    package func reveal(lines: ClosedRange<Int>) {
         guard loaded else { pendingReveal = lines; return }
         let range = TextLines(textView.string).range(ofLines: lines)
         textView.setSelectedRange(range)
@@ -306,7 +306,7 @@ final class FileBuffer {
     }
 
     /// Writes the buffer now when it has unsaved edits (not while in conflict or after a delete).
-    func save() {
+    package func save() {
         guard editable, state == .dirty, let base else { return }
         if !FileSync.canSave(base: base, diskStamp: FileStamp.of(url)) { checkDisk(); return }
         let t = text
@@ -404,14 +404,14 @@ final class FileBuffer {
     }
 
     /// Conflict: the disk version replaces the buffer.
-    func useDisk() {
+    package func useDisk() {
         guard case .conflict(let d) = state else { return }
         guard let stamp = FileStamp.of(url) else { state = .deleted; return }
         adopt(readDiskText() ?? d, stamp: stamp)
     }
 
     /// Deleted: writes the file again.
-    func saveAgain() {
+    package func saveAgain() {
         guard editable, state == .deleted else { return }
         let t = text
         do { try write(t) } catch {
@@ -431,7 +431,7 @@ final class FileBuffer {
     }
 
     /// Saves, then stops the watcher and the timers.
-    func close() {
+    package func close() {
         save()
         autosave?.cancel()
         noteTask?.cancel()
@@ -456,7 +456,7 @@ final class FileBuffer {
 
     @MainActor
     /// Puts the Reply chip under the end of the selection (or hides it).
-    func updateReplyAnchor() {
+    package func updateReplyAnchor() {
         let sel = textView.selectedRange()
         // Only while the editor has focus: after a reply the message field takes it, and the chip goes.
         guard onReply != nil, sel.length > 0, NSEvent.pressedMouseButtons == 0,
@@ -487,7 +487,7 @@ final class FileBuffer {
 
     private final class Delegate: NSObject, NSTextViewDelegate {
         weak var buffer: FileBuffer?
-        init(_ buffer: FileBuffer) { self.buffer = buffer }
+        package init(_ buffer: FileBuffer) { self.buffer = buffer }
 
         func textDidChange(_ notification: Notification) { buffer?.userEdited() }
         func textDidEndEditing(_ notification: Notification) { buffer?.save() }

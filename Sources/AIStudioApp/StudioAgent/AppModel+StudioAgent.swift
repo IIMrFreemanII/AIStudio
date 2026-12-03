@@ -10,7 +10,7 @@ import NodesRemote
 /// for workflow runs it starts on the cloud GPU.
 extension AppModel {
     /// Opens the panel on the Studio agent chat used last (or `id`, a Studio agent session from Sessions), else a new one.
-    func openStudioAgent(_ id: UUID? = nil) {
+    package func openStudioAgent(_ id: UUID? = nil) {
         studio.model = self
         if let id, studio.chat?.id != id, let t = chatStore.load(id), t.studioAgent == true {
             if let old = studio.chat {
@@ -40,7 +40,7 @@ extension AppModel {
         if studio.panelShown, studio.panel.isVisible { closeStudioAgent() } else { openStudioAgent() }
     }
 
-    func closeStudioAgent() {
+    package func closeStudioAgent() {
         studio.panel.close()
     }
 
@@ -136,13 +136,13 @@ extension AppModel {
 }
 
 /// The Studio agent's tools and its system prompt.
-enum StudioTools {
+package enum StudioTools {
     static func p(_ props: [String: (String, String)], required: [String] = []) -> LLMClient.JSONValue {
         GraphHelper.params(props, required: required)
     }
 
     @MainActor
-    static func all(_ s: StudioSession) -> [any AgentTool] {
+    package static func all(_ s: StudioSession) -> [any AgentTool] {
         let movieArg = ("string", "The movie's title (default: the one in front)")
         let shotArg = ("integer", "The shot's number, from 1")
         let takeArg = ("integer", "The take's number, from 1 (default: the chosen one)")

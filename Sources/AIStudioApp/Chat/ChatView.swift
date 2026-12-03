@@ -264,7 +264,7 @@ struct ChatHeader: View {
 }
 
 /// The model's engine at a glance: cold, waiting for a GPU, loading (with progress), ready (with price), failed.
-struct EngineChip: View {
+package struct EngineChip: View {
     let status: LLMStatus?
     let model: LLMModel?
     var streaming = false
@@ -276,9 +276,15 @@ struct EngineChip: View {
     /// "$1.12 so far" (the GPU's warm period) in the label.
     var showsCost = true
 
+    package init(status: LLMStatus?, model: LLMModel?, streaming: Bool = false, plain: Bool = false, since: Date? = nil,
+                 showsCost: Bool = true) {
+        self.status = status; self.model = model; self.streaming = streaming; self.plain = plain; self.since = since
+        self.showsCost = showsCost
+    }
+
     var helpText: String { help(status?.state ?? "cold") }
 
-    var body: some View {
+    package var body: some View {
         if plain { content } else {
             content
                 .padding(.horizontal, 8)
@@ -307,7 +313,7 @@ struct EngineChip: View {
         }
     }
 
-    func label(_ s: String, now: Date = Date(), cost: Bool? = nil) -> String {
+    package func label(_ s: String, now: Date = Date(), cost: Bool? = nil) -> String {
         let withCost = cost ?? showsCost
         let gpu = status?.count.map { c in c > 1 ? "\(c)× \(status?.gpu ?? "")" : status?.gpu ?? "" } ?? model?.gpuLabel ?? ""
         // "1:20" so far while it starts.
@@ -641,7 +647,7 @@ struct QuoteBlock: View {
 }
 
 /// Which piece of a message a transcript row shows.
-enum TurnPart {
+package enum TurnPart {
     /// A message that isn't a reply (yours, a session report, a flow result, a summary): one row.
     case message
     /// A reply's thinking, or the waiting line before anything arrives.
@@ -665,17 +671,17 @@ enum TurnPart {
 /// A row of the transcript's lazy list. A reply is several rows (its thinking, each run of its text, each code block
 /// or table, its buttons), so only the pieces on screen are built: as one row, a long reply was built whole, in one
 /// frame, as it scrolled into view, and opening a chat built the last few replies whole.
-struct TranscriptRow: Identifiable {
+package struct TranscriptRow: Identifiable {
     /// The first row of a message has the message's ID (what `scrollTo` and highlights use).
-    let id: AnyHashable
-    let turn: ChatTurn
-    let part: TurnPart
+    package let id: AnyHashable
+    package let turn: ChatTurn
+    package let part: TurnPart
     /// Space above: between messages, or between pieces of one reply.
     let gap: CGFloat
 
     /// `bare`: replies with nothing under them (mid-run, no tool calls, no error, no other versions): no tail row.
     /// `folding`: runs with tool calls fold their work into one row (see `RunFolding`); nil: every piece is a row.
-    @MainActor static func rows(_ turns: [ChatTurn], live: UUID?, files: ProjectFileIndex? = nil,
+    @MainActor package static func rows(_ turns: [ChatTurn], live: UUID?, files: ProjectFileIndex? = nil,
                                 bare: Set<UUID> = [], folding: RunFolding? = nil,
                                 display: ((ChatTurn) -> String)? = nil) -> [TranscriptRow] {
         var out: [TranscriptRow] = []
@@ -755,7 +761,7 @@ struct TranscriptRow: Identifiable {
 }
 
 extension TurnPart {
-    var isSegment: Bool { if case .segment = self { return true } else { return false } }
+    package var isSegment: Bool { if case .segment = self { return true } else { return false } }
 }
 
 struct ChatTurnView: View {
@@ -1368,15 +1374,15 @@ struct StatsLine: View {
 
 /// The agent runs in the shown messages: the replies between two of your messages (session reports and flow results
 /// count as messages too). The last reply of each run gets the run's buttons and stats.
-struct AgentRuns {
+package struct AgentRuns {
     /// Each run's replies, by the id of its last reply.
-    var steps: [UUID: [ChatTurn]] = [:]
+    package var steps: [UUID: [ChatTurn]] = [:]
     /// The newest run's last reply (its buttons stay shown).
-    var latest: Set<UUID> = []
+    package var latest: Set<UUID> = []
     /// Mid-run replies with nothing under them (no tool calls, no error, no other versions).
-    var bare: Set<UUID> = []
+    package var bare: Set<UUID> = []
 
-    init(_ shown: [ChatTurn], transcript: ChatTranscript) {
+    package init(_ shown: [ChatTurn], transcript: ChatTranscript) {
         var current: [ChatTurn] = []
         func close() {
             guard let last = current.last else { return }
@@ -1725,14 +1731,14 @@ struct ColdModelHint: View {
 }
 
 /// A line of the composer's suggestion list: a skill for "/", a project file for "@".
-struct ComposerSuggestion: Identifiable, Equatable {
-    var id: String { label }
+package struct ComposerSuggestion: Identifiable, Equatable {
+    package var id: String { label }
     let label: String
     let detail: String
     /// A file's path (its icon).
     var file: String?
     /// The draft once it's chosen.
-    let draft: String
+    package let draft: String
 
     init(label: String, detail: String, draft: String) {
         self.label = label
@@ -1749,9 +1755,9 @@ struct ComposerSuggestion: Identifiable, Equatable {
     }
 }
 
-enum ComposerSuggestions {
+package enum ComposerSuggestions {
     /// The skills and /compact that match a "/" draft, until the command is followed by a space.
-    static func slash(_ draft: String, skills: [Skill]) -> [ComposerSuggestion] {
+    package static func slash(_ draft: String, skills: [Skill]) -> [ComposerSuggestion] {
         let typed = draft.dropFirst().prefix { !$0.isWhitespace }.lowercased()
         guard !draft.contains(where: \.isWhitespace) else { return [] }
         let all = [(name: "compact", detail: "Summarize the conversation to free up context")]
@@ -1762,7 +1768,7 @@ enum ComposerSuggestions {
 
     /// The word after an "@" at the end of the draft (the "@" starts the draft or follows a space), nil when there's
     /// none: "fix @gre" → "gre"; "mail a@b" → nil.
-    static func mentionQuery(_ draft: String) -> String? {
+    package static func mentionQuery(_ draft: String) -> String? {
         guard let at = draft.lastIndex(of: "@") else { return nil }
         if at > draft.startIndex, !draft[draft.index(before: at)].isWhitespace { return nil }
         let word = draft[draft.index(after: at)...]
@@ -1771,7 +1777,7 @@ enum ComposerSuggestions {
     }
 
     /// The draft with its trailing "@word" replaced by the path in backticks (as Mention in Message writes it).
-    static func accept(mention path: String, in draft: String) -> String {
+    package static func accept(mention path: String, in draft: String) -> String {
         guard let at = draft.lastIndex(of: "@") else { return draft }
         return String(draft[..<at]) + "`\(path)` "
     }

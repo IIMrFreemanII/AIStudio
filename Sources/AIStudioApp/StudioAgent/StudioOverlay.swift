@@ -6,7 +6,7 @@ import SwiftUI
 /// A see-through window over the whole display the main window is on, where the Studio agent's actors fly: their
 /// icons, the rings on the controls they act on, and their captions. It sits above the Studio panel, never takes a
 /// click, and hides while another app is in front (the work goes on).
-final class StudioOverlayWindow: NSPanel {
+package final class StudioOverlayWindow: NSPanel {
     private weak var controller: StudioController?
 
     @MainActor
@@ -38,8 +38,8 @@ final class StudioOverlayWindow: NSPanel {
         contentView = container
     }
 
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
+    package override var canBecomeKey: Bool { false }
+    package override var canBecomeMain: Bool { false }
 
     /// Covers `frame` (the main window's display, without the menu bar and Dock).
     @MainActor

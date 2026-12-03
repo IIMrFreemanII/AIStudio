@@ -21,8 +21,8 @@ protocol ExecutionBackend: AnyObject, Sendable {
                       options: TextGenerationOptions, onText: @escaping @Sendable (String) -> Void) async throws -> String
 }
 
-enum BackendID {
-    static let local = "local"
+package enum BackendID {
+    package static let local = "local"
 }
 
 /// This Mac: the in-process MLX engine.

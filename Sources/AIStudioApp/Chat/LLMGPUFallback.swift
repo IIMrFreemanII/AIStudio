@@ -13,7 +13,7 @@ extension LLMCatalog {
 
     func fallbacks(_ key: LLMKey) -> [GPUPreset] { gpuFallbacks[Self.fallbackKey(key)] ?? [] }
 
-    func setFallbacks(_ list: [GPUPreset], for key: LLMKey) {
+    package func setFallbacks(_ list: [GPUPreset], for key: LLMKey) {
         gpuFallbacks[Self.fallbackKey(key)] = list.isEmpty ? nil : list
     }
 
@@ -32,7 +32,7 @@ extension LLMCatalog {
 
     /// Moves a model that's still waiting for its GPU to the next preset in its list; the new preset's label, or nil
     /// when there's none left (the start keeps waiting where it is). Chats waiting on the same model share one move.
-    func switchGPU(_ key: LLMKey) async -> String? {
+    package func switchGPU(_ key: LLMKey) async -> String? {
         if let t = switchTasks[key] { return await t.value }
         // Another chat moved it a moment ago: this one just asks again.
         if let at = lastSwitch[key], Date().timeIntervalSince(at) < 20, let m = model(key) { return GPUPreset(m).label }
@@ -75,7 +75,7 @@ extension LLMCatalog {
 
     /// The reply began (or the chat ended): the model's own GPU and start-up settings go back for its next start (the
     /// running container keeps going on the preset it got).
-    func settleGPU(_ key: LLMKey) async {
+    package func settleGPU(_ key: LLMKey) async {
         if let t = switchTasks[key] { _ = await t.value }
         guard let run = fallbackRuns.removeValue(forKey: key), let client = client(key.serverID) else { return }
         _ = try? await client.update(key.modelID, GPUFallback.restore(run.original))

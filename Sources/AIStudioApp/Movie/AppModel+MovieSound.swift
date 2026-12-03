@@ -11,14 +11,14 @@ extension AppModel {
     // MARK: voices
 
     /// The characters who speak in a shot.
-    func speakingCharacters(_ movie: MovieProject) -> [MovieCharacter] {
+    package func speakingCharacters(_ movie: MovieProject) -> [MovieCharacter] {
         let ids = Set(movie.shots.flatMap { $0.dialogue.map(\.character) })
         return movie.characters.filter { ids.contains($0.id) }
     }
 
     /// Voices › Make Voices: one voice sample per speaking character (`characters` nil: those without one yet, else
     /// all of them).
-    func requestVoiceSamples(_ doc: MovieDocument, characters ids: [String]? = nil) {
+    package func requestVoiceSamples(_ doc: MovieDocument, characters ids: [String]? = nil) {
         let speaking = speakingCharacters(doc.movie)
         let missing = speaking.filter { $0.voiceSamples.isEmpty }.map(\.id)
         let ids = ids ?? (missing.isEmpty ? speaking.map(\.id) : missing)
@@ -64,7 +64,7 @@ extension AppModel {
 
     /// Voices › Speak Lines: every line of the shots (nil: all shots) that has no take yet; when they all have one,
     /// a new take of each.
-    func requestLines(_ doc: MovieDocument, shots ids: [UUID]? = nil) {
+    package func requestLines(_ doc: MovieDocument, shots ids: [UUID]? = nil) {
         let shots = ids.map { ids in doc.movie.shots.filter { ids.contains($0.id) } } ?? doc.scopeShots
         let all = shots.flatMap { s in s.dialogue.filter { doc.movie.isSpoken($0) }
             .map { (ref: LineRef(shot: s.id, line: $0.id), line: $0) } }
@@ -156,7 +156,7 @@ extension AppModel {
 
     /// Sound › Make Sound Effects: one take per shot with an effects prompt (`shots` nil: those without one yet,
     /// else all of them).
-    func requestEffects(_ doc: MovieDocument, shots ids: [UUID]? = nil) {
+    package func requestEffects(_ doc: MovieDocument, shots ids: [UUID]? = nil) {
         let withPrompt = doc.scopeShots.filter { MovieSound.effectsPrompt($0) != nil }
         let missing = withPrompt.filter { $0.sounds.isEmpty }.map(\.id)
         let ids = ids ?? (missing.isEmpty ? withPrompt.map(\.id) : missing)
@@ -191,7 +191,7 @@ extension AppModel {
 
     /// Sound › Make Music: one piece per scene (`scenes` nil: those without one yet, else all of them), as long as
     /// the scene.
-    func requestMusic(_ doc: MovieDocument, scenes ids: [String]? = nil) {
+    package func requestMusic(_ doc: MovieDocument, scenes ids: [String]? = nil) {
         doc.movie.music = MovieSound.cues(for: doc.movie)
         let scenes = Set(doc.scopeScenes.map(\.id))
         let scoped = doc.movie.music.filter { scenes.contains($0.scene) }
@@ -314,7 +314,7 @@ extension AppModel {
 }
 
 extension MovieCharacter {
-    var selectedVoiceSampleFile: String? { voiceSamples.first { $0.id == selectedVoiceSample }?.file }
+    package var selectedVoiceSampleFile: String? { voiceSamples.first { $0.id == selectedVoiceSample }?.file }
 }
 
 extension MovieProject {
@@ -325,7 +325,7 @@ extension MovieProject {
     }
 
     /// Lines that will play silent: no chosen take (in a sequence, or nil: the film).
-    func silentLines(in sequence: String? = nil) -> Int {
+    package func silentLines(in sequence: String? = nil) -> Int {
         shots(inSequence: sequence).reduce(0) { n, s in n + s.dialogue.filter { $0.selectedTake == nil && isSpoken($0) }.count }
     }
 
@@ -333,7 +333,7 @@ extension MovieProject {
         shots(inSequence: sequence).reduce(0) { $0 + $1.dialogue.filter(isSpoken).count }
     }
 
-    var silentLines: Int { silentLines() }
+    package var silentLines: Int { silentLines() }
     var lineCount: Int { lineCount() }
 }
 

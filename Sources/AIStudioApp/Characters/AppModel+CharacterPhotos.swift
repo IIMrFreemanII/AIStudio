@@ -11,7 +11,7 @@ import NodesRemote
 extension AppModel {
     /// What the prompt writers need from the Models library for this character: the fine-tune's Civitai base model
     /// (its SDXL quality tags) and the trigger words of the LoRAs it uses.
-    func artContext(_ c: Companion) -> CharacterArt.Context {
+    package func artContext(_ c: Companion) -> CharacterArt.Context {
         let library = store?.library
         let base = c.artModel.variant.flatMap { library?.item($0)?.baseModel }
         let words = c.loras.prefix(CharacterArt.maxLoRAs).flatMap { library?.item($0.lora)?.triggerWords ?? [] }
@@ -25,7 +25,7 @@ extension AppModel {
     // MARK: portraits
 
     /// Draws `count` portrait candidates of the stored character `id`; see the other `generatePortraits`.
-    func generatePortraits(for id: UUID, count: Int = 4, progress: @escaping @MainActor (String) -> Void = { _ in })
+    package func generatePortraits(for id: UUID, count: Int = 4, progress: @escaping @MainActor (String) -> Void = { _ in })
         async throws -> [String]
     {
         guard let c = character(id) else { throw PortraitError.noCharacter }
@@ -35,7 +35,7 @@ extension AppModel {
     /// Draws `count` portrait candidates (no face reference) of `c` as given (saved or not yet: the files go to its
     /// portraits folder either way) on the first GPU server. Each is passed to `added` as it finishes, and added to
     /// the stored character when there is one (the first becomes the chosen one). Returns the new file names.
-    func generatePortraits(for c: Companion, count: Int = 4, progress: @escaping @MainActor (String) -> Void = { _ in },
+    package func generatePortraits(for c: Companion, count: Int = 4, progress: @escaping @MainActor (String) -> Void = { _ in },
                            added: @escaping @MainActor (String) -> Void = { _ in }) async throws -> [String]
     {
         let id = c.id
@@ -81,7 +81,7 @@ extension AppModel {
 
     /// A character that was never saved (Cancel in the creator or a new character's editor): its folder holds only
     /// what was made for it, so it goes. A saved character's folder stays.
-    func discardDraft(_ id: UUID) {
+    package func discardDraft(_ id: UUID) {
         let folder = characterStore.folder(id)
         guard !FileManager.default.fileExists(atPath: folder.appendingPathComponent("character.json").path) else { return }
         discardedDrafts.insert(id)
@@ -104,7 +104,7 @@ extension AppModel {
     }
 
     /// The selected portrait's file, when it exists.
-    func portraitURL(_ c: Companion) -> URL? {
+    package func portraitURL(_ c: Companion) -> URL? {
         guard let name = c.selectedPortrait else { return nil }
         let url = characterStore.portraitsFolder(c.id).appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
@@ -113,7 +113,7 @@ extension AppModel {
     /// What their photos take the face from: the chosen portrait cropped to the face (found on this Mac by Vision),
     /// so the portrait's clothes and background don't come along; the whole portrait when no face is found. The crop
     /// is kept next to the portrait as `.face-<name>.png` until the portrait changes.
-    func faceReference(_ c: Companion) async -> URL? {
+    package func faceReference(_ c: Companion) async -> URL? {
         guard let portrait = portraitURL(c) else { return nil }
         let crop = portrait.deletingLastPathComponent()
             .appendingPathComponent(".face-\(portrait.deletingPathExtension().lastPathComponent).png")

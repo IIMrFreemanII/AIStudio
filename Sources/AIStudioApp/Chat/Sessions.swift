@@ -26,7 +26,7 @@ extension ChatTranscript {
 
 /// Sessions: coding chats that run in the background, start each other, report back, and work in git worktrees.
 extension AppModel {
-    var worktreeBranchPrefix: String {
+    package var worktreeBranchPrefix: String {
         get { UserDefaults.standard.string(forKey: "worktreeBranchPrefix") ?? "aistudio/" }
         set {
             guard persistSettings else { return }
@@ -41,7 +41,7 @@ extension AppModel {
     /// Starts a session from `parent`: its own chat (a fresh conversation or a fork of the parent's), in its own git
     /// worktree when asked and possible, running at once. Hidden unless `show`.
     @discardableResult
-    func startChild(_ spec: SessionSpec, parent: ChatDocument, show: Bool = false) async throws -> SessionInfo {
+    package func startChild(_ spec: SessionSpec, parent: ChatDocument, show: Bool = false) async throws -> SessionInfo {
         guard let parentProject = parent.projectURL else { throw ToolError("Sessions start from coding chats only.") }
         let pt = parent.transcript
         var t: ChatTranscript
@@ -217,7 +217,7 @@ extension AppModel {
 
     /// A new chat from the shown branch up to `turnID`, in front. In a worktree it gets a new worktree from that
     /// branch; else it works in the same folder.
-    func fork(_ doc: ChatDocument, at turnID: UUID) {
+    package func fork(_ doc: ChatDocument, at turnID: UUID) {
         guard var t = doc.transcript.fork(upTo: turnID) else { return }
         t.depth = nil
         t.worktree = nil

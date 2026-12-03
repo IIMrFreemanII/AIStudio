@@ -8,7 +8,7 @@ import NodesRemote
 /// The Cast and Keyframes stages: reference sheets (Qwen-Image) and keyframes (Qwen-Image-Edit from the sheets),
 /// rendered through the movie's templates on a GPU server, each batch behind its cost gate.
 extension AppModel {
-    var gpuTimingsURL: URL { library.root.appendingPathComponent("gpu-timings.json") }
+    package var gpuTimingsURL: URL { library.root.appendingPathComponent("gpu-timings.json") }
 
     /// The GPU server a movie renders on: the one its writing model runs on, else the first GPU server.
     func movieGPUServer(_ doc: MovieDocument) -> RemoteEndpoints.Endpoint? {
@@ -159,7 +159,7 @@ extension AppModel {
 
     /// Cast › Make Sheets: one take per character seen on screen and one plate per place (both nil: those without
     /// one yet, else all of them; one given: only those).
-    func requestSheets(_ doc: MovieDocument, characters ids: [String]? = nil, locations places: [String]? = nil,
+    package func requestSheets(_ doc: MovieDocument, characters ids: [String]? = nil, locations places: [String]? = nil,
                        takes: Int = 1) {
         let seen = doc.movie.characters.filter { !$0.isNarrator }
         var chars = ids ?? []
@@ -236,7 +236,7 @@ extension AppModel {
 
     /// Keyframes › Make Keyframes: one take per shot (`shots` nil: those without a keyframe yet, else all). Shots
     /// with characters (or continuing the one before) are edits of the sheets; the rest plain pictures.
-    func requestKeyframes(_ doc: MovieDocument, shots ids: [UUID]? = nil) {
+    package func requestKeyframes(_ doc: MovieDocument, shots ids: [UUID]? = nil) {
         let scoped = doc.scopeShots
         let missing = scoped.filter { $0.keyframes.isEmpty }.map(\.id)
         let ids = ids ?? (missing.isEmpty ? scoped.map(\.id) : missing)
@@ -301,7 +301,7 @@ extension AppModel {
 
     /// How many renders a movie sends to `server` at once: what the server runs in parallel (on Modal, GPU containers
     /// per model), at most `MovieRenderer.maxParallel`; one when it hasn't said.
-    func movieParallelJobs(_ server: String) -> Int {
+    package func movieParallelJobs(_ server: String) -> Int {
         guard case .gpuOnline(let info)? = connections.status[server] else { return 1 }
         return min(max(info.parallelJobs ?? 1, 1), MovieRenderer.maxParallel)
     }
@@ -449,7 +449,7 @@ extension AppModel {
         saveMovie(doc)
     }
 
-    func selectKeyframe(_ doc: MovieDocument, shot id: UUID, take: UUID) {
+    package func selectKeyframe(_ doc: MovieDocument, shot id: UUID, take: UUID) {
         guard let j = doc.movie.shots.firstIndex(where: { $0.id == id }), doc.movie.shots[j].selectedKeyframe != take
         else { return }
         doc.movie.shots[j].selectedKeyframe = take

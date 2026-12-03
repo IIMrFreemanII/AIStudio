@@ -8,16 +8,16 @@ import WebKit
 /// The web page of a coding chat's Browser tab. One web view per chat, kept while the chat is open, so switching tabs
 /// (or chats) keeps the page, its history and where it was scrolled.
 @MainActor @Observable
-final class ChatWebPage: NSObject, WKNavigationDelegate, WKUIDelegate {
+package final class ChatWebPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored let view: WKWebView
-    private(set) var url: URL?
-    private(set) var title = ""
+    package private(set) var url: URL?
+    package private(set) var title = ""
     private(set) var loading = false
     private(set) var progress = 0.0
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     /// Why the last page didn't load (nil once another starts).
-    private(set) var error: String?
+    package private(set) var error: String?
     /// Counts loads that finished or failed (the agent's `open_page` waits for it to move).
     private(set) var settled = 0
     /// Called when the page settles on an address (the chat remembers it).
@@ -67,7 +67,7 @@ final class ChatWebPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     // MARK: WKNavigationDelegate
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+    package func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let scheme = action.request.url?.scheme?.lowercased() ?? ""
         if ["http", "https", "file", "about", "data", "blob"].contains(scheme) {
@@ -79,16 +79,16 @@ final class ChatWebPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { error = nil }
+    package func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { error = nil }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         settled += 1
         if let u = webView.url { onNavigate?(u) }
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+    package func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
 
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    package func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         failed(error)
     }
 
@@ -106,7 +106,7 @@ final class ChatWebPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     // MARK: WKUIDelegate
 
     /// Links that open a new window (target=_blank) open here.
-    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+    package func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let u = action.request.url { load(u) }
         return nil
@@ -253,7 +253,7 @@ extension AppModel {
     }
 
     /// Shows `url` in the chat's Browser tab.
-    func openWebPage(_ doc: ChatDocument, _ url: URL) {
+    package func openWebPage(_ doc: ChatDocument, _ url: URL) {
         guard doc.isCoding else { NSWorkspace.shared.open(url); return }
         let page = webPage(doc)
         page.load(url)
@@ -263,7 +263,7 @@ extension AppModel {
 
     /// `open_page`: shows `url` in the Browser tab, waits for it to load (30 s at most), and reads its title, visible
     /// text and (if asked) a screenshot.
-    func agentOpenPage(_ doc: ChatDocument, _ url: URL, screenshot: Bool) async -> PageView {
+    package func agentOpenPage(_ doc: ChatDocument, _ url: URL, screenshot: Bool) async -> PageView {
         guard doc.isCoding else { return PageView(url: url.absoluteString, error: "this chat has no browser") }
         let page = webPage(doc)
         let before = page.settled
@@ -304,7 +304,7 @@ extension AppModel {
     }
 
     /// Empties the Browser tab (and forgets its page).
-    func closeWebPage(_ doc: ChatDocument) {
+    package func closeWebPage(_ doc: ChatDocument) {
         doc.webPage?.view.stopLoading()
         doc.webPage?.view.removeFromSuperview()
         doc.webPage = nil

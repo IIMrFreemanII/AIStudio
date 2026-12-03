@@ -6,8 +6,8 @@ import UniformTypeIdentifiers
 
 /// The example photos on the creator's look chips: made once on a GPU server (photoreal; SDXL unless another family is
 /// asked for) and bundled with the app in `Resources/OptionImages`.
-enum OptionImageMaker {
-    static let maxPixelSize = 352
+package enum OptionImageMaker {
+    package static let maxPixelSize = 352
     static let quality = 0.8
 
     /// Draws every example (or only those of `categories`, and of them only the files matching one of `files`, `*`
@@ -15,7 +15,7 @@ enum OptionImageMaker {
     /// gender, when given), skipping files already there. Returns the
     /// files it made and their summed cost; a failed example is reported through `say` and skipped.
     @MainActor
-    static func make(_ model: AppModel, server: String, out: URL, categories: Set<String>? = nil,
+    package static func make(_ model: AppModel, server: String, out: URL, categories: Set<String>? = nil,
                      files: [String]? = nil, family: ArtModel.Family = .sdxl, faces: [String: URL] = [:],
                      limit: Int? = nil, say: (String) -> Void) async -> (made: [URL], cost: Double) {
         let fm = FileManager.default
@@ -77,13 +77,13 @@ enum OptionImageMaker {
 }
 
 /// The bundled example photos, by option and gender.
-enum OptionImages {
+package enum OptionImages {
     private static let folder = Bundle.module.url(forResource: "OptionImages", withExtension: nil)
     private static let cache = NSCache<NSString, NSImage>()
 
     /// The file for this option: a man's or a woman's own; for any other gender the woman's, else the man's. Nil when
     /// none is bundled.
-    static func url(category: String, option: String, gender: String) -> URL? {
+    package static func url(category: String, option: String, gender: String) -> URL? {
         guard let folder else { return nil }
         let g = gender.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let order = g == "man" || g == "woman" ? [g] : ["woman", "man"]
@@ -96,7 +96,7 @@ enum OptionImages {
         return nil
     }
 
-    static func image(category: String, option: String, gender: String) -> NSImage? {
+    package static func image(category: String, option: String, gender: String) -> NSImage? {
         guard let file = url(category: category, option: option, gender: gender) else { return nil }
         if let hit = cache.object(forKey: file.path as NSString) { return hit }
         guard let image = NSImage(contentsOf: file) else { return nil }

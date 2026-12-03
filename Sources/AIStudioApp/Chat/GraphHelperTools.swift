@@ -180,8 +180,8 @@ final class GraphHelperSession {
 }
 
 /// The graph helper's tools, prompt and image helpers.
-enum GraphHelper {
-    static let undoName = "Graph Helper"
+package enum GraphHelper {
+    package static let undoName = "Graph Helper"
 
     @MainActor
     static func tools(_ s: GraphHelperSession) -> [any AgentTool] {
@@ -321,7 +321,7 @@ enum GraphHelper {
     }
 
     /// A JPEG `data:` URL at most 768 px on the long side, for the model to look at.
-    static func dataURL(_ image: CGImage, maxSide: Int = 768) -> String? {
+    package static func dataURL(_ image: CGImage, maxSide: Int = 768) -> String? {
         let scale = min(1, Double(maxSide) / Double(max(image.width, image.height)))
         let w = max(1, Int(Double(image.width) * scale)), h = max(1, Int(Double(image.height) * scale))
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,

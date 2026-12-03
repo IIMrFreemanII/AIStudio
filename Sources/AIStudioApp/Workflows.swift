@@ -33,11 +33,11 @@ extension AppModel {
     /// Automated runs delete outright instead of filling the user's Trash.
     var workflowStore: WorkflowStore { WorkflowStore(root: library.workflows, useTrash: !Self.isAutomatedRun) }
 
-    func reloadWorkflows() { workflowTree = workflowStore.tree() }
+    package func reloadWorkflows() { workflowTree = workflowStore.tree() }
 
     // MARK: tabs
 
-    func activate(_ id: UUID) {
+    package func activate(_ id: UUID) {
         guard tabs.contains(where: { $0.id == id }) else { return }
         // The workflow first, so the history doesn't record the one it replaces as just used.
         activeTabID = id
@@ -57,7 +57,7 @@ extension AppModel {
     }
 
     @discardableResult
-    func openTab(_ graph: Graph, name: String, fileURL: URL? = nil, presetID: String? = nil) -> WorkflowDocument {
+    package func openTab(_ graph: Graph, name: String, fileURL: URL? = nil, presetID: String? = nil) -> WorkflowDocument {
         let doc = WorkflowDocument(name: fileURL == nil ? uniqueTabName(name) : name, graph: graph, fileURL: fileURL,
                                    presetID: presetID)
         if let i = tabs.firstIndex(where: { $0.id == activeTabID }) { tabs.insert(doc, at: i + 1) } else { tabs.append(doc) }
@@ -70,13 +70,13 @@ extension AppModel {
 
     /// ⌘T: a new tab from the default preset (Qwen-Image text to image, the graph the app always started with).
     @discardableResult
-    func newTab() -> WorkflowDocument {
+    package func newTab() -> WorkflowDocument {
         openTab(GraphTemplates.textToImage(modelPath: modelPath, outputDirectory: outputDirectory), name: "Untitled")
     }
 
     /// Closes an open workflow without asking (the caller confirms unsaved changes). The last one is replaced by a
     /// new one; closing the active one brings back the workflow used before it.
-    func closeTab(_ id: UUID) {
+    package func closeTab(_ id: UUID) {
         guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
         let wasActive = id == activeTabID
         let wasFront = wasActive && workflowInFront
@@ -101,7 +101,7 @@ extension AppModel {
     /// Opens a workflow JSON, or the graph embedded in a PNG / video / audio file made by the app, in a new tab
     /// (or switches to the tab that already has that file).
     @discardableResult
-    func open(_ url: URL, undoManager: UndoManager? = nil) -> Bool {
+    package func open(_ url: URL, undoManager: UndoManager? = nil) -> Bool {
         let ext = url.pathExtension.lowercased()
         let name = url.deletingPathExtension().lastPathComponent
         if MediaIO.videoExtensions.contains(ext) || MediaIO.audioExtensions.contains(ext) {
@@ -160,7 +160,7 @@ extension AppModel {
 
     /// Writes the active tab to its file. Returns false when it has none yet (the caller asks for a name).
     @discardableResult
-    func saveActive() -> Bool {
+    package func saveActive() -> Bool {
         guard let url = active.fileURL else { return false }
         return save(active, to: url)
     }
@@ -180,7 +180,7 @@ extension AppModel {
 
     /// Saves under `name` in the workflows folder (made unique), e.g. the first ⌘S of an untitled tab.
     @discardableResult
-    func saveAs(_ doc: WorkflowDocument, name: String, in folder: URL? = nil) -> Bool {
+    package func saveAs(_ doc: WorkflowDocument, name: String, in folder: URL? = nil) -> Bool {
         let url = workflowStore.uniqueURL(name: name, in: folder ?? library.workflows,
                                           excluding: doc.fileURL)
         return save(doc, to: url)
@@ -188,7 +188,7 @@ extension AppModel {
 
     // MARK: library actions
 
-    func renameWorkflow(_ url: URL, to name: String) {
+    package func renameWorkflow(_ url: URL, to name: String) {
         do {
             let new = try workflowStore.rename(url, to: name)
             retarget(from: url, to: new)
@@ -196,11 +196,11 @@ extension AppModel {
         } catch { lastError = "Could not rename: \(error)" }
     }
 
-    func duplicateWorkflow(_ url: URL) {
+    package func duplicateWorkflow(_ url: URL) {
         do { try workflowStore.duplicate(url); reloadWorkflows() } catch { lastError = "Could not duplicate: \(error)" }
     }
 
-    func moveWorkflow(_ url: URL, to folder: URL) {
+    package func moveWorkflow(_ url: URL, to folder: URL) {
         do {
             let new = try workflowStore.move(url, to: folder)
             retarget(from: url, to: new)
@@ -208,7 +208,7 @@ extension AppModel {
         } catch { lastError = "Could not move: \(error)" }
     }
 
-    func newWorkflowFolder(in parent: URL?) {
+    package func newWorkflowFolder(in parent: URL?) {
         do { try workflowStore.createFolder(named: "New Folder", in: parent); reloadWorkflows() }
         catch { lastError = "Could not create the folder: \(error)" }
     }
@@ -242,7 +242,7 @@ extension AppModel {
     }
 
     /// Catalog ids of the models installed now.
-    var installedModelIDs: Set<String> {
+    package var installedModelIDs: Set<String> {
         guard let store else { return [] }
         var ids = Set(ModelCatalog.entries.filter { store.installedURL($0.id) != nil }.map(\.id))
         // The Qwen folder set in Settings counts even when it isn't the catalog download.
@@ -251,7 +251,7 @@ extension AppModel {
     }
 
     /// Whether a preset can run: its models are on this Mac, and the server it needs (a GPU server) is set up.
-    func presetAvailable(_ p: Preset, installed: Set<String>) -> Bool {
+    package func presetAvailable(_ p: Preset, installed: Set<String>) -> Bool {
         p.isAvailable(installed: installed) && (p.needsServer != "gpu" || !connections.gpuServers.isEmpty)
     }
 
@@ -279,12 +279,12 @@ extension AppModel {
 
     /// Opens a preset in a new tab.
     @discardableResult
-    func openPreset(_ preset: Preset) -> WorkflowDocument {
+    package func openPreset(_ preset: Preset) -> WorkflowDocument {
         let g = preset.instantiate(resolveModel: resolveModelFolder, outputDirectory: outputDirectory)
         return openTab(g, name: preset.name, presetID: preset.id)
     }
 
-    func preset(id: String) -> Preset? { presets.first { $0.id == id } }
+    package func preset(id: String) -> Preset? { presets.first { $0.id == id } }
 
     /// Saves the active workflow as one of your presets (with the latest result as its thumbnail).
     func saveAsPreset(name: String, category: Preset.Category, summary: String) {
@@ -325,7 +325,7 @@ extension AppModel {
     // MARK: output folders
 
     /// The output folder for a workflow's results: `<output folder>/<workflow name>`.
-    func outputFolder(forWorkflow name: String) -> String {
+    package func outputFolder(forWorkflow name: String) -> String {
         (outputDirectory as NSString).appendingPathComponent(WorkflowStore.sanitize(name))
     }
 
@@ -333,7 +333,7 @@ extension AppModel {
 
     var sessionStore: SessionStore { SessionStore(directory: library.sessionDirectory) }
 
-    func sessionManifest() -> SessionManifest {
+    package func sessionManifest() -> SessionManifest {
         SessionManifest(tabs: tabs.map { .init(id: $0.id, name: $0.name, fileURL: $0.fileURL, presetID: $0.presetID,
                                                isDirty: $0.isDirty, helperChat: $0.helperChatID) },
                         activeTab: activeTabID)
@@ -362,7 +362,7 @@ extension AppModel {
     }
 
     /// Writes changed drafts and the tab list; called every couple of seconds and on quit.
-    func saveSession() {
+    package func saveSession() {
         guard persistSettings else { return }
         saveOpenChats()
         saveMovies()
@@ -412,7 +412,7 @@ extension AppModel {
     }
 
     /// The results the viewer steps through: the tab's own when it shows one of them, else the history.
-    var viewerItems: [NodeResult] {
+    package var viewerItems: [NodeResult] {
         let doc = active
         if let v = viewerResult, doc.outputs.contains(where: { $0.id == v.id || ($0.url != nil && $0.url == v.url) }) {
             return doc.outputs
@@ -421,7 +421,7 @@ extension AppModel {
     }
 
     /// Shows one of a tab's results in the results pane.
-    func show(_ r: NodeResult, in doc: WorkflowDocument) {
+    package func show(_ r: NodeResult, in doc: WorkflowDocument) {
         doc.displayedImage = r.image
         doc.displayedURL = r.url
         doc.displayedMediaURL = r.kind == .image ? nil : r.url

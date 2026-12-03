@@ -12,7 +12,7 @@ extension AppModel {
 
     /// Copies files into the input folder (masks into `masks/`); returns the copies.
     @discardableResult
-    func importAssets(_ urls: [URL], asMask: Bool = false) -> [URL] {
+    package func importAssets(_ urls: [URL], asMask: Bool = false) -> [URL] {
         var out: [URL] = []
         for url in urls {
             do { out.append(try assetStore.importFile(url, asMask: asMask)) }
@@ -32,7 +32,7 @@ extension AppModel {
         stored.isEmpty ? stored : StandardNodes.resolveInputPath(stored).path
     }
 
-    func renameAsset(_ url: URL, to name: String) {
+    package func renameAsset(_ url: URL, to name: String) {
         do {
             let old = storedPath(url)
             let new = try assetStore.rename(url, to: name)
@@ -77,7 +77,7 @@ extension AppModel {
 
     /// Files dropped on the graph: workflows (and outputs carrying a graph, unless ⌥ is held) open in a tab; media are
     /// imported into the input folder and either replace the file of the Load node they land on, or get a new one.
-    func dropFiles(_ urls: [URL], at point: GraphPoint, onto node: String?, forceAsInput: Bool = false) {
+    package func dropFiles(_ urls: [URL], at point: GraphPoint, onto node: String?, forceAsInput: Bool = false) {
         var offset = 0.0
         for url in urls {
             let ext = url.pathExtension.lowercased()

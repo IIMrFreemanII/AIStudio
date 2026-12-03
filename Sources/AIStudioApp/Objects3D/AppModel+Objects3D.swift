@@ -21,9 +21,9 @@ extension Object3DError {
 /// 3D objects: opening, closing and saving them, their pictures and versions, and the cloud jobs (Hunyuan3D,
 /// mesh tools) behind a cost check.
 extension AppModel {
-    var objectStore: Object3DStore { Object3DStore(root: library.objects) }
+    package var objectStore: Object3DStore { Object3DStore(root: library.objects) }
 
-    nonisolated static let objectAskOverKey = "object3d.askOverUSD"
+    package nonisolated static let objectAskOverKey = "object3d.askOverUSD"
     nonisolated static let objectAskOverDefault = 0.05
 
     /// Jobs costing more than this show the cost sheet first (0 or less: always).
@@ -35,13 +35,13 @@ extension AppModel {
         set { UserDefaults.standard.set(newValue, forKey: Self.objectAskOverKey) }
     }
 
-    func reloadObjects() { objectSummaries = objectStore.list() }
+    package func reloadObjects() { objectSummaries = objectStore.list() }
 
     // MARK: lifecycle
 
     /// A new empty object, saved at once and opened in front.
     @discardableResult
-    func newObject3D() -> Object3DDocument {
+    package func newObject3D() -> Object3DDocument {
         let project = Object3DProject()
         let doc = Object3DDocument(project: project, folder: objectStore.folder(project.id))
         objects.append(doc)
@@ -56,7 +56,7 @@ extension AppModel {
     /// a GLB to import (a job when it has no USDZ beside it), each optional. Problems land on `doc.error`, as the
     /// buttons' do.
     @discardableResult
-    func newObject3D(name: String?, brief: String? = nil, references: [URL] = [], concept: URL? = nil,
+    package func newObject3D(name: String?, brief: String? = nil, references: [URL] = [], concept: URL? = nil,
                      conceptSource: String? = nil, model: URL? = nil) -> Object3DDocument {
         let doc = newObject3D()
         if let name { renameObject3D(doc, to: name) }
@@ -71,7 +71,7 @@ extension AppModel {
     /// The viewer's Make 3D: a new 3D object named after the picture with it as the chosen concept, opened in front, and
     /// Make 3D started with the default settings (the cost sheet asks when it's over the Ask-over line).
     @discardableResult
-    func makeObject3D(fromPicture url: URL, title: String?) -> Object3DDocument {
+    package func makeObject3D(fromPicture url: URL, title: String?) -> Object3DDocument {
         let doc = newObject3D(name: Self.objectName(title, url), concept: url, conceptSource: "From \(title ?? url.lastPathComponent)")
         if doc.error == nil, doc.project.concept != nil { makeModel(doc, settings: Object3DMakeSettings()) }
         return doc
@@ -79,7 +79,7 @@ extension AppModel {
 
     /// The viewer's Open as 3D Object: a new 3D object with the GLB imported as v1, opened in front.
     @discardableResult
-    func openModelAsObject3D(_ url: URL, title: String?) -> Object3DDocument {
+    package func openModelAsObject3D(_ url: URL, title: String?) -> Object3DDocument {
         newObject3D(name: Self.objectName(title, url), model: url)
     }
 
@@ -89,7 +89,7 @@ extension AppModel {
         return t.isEmpty ? url.deletingPathExtension().lastPathComponent : String(t.prefix(60))
     }
 
-    func openObject3D(_ id: UUID) {
+    package func openObject3D(_ id: UUID) {
         if objects.contains(where: { $0.id == id }) { activeObjectID = id; return }
         do {
             let project = try objectStore.load(id)
@@ -104,7 +104,7 @@ extension AppModel {
     }
 
     /// ⌘W on an object: saved and closed (its job, if any, is stopped).
-    func closeObject3D(_ id: UUID) {
+    package func closeObject3D(_ id: UUID) {
         guard let doc = objects.first(where: { $0.id == id }) else { return }
         doc.job?.cancel?()
         doc.job = nil
@@ -116,7 +116,7 @@ extension AppModel {
     }
 
     /// Moves an object and everything made for it to the Trash.
-    func deleteObject3D(_ id: UUID) {
+    package func deleteObject3D(_ id: UUID) {
         var chatID = (try? objectStore.load(id))?.chatID
         if let doc = objects.first(where: { $0.id == id }) {
             chatID = doc.project.chatID ?? chatID
@@ -138,7 +138,7 @@ extension AppModel {
         reloadObjects()
     }
 
-    func saveObject3D(_ doc: Object3DDocument) {
+    package func saveObject3D(_ doc: Object3DDocument) {
         guard doc.isDirty else { return }
         do {
             doc.project.modified = Date()
@@ -199,7 +199,7 @@ extension AppModel {
 
     // MARK: pictures
 
-    func addReferences(_ urls: [URL], to doc: Object3DDocument) {
+    package func addReferences(_ urls: [URL], to doc: Object3DDocument) {
         for url in urls {
             do { doc.project.references.append(try objectStore.addPicture(url, to: .references, of: doc.id)) }
             catch { doc.error = "Couldn't add \(url.lastPathComponent): \(error.localizedDescription)" }
@@ -208,7 +208,7 @@ extension AppModel {
     }
 
     /// Copies a picture into concepts/ and chooses it (a dropped photo or drawing to model).
-    func addConcept(_ url: URL, to doc: Object3DDocument, source: String? = nil) {
+    package func addConcept(_ url: URL, to doc: Object3DDocument, source: String? = nil) {
         do {
             let picture = try objectStore.addPicture(url, to: .concepts, of: doc.id, note: source)
             doc.project.concepts.append(picture)
@@ -244,7 +244,7 @@ extension AppModel {
 
     // MARK: versions
 
-    func showVersion(_ number: Int, in doc: Object3DDocument) {
+    package func showVersion(_ number: Int, in doc: Object3DDocument) {
         guard doc.project.version(number) != nil else { return }
         doc.project.current = number
         doc.pinMode = false
@@ -261,7 +261,7 @@ extension AppModel {
 
     /// A .glb from disk. With a .usdz beside it (same name) both are copied as a new version; without one the GLB goes
     /// through the mesh tools with no changes so the server writes the USDZ.
-    func importModel(_ url: URL, into doc: Object3DDocument) {
+    package func importModel(_ url: URL, into doc: Object3DDocument) {
         doc.error = nil
         guard !doc.isBusy else { doc.error = "Wait for \(doc.job?.title ?? "the job") to finish."; return }
         let usdz = url.deletingPathExtension().appendingPathExtension("usdz")
@@ -301,7 +301,7 @@ extension AppModel {
     }
 
     /// Hunyuan3D from the chosen concept (else the first reference).
-    func makeModel(_ doc: Object3DDocument, settings: Object3DMakeSettings) {
+    package func makeModel(_ doc: Object3DDocument, settings: Object3DMakeSettings) {
         launchObjectJob(doc) { try self.makeModelPlan(doc, settings) }
     }
 
@@ -311,11 +311,11 @@ extension AppModel {
     }
 
     /// Mesh tools on the current version.
-    func adjust(_ doc: Object3DDocument, _ adjust: Object3DAdjust) {
+    package func adjust(_ doc: Object3DDocument, _ adjust: Object3DAdjust) {
         launchObjectJob(doc) { try self.adjustPlan(doc, adjust) }
     }
 
-    func makeModelNow(_ doc: Object3DDocument, settings: Object3DMakeSettings) async throws -> Object3DVersion? {
+    package func makeModelNow(_ doc: Object3DDocument, settings: Object3DMakeSettings) async throws -> Object3DVersion? {
         try await runVersionJob(doc, try makeModelPlan(doc, settings))
     }
 
@@ -339,7 +339,7 @@ extension AppModel {
 
     /// Runs the local retopology job on the shown version and adds the result as a new version. No GPU server and no
     /// cost sheet: it runs on this Mac for free.
-    func remeshNow(_ doc: Object3DDocument, _ settings: RetopoSettings) async throws -> Object3DVersion {
+    package func remeshNow(_ doc: Object3DDocument, _ settings: RetopoSettings) async throws -> Object3DVersion {
         guard let current = doc.project.currentVersion else { throw Object3DError("There is no model to remesh yet.") }
         if doc.isBusy { throw Object3DError("Wait for \(doc.job?.title.lowercased() ?? "the job") to finish.") }
         let flag = CancelFlag()
@@ -706,7 +706,7 @@ extension AppModel {
     // MARK: guide loops
 
     /// Adds a drawn guide curve (label "") to the shown version; ignored with too few points.
-    func addGuide(_ points: [SIMD3<Float>], closed: Bool, to doc: Object3DDocument) {
+    package func addGuide(_ points: [SIMD3<Float>], closed: Bool, to doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         var guides = doc.project.guides(of: number)
         guides.append(points, closed: closed)
@@ -714,7 +714,7 @@ extension AppModel {
         saveObject3D(doc)
     }
 
-    func removeGuide(at index: Int, from doc: Object3DDocument) {
+    package func removeGuide(at index: Int, from doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         var guides = doc.project.guides(of: number)
         guard index >= 0, index < guides.count else { return }
@@ -723,7 +723,7 @@ extension AppModel {
         saveObject3D(doc)
     }
 
-    func clearGuides(_ doc: Object3DDocument) {
+    package func clearGuides(_ doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         doc.project.setGuides(GuideCurves(), of: number)
         saveObject3D(doc)
@@ -732,7 +732,7 @@ extension AppModel {
     // MARK: detail stamps
 
     /// Adds a detail stamp (more quads for factor > 1, fewer for < 1) to the shown version.
-    func addDetail(at point: SIMD3<Float>, radius: Float, factor: Float, to doc: Object3DDocument) {
+    package func addDetail(at point: SIMD3<Float>, radius: Float, factor: Float, to doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         var density = doc.project.density(of: number)
         density.append(point, radius: radius, factor: factor)
@@ -741,7 +741,7 @@ extension AppModel {
     }
 
     /// Removes the last stamp of the shown version.
-    func undoDetail(_ doc: Object3DDocument) {
+    package func undoDetail(_ doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         var density = doc.project.density(of: number)
         density.removeLast()
@@ -749,7 +749,7 @@ extension AppModel {
         saveObject3D(doc)
     }
 
-    func clearDetail(_ doc: Object3DDocument) {
+    package func clearDetail(_ doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         doc.project.setDensity(DensityPaint(), of: number)
         saveObject3D(doc)
@@ -757,7 +757,7 @@ extension AppModel {
 
     /// Finds face and body loops on the shown version (on this Mac, free) and replaces its found guides with them;
     /// drawn guides stay. Returns what was found.
-    func findLoops(_ doc: Object3DDocument) async throws -> FoundLoops {
+    package func findLoops(_ doc: Object3DDocument) async throws -> FoundLoops {
         guard let current = doc.project.currentVersion else { throw Object3DError("There is no model yet.") }
         let number = current.number
         let source = doc.glbURL(current)
@@ -782,7 +782,7 @@ extension AppModel {
     // MARK: pins
 
     @discardableResult
-    func addPin(position: [Double], normal: [Double], to doc: Object3DDocument) -> UUID? {
+    package func addPin(position: [Double], normal: [Double], to doc: Object3DDocument) -> UUID? {
         guard let number = doc.project.currentVersion?.number else { return nil }
         let pin = Object3DPin(position: position, normal: normal)
         doc.project.setPins(doc.project.pins(of: number) + [pin], of: number)
@@ -790,7 +790,7 @@ extension AppModel {
         return pin.id
     }
 
-    func updatePin(_ id: UUID, note: String?, resolved: Bool?, in doc: Object3DDocument) {
+    package func updatePin(_ id: UUID, note: String?, resolved: Bool?, in doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         var pins = doc.project.pins(of: number)
         guard let i = pins.firstIndex(where: { $0.id == id }) else { return }

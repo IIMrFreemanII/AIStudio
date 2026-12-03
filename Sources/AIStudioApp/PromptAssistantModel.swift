@@ -46,7 +46,7 @@ extension AppModel {
 
     /// Starts Enhance or Describe on a Text Encode (`node`, else the first). `completion` (for the smoke test) gets
     /// the final prompt, or nil on failure.
-    func runAssistant(_ mode: PromptAssistant.Mode, node: String? = nil, undoManager: UndoManager?,
+    package func runAssistant(_ mode: PromptAssistant.Mode, node: String? = nil, undoManager: UndoManager?,
                       completion: ((String?) -> Void)? = nil) {
         guard assistantMode == nil, let te = assistantTarget(node) else { completion?(nil); return }
         let current = literal(te.id, "prompt")?.description ?? ""
@@ -99,7 +99,7 @@ extension AppModel {
     }
 
     /// Stops the assistant; the text written so far stays (one undo step restores the previous prompt).
-    func stopAssistant() { assistantTask?.cancel() }
+    package func stopAssistant() { assistantTask?.cancel() }
 
     private func setPromptLive(_ text: String, node: String, in doc: WorkflowDocument) {
         guard var n = doc.graph[node] else { return }

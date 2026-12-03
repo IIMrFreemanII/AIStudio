@@ -14,7 +14,7 @@ final class JobRecords: @unchecked Sendable {
 extension AppModel {
     /// Binds and runs a template on this Mac's graph runtime (its Cloud GPU nodes go to the server), calling
     /// `progress` with "step 3/30" or a node's status; returns the outputs and the GPU jobs it ran.
-    func runHeadlessGraph(template: MovieTemplate, render: MovieArt.Render, title: String,
+    package func runHeadlessGraph(template: MovieTemplate, render: MovieArt.Render, title: String,
                           progress: @escaping @MainActor (String) -> Void = { _ in })
         async throws -> (outputs: [EngineOutput], jobs: [RemoteJobRecord])
     {
@@ -23,7 +23,7 @@ extension AppModel {
     }
 
     /// Runs a ready graph the same way (see the template version).
-    func runHeadlessGraph(graph: Graph, title: String, progress: @escaping @MainActor (String) -> Void = { _ in })
+    package func runHeadlessGraph(graph: Graph, title: String, progress: @escaping @MainActor (String) -> Void = { _ in })
         async throws -> (outputs: [EngineOutput], jobs: [RemoteJobRecord])
     {
         // Only this graph's GPU jobs (others may run at the same time).
@@ -45,7 +45,7 @@ extension AppModel {
 
     /// Adds the jobs' times to the learned GPU timings; returns their total cost (nil when none reported one).
     /// `work`: as recordJobs' (a job's size when it isn't its picture's megapixels).
-    func recordGPUJobs(_ records: [RemoteJobRecord], work: Double? = nil) -> Double? {
+    package func recordGPUJobs(_ records: [RemoteJobRecord], work: Double? = nil) -> Double? {
         var cost: Double?
         var timings = GPUTimings.load(gpuTimingsURL)
         for r in records {

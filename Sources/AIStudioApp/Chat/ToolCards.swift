@@ -6,7 +6,7 @@ import SwiftUI
 
 /// One tool call in a coding chat: what it does, how it went, its diff or command output, and — while it waits —
 /// the permission question.
-struct ToolCard: View {
+package struct ToolCard: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
     let call: ToolCall
@@ -14,6 +14,10 @@ struct ToolCard: View {
     let result: ChatTurn?
     /// In a run's folded steps: every tool is a one-line step until opened (its +/- and status on the line).
     var compact = false
+
+    package init(doc: ChatDocument, call: ToolCall, result: ChatTurn?, compact: Bool = false) {
+        self.doc = doc; self.call = call; self.result = result; self.compact = compact
+    }
 
     /// Opened or closed by hand (kept in the chat, so a rebuilt row remembers); nil: the default.
     var open: Bool? { doc.toolOpen[call.id] }
@@ -54,9 +58,9 @@ struct ToolCard: View {
     static let lookTools: Set<String> = ["read_file", "list_files", "search", "web_fetch", "web_search", "open_page",
                                          "use_skill", "code_graph", "command_output", "list_sessions", "read_terminal",
                                          "ui_apps", "ui_elements", "ui_screenshot"]
-    var quiet: Bool { status == "done" && !asking && Self.lookTools.contains(call.name) }
+    package var quiet: Bool { status == "done" && !asking && Self.lookTools.contains(call.name) }
 
-    var body: some View {
+    package var body: some View {
         let expanded = open ?? (compact ? asking : (asking || ((isCommand || isTask) && status == "running")
                                                      || (isDiff && status != "denied") || (isGraphEdit && status == "done")))
         let plain = (quiet || (compact && !asking)) && !expanded
@@ -299,7 +303,7 @@ struct ToolCard: View {
     }
 
     /// The model files among a result's files: every glb, and the usdz that have no glb of the same name beside them.
-    static func modelFiles(_ names: [String]) -> [String] {
+    package static func modelFiles(_ names: [String]) -> [String] {
         let glbs = Set(names.filter { ($0 as NSString).pathExtension.lowercased() == "glb" }
             .map { ($0 as NSString).deletingPathExtension })
         return names.filter {
@@ -309,7 +313,7 @@ struct ToolCard: View {
     }
 
     /// A card's name for a model file: "3f2a91c0-v3.glb" → "3D model · v3"; anything else → "3D model".
-    static func model3DTitle(_ name: String) -> String {
+    package static func model3DTitle(_ name: String) -> String {
         let base = (name as NSString).deletingPathExtension
         let parts = base.split(separator: "-", omittingEmptySubsequences: false)
         if parts.count == 2, parts[0].count == 8, parts[0].allSatisfy(\.isHexDigit),
@@ -335,13 +339,15 @@ struct ToolCard: View {
 /// A unified diff: line numbers, a +/− column, added lines green and removed ones red, ⋯ between hunks.
 /// At most `rowLimit` lines are drawn, with a note giving the total: a huge diff (a big untracked file in the Changes
 /// pane) laid out as one stack of 200 000 rows crashed the app.
-struct DiffView: View {
+package struct DiffView: View {
     let diff: String
     var maxHeight: CGFloat? = 320
 
+    package init(diff: String, maxHeight: CGFloat? = 320) { self.diff = diff; self.maxHeight = maxHeight }
+
     static let rowLimit = 5000
 
-    var body: some View {
+    package var body: some View {
         let all = DiffNumbers.rows(diff)
         let rows = all.count > Self.rowLimit ? Array(all.prefix(Self.rowLimit)) : all
         let digits = String(rows.compactMap(\.number).max() ?? 0).count
@@ -701,7 +707,7 @@ struct PermissionModeMenu: View {
 extension PermissionMode {
     /// The next mode for ⇧⇥: Ask → Auto-accept Edits → Auto → Plan → Ask (Bypass only from the menu; from it, back to
     /// Ask). Without `auto` (graph helpers: no reviewer) Auto is skipped.
-    func cycled(auto: Bool = true) -> PermissionMode {
+    package func cycled(auto: Bool = true) -> PermissionMode {
         switch self {
         case .ask: return .acceptEdits
         case .acceptEdits: return auto ? .auto : .plan
@@ -910,7 +916,7 @@ struct QuestionCard: View {
 
 /// An `exit_plan` call: the plan, and while it waits for approval, the buttons that start it (in a mode) or keep
 /// planning (with a note).
-struct PlanCard: View {
+package struct PlanCard: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
     let call: ToolCall
@@ -924,11 +930,11 @@ struct PlanCard: View {
 
     /// A long plan's first lines, shown collapsed (nil: short enough to show whole). Only these are laid out, so a
     /// long plan doesn't slow the chat down.
-    static func collapsed(_ plan: String) -> (text: String, hidden: Int)? {
+    package static func collapsed(_ plan: String) -> (text: String, hidden: Int)? {
         CollapsedText.of(plan, overLines: 24, overChars: 2400, showLines: 14, showChars: 1400).map { ($0.text, $0.hidden) }
     }
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Plan", systemImage: "doc.text.magnifyingglass")

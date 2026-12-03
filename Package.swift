@@ -430,8 +430,9 @@ let package = Package(
             dependencies: ["AIStudioLibrary"],
             resources: [.copy("Resources/Fonts")]   // JetBrains Mono (OFL)
         ),
-        .executableTarget(
-            name: "AIStudioApp",
+        // The app itself, as a library so the smoke tests can sit beside it (the folder keeps its name).
+        .target(
+            name: "AIStudioAppCore",
             dependencies: [
                 "MGDesign",
                 "MLXDiffusionCore",
@@ -453,12 +454,29 @@ let package = Package(
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
+            path: "Sources/AIStudioApp",
             // The creator's option example photos (made with OptionImageMaker).
             resources: [.copy("Resources/OptionImages")],
             // AVKit's SwiftUI VideoPlayer (and the chat's PDF and Quick Look previews) need their frameworks linked
-            // explicitly in a SwiftPM executable.
+            // explicitly in a SwiftPM build.
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
                              .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI")]
+        ),
+        // The `--smoke-…` and `--perf-chats` runs: they drive AppModel like the UI does, from outside the app module,
+        // so editing a smoke test rebuilds only this module.
+        .target(
+            name: "AIStudioSmoke",
+            dependencies: [
+                "AIStudioAppCore", "MGDesign", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
+                "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
+            ]
+        ),
+        // The executable: hands the smoke runs to the app delegate and starts the app.
+        .executableTarget(
+            name: "AIStudioApp",
+            dependencies: ["AIStudioAppCore", "AIStudioSmoke"],
+            path: "Sources/AIStudioAppMain"
         ),
         .testTarget(
             name: "CodeEditingTests",

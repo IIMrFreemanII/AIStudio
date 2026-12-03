@@ -5,14 +5,14 @@ import MovieCore
 
 /// Movies: opening, closing and saving them, and the LLM stages (script, shot list) behind their cost gates.
 extension AppModel {
-    var movieStore: MovieStore { MovieStore(root: library.movies) }
+    package var movieStore: MovieStore { MovieStore(root: library.movies) }
 
     func reloadMovies() { movieSummaries = movieStore.list() }
 
     // MARK: lifecycle
 
     @discardableResult
-    func newMovie() -> MovieDocument {
+    package func newMovie() -> MovieDocument {
         var project = MovieProject()
         project.llm = defaultMovieLLM
         let doc = MovieDocument(movie: project)
@@ -37,7 +37,7 @@ extension AppModel {
         UserDefaults.standard.set(String(data: data, encoding: .utf8), forKey: "movieLLM")
     }
 
-    func openMovie(_ id: UUID) {
+    package func openMovie(_ id: UUID) {
         if movies.contains(where: { $0.id == id }) { activeMovieID = id; return }
         do {
             let project = try movieStore.load(id)
@@ -50,7 +50,7 @@ extension AppModel {
     }
 
     /// ⌘W on a movie: saved and closed (its job, if any, is stopped).
-    func closeMovie(_ id: UUID) {
+    package func closeMovie(_ id: UUID) {
         guard let doc = movies.first(where: { $0.id == id }) else { return }
         doc.job?.task?.cancel()
         saveMovie(doc)
@@ -60,7 +60,7 @@ extension AppModel {
     }
 
     /// Moves a movie and everything generated for it to the Trash.
-    func deleteMovie(_ id: UUID) {
+    package func deleteMovie(_ id: UUID) {
         if movies.contains(where: { $0.id == id }) {
             movies.first { $0.id == id }?.job?.task?.cancel()
             leaveFront(.movie(id))
@@ -92,7 +92,7 @@ extension AppModel {
     }
 
     /// The session timer: changed movies are written, and which are open (and in front) is kept for the next launch.
-    func saveMovies() {
+    package func saveMovies() {
         for doc in movies { saveMovie(doc) }
         guard persistSettings, !Self.isAutomatedRun else { return }
         UserDefaults.standard.set(movies.map(\.id.uuidString), forKey: "openMovies")
@@ -178,7 +178,7 @@ extension AppModel {
     }
 
     /// Idea › Write Story: asks to confirm the cost, then writes the bible and the outline (two requests).
-    func requestStory(_ doc: MovieDocument) {
+    package func requestStory(_ doc: MovieDocument) {
         gateLLM(doc, title: "Write the Story", label: "Write the bible and outline", requests: 2) { [weak self] in
             self?.writeStory(doc)
         }
@@ -186,7 +186,7 @@ extension AppModel {
 
     /// Script › Write: each scene in order (`scenes` nil: all of them), then the critique of each sequence they're in
     /// (when the movie has it on).
-    func requestScript(_ doc: MovieDocument, scenes: [String]? = nil) {
+    package func requestScript(_ doc: MovieDocument, scenes: [String]? = nil) {
         let ids = scenes ?? doc.movie.scenes.map(\.id)
         guard !ids.isEmpty else { return }
         let sequences = critiqued(doc, ids)
@@ -207,7 +207,7 @@ extension AppModel {
     }
 
     /// Shot List › Break Down: one request per scene (`scenes` nil: all of them).
-    func requestShots(_ doc: MovieDocument, scenes: [String]? = nil) {
+    package func requestShots(_ doc: MovieDocument, scenes: [String]? = nil) {
         let ids = scenes ?? doc.movie.scenes.map(\.id)
         guard !ids.isEmpty else { return }
         gateLLM(doc, title: "Write the Shot List",

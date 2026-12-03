@@ -88,7 +88,7 @@ extension AppModel {
         return info
     }
 
-    func trainingSet(_ id: UUID) -> TrainingSet { characterStore.training(id) }
+    package func trainingSet(_ id: UUID) -> TrainingSet { characterStore.training(id) }
 
     private func saveTraining(_ set: TrainingSet, _ id: UUID) {
         try? characterStore.saveTraining(set, for: id)
@@ -103,7 +103,7 @@ extension AppModel {
     }
 
     /// Draws `count` training pictures (added to any already there), with the character's face, on their model.
-    func makeTrainingPictures(_ c: Companion, count: Int = CharacterTraining.pictureCount,
+    package func makeTrainingPictures(_ c: Companion, count: Int = CharacterTraining.pictureCount,
                               progress: @escaping @MainActor (String) -> Void) async throws {
         guard let server = connections.gpuServers.first?.id else { throw TrainingError.noServer }
         guard CharacterTraining.task(c.artModel.family) != nil else { throw TrainingError.noTask(c.artModel.family.title) }
@@ -157,7 +157,7 @@ extension AppModel {
     /// Trains a LoRA on the picked pictures; adds it to the Models library (trigger word, base model) and to the
     /// character (replacing their previous trained one). Returns its library id. `steps` 0: the server's default.
     @discardableResult
-    func trainLoRA(_ c: Companion, steps: Int = 0, progress: @escaping @MainActor (String) -> Void) async throws -> String {
+    package func trainLoRA(_ c: Companion, steps: Int = 0, progress: @escaping @MainActor (String) -> Void) async throws -> String {
         guard let server = connections.gpuServers.first?.id else { throw TrainingError.noServer }
         var set = trainingSet(c.id)
         let family = set.family ?? c.artModel.family

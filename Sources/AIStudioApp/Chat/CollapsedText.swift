@@ -82,13 +82,13 @@ struct MessageBubbleText: View {
 
 /// The first lines of a long text, shown collapsed (a plan, a long message). Only the preview is laid out, so a long
 /// text doesn't slow the chat down; the text is scanned once for its line count, never split whole.
-enum CollapsedText {
-    struct Preview {
+package enum CollapsedText {
+    package struct Preview {
         /// The lines shown.
-        var text: String
+        package var text: String
         /// The text's lines in all, and how many aren't shown.
         var lines: Int
-        var hidden: Int
+        package var hidden: Int
     }
 
     /// Nil when the text is short enough to show whole: no more than `overLines` lines and `overChars` characters
@@ -123,7 +123,7 @@ enum CollapsedText {
     }
 
     /// A long message you sent: collapsed above 12 lines or 1,200 characters, about 8 lines shown.
-    static func message(_ text: String) -> Preview? {
+    package static func message(_ text: String) -> Preview? {
         of(text, overLines: 12, overChars: 1200, showLines: 8, showChars: 900)
     }
 

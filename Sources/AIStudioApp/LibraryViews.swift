@@ -489,7 +489,7 @@ struct LinkCard: View {
 extension AppModel {
     /// The family a LoRA node's LoRAs must fit: the cloud image node's for a cloud LoRA, else the graph's model
     /// folder's.
-    func loraFamily(for node: GraphNode) -> String? {
+    package func loraFamily(for node: GraphNode) -> String? {
         if node.type == "RemoteLoRA" { return cloudImageNode.flatMap { RemoteNodes.libraryFamilies[$0.type] } ?? "flux.1" }
         guard let path = firstNode(ofType: "LoadModel").flatMap({ n -> String? in
             if case .value(.string(let p))? = n.inputs["path"] { return p }

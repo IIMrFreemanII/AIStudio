@@ -504,13 +504,13 @@ struct SoundTakeBar: View {
 
 /// Plays one take at a time (starting another stops the first), from any point, with its position for the bars.
 @MainActor @Observable
-final class MovieSoundPlayer: NSObject, AVAudioPlayerDelegate {
-    static let shared = MovieSoundPlayer()
+package final class MovieSoundPlayer: NSObject, AVAudioPlayerDelegate {
+    package static let shared = MovieSoundPlayer()
     /// The take loaded (playing, paused, or played to its end).
-    private(set) var current: URL?
-    private(set) var isPlaying = false
-    private(set) var position: Double = 0
-    private(set) var duration: Double = 0
+    package private(set) var current: URL?
+    package private(set) var isPlaying = false
+    package private(set) var position: Double = 0
+    package private(set) var duration: Double = 0
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var waveforms: [URL: [Float]] = [:]
@@ -540,7 +540,7 @@ final class MovieSoundPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     /// Play or pause `url`; a take played to its end starts over.
-    func toggle(_ url: URL) {
+    package func toggle(_ url: URL) {
         guard current == url, let player else { play(url); return }
         if isPlaying {
             player.pause()
@@ -552,11 +552,11 @@ final class MovieSoundPlayer: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func restart(_ url: URL) { play(url, from: 0) }
+    package func restart(_ url: URL) { play(url, from: 0) }
 
     /// Moves `url`'s playhead to `fraction` of the way through: playing on from there if it was playing, else
     /// only placed there (play starts from it).
-    func seek(_ url: URL, fraction: Double) {
+    package func seek(_ url: URL, fraction: Double) {
         let wasPlaying = current == url && isPlaying
         guard load(url), let player else { return }
         let t = MoviePlayback.time(at: fraction, of: duration)
@@ -601,7 +601,7 @@ final class MovieSoundPlayer: NSObject, AVAudioPlayerDelegate {
         clock = nil
     }
 
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    package nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
             // Played to its end: the bar stays full; play again starts over.
             self.isPlaying = false

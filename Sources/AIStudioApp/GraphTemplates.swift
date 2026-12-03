@@ -168,20 +168,20 @@ enum GraphTemplates {
 }
 
 /// Which video model family a graph's model folder holds (the Video panel adapts its settings to it).
-enum VideoFamily: String {
+package enum VideoFamily: String {
     case ltx, wan
 
-    static func of(path: String) -> VideoFamily {
+    package static func of(path: String) -> VideoFamily {
         guard !path.isEmpty else { return .ltx }
         return ModelRegistry.className(at: ModelPaths.resolve(path)) == "WanPipeline" ? .wan : .ltx
     }
 }
 
 /// Image model families the Image panel adapts to (read from the folder's `model_index.json` class name).
-enum ImageFamily: String {
+package enum ImageFamily: String {
     case qwen, flux
 
-    static func of(path: String) -> ImageFamily {
+    package static func of(path: String) -> ImageFamily {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         return ModelRegistry.className(at: url) == "FluxPipeline" ? .flux : .qwen
     }
