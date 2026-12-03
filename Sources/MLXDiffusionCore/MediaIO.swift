@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import CoreGraphics
 import CoreVideo
@@ -370,29 +371,59 @@ public enum MediaIO {
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
         ])
         reader.add(output)
+        // How many frames the buffer starts with: the duration × fps, a little over (it doubles if a clip has more).
+        let duration = (try? await asset.load(.duration)).map { CMTimeGetSeconds($0) } ?? 0
+        let expected = max(1, min(maxFrames ?? .max, Int((duration * max(fps, 1)).rounded(.up)) + 2))
         guard reader.startReading() else { throw MediaError.reader(reader.error.map { "\($0)" } ?? "start") }
         let (frames, count, w, h) = try await blockingRead { () -> ([Float], Int, Int, Int) in
-        var frames: [Float] = []
+        // One raw float buffer for all frames, sized once from the first frame (doubled, rarely, past the estimate).
+        // Per frame, vImage turns BGRA into packed RGB bytes in a reused scratch buffer and vDSP turns those into
+        // floats in [0, 1] in place; the array is made with one copy at the end. No per-pixel Swift code, which a
+        // Debug build runs unoptimized: per-pixel appends took ≈ 28 s for a 10 s 832×480 clip, this takes well
+        // under a second.
+        var store: UnsafeMutablePointer<Float>?
+        var scratch: UnsafeMutablePointer<UInt8>?
+        defer { store?.deallocate(); scratch?.deallocate() }
+        var capacity = 0  // frames
         var count = 0
         var (w, h) = (0, 0)
         while maxFrames.map({ count < $0 }) ?? true, let buffer = output.copyNextSampleBuffer(),
               let pb = CMSampleBufferGetImageBuffer(buffer) {
             CVPixelBufferLockBaseAddress(pb, .readOnly)
-            w = CVPixelBufferGetWidth(pb)
-            h = CVPixelBufferGetHeight(pb)
-            let row = CVPixelBufferGetBytesPerRow(pb)
-            let base = CVPixelBufferGetBaseAddress(pb)!.assumingMemoryBound(to: UInt8.self)
-            frames.reserveCapacity(frames.count + w * h * 3)
-            for y in 0..<h {
-                let p = base + y * row
-                for x in 0..<w {
-                    frames.append(Float(p[x * 4 + 2]) / 255)
-                    frames.append(Float(p[x * 4 + 1]) / 255)
-                    frames.append(Float(p[x * 4]) / 255)
-                }
+            defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+            let fw = CVPixelBufferGetWidth(pb), fh = CVPixelBufferGetHeight(pb)
+            if count == 0 {
+                (w, h) = (fw, fh)
+                capacity = expected
+                store = .allocate(capacity: capacity * w * h * 3)
+                scratch = .allocate(capacity: w * h * 3)
+            } else if fw != w || fh != h {
+                continue  // a frame of another size can't join the stack (never seen in practice)
             }
-            CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+            let n = w * h * 3
+            if count == capacity, let old = store {
+                let bigger = UnsafeMutablePointer<Float>.allocate(capacity: capacity * 2 * n)
+                bigger.initialize(from: old, count: count * n)
+                old.deallocate()
+                store = bigger
+                capacity *= 2
+            }
+            guard let store, let scratch else { break }
+            var src = vImage_Buffer(data: CVPixelBufferGetBaseAddress(pb), height: vImagePixelCount(h),
+                                    width: vImagePixelCount(w), rowBytes: CVPixelBufferGetBytesPerRow(pb))
+            var rgb = vImage_Buffer(data: scratch, height: vImagePixelCount(h), width: vImagePixelCount(w),
+                                    rowBytes: w * 3)
+            _ = vImageConvert_BGRA8888toRGB888(&src, &rgb, vImage_Flags(kvImageNoFlags))
+            let dst = store + count * n
+            vDSP_vfltu8(scratch, 1, dst, 1, vDSP_Length(n))
+            var scale: Float = 255
+            vDSP_vsdiv(dst, 1, &scale, dst, 1, vDSP_Length(n))
             count += 1
+        }
+        let total = count * w * h * 3
+        let frames = [Float](unsafeUninitializedCapacity: total) { out, made in
+            if let store, total > 0 { out.baseAddress!.initialize(from: store, count: total) }
+            made = total
         }
         return (frames, count, w, h)
         }
