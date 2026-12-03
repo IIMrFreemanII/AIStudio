@@ -43,9 +43,16 @@ public struct RemeshOptions: Sendable, Equatable {
     /// add singularities (QuadWild smooths its input too).
     public var patchResolution: Float = 2
     public var patchFieldSmoothing = 30
-    /// The patch layout's quality gate: mean / worst segment stretch (quad count ÷ length in quads, or its inverse).
+    /// The patch layout's quality bar: a region whose segments the counts stretch past `patchMaxWorstStretch` (quad
+    /// count ÷ length in quads, or its inverse) is left out and its hole filled with a quad pattern; the mean over all
+    /// gridded segments must stay under `patchMaxMeanStretch`.
     public var patchMaxMeanStretch: Float = 1.5
-    public var patchMaxWorstStretch: Float = 4
+    public var patchMaxWorstStretch: Float = 2.5
+    /// Keep the patch layout on its dense mesh in `report.patches.debug` (for pictures; large).
+    public var patchDebug = false
+    /// Lay the quads out on a clean stand-in (small holes and handles closed, bumps under a quad smoothed, creases
+    /// kept) and project them back onto the original surface.
+    public var standIn = StandInOptions()
     public var rebuild = RebuildOptions()
     public var field = FieldOptions()
     public var position = PositionOptions()
@@ -68,6 +75,7 @@ public struct RemeshReport: Sendable, Codable, Equatable {
     public var guideDistance: Float = 0         // mean distance from the guides to the nearest quad edge ÷ quad size
     public var density: DensityReport? = nil    // nil when the sizes were even
     public var patches: PatchQuadsReport? = nil // the patch layout's report when it was tried
+    public var standIn: StandInReport? = nil    // when options.standIn.enabled
     public var layout = RemeshLayout.field      // the layout actually used
     public var rebuild: RebuildReport?
     public var scale: Float = 0                 // lattice spacing (target quad edge), after calibration
@@ -107,6 +115,13 @@ public enum QuadRemesher {
         }
         let scale = Float((area / Double(max(options.targetFaces, 1))).squareRoot())
         report.scale = scale
+        // the stand-in: everything below runs on it; the quads are projected onto the original at the end
+        let original = base
+        if options.standIn.enabled {
+            let (si, sr) = StandIn.build(base, scale: scale, options: options.standIn)
+            base = si
+            report.standIn = sr
+        }
 
         // symmetry: remesh the positive side of the plane, mirror it back (the projection surface is that side
         // plus its mirror image, so both halves land on matching surfaces)
@@ -136,6 +151,9 @@ public enum QuadRemesher {
         }
         guard work.triangleSlots > 0 else { report.seconds = Date().timeIntervalSince(t0); return (PolyMesh(), report) }
         let reference = plane == nil ? surface : SurfaceIndex(positions: work.positions, triangles: work.tris)
+        // where the final quads land: the original surface (with symmetry, the stand-in's mirrored halves for now)
+        let finalSurface = options.standIn.enabled && plane == nil
+            ? SurfaceIndex(positions: original.positions, triangles: original.tris) : surface
         var ro = ResampleOptions()
         ro.targetEdgeLength = scale / max(options.fieldResolution, 0.5)
         // uneven quad sizes: a relative edge length per vertex, carried through the resample to the fields
@@ -217,7 +235,7 @@ public enum QuadRemesher {
             if options.extract.mergeTriangles { er.mergedTriangles += QuadExtract.mergeTrianglePairs(&full) }
             QuadExtract.compact(&full)
             QuadExtract.smooth(&full, rounds: options.extract.smoothing)
-            if full.vertexCount > 0 { full.positions = surface.closestPoints(full.positions).points }
+            if full.vertexCount > 0 { full.positions = finalSurface.closestPoints(full.positions).points }
             er.vertices = full.vertexCount; er.faces = full.faceCount
             er.quads = 0; er.triangles = 0; er.polygons = 0
             for f in 0..<full.faceCount {
@@ -254,11 +272,12 @@ public enum QuadRemesher {
                 let (pm, pq) = PatchQuads.remesh(dense4, normals: h4.levels[0].normals, field: field4, h: scale,
                                                  targetFaces: options.targetFaces, sizes: sizes4, options: lo,
                                                  maxMeanStretch: options.patchMaxMeanStretch,
-                                                 maxWorstStretch: options.patchMaxWorstStretch)
+                                                 maxWorstStretch: options.patchMaxWorstStretch,
+                                                 debug: options.patchDebug)
                 report.patches = pq
                 if var quads = pm, quads.faceCount > 0 {
                     QuadExtract.smooth(&quads, rounds: options.subdivisionSmoothing)
-                    quads.positions = surface.closestPoints(quads.positions).points
+                    quads.positions = finalSurface.closestPoints(quads.positions).points
                     if let lines, options.guide.snap > 0 { _ = lines.snap(&quads.positions, tolerance: options.guide.snap * scale) }
                     report.layout = .patches
                     report.scale = scale
@@ -296,7 +315,7 @@ public enum QuadRemesher {
         if options.pureQuads {
             quads = QuadExtract.subdivide(quads)
             QuadExtract.smooth(&quads, rounds: options.subdivisionSmoothing)
-            if quads.vertexCount > 0 { quads.positions = surface.closestPoints(quads.positions).points }
+            if quads.vertexCount > 0 { quads.positions = finalSurface.closestPoints(quads.positions).points }
             er.vertices = quads.vertexCount; er.faces = quads.faceCount
             er.quads = quads.faceCount; er.triangles = 0; er.polygons = 0
         }

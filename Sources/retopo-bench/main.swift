@@ -57,7 +57,9 @@ struct RetopoBenchCommand: ParsableCommand {
     @Option(name: .customLong("patch-smoothing"), help: "Taubin passes on the patch field's mesh.") var patchSmoothing: Int?
     @Option(name: .customLong("remesh-field-iterations"), help: "Field smoothing sweeps per level, for --remesh.") var remeshFieldIterations: Int?
     @Option(name: .customLong("remesh-curvature"), help: "Curvature guide weight of the field, for --remesh.") var remeshCurvature: Float?
-    @Option(name: .customLong("patch-gate"), help: "Patch quality gate as mean,worst segment stretch (default 1.5,4).") var patchGate: String?
+    @Option(name: .customLong("patch-gate"), help: "Patch quality bar as mean,worst segment stretch (default 1.5,2.5).") var patchGate: String?
+    @Flag(name: .customLong("stand-in"), help: "Remesh on a clean stand-in surface (holes and handles under a quad closed, bumps smoothed, creases kept), for --remesh / --patch-render.") var standIn = false
+    @Flag(name: .customLong("patch-render"), help: "Render each model's patch layout (patches coloured, left-out regions red) and result into report/patches/ (targets from --remesh-targets or bench.json).") var patchRender = false
     @Flag(name: .customLong("remesh-mixed"), help: "Keep triangles instead of the pure-quad subdivision, for --remesh.") var remeshMixed = false
 
     func run() throws {
@@ -65,7 +67,7 @@ struct RetopoBenchCommand: ParsableCommand {
         options.samples = samples
         let names = only.map { Set($0.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }) }
         let url = URL(fileURLWithPath: (dir as NSString).expandingTildeInPath)
-        if remesh {
+        if remesh || patchRender {
             var ro = RemeshOptions()
             ro.fieldResolution = remeshResolution
             ro.pureQuads = !remeshMixed
@@ -78,6 +80,7 @@ struct RetopoBenchCommand: ParsableCommand {
             if let g = patchGate?.split(separator: ",").compactMap({ Float(String($0)) }), g.count == 2 {
                 ro.patchMaxMeanStretch = g[0]; ro.patchMaxWorstStretch = g[1]
             }
+            ro.standIn.enabled = standIn
             if let remeshFieldIterations { ro.field.iterations = remeshFieldIterations }
             if let remeshCurvature { ro.field.curvatureWeight = remeshCurvature }
             ro.density.adaptive = remeshAdaptive
@@ -87,6 +90,7 @@ struct RetopoBenchCommand: ParsableCommand {
             if let v = guideBand { ro.guide.band = v }
             if let v = guideHard { ro.guide.hard = v }
             let ts = remeshTargets?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            if patchRender { try PatchRender.run(dir: url, only: names, options: ro, targets: ts); return }
             _ = try RemeshBench.run(dir: url, only: names, options: ro, method: remeshMethod, targets: ts, loops: remeshLoops, faceDetail: faceDetail)
             return
         }

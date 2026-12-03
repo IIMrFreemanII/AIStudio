@@ -10,8 +10,22 @@ public struct PatchQuadsReport: Sendable, Codable, Equatable {
     /// How far the quad counts are from the segments' lengths in quads: the worst ratio (≥ 1, segments ≥ 1 quad long)
     /// and the length-weighted mean ratio.
     public var worstStretch: Float = 1, meanStretch: Float = 1
+    public var demotedRegions = 0        // regions left out of the grid (not four-sided, too stretched, or no grid)
+    public var holes = 0                 // connected groups of left-out regions, each filled by PatchFill
+    public var holeArea: Float = 0       // their share of the surface area
+    public var fill = PatchFillReport()
+    public var debug: PatchDebug? = nil  // the layout on its dense mesh, only when asked for (RemeshOptions.patchDebug)
     public var failure: String? = nil    // why the patch layout was not used (nil = used)
     public var seconds = 0.0
+    public init() {}
+}
+
+/// A patch layout for pictures: the dense mesh it was traced on, each triangle's region, which regions were gridded.
+public struct PatchDebug: Sendable, Codable, Equatable {
+    public var positions: [Float] = []      // xyz per dense vertex
+    public var tris: [Int32] = []           // 3 per triangle slot, -1 = deleted
+    public var triRegion: [Int32] = []
+    public var regionUsed: [UInt8] = []     // 1 = gridded, 0 = left out (not four-sided, stretched, or no grid)
     public init() {}
 }
 
@@ -42,13 +56,13 @@ public enum PatchQuads {
     /// Σ w (x − t)², w = 1 / max(t, 1), subject to Σ side a − Σ side a+2 = 0 per valid region (dense normal equations
     /// on the constraints, solved by Cholesky with a tiny ridge), then fix every variable near an integer (or below 1)
     /// and re-solve the rest, until all are fixed. nil when the final counts break a constraint.
-    static func quantize(_ layout: PatchLayout, targets: [Float], maxSteps: Int = 400, zeroable: Bool = false,
+    static func quantize(_ layout: PatchLayout, use: [UInt8], targets: [Float], maxSteps: Int = 400, zeroable: Bool = false,
                          failure: inout String) -> (counts: [Int32], steps: Int)? {
         let S = layout.segmentCount
         // constraint rows: (segment, coefficient) lists, CSR
         var rowStart: [Int32] = [0], rowSeg = [Int32](), rowCoef = [Double]()
         var constrained = [Bool](repeating: false, count: S)
-        for r in 0..<layout.regionCount where layout.regionValid[r] != 0 {
+        for r in 0..<layout.regionCount where use[r] != 0 {
             for axis in 0..<2 {
                 var coef = [Int32: Double]()
                 for k in layout.regionRange(r) {
@@ -70,11 +84,11 @@ public enum PatchQuads {
         // layouts have no solution with every segment ≥ 1 (e.g. x1 = x2 + x3 and x2 = x1 + x3 force x3 = 0)
         if zeroable {
             var sideSegs = [Int32](repeating: 0, count: layout.regionCount * 4)
-            for r in 0..<layout.regionCount where layout.regionValid[r] != 0 {
+            for r in 0..<layout.regionCount where use[r] != 0 {
                 for k in layout.regionRange(r) { sideSegs[r * 4 + Int(layout.regionSegSide[k])] += 1 }
             }
             var shared = [Bool](repeating: true, count: S)
-            for r in 0..<layout.regionCount where layout.regionValid[r] != 0 {
+            for r in 0..<layout.regionCount where use[r] != 0 {
                 for k in layout.regionRange(r) where sideSegs[r * 4 + Int(layout.regionSegSide[k])] < 2 {
                     shared[Int(layout.regionSeg[k])] = false
                 }
@@ -242,7 +256,10 @@ public enum PatchQuads {
 
     /// The quad mesh: every segment sampled once (count + 1 points by arc length), every valid region gridded by
     /// PatchGrid and stitched through the shared samples. nil (with a reason) when a region can't be gridded.
-    static func build(_ mesh: TriMesh, layout: PatchLayout, counts: [Int32]) -> (mesh: PolyMesh?, failures: Int, collapsed: Int) {
+    /// Grids the regions in `use` and fills what is left (holes between them) with PatchFill; the mesh border stays open.
+    /// `failed` lists regions PatchGrid could not map (then no mesh).
+    static func build(_ mesh: TriMesh, layout: PatchLayout, counts: [Int32], use: [UInt8])
+        -> (mesh: PolyMesh?, failed: [Int32], collapsed: Int, fill: PatchFillReport) {
         let nodeCount = layout.nodeVertex.count
         // global vertex ids: nodes first, then segment interiors
         var segBase = [Int32](repeating: 0, count: layout.segmentCount)
@@ -297,7 +314,8 @@ public enum PatchQuads {
         var failures = 0
         var glue = [Int32]()   // id pairs to weld (collapsed regions)
         var collapsed = 0
-        for r in 0..<layout.regionCount where layout.regionValid[r] != 0 {
+        var failedRegions = [Int32]()
+        for r in 0..<layout.regionCount where use[r] != 0 {
             let range = layout.regionRange(r)
             var rc = [Int](), bnd = [[SIMD3<Float>]](), ids = [[Int32]]()
             for k in range {
@@ -331,6 +349,7 @@ public enum PatchQuads {
             }
             guard let g = PatchGrid.grid(mesh, layout: layout, region: r, counts: rc, boundary: bnd) else {
                 failures += 1
+                failedRegions.append(Int32(r))
                 continue
             }
             let nu = g.nu, nv = g.nv
@@ -369,7 +388,8 @@ public enum PatchQuads {
                 }
             }
         }
-        if failures > 0 { return (nil, failures, collapsed) }
+        if failures > 0 { return (nil, failedRegions, collapsed, PatchFillReport()) }
+        var canon = [Int32](0..<Int32(positions.count / 3))   // weld classes (identity without glue)
         if !glue.isEmpty {
             // weld: union-find over all ids, positions averaged per class, faces remapped (a face left with a repeated
             // corner is dropped)
@@ -386,6 +406,7 @@ public enum PatchQuads {
                 sum[r] += SIMD3(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]); n[r] += 1
             }
             for v in 0..<nIDs where n[v] > 1 { put(Int32(v), sum[v] / n[v]) }
+            for v in 0..<nIDs { canon[v] = find(Int32(v)) }
             var fv = [Int32](), fs: [Int32] = [0]
             fv.reserveCapacity(faceVerts.count)
             for f in 0..<(faceStart.count - 1) {
@@ -398,67 +419,157 @@ public enum PatchQuads {
             faceVerts = fv; faceStart = fs
         }
         var out = PolyMesh(positions: positions, faceStart: faceStart, faceVerts: faceVerts)
-        QuadExtract.compact(&out)   // merged nodes leave unused vertex slots
-        return (out, 0, collapsed)
+        // the mesh border's samples keep their loops open; every other loop is a hole left by regions not in `use`
+        var keepOpen = [Bool](repeating: false, count: positions.count / 3)
+        for sg in 0..<layout.segmentCount where layout.segRegions[2 * sg] < 0 || layout.segRegions[2 * sg + 1] < 0 {
+            let c = Int(counts[sg])
+            for k in 0...max(c, 0) { keepOpen[Int(canon[Int(sampleID(sg, min(k, c)))])] = true }
+        }
+        let fr = PatchFill.fill(&out, keepOpen: keepOpen)
+        QuadExtract.compact(&out)   // merged nodes and unused segment samples leave empty vertex slots
+        return (out, [], collapsed, fr)
     }
 
-    /// Layout → counts → quads, calibrating the quad size once to the target face count. nil (with the reason in the
-    /// report) when the layout has regions that are not four-sided, the counts do not balance, or they stretch the quads
-    /// past `maxMeanStretch` / `maxWorstStretch` (count ÷ length in quads, or its inverse).
+    /// Layout → counts → quads. Quality first: regions that are not four-sided, that the counts stretch past
+    /// `maxWorstStretch` (count ÷ length in quads, or its inverse, on any of their segments) or that can't be gridded are
+    /// left out one round at a time and the counts solved again without them; the holes they leave are filled with
+    /// quad patterns (PatchFill). The quad size is calibrated once toward `targetFaces`, a hint, not a limit. nil (with
+    /// the reason in the report) when a hole is not a disk, touches the mesh border, or covers more than
+    /// `maxHoleArea` of the surface.
     public static func remesh(_ mesh: TriMesh, normals: [Float], field: OrientationField, h: Float, targetFaces: Int,
                               sizes: [Float]?, options: LayoutOptions = .init(), maxMeanStretch: Float = 1.5,
-                              maxWorstStretch: Float = 4) -> (mesh: PolyMesh?, report: PatchQuadsReport) {
+                              maxWorstStretch: Float = 2.5, maxHoleArea: Float = 0.35,
+                              debug: Bool = false) -> (mesh: PolyMesh?, report: PatchQuadsReport) {
         let t0 = Date()
         var report = PatchQuadsReport()
         let (layout, lr) = PatchTracer.layout(mesh, normals: normals, field: field, options: options)
         report.layout = lr
+        var use = layout.regionValid
         func done(_ m: PolyMesh?, _ why: String?) -> (PolyMesh?, PatchQuadsReport) {
+            if debug {
+                var d = PatchDebug()
+                d.positions = mesh.positions; d.tris = mesh.tris; d.triRegion = layout.triRegion; d.regionUsed = use
+                report.debug = d
+            }
             report.failure = why
             report.quads = m?.faceCount ?? 0
             report.seconds = Date().timeIntervalSince(t0)
             return (m, report)
         }
-        guard layout.regionCount > 0 else { return done(nil, "no regions") }
-        let invalid = layout.regionValid.filter { $0 == 0 }.count
-        if invalid > 0 { return done(nil, "\(invalid) of \(layout.regionCount) regions are not four-sided") }
+        let R = layout.regionCount
+        guard R > 0 else { return done(nil, "no regions") }
         var hh = h
-        var counts = [Int32]()
-        for pass in 0..<2 {
+        var calibrated = false
+        for _ in 0..<16 {
+            report.demotedRegions = use.filter { $0 == 0 }.count
+            if let why = holeCheck(mesh, layout: layout, use: use, report: &report) { return done(nil, why) }
+            if report.holeArea > maxHoleArea {
+                return done(nil, String(format: "%d of %d regions left out (%.0f %% of the surface)", report.demotedRegions, R, report.holeArea * 100))
+            }
+            if !use.contains(where: { $0 != 0 }) { return done(nil, "no four-sided regions") }
             let t = targets(mesh, layout: layout, h: hh, sizes: sizes)
             var why = ""
             // first with every segment ≥ 1 quad; if that has no solution, let segments on multi-segment sides vanish
-            guard let q = quantize(layout, targets: t, failure: &why) ?? quantize(layout, targets: t, zeroable: true, failure: &why)
+            guard let q = quantize(layout, use: use, targets: t, failure: &why)
+                    ?? quantize(layout, use: use, targets: t, zeroable: true, failure: &why)
             else { return done(nil, "side counts did not balance (\(why))") }
-            counts = q.counts
+            let counts = q.counts
             report.quantizeSteps += q.steps
-            // faces = Σ regions (side 0 total × side 1 total)
-            var faces = 0
-            for r in 0..<layout.regionCount {
-                var a = 0, b = 0
-                for k in layout.regionRange(r) {
-                    let side = layout.regionSegSide[k]
-                    if side == 0 { a += Int(counts[Int(layout.regionSeg[k])]) } else if side == 1 { b += Int(counts[Int(layout.regionSeg[k])]) }
+            if !calibrated {
+                calibrated = true
+                // faces = Σ used regions (side 0 total × side 1 total); holes add a few more
+                var faces = 0
+                for r in 0..<R where use[r] != 0 {
+                    var a = 0, b = 0
+                    for k in layout.regionRange(r) {
+                        let side = layout.regionSegSide[k]
+                        if side == 0 { a += Int(counts[Int(layout.regionSeg[k])]) } else if side == 1 { b += Int(counts[Int(layout.regionSeg[k])]) }
+                    }
+                    faces += a * b
                 }
-                faces += a * b
+                let ratio = Float(faces) / Float(max(targetFaces, 1))
+                if abs(ratio - 1) > 0.05 && faces > 0 { hh *= ratio.squareRoot(); continue }
             }
-            let ratio = Float(faces) / Float(max(targetFaces, 1))
+            // stretch per segment (segments of used regions only), worst per region
+            var regionWorst = [Float](repeating: 1, count: R)
             var worst: Float = 1, sumW: Float = 0, sumR: Float = 0
             for sg in 0..<layout.segmentCount where t[sg] >= 1 {
+                let r0 = Int(layout.segRegions[2 * sg]), r1 = Int(layout.segRegions[2 * sg + 1])
+                let in0 = r0 >= 0 && use[r0] != 0, in1 = r1 >= 0 && use[r1] != 0
+                if !in0 && !in1 { continue }
                 let x = max(Float(counts[sg]), 0.5)
-                let r = max(x / t[sg], t[sg] / x)
-                worst = max(worst, r); sumW += t[sg]; sumR += t[sg] * r
+                let st = max(x / t[sg], t[sg] / x)
+                worst = max(worst, st); sumW += t[sg]; sumR += t[sg] * st
+                if in0 { regionWorst[r0] = max(regionWorst[r0], st) }
+                if in1 { regionWorst[r1] = max(regionWorst[r1], st) }
             }
             report.worstStretch = worst; report.meanStretch = sumW > 0 ? sumR / sumW : 1
-            if pass == 0 && abs(ratio - 1) > 0.05 { hh *= ratio.squareRoot() } else { break }
+            var demoted = 0
+            for r in 0..<R where use[r] != 0 && regionWorst[r] > maxWorstStretch { use[r] = 0; demoted += 1 }
+            if demoted == 0 && report.meanStretch > maxMeanStretch {
+                // still too stretched overall: leave out the worst tenth
+                let order = (0..<R).filter { use[$0] != 0 }.sorted { regionWorst[$0] != regionWorst[$1] ? regionWorst[$0] > regionWorst[$1] : $0 < $1 }
+                for r in order.prefix(max(1, order.count / 10)) where regionWorst[r] > 1 { use[r] = 0; demoted += 1 }
+            }
+            if demoted > 0 { continue }
+            let built = build(mesh, layout: layout, counts: counts, use: use)
+            report.collapsedRegions = built.collapsed
+            if !built.failed.isEmpty {
+                report.gridFailures += built.failed.count
+                for r in built.failed { use[Int(r)] = 0 }
+                continue
+            }
+            report.fill = built.fill
+            report.demotedRegions = use.filter { $0 == 0 }.count
+            guard let m = built.mesh, m.faceCount > 0 else { return done(nil, "no quads") }
+            if built.fill.open > 0 { return done(nil, "\(built.fill.open) holes could not be filled") }
+            return done(m, nil)
         }
-        // quality gate: counts far from the segment lengths mean stretched, uneven quads — the field layout is better
-        if report.meanStretch > maxMeanStretch || report.worstStretch > maxWorstStretch {
-            return done(nil, String(format: "quads too stretched (mean %.2f, worst %.1f)", report.meanStretch, report.worstStretch))
+        return done(nil, "regions kept failing (\(report.demotedRegions) of \(R) left out)")
+    }
+
+    /// Groups the regions not in `use` into holes (connected through shared edges) and checks each is a disk away from
+    /// the mesh border (Euler characteristic 1, no border edge). Sets report.holes / holeArea; returns why not.
+    static func holeCheck(_ mesh: TriMesh, layout: PatchLayout, use: [UInt8], report: inout PatchQuadsReport) -> String? {
+        let nT = mesh.triangleSlots, tris = mesh.tris, opp = mesh.opposite
+        var comp = [Int32](repeating: -1, count: nT)
+        var vstamp = [Int32](repeating: -1, count: mesh.vertexCount)
+        var stack = [Int32]()
+        var holes: Int32 = 0
+        var holeA: Double = 0, totalA: Double = 0
+        for t in 0..<nT where tris[3 * t] >= 0 {
+            let a = mesh.position(tris[3 * t]), b = mesh.position(tris[3 * t + 1]), c = mesh.position(tris[3 * t + 2])
+            totalA += Double(length(cross(b - a, c - a)))
         }
-        let (m, failures, collapsedCount) = build(mesh, layout: layout, counts: counts)
-        report.gridFailures = failures
-        report.collapsedRegions = collapsedCount
-        guard let m else { return done(nil, "\(failures) regions could not be gridded") }
-        return done(m, nil)
+        for t0 in 0..<nT where tris[3 * t0] >= 0 && comp[t0] < 0 {
+            let r0 = layout.triRegion[t0]
+            if r0 < 0 || use[Int(r0)] != 0 { continue }
+            let id = holes; holes += 1
+            comp[t0] = id; stack.removeAll(keepingCapacity: true); stack.append(Int32(t0))
+            var F = 0, halfOut = 0, V = 0, border = false
+            while let t32 = stack.popLast() {
+                let t = Int(t32)
+                F += 1
+                let a = mesh.position(tris[3 * t]), b = mesh.position(tris[3 * t + 1]), c = mesh.position(tris[3 * t + 2])
+                holeA += Double(length(cross(b - a, c - a)))
+                for k in 0..<3 {
+                    let v = Int(tris[3 * t + k])
+                    if vstamp[v] != id { vstamp[v] = id; V += 1 }
+                    let o = opp[3 * t + k]
+                    if o < 0 { border = true; halfOut += 1; continue }
+                    let g = Int(o) / 3
+                    let rg = layout.triRegion[g]
+                    if rg >= 0 && use[Int(rg)] == 0 {
+                        if comp[g] < 0 { comp[g] = id; stack.append(Int32(g)) }
+                    } else { halfOut += 1 }
+                }
+            }
+            let E = (3 * F + halfOut) / 2
+            if border { report.holes = Int(holes); return "a left-out region touches the mesh border" }
+            if V - E + F != 1 { report.holes = Int(holes); return "a left-out region is not a disk (χ \(V - E + F))" }
+        }
+        report.holes = Int(holes)
+        report.holeArea = totalA > 0 ? Float(holeA / totalA) : 0
+        return nil
     }
 }

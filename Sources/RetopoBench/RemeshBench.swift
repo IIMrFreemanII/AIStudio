@@ -59,10 +59,16 @@ public enum RemeshBench {
                 let e = r.extract
                 if let p = r.patches {
                     let l = p.layout
-                    log(String(format: "%@ %d: patches %@ — singularities %d, separatrices %d (unfinished %d), regions %d (valid %d), segments %d, steps %d, stretch worst %.1f mean %.2f, collapsed %d, trace %.2f s, partition %.2f s, total %.2f s",
+                    log(String(format: "%@ %d: patches %@ — singularities %d, separatrices %d (unfinished %d), regions %d (valid %d), segments %d, steps %d, stretch worst %.1f mean %.2f, collapsed %d, left out %d in %d holes (%.1f %% area, %d patterned, %d fallback), trace %.2f s, partition %.2f s, total %.2f s",
                                model.name, target, p.failure ?? "used", l.singularities, l.separatrices, l.unfinished,
                                l.regions, l.validRegions, l.segments, p.quantizeSteps, p.worstStretch, p.meanStretch,
-                               p.collapsedRegions, l.traceSeconds, l.partitionSeconds, p.seconds))
+                               p.collapsedRegions, p.demotedRegions, p.holes, p.holeArea * 100, p.fill.patterned, p.fill.fallback,
+                               l.traceSeconds, l.partitionSeconds, p.seconds))
+                }
+                if let si = r.standIn {
+                    log(String(format: "%@ %d: stand-in genus %d → %d (%@), grid %d, close %.1f voxels, %d crease / %d corner vertices, %.2f s",
+                               model.name, target, si.genusBefore, si.genusAfter, si.rebuilt ? "rebuilt" : "not rebuilt",
+                               si.resolution, si.closeRadius, si.creaseVertices, si.cornerVertices, si.seconds))
                 }
                 if let d = r.density {
                     log(String(format: "%@ %d: density sizes %.2f…%.2f, thin %d, painted %d, %.3f s", model.name, target,

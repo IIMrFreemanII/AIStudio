@@ -231,8 +231,9 @@ public enum BakeBench {
         return url
     }
 
-    static func writeSheet(_ cells: [(label: String, image: CGImage)], to url: URL) throws {
-        let cell = viewSize, caption = 24, columns = min(cells.count, 4)
+    static func writeSheet(_ cells: [(label: String, image: CGImage)], columns maxColumns: Int = 4, cell: Int = viewSize,
+                           to url: URL) throws {
+        let caption = 24, columns = min(cells.count, maxColumns)
         let rowsCount = (cells.count + columns - 1) / columns
         let w = columns * cell, h = rowsCount * (cell + caption)
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
