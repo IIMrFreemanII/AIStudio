@@ -280,10 +280,14 @@ extension AppModel {
 
     /// The edit's timeline, with each chosen clip's real length.
     /// The edit's timeline: the whole film, or one sequence (`sequence`) on its own.
-    func movieTimeline(_ doc: MovieDocument, sequence: String? = nil) async -> MovieTimeline {
+    /// `fourK`: each chosen clip's 4K copy (`Take.upscaled`) in place of the clip, where it has one.
+    func movieTimeline(_ doc: MovieDocument, sequence: String? = nil, fourK: Bool = false) async -> MovieTimeline {
         let folder = movieStore.folder(doc.id)
         await findClipVoices(doc, in: folder)
-        let movie = sequence.map { doc.movie.excerpt(sequence: $0) } ?? doc.movie
+        var movie = sequence.map { doc.movie.excerpt(sequence: $0) } ?? doc.movie
+        if fourK {
+            movie = Movie4K.substituting(movie) { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
+        }
         let files = movie.shots.compactMap(\.selectedVideoFile)
         let durations = await MovieComposer.durations(of: files, in: folder)
         return MovieTimeline(movie: movie, durations: durations)
@@ -305,30 +309,38 @@ extension AppModel {
     }
 
     /// The export's file name: "<title>.mp4", or "<title> – <sequence>.mp4" for one sequence.
-    func exportName(_ doc: MovieDocument, sequence: String? = nil) -> String {
+    func exportName(_ doc: MovieDocument, sequence: String? = nil, fourK: Bool = false) -> String {
         var name = doc.movie.title
         if let sequence, let i = doc.movie.sequences.firstIndex(where: { $0.id == sequence }) {
             let q = doc.movie.sequences[i]
             name += " – " + (q.title.trimmingCharacters(in: .whitespaces).isEmpty ? "Sequence \(i + 1)" : q.title)
         }
+        if fourK { name += " 4K" }
         return name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".mp4"
     }
 
     /// Edit › Export: the film (or one sequence of it, `sequence`) as an MP4 at `url` (nil: `renders/<name>.mp4` in
     /// the movie's folder), with a chapter per sequence and an .srt beside it. Runs as the movie's job; returns where
     /// it wrote.
+    ///
+    /// `fourK`: the film at 4K from SeedVR2 copies of the chosen clips (`fourKFast`: the 3B Fast model, else the 7B
+    /// Quality one). The clips that have no copy yet are upscaled first, after a cost sheet that always asks (this
+    /// returns nil when it's cancelled); copies made before are reused.
     @discardableResult
     func exportMovie(_ doc: MovieDocument, to url: URL? = nil, codec: MovieComposer.Codec = .h264,
-                     sequence: String? = nil) async -> URL? {
+                     sequence: String? = nil, fourK: Bool = false, fourKFast: Bool = false) async -> URL? {
         guard doc.job == nil else { return nil }
         doc.error = nil
-        let url = url ?? movieStore.folder(doc.id, .renders).appendingPathComponent(exportName(doc, sequence: sequence))
+        let url = url ?? movieStore.folder(doc.id, .renders).appendingPathComponent(exportName(doc, sequence: sequence, fourK: fourK))
+        if fourK {
+            guard await prepare4K(doc, fast: fourKFast, sequence: sequence), doc.job == nil else { return nil }
+        }
         doc.job = MovieJob(title: "Exporting \(url.lastPathComponent)", detail: codec.title, progress: 0)
         defer { doc.job = nil }
         do {
-            let timeline = await movieTimeline(doc, sequence: sequence)
+            let timeline = await movieTimeline(doc, sequence: sequence, fourK: fourK)
             let composition = try await MovieComposer.build(timeline, folder: movieStore.folder(doc.id),
-                                                            size: doc.movie.videoSize)
+                                                            size: fourK ? Movie4K.size(of: doc.movie.videoSize) : doc.movie.videoSize)
             try await MovieComposer.export(composition, to: url, codec: codec,
                                            burnSubtitles: doc.movie.mix.burnSubtitles) { p in
                 Task { @MainActor in doc.job?.progress = p }
@@ -346,14 +358,15 @@ extension AppModel {
     }
 
     /// Asks where to save, then exports the film (or one sequence).
-    func exportMovieAs(_ doc: MovieDocument, codec: MovieComposer.Codec, sequence: String? = nil) {
+    func exportMovieAs(_ doc: MovieDocument, codec: MovieComposer.Codec, sequence: String? = nil,
+                       fourK: Bool = false, fourKFast: Bool = false) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Movie]
-        panel.nameFieldStringValue = exportName(doc, sequence: sequence)
+        panel.nameFieldStringValue = exportName(doc, sequence: sequence, fourK: fourK)
         panel.directoryURL = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { @MainActor in
-            if let out = await exportMovie(doc, to: url, codec: codec, sequence: sequence) {
+            if let out = await exportMovie(doc, to: url, codec: codec, sequence: sequence, fourK: fourK, fourKFast: fourKFast) {
                 NSWorkspace.shared.activateFileViewerSelecting([out])
             }
         }

@@ -441,6 +441,72 @@ extension SmokeTest {
             }
         }
 
+        // The upscale tool: a small picture to 4K on the fake server (a plain resize), after the run sheet; the sheet
+        // can be cancelled; bad arguments are refused before any sheet.
+        do {
+            let savedOutputs = model.outputDirectory
+            let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("studio-upscale-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            model.outputDirectory = scratch.appendingPathComponent("outputs").path
+            defer { model.outputDirectory = savedOutputs; try? FileManager.default.removeItem(at: scratch) }
+            let png = scratch.appendingPathComponent("small.png")
+            if let ctx2 = CGContext(data: nil, width: 512, height: 288, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                ctx2.setFillColor(CGColor(red: 0.8, green: 0.4, blue: 0.2, alpha: 1))
+                ctx2.fill(CGRect(x: 0, y: 0, width: 512, height: 288))
+                if let image = ctx2.makeImage() {
+                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: png)
+                }
+            }
+            check(FileManager.default.fileExists(atPath: png.path), "a small test picture to upscale")
+            out = await call("upscale", ["path": scratch.appendingPathComponent("nope.png").path])
+            check(out.isError && out.text.contains("no file at"), "upscale refuses a file that isn't there (\(out.text.prefix(60)))")
+            out = await call("upscale", ["path": png.path, "mode": "turbo"])
+            check(out.isError && out.text.contains("mode: fast or quality"), "and an unknown mode")
+            out = await call("upscale", ["path": png.path, "target": "8x"])
+            check(out.isError && out.text.contains("target:"), "and an unknown target")
+            check(model.studioRunGate == nil, "none of those showed a cost sheet")
+            // Cancel on the sheet: nothing is made.
+            let canceller = Task { @MainActor in
+                for _ in 0..<300 {
+                    if model.studioRunGate != nil { model.studioRunGate = nil; return true }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                return false
+            }
+            out = await call("upscale", ["path": png.path])
+            check(await canceller.value && out.text.contains("cancelled"), "Cancel on the sheet makes nothing (\(out.text.prefix(70)))")
+            check(!FileManager.default.fileExists(atPath: scratch.appendingPathComponent("outputs/upscaled").path), "no result folder after a cancel")
+            // Run: the sheet's line names the mode and target; the result is 3840×2160.
+            final class Seen { var estimate: CostEstimate? }
+            let seen = Seen()
+            let looker = Task { @MainActor in
+                for _ in 0..<300 {
+                    if let g = model.studioRunGate { seen.estimate = g.estimate; model.studioRunGate = nil; g.run(); return true }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                return false
+            }
+            out = await call("upscale", ["path": png.path, "mode": "fast", "target": "4k"])
+            check(await looker.value, "the upscale waited on the cost sheet")
+            check(seen.estimate?.lines.count == 1 && seen.estimate?.lines.first?.label == "Upscale to 4K · Fast (SeedVR2 3B)",
+                  "its line names the target and mode: \(seen.estimate?.lines.map(\.label) ?? [])")
+            let result = scratch.appendingPathComponent("outputs/upscaled/small-4k.png")
+            let info = AppModel.upscaleInfo(result)
+            check(!out.isError && out.text.contains("3840×2160") && out.text.contains(result.path),
+                  "upscale returned the new file's path and size (\(out.text.prefix(120)))")
+            check(FileManager.default.fileExists(atPath: result.path) && info?.width == 3840 && info?.height == 2160,
+                  "the picture is saved at 3840×2160: \(String(describing: info.map { ($0.width, $0.height) }))")
+            // A path relative to the outputs folder works, and 2x is twice the size.
+            let rel = scratch.appendingPathComponent("outputs/rel.png")
+            try? FileManager.default.copyItem(at: png, to: rel)
+            let doubler = pressRunWhenAsked()
+            out = await call("upscale", ["path": "rel.png", "target": "2x"])
+            let double = AppModel.upscaleInfo(scratch.appendingPathComponent("outputs/upscaled/rel-2x.png"))
+            check(await doubler.value && double?.width == 1024 && double?.height == 576,
+                  "a path relative to the outputs and target 2x gives 1024×576 (\(out.text.prefix(100)))")
+        }
+
         // The architect: a plan the user approves, then workers side by side, each with its own pointer.
         let title = doc.movie.title
         let planTasks: [[String: Any]] = [

@@ -339,6 +339,18 @@ struct MovieEditPage: View {
                 .mgHelp("Writes one sequence as its own MP4, to review it before the rest is done")
                 .mgTestAnchor("movie-export-sequence")
             }
+            MGMenuButton("4K") {
+                MGMenuItem.header("The film at 4K from SeedVR2 copies of the clips (a cost sheet first)")
+                MGMenuItem.button("Export in 4K (Quality)…", enabled: !doc.isBusy) {
+                    model.exportMovieAs(doc, codec: .hevc, fourK: true, fourKFast: false)
+                }
+                MGMenuItem.button("Export in 4K (Fast)…", enabled: !doc.isBusy) {
+                    model.exportMovieAs(doc, codec: .hevc, fourK: true, fourKFast: true)
+                }
+            }
+            .disabled(doc.isBusy || (timeline?.clips.isEmpty ?? true))
+            .mgHelp("Upscales each chosen clip to 4K on the GPU server (paid; copies are kept for the next time), then writes the film as an HEVC MP4")
+            .mgTestAnchor("movie-export-4k")
             Button("Export…") { model.exportMovieAs(doc, codec: codec) }
                 .buttonStyle(.mg(.prominent))
                 .disabled(doc.isBusy || (timeline?.clips.isEmpty ?? true))

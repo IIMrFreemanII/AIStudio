@@ -150,6 +150,25 @@ public struct Take: Codable, Identifiable, Sendable, Equatable {
     /// steps, Wan 40 steps with guidance); nil for clips made before this was recorded (treat as fast) and for
     /// other engines' clips.
     public var fast: Bool?
+    /// The SeedVR2 4K copy of a clip, made by the 4K export (`Movie4K`); nil for clips never upscaled (and for movie
+    /// files saved before this existed).
+    public var upscaled: Upscaled?
+
+    /// A clip's 4K copy: its file (relative to the movie's folder, `<take stem>-4k.mp4`), the mode it was made in and
+    /// its size.
+    public struct Upscaled: Codable, Equatable, Sendable {
+        public var file: String
+        public var fast: Bool
+        public var width: Int
+        public var height: Int
+
+        public init(file: String, fast: Bool, width: Int, height: Int) {
+            self.file = file
+            self.fast = fast
+            self.width = width
+            self.height = height
+        }
+    }
 
     public init(id: UUID = UUID(), file: String, poster: String? = nil, seed: Int? = nil, costUSD: Double? = nil,
                 date: Date = Date(), seconds: Double? = nil, gainDB: Double? = nil, engine: String? = nil,
