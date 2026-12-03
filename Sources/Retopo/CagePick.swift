@@ -97,4 +97,32 @@ public enum CagePick {
         }
         return out
     }
+
+    /// The edge nearest to `point` within `radius` (screen distance to the projected segment), whose midpoint passes
+    /// isVisible. Both ends must be on screen. Returns (a, b) with a < b, or nil.
+    public static func nearestEdge(_ m: PolyMesh, at point: SIMD2<Float>, radius: Float, viewProjection: simd_float4x4,
+                                   viewport: SIMD2<Float>, isVisible: (SIMD3<Float>) -> Bool) -> (Int32, Int32)? {
+        let (xy, on) = project(m.positions, viewProjection: viewProjection, viewport: viewport)
+        let (pairs, _, _) = CageEdit.edges(m)
+        let r2 = radius * radius
+        var cand = [(d2: Float, e: Int32)]()
+        for e in 0..<(pairs.count / 2) {
+            let a = Int(pairs[2 * e]), b = Int(pairs[2 * e + 1])
+            if !on[a] || !on[b] { continue }
+            let ax = xy[a * 2], ay = xy[a * 2 + 1]
+            let dx = xy[b * 2] - ax, dy = xy[b * 2 + 1] - ay
+            let len2 = dx * dx + dy * dy
+            var t: Float = 0
+            if len2 > 1e-12 { t = min(1, max(0, ((point.x - ax) * dx + (point.y - ay) * dy) / len2)) }
+            let ex = ax + dx * t - point.x, ey = ay + dy * t - point.y
+            let d2 = ex * ex + ey * ey
+            if d2 <= r2 { cand.append((d2, Int32(e))) }
+        }
+        cand.sort { $0.d2 != $1.d2 ? $0.d2 < $1.d2 : $0.e < $1.e }
+        for c in cand {
+            let a = Int(pairs[2 * Int(c.e)]), b = Int(pairs[2 * Int(c.e) + 1])
+            if isVisible((m.position(a) + m.position(b)) * 0.5) { return (Int32(a), Int32(b)) }
+        }
+        return nil
+    }
 }

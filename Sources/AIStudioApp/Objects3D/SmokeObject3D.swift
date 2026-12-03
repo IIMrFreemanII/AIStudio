@@ -753,6 +753,62 @@ extension SmokeTest {
                     st.session.undo()
                     check(st.session.cage.faceCount == faces && st.session.cage.vertexCount == verts, "undo restores the merge")
                     st.session.redo()
+                    // PR 2 tools on the first edge: loop select, loop cut, slide, dissolve, relax, symmetry.
+                    st.session.undo()
+                    let (e0, _, _) = CageEdit.edges(st.session.cage)
+                    let ea = e0[0], eb = e0[1]
+                    st.session.selectLoop(ea, eb, extend: false)
+                    check((st.session.loop?.vertices.count ?? 0) >= 3, "selectLoop found a loop of \(st.session.loop?.vertices.count ?? 0) vertices")
+                    let f0 = st.session.cage.faceCount
+                    let s0 = st.session.stats
+                    let tCut = ContinuousClock.now
+                    let cut = st.session.insertLoop(ea, eb, t: 0.5, surface: st.surface)
+                    say("[perf] insertLoop: \(Int((ContinuousClock.now - tCut) / .milliseconds(1))) ms")
+                    let s1 = st.session.stats
+                    check(cut != nil && st.session.cage.faceCount >= f0 + 4, "insertLoop added faces: \(f0)->\(st.session.cage.faceCount)")
+                    check(s1.ngons == s0.ngons || (s1.triangles == s0.triangles && s1.ngons == 0), "the loop cut keeps quads: \(s0.quads)q/\(s0.triangles)t/\(s0.ngons)n -> \(s1.quads)q/\(s1.triangles)t/\(s1.ngons)n")
+                    check(st.session.loop != nil && (st.session.loop?.vertices ?? []).allSatisfy { st.session.selectedVertices[Int($0)] }, "the new loop is selected")
+                    let preSlide = st.session.cage.positions
+                    st.session.beginSlide()
+                    st.session.slide(0.5, surface: st.surface)
+                    st.session.endSlide()
+                    check(st.session.cage.positions != preSlide, "sliding moved the loop")
+                    st.session.undo()
+                    check(st.session.cage.positions == preSlide, "undo restores the slide")
+                    // Undo clears the selection (and the stored loop): pick the cut loop again, then dissolve it.
+                    let fCut = st.session.cage.faceCount
+                    if let c = cut, c.vertices.count >= 2 { st.session.selectLoop(c.vertices[0], c.vertices[1], extend: false) }
+                    check(st.session.loop != nil, "the cut loop can be selected again")
+                    st.session.dissolveLoop()
+                    check(st.session.cage.faceCount == f0, "dissolving the loop restores the faces: \(st.session.cage.faceCount) vs \(f0)")
+                    st.session.undo()
+                    check(st.session.cage.faceCount == fCut, "undo brings the loop back: \(st.session.cage.faceCount) vs \(fCut)")
+                    if let c = cut, c.vertices.count >= 2 { st.session.selectLoop(c.vertices[0], c.vertices[1], extend: false) }
+                    if let loop = st.session.loop {
+                        let before = st.session.cage.positions
+                        st.session.checkpoint()
+                        st.session.relax(loop.vertices, weights: [Float](repeating: 1, count: loop.vertices.count), strength: 1, surface: st.surface)
+                        check(st.session.cage.positions != before, "relaxing the loop moved vertices")
+                        st.session.undo()
+                    }
+                    // Symmetry: the axis with the most partners.
+                    var best = (axis: SymmetryAxis.x, paired: -1)
+                    let tSym = ContinuousClock.now
+                    for axis in SymmetryAxis.allCases {
+                        st.session.setSymmetry(Symmetry.Plane(axis: axis, offset: st.center[axis.index]), tolerance: 0.005 * st.radius)
+                        let paired = st.session.partners.reduce(0) { $0 + ($1 >= 0 ? 1 : 0) }
+                        say("[perf] symmetry \(axis.rawValue): \(paired)/\(st.session.partners.count) paired")
+                        if paired > best.paired { best = (axis, paired) }
+                    }
+                    st.session.setSymmetry(Symmetry.Plane(axis: best.axis, offset: st.center[best.axis.index]), tolerance: 0.005 * st.radius)
+                    say("[perf] symmetric setup (3 axes): \(Int((ContinuousClock.now - tSym) / .milliseconds(1))) ms")
+                    let total = max(st.session.partners.count, 1)
+                    // The smoke's remesh wasn't made with symmetry, so only some vertices pair; the pairing must be mutual.
+                    let p = st.session.partners
+                    let mutual = p.indices.allSatisfy { p[$0] < 0 || (Int(p[$0]) < p.count && Int(p[Int(p[$0])]) == $0) }
+                    check(best.paired > 0 && mutual, "mirror partners are found and mutual on axis \(best.axis.rawValue): \(best.paired)/\(total)")
+                    st.session.setSymmetry(nil, tolerance: 0.005 * st.radius)
+                    st.session.clearSelection()
                     st.refresh()
                     check(st.lines.count > 0 && !st.markers.isEmpty, "the overlay has \(st.lines.count) lines and \(st.markers.count) markers")
                     doc.retopo = st
