@@ -1,4 +1,4 @@
-"""MiniMax H3 fine-tunes from links: ConvRot int8 dequantization, ComfyUI (full or AdaLN-pruned) → diffusers
+"""MiniMax H3 fine-tunes from links: ConvRot int8 and W4A8 dequantization, ComfyUI (full or AdaLN-pruned) → diffusers
 conversion on tiny models, and the worker's layout swap against a stub pipeline. No downloads, no real models."""
 
 import json
@@ -74,10 +74,35 @@ def quantize_convrot(w, group: int):
     return q, scale, torch.tensor(list(note), dtype=torch.uint8)
 
 
-def save(path, tensors: dict):
+# comfy-kitchen's frozen 16-level Lloyd-Max codebook (``tensor/w4a8_packed.py`` ``_FIXED_LUT``), as the files carry it.
+LUT = torch.tensor([-0.980602, -0.794529, -0.638165, -0.500986, -0.377321, -0.263187, -0.155210, -0.050720,
+                    0.052541, 0.156985, 0.265284, 0.379533, 0.502636, 0.638953, 0.794876, 0.980671])
+
+
+def quantize_w4a8(w, group_size: int = 16, convrot: int = 16):
+    """A minimal W4A8 encoder in comfy-kitchen's storage: ``W @ H`` per ConvRot group, an int8 row scale, an e4m3
+    scale per ``group_size`` columns, nearest codebook level, two codes a byte (even column low). Returns the
+    file's tensors for ``x``: (int8 [N, K/2], s_rel as uint8 bytes, s_channel, codebook)."""
+    n, k = w.shape
+    h = h3_pruned._hadamard(convrot, "cpu", torch.float32)
+    rotated = (w.float().reshape(n, k // convrot, convrot) @ h).reshape(n, k)
+    s_channel = (rotated.abs().amax(dim=1) / 127).clamp(min=1e-8)
+    grid = (rotated / s_channel[:, None]).view(n, k // group_size, group_size)
+    s_rel = (grid.abs().amax(dim=-1) / LUT.abs().max()).clamp(min=2 ** -6).to(torch.float8_e4m3fn)
+    normalized = grid / s_rel.float().unsqueeze(-1)
+    codes = (normalized.unsqueeze(-1) - LUT).abs().argmin(-1).view(n, k)
+    packed = (codes[:, 0::2] | (codes[:, 1::2] << 4)).to(torch.uint8).view(torch.int8)
+    return packed, s_rel.view(torch.uint8), s_channel, LUT.clone()
+
+
+def w4a8_metadata(layers: dict) -> dict:
+    return {"_quantization_metadata": json.dumps({"format_version": "1.0", "layers": layers})}
+
+
+def save(path, tensors: dict, metadata: dict | None = None):
     from safetensors.torch import save_file
 
-    save_file({k: v.contiguous() for k, v in tensors.items()}, str(path))
+    save_file({k: v.contiguous() for k, v in tensors.items()}, str(path), metadata=metadata)
 
 
 def read(folder):
@@ -100,7 +125,7 @@ def test_convrot_int8_dequantizes_back_to_the_weight(tmp_path):
     with safe_open(str(tmp_path / "f.safetensors"), "pt") as f:
         keys = set(f.keys())
         quant = variants._h3_quant_info(f, keys)
-        assert quant == {"x.weight": ("int8_tensorwise", True, 256)}
+        assert quant == {"x.weight": ("int8_tensorwise", True, 256, 0)}
         back = variants._h3_tensor(f, keys, "x.weight", quant)
     assert back.dtype == torch.bfloat16
     assert (back.float() - w).abs().max() < 0.05 * w.abs().max()  # int8 step ≈ amax / 127, plus bf16 rounding
@@ -112,8 +137,96 @@ def test_a_quantization_other_than_int8_or_fp8_is_refused(tmp_path):
     note = torch.tensor(list(json.dumps({"format": "nvfp4"}).encode()), dtype=torch.uint8)
     save(tmp_path / "f.safetensors", {"x.weight": torch.zeros(4, 4), "x.comfy_quant": note})
     with safe_open(str(tmp_path / "f.safetensors"), "pt") as f:
-        with pytest.raises(ValueError, match=r"this quantization \(nvfp4\) isn't supported; pick the bf16, fp8 or int8"):
+        with pytest.raises(ValueError, match=r"this quantization \(nvfp4\) isn't supported; pick the bf16, fp8, int8 or w4a8"):
             variants._h3_quant_info(f, set(f.keys()))
+
+
+def test_w4a8_decodes_exactly_like_the_reference_formula():
+    g = torch.Generator().manual_seed(1)
+    n, k, gs, rot = 6, 64, 16, 16
+    codes = torch.randint(0, 16, (n, k), generator=g)
+    packed = (codes[:, 0::2] | (codes[:, 1::2] << 4)).to(torch.uint8).view(torch.int8)
+    s_rel = (torch.rand(n, k // gs, generator=g) * 120 + 4).to(torch.float8_e4m3fn)
+    s_channel = torch.rand(n, generator=g) * 0.01 + 1e-3
+    correction = torch.randn(k // gs, n, generator=g) * 1e-3
+    got = variants.decode_w4a8(packed, s_rel.view(torch.uint8), s_channel, LUT, correction, gs, rot)
+    # One element at a time, straight from comfy-kitchen's description.
+    want = torch.empty(n, k)
+    for r in range(n):
+        for c in range(k):
+            level = (LUT[codes[r, c]] * s_rel[r, c // gs].float()).round().clamp(-127, 127)
+            want[r, c] = level * s_channel[r] + correction[c // gs, r]
+    h = h3_pruned._hadamard(rot, "cpu", torch.float32)
+    want = (want.view(n, k // rot, rot) @ h).view(n, k)
+    assert torch.allclose(got, want, atol=1e-6)
+
+
+def test_w4a8_without_a_codebook_uses_the_uniform_grid():
+    codes = torch.tensor([[0, 8, 15, 9] * 4])
+    packed = (codes[:, 0::2] | (codes[:, 1::2] << 4)).to(torch.uint8).view(torch.int8)
+    got = variants.decode_w4a8(packed, torch.ones(1, 1, dtype=torch.float8_e4m3fn), torch.ones(1), None, None,
+                               16, 16)
+    h = h3_pruned._hadamard(16, "cpu", torch.float32)
+    assert torch.allclose(got @ h, torch.tensor([[-8.0, 0.0, 7.0, 1.0] * 4]), atol=1e-5)  # H is its own inverse
+
+
+def test_w4a8_round_trips_a_weight_within_4_bit_error():
+    import time
+
+    w = torch.randn(512, 1024, generator=torch.Generator().manual_seed(2))
+    packed, s_rel, s_channel, lut = quantize_w4a8(w, 16, 256)
+    start = time.perf_counter()
+    back = variants.decode_w4a8(packed, s_rel, s_channel, lut, None, 16, 256)
+    print(f"w4a8 decode 512x1024: {(time.perf_counter() - start) * 1000:.1f} ms")
+    rel = (back - w).norm() / w.norm()
+    assert rel < 0.12, rel  # comfy-kitchen measures ≈ 0.07 with its fitted scales; this encoder is cruder
+
+
+def test_a_w4a8_file_with_another_bit_width_is_refused():
+    with pytest.raises(ValueError, match="isn't 4-bit"):
+        variants.decode_w4a8(torch.zeros(4, 24, dtype=torch.int8), torch.ones(4, 4, dtype=torch.uint8),
+                             torch.ones(4), LUT, None, 16, 16)
+
+
+def test_a_pruned_w4a8_file_converts_through_its_metadata(tmp_path, monkeypatch):
+    model = build_pruned(monkeypatch)
+    state = random_state(model)
+    comfy = comfy_names(state, pruned=True)
+    layers = {}
+    for name in ("blocks.0.attn.qkv_proj.weight", "blocks.1.mlp.fc1.weight", "token_refiner.blocks.0.mlp.fc2.weight"):
+        stem = name[: -len(".weight")]
+        comfy[name], comfy[stem + ".weight_s_rel"], comfy[stem + ".weight_s_channel"], \
+            comfy[stem + ".weight_codebook"] = quantize_w4a8(comfy[name], 16, 16)
+        layers[stem] = {"format": "asym_w4a8_int8", "group_size": 16, "convrot_groupsize": 16}
+    save(tmp_path / "s3_w4a8.safetensors", comfy, metadata=w4a8_metadata(layers))
+    out = tmp_path / "out"
+    variants.convert_minimax_h3(tmp_path / "s3_w4a8.safetensors", tmp_path / "unused", out)
+
+    assert variants.h3_layout(out) == "pruned"
+    got = h3_pruned.MiniMaxH3PrunedTransformer3DModel.from_pretrained(str(out), torch_dtype=torch.bfloat16).state_dict()
+    assert set(got) == set(state)  # the side tensors were read with their weights, not converted as weights
+    quantized = {"transformer_blocks.0.attn.to_q.weight", "transformer_blocks.0.attn.to_k.weight",
+                 "transformer_blocks.0.attn.to_v.weight", "transformer_blocks.1.ff.net.0.proj.weight",
+                 "token_refiner.refiner_blocks.0.ff.net.2.weight"}
+    for k, v in state.items():
+        if k in quantized:
+            assert (got[k].float() - v).norm() / v.norm() < 0.2, k  # 4-bit + bf16 on tiny unit-variance layers
+        else:
+            assert torch.equal(got[k].float(), v), k
+
+
+def test_a_w4a8_layer_without_its_scales_is_refused(tmp_path):
+    from safetensors import safe_open
+
+    packed, _, _, lut = quantize_w4a8(torch.randn(4, 32), 16, 16)
+    save(tmp_path / "f.safetensors", {"x.weight": packed, "x.weight_codebook": lut},
+         metadata=w4a8_metadata({"x": {"format": "asym_w4a8_int8", "group_size": 16, "convrot_groupsize": 16}}))
+    with safe_open(str(tmp_path / "f.safetensors"), "pt") as f:
+        keys = set(f.keys())
+        quant = variants._h3_quant_info(f, keys)
+        assert quant == {"x.weight": ("asym_w4a8_int8", True, 16, 16)}
+        with pytest.raises(ValueError, match="s_rel / s_channel scales are missing"):
+            variants._h3_tensor(f, keys, "x.weight", quant)
 
 
 # MARK: conversion

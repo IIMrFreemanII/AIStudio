@@ -130,7 +130,7 @@ enum PromptTools {
                        parameters: obj(["model": models, "spec": .object(["type": .string("object")]),
                                         "prompt": str("A prompt written yourself instead of a spec."),
                                         "negative": str("With `prompt`: the negative."), "loras": loras,
-                                        "fast": .object(["type": .string("boolean"), "description": .string("The draft will use the fast mode.")])],
+                                        "fast": .object(["type": .string("boolean"), "description": .string("Fast mode. For MiniMax H3 video drafts: true = Fast (Turbo, 8 steps) for iterating, false = Quality (49 steps, about 6× the cost) for a final render. Default true.")])],
                                        ["model"]),
                        preview: { a in ToolPreview(kind: .read, title: "Writing the prompt for \(a.string("model") ?? "a model")") },
                        run: { args in
@@ -442,7 +442,9 @@ enum PromptTools {
         let seconds = PromptPreview.videoSeconds(m, asked: (args.raw["seconds"] as? Double) ?? (args.raw["seconds"] as? Int).map(Double.init))
         let seed = PromptTools.seed(args.int("seed"))
         let variant = args.string("variant") ?? ""
-        guard let template = PromptPreview.videoTemplate(m, start: start, loras: picked.count) else {
+        // MiniMax H3 drafts: Fast unless the agent asks for Quality (the other video models have one mode).
+        let fast = args.raw["fast"] == nil ? true : args.bool("fast")
+        guard let template = PromptPreview.videoTemplate(m, start: start, loras: picked.count, fast: fast) else {
             throw ToolError("\(m.title) can't be drafted")
         }
         var values = PromptPreview.videoValues(written, model: m, seed: seed, aspect: aspect, seconds: seconds, server: server,
@@ -456,7 +458,7 @@ enum PromptTools {
         let price = t.pricePerSecond ?? MovieCost.price(gpu: t.gpu) ?? 0
         let timings = GPUTimings.load(app.gpuTimingsURL)
         let work = videoWork(m, aspect: aspect, seconds: seconds)
-        let timing = GPUTimings.timingTask(task, fast: false)
+        let timing = GPUTimings.timingTask(task, fast: fast)
         let warm = timings.isWarm(task: task, idleSeconds: Double(info.idleSeconds ?? 120))
         var gpuSeconds = timings.seconds(task: timing, megapixels: work)
         if !warm { gpuSeconds += timings.loadSeconds(task: timing) }
@@ -489,7 +491,7 @@ enum PromptTools {
         record.tries.append(EngineTry(n: n, model: m, prompt: written.prompt, negative: written.negative,
                                       loras: picked.map { l in EngineLoRA(id: l.id, strength: l.strength,
                                                                           triggerWords: app.store?.library.item(l.id)?.triggerWords ?? []) },
-                                      seed: seed, aspect: aspect, fast: true, variant: variant, file: url.path, costUSD: cost,
+                                      seed: seed, aspect: aspect, fast: fast, variant: variant, file: url.path, costUSD: cost,
                                       seconds: Date().timeIntervalSince(started), start: startTry?.file))
         record.lastDrafted = m
         record.gpuUSD += cost ?? 0

@@ -31,6 +31,19 @@ public enum MovieH3 {
         public static let references = "shot-h3-references"
     }
 
+    /// The H3 nodes Movie Studio's clip templates draw with: their `fast` input is the movie's clip mode.
+    public static let nodeTypes: Set<String> = ["RemoteH3Video", "RemoteH3References"]
+
+    /// The template with every H3 node's `fast` set: on, the Turbo LoRA (8 steps); off, Quality (the full model,
+    /// 49 steps). It applies to a movie's edited copy too; the templates' baked `fast: true` is only the default.
+    public static func clipMode(_ fast: Bool, _ template: MovieTemplate) -> MovieTemplate {
+        var t = template
+        for i in t.graph.nodes.indices where nodeTypes.contains(t.graph.nodes[i].type) {
+            t.graph.nodes[i].inputs["fast"] = .value(.bool(fast))
+        }
+        return t
+    }
+
     // MARK: lines
 
     public struct Placed: Equatable, Sendable {

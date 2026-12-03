@@ -66,6 +66,9 @@ public enum PromptPreview {
     /// Lightning), so it ignores the negative prompt.
     public static let fastModels: Set<PromptModel> = [.chroma, .sd35, .qwenImage]
 
+    /// The video models with a Fast / Quality choice (MiniMax H3: Turbo LoRA, 8 steps, or 49 steps for a final render).
+    public static let fastVideoModels: Set<PromptModel> = [.minimaxVideo]
+
     /// Whether a preview runs `model`'s fast mode: always with the builder's Fast switch on; with it off only when
     /// there is no negative (a negative needs guidance, so it runs in full). nil: the model has no fast mode.
     public static func runsFast(_ model: PromptModel, negative: Bool, fast: Bool) -> Bool? {
@@ -215,11 +218,12 @@ public enum PromptPreview {
     /// One video draft's graph: an optional Load Image (`start`) into the model's Cloud node (with `loras` LoRA
     /// nodes), into a Preview Video. Slots: prompt, negative (Wan, LTX), seed, server, model (fine-tune), the size
     /// and length the node takes, `start`, and the LoRAs.
-    public static func videoTemplate(_ model: PromptModel, start: Bool, loras: Int = 0) -> MovieTemplate? {
+    /// `fast`: MiniMax H3's mode (Fast, or Quality for a final render); the other models' nodes keep fast on.
+    public static func videoTemplate(_ model: PromptModel, start: Bool, loras: Int = 0, fast: Bool = true) -> MovieTemplate? {
         guard let type = videoNodeType(model, start: start) else { return nil }
         var inputs: [String: NodeInput] = [
             "prompt": .value(.string("")), "seed": .value(.int(0)), "server": .value(.string("")),
-            "model": .value(.string("")), "fast": .value(.bool(true)),
+            "model": .value(.string("")), "fast": .value(.bool(model == .minimaxVideo ? fast : true)),
         ]
         var names = ["prompt", "seed", "server", "model"]
         switch model {

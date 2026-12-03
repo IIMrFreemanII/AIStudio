@@ -51,7 +51,10 @@ extension AppModel {
         for r in records {
             if let c = r.costUSD { cost = (cost ?? 0) + c }
             let mp = work ?? Double((r.width ?? 0) * (r.height ?? 0)) / 1e6
-            timings.record(task: GPUTimings.timingTask(r.task, fast: r.fast ?? false), megapixels: mp > 0 ? mp : 1,
+            // A record without a `fast` setting counts as full for the Qwen tasks, but as fast for MiniMax H3, whose
+            // plain timing name is the fast mode's (a Quality job always carries `fast: false`).
+            let fast = r.fast ?? !GPUTimings.qualityTimed.contains(r.task)
+            timings.record(task: GPUTimings.timingTask(r.task, fast: fast), megapixels: mp > 0 ? mp : 1,
                            gpuSeconds: r.gpuSeconds, loadSeconds: r.loadSeconds)
         }
         try? timings.save(gpuTimingsURL)

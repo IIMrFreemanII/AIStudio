@@ -207,6 +207,38 @@ public enum LoRASources {
         return c.url!
     }
 
+    public static func huggingFaceModelURL(repo: String, revision: String) -> URL {
+        URL(string: "https://huggingface.co/api/models/\(repo)/revision/\(revision)")!
+    }
+
+    /// The base model a Hugging Face repo's card names (`cardData.base_model`, a string or a list: the first), else
+    /// its `base_model:…` tag ("base_model:finetune:MiniMaxAI/MiniMax-H3" → "MiniMaxAI/MiniMax-H3"). Hugging Face
+    /// links carry no family of their own, so this is what `family(for:)` reads for them (as Civitai's base model).
+    public static func huggingFaceBaseModel(_ data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let card = (obj["cardData"] as? [String: Any])?["base_model"]
+        if let s = card as? String, !s.isEmpty { return s }
+        if let s = (card as? [Any])?.compactMap({ $0 as? String }).first(where: { !$0.isEmpty }) { return s }
+        for tag in (obj["tags"] as? [String]) ?? [] where tag.hasPrefix("base_model:") {
+            let rest = tag.dropFirst("base_model:".count)
+            let parts = rest.split(separator: ":", maxSplits: 1)
+            let name = parts.count == 2 ? parts[1] : rest  // "finetune:", "quantized:", "adapter:", "merge:"…
+            if !name.isEmpty { return String(name) }
+        }
+        return nil
+    }
+
+    /// `remote` with its repo's base model filled in when it has none (nil from the API: left as it is).
+    static func withHuggingFaceBaseModel(_ remote: LoRARemote, repo: String, revision: String,
+                                         session: URLSession) async -> LoRARemote {
+        guard remote.baseModel == nil,
+              let data = try? await get(huggingFaceModelURL(repo: repo, revision: revision), host: .huggingface,
+                                        session: session) else { return remote }
+        var r = remote
+        r.baseModel = huggingFaceBaseModel(data)
+        return r
+    }
+
     /// The newest version of a Civitai model (`/api/v1/models/<id>` lists them newest first) — the newest one for a
     /// base model `fits` accepts, when there is one (a page often has versions for several models).
     public static func latestCivitaiVersion(_ data: Data, fits: ((String) -> Bool)? = nil) throws -> Int {
@@ -512,11 +544,13 @@ public enum LoRASources {
                 r.companion = LoRAFileRef(huggingFaceRemote(repo: repo, revision: revision, path: l.path, bytes: l.bytes,
                                                             sha256: l.sha256?.lowercased()))
                 r.title = repo
-                return r
+                return await withHuggingFaceBaseModel(r, repo: repo, revision: revision, session: session)
             }
             guard files.count == 1 else { throw LoRASourceError.severalFiles(files.map(\.path)) }
-            return huggingFaceRemote(repo: repo, revision: revision, path: files[0].path, bytes: files[0].bytes,
-                                     sha256: files[0].sha256?.lowercased())
+            return await withHuggingFaceBaseModel(
+                huggingFaceRemote(repo: repo, revision: revision, path: files[0].path, bytes: files[0].bytes,
+                                  sha256: files[0].sha256?.lowercased()),
+                repo: repo, revision: revision, session: session)
         case .huggingFaceFile(let repo, let revision, let path):
             var r = URLRequest(url: huggingFaceResolveURL(repo: repo, revision: revision, path: path))
             r.httpMethod = "HEAD"
@@ -538,7 +572,7 @@ public enum LoRASources {
                     remote.expert = e
                 }
             }
-            return remote
+            return await withHuggingFaceBaseModel(remote, repo: repo, revision: revision, session: session)
         case .direct(let url):
             let name = url.lastPathComponent
             return LoRARemote(host: .direct, downloadURL: url, fileName: name, title: name,

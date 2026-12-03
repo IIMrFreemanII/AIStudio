@@ -425,6 +425,31 @@ extension SmokeTest {
             let learned = GPUTimings.load(model.gpuTimingsURL).jobs.keys
             check(learned.contains { $0.hasPrefix("h3-video@") } && learned.contains { $0.hasPrefix("h3-references@") },
                   "H3 times were learned")
+
+            // Final render in Quality: choose the fast H3 takes, then make them again with the same seeds.
+            for i in doc.movie.shots.indices { doc.movie.shots[i].selectedVideo = doc.movie.shots[i].videos.last?.id }
+            let fastTakes = doc.movie.shots.map { (count: $0.videos.count, take: $0.videos.last) }
+            check(fastTakes.allSatisfy { $0.take?.fast == true && $0.take?.seed != nil }, "the H3 takes are Fast and keep their seeds")
+            model.requestFinalRender(doc)
+            await waitForGate(doc)
+            if let gate = doc.pendingGate {
+                check(gate.estimate.notes.contains { $0.contains("Quality mode") }, "the final render's sheet says Quality")
+                doc.pendingGate = nil
+                gate.run()
+                await waitForJob(doc, seconds: 600)
+                check(doc.job == nil, "the final render finished")
+                check(doc.error == nil, "H3 made the Quality clips\(doc.error.map { ": \($0)" } ?? "")")
+                for (i, shot) in doc.movie.shots.enumerated() {
+                    guard let old = fastTakes[i].take else { continue }
+                    let now = shot.selectedVideoTake
+                    check(shot.videos.count == fastTakes[i].count + 1 && now?.id != old.id && now?.fast == false
+                          && now?.seed == old.seed && shot.videos.contains { $0.id == old.id },
+                          "shot \(i + 1)'s chosen take is a Quality one with the same seed; the Fast take stays")
+                }
+                let quality = GPUTimings.load(model.gpuTimingsURL).jobs.keys
+                check(quality.contains { $0.hasPrefix("h3-video:quality@") }, "H3 Quality times were learned apart")
+            } else { check(false, "no cost gate for the final render: \(doc.error ?? "")") }
+            for i in doc.movie.shots.indices { doc.movie.shots[i].selectedVideo = chosen[i] }
         } else { check(false, "no cost gate for H3 clips: \(doc.error ?? "")") }
         doc.movie.videoEngine = .wan22
         // The Shots page's engine picker reopens the later stages when the engine changes: let it, then approve.

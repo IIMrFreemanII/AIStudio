@@ -387,6 +387,23 @@ func sha256Hex(_ d: Data) -> String { FileHasher.hex(SHA256.hash(data: d)) }
         #expect(LoRASourceError.severalFiles(["a.safetensors", "b.safetensors"]).description.contains("a.safetensors, b.safetensors"))
     }
 
+    @Test func huggingFaceBaseModelFromTheCardOrTags() {
+        // Sulphur-3's API answer, trimmed: the card names MiniMax H3, which is the family its fine-tune installs as.
+        let sulphur = #"{"id": "SulphurAI/Sulphur-3", "cardData": {"base_model": ["MiniMaxAI/MiniMax-H3"]},"#
+            + #" "tags": ["minimax-h3", "base_model:finetune:MiniMaxAI/MiniMax-H3"]}"#
+        #expect(LoRASources.huggingFaceBaseModel(Data(sulphur.utf8)) == "MiniMaxAI/MiniMax-H3")
+        #expect(LoRASources.family(forBaseModel: "MiniMaxAI/MiniMax-H3") == "minimax-h3")
+        var r = LoRASources.huggingFaceRemote(repo: "SulphurAI/Sulphur-3", revision: "main",
+                                              path: "quantized/s3_w4a8.safetensors", bytes: 11_430_000_000, sha256: nil)
+        r.baseModel = LoRASources.huggingFaceBaseModel(Data(sulphur.utf8))
+        #expect(r.kind == .model && LoRASources.family(for: r) == "minimax-h3")
+        #expect(LoRASources.huggingFaceBaseModel(Data(#"{"cardData": {"base_model": "a/b"}}"#.utf8)) == "a/b")
+        #expect(LoRASources.huggingFaceBaseModel(Data(#"{"tags": ["base_model:quantized:c/d"]}"#.utf8)) == "c/d")
+        #expect(LoRASources.huggingFaceBaseModel(Data(#"{"tags": ["base_model:e/f"]}"#.utf8)) == "e/f")
+        #expect(LoRASources.huggingFaceBaseModel(Data(#"{"tags": ["lora"]}"#.utf8)) == nil)
+        #expect(LoRASources.huggingFaceBaseModel(Data("not json".utf8)) == nil)
+    }
+
     @Test func statusLines() {
         #expect(TransferStatus.line(verb: "Uploading", sent: 230_000_000, total: 612_000_000, seconds: 0.5, name: "d.safetensors")
                 == "Uploading 230 / 612 MB (d.safetensors)")
