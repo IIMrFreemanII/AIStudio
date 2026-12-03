@@ -587,3 +587,125 @@ struct CageSessionTests {
         #expect(ms < 5000)
     }
 }
+
+@Suite("Cage session strokes")
+struct CageSessionStrokeTests {
+    static let line: [Float] = [0, 0, 0, 4, 0, 0]
+    static let up: [Float] = [0, 0, 1, 0, 0, 1]
+
+    static func circleLoop(z: Float, n: Int = 24) -> [Float] { PatchFillTests.circle(n, z: z) }
+
+    @Test func stripThenUndoRestores() {
+        var s = CageSession(cage: PatchFillTests.grid(2, removed: []))
+        let before = s.cage
+        let faces = s.strokeStrip([0, -5, 0, 4, -5, 0], normals: Self.up, width: 1, startEdge: nil, weldRadius: 0.1, surface: nil)
+        #expect(faces == 4)
+        #expect(s.cage.faceCount == before.faceCount + 4)
+        #expect(s.edits == 1 && s.undoStack.count == 1)
+        s.undo()
+        #expect(s.cage == before)
+    }
+
+    @Test func stripWithNothingMadeLeavesNoUndoEntry() {
+        var s = CageSession(cage: PatchFillTests.grid(2, removed: []))
+        let before = s.cage
+        let faces = s.strokeStrip([0, 0, 0, 0, 0, 0], normals: Self.up, width: 1, startEdge: nil, weldRadius: 0.1, surface: nil)
+        #expect(faces == 0)
+        #expect(s.cage == before)
+        #expect(s.undoStack.isEmpty && s.edits == 0)
+    }
+
+    @Test func stripEndWeldsOntoNearbyVertex() {
+        // one quad at x = 4...5 whose left side is where the strip ends
+        var m = PolyMesh(positions: [4, -0.5, 0.01, 5, -0.5, 0.01, 5, 0.5, 0.01, 4, 0.5, 0.01])
+        m.appendFace([0, 1, 2, 3])
+        var s = CageSession(cage: m)
+        let faces = s.strokeStrip(Self.line, normals: Self.up, width: 1, startEdge: nil, weldRadius: 0.1, surface: nil)
+        #expect(faces == 4)
+        #expect(s.cage.faceCount == 5)
+        #expect(s.cage.vertexCount == 4 + 10 - 2)
+        #expect(CageDrawTests.directedUnique(s.cage))
+        // the weld kept the existing vertex positions
+        #expect(abs(s.cage.positions[2] - 0.01) < 1e-6)
+        s.undo()
+        #expect(s.cage == m)
+    }
+
+    @Test func contoursBridgeToTheLastRing() {
+        var s = CageSession(cage: PolyMesh())
+        #expect(s.addContour(Self.circleLoop(z: 0), count: 8, surface: nil) == 0)
+        #expect(s.contourRing.count == 8)
+        #expect(s.addContour(Self.circleLoop(z: 1), count: 8, surface: nil) == 8)
+        #expect(s.addContour(Self.circleLoop(z: 2), count: 8, surface: nil) == 8)
+        #expect(s.cage.faceCount == 16)
+        #expect(s.cage.vertexCount == 24)
+        #expect(CageDrawTests.directedUnique(s.cage))
+        #expect(s.undoStack.count == 3)
+        s.endContours()
+        #expect(s.cage.faceCount == 16 && s.contourRing.isEmpty)
+        #expect(s.addContour([0, 0, 0], count: 8, surface: nil) == 0)
+    }
+
+    @Test func endContoursRemovesALoneRing() {
+        var s = CageSession(cage: PatchFillTests.grid(2, removed: []))
+        let before = s.cage
+        _ = s.addContour(Self.circleLoop(z: 0), count: 8, surface: nil)
+        #expect(s.cage.vertexCount == before.vertexCount + 8)
+        #expect(s.undoStack.count == 1)
+        s.endContours()
+        #expect(s.cage == before)
+        #expect(s.undoStack.isEmpty && s.edits == 0 && s.contourRing.isEmpty)
+    }
+
+    /// Two tubes (rings at z = 0, 1 and z = 3, 4), 8 vertices per ring, ring k = ids 8k..<8k+8.
+    static func twoTubes() -> PolyMesh {
+        var pos = [Float]()
+        for z: Float in [0, 1, 3, 4] { pos += PatchFillTests.circle(8, z: z) }
+        var m = PolyMesh(positions: pos)
+        func ring(_ k: Int) -> [Int32] { (0..<8).map { Int32(k * 8 + $0) } }
+        _ = CageStrokes.bridge(&m, ring(0), ring(1), closed: true, segments: 1, surface: nil)
+        _ = CageStrokes.bridge(&m, ring(2), ring(3), closed: true, segments: 1, surface: nil)
+        return m
+    }
+
+    @Test func bridgeSelectionJoinsTwoBorderLoops() {
+        var s = CageSession(cage: Self.twoTubes())
+        let before = s.cage
+        #expect(s.bridgeSelection(segments: 1, surface: nil) == nil)   // nothing selected
+        #expect(s.undoStack.isEmpty)
+        s.selectBorder(8, 9, extend: false)
+        #expect(s.selectedVertexIDs.count == 8)
+        s.selectBorder(16, 17, extend: true)
+        #expect(s.selectedVertexIDs.count == 16)
+        let r = s.bridgeSelection(segments: 1, surface: nil)
+        #expect(r?.quads == 8)
+        #expect(s.cage.faceCount == before.faceCount + 8)
+        #expect(CageDrawTests.directedUnique(s.cage))
+        #expect(s.undoStack.count == 1)
+        s.undo()
+        #expect(s.cage == before)
+        // an interior edge selects nothing
+        s.selectBorder(0, 8, extend: false)
+        #expect(s.selectedVertexIDs.isEmpty)
+    }
+
+    @Test func fillHoleFillsAndUndoRestores() {
+        let hole = PatchFillTests.grid(4, removed: [5, 6, 9, 10])
+        var s = CageSession(cage: hole)
+        let r = s.fillHole(6, 7, surface: nil)
+        #expect(r?.faces == 4)
+        #expect(s.cage.faceCount == hole.faceCount + 4)
+        #expect(s.edits == 1)
+        s.undo()
+        #expect(s.cage == hole)
+    }
+
+    @Test func fillHoleOnInteriorOrOuterBorderIsNil() {
+        var s = CageSession(cage: PatchFillTests.grid(4, removed: []))
+        let before = s.cage
+        #expect(s.fillHole(6, 7, surface: nil) == nil)    // interior edge
+        #expect(s.fillHole(0, 1, surface: nil) == nil)    // outer border
+        #expect(s.cage == before)
+        #expect(s.undoStack.isEmpty && s.edits == 0)
+    }
+}
