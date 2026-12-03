@@ -55,6 +55,21 @@ struct DenoisedViewTests {
         return try bytes(v)
     }
 
+    /// Wireframe: moving frames are raster (sharp edges every frame, no half-size trace blended over time); the still
+    /// image still accumulates traced samples.
+    @Test(.enabled(if: denoiserGPU)) func wireframeMovesWithRasterFrames() throws {
+        let (v, advance) = try Self.view(samples: 4)
+        v.settings.viewMode = .wireframe
+        #expect(try v.stepForTesting(size: Self.size) == .raster)
+        v.camera = v.camera.orbited(by: SIMD2(10, 0))
+        #expect(try v.stepForTesting(size: Self.size) == .raster)
+        advance(0.2)
+        #expect(try v.stepForTesting(size: Self.size) == .sample)
+        v.settings.viewMode = .clay
+        v.camera = v.camera.orbited(by: SIMD2(10, 0))
+        #expect(try v.stepForTesting(size: Self.size) == .denoised)
+    }
+
     @Test(.enabled(if: denoiserGPU)) func movingFramesAreDenoisedAndStillOnesAccumulate() throws {
         let (v, advance) = try Self.view(samples: 20)
         #expect(try v.stepForTesting(size: Self.size) == .denoised)
