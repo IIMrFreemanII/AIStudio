@@ -383,8 +383,12 @@ public final class Render3DView: NSView {
         return SceneEncoder.usesRayTracing(settings, device: device)
     }
 
-    /// Whether changed images are drawn as denoised ray-traced frames (instead of raster ones).
-    private var denoising: Bool { tracing && settings.rayTracing.whileMoving && denoiserSupported }
+    /// Whether changed images are drawn as denoised ray-traced frames (instead of raster ones). Not in wireframe:
+    /// the denoised frame is traced at reduced size and blended over time, which thins one-pixel edge lines and makes
+    /// them trail the model while it turns; raster frames draw them sharp every frame (the still image is traced).
+    private var denoising: Bool {
+        tracing && settings.rayTracing.whileMoving && denoiserSupported && settings.viewMode != .wireframe
+    }
 
     /// Whether denoised frames come with an in-between frame: always, or in auto mode once they stop fitting in a
     /// display refresh.
