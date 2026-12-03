@@ -712,6 +712,65 @@ extension SmokeTest {
                           "every OBJ face has 4 vertices (\(faces.count) faces)")
                 } catch { check(false, "the OBJ export ran: \(error.localizedDescription)") }
             }
+
+            // 9b. Manual retopology on the remeshed version.
+            if let vq {
+                doc.retopoMode = true
+                let tEnter = ContinuousClock.now
+                do { try await model.enterRetopo(doc, .current) } catch { check(false, "enterRetopo ran: \(error.localizedDescription)") }
+                say("[perf] enterRetopo: \(Int((ContinuousClock.now - tEnter) / .milliseconds(1))) ms")
+                check(doc.retopo != nil, "the retopology opened a cage")
+                if var st = doc.retopo {
+                    check(st.session.cage.faceCount == vq.quads, "the cage has the version's quads: \(st.session.cage.faceCount) vs \(vq.quads ?? -1)")
+                    check(st.sculpt == vq.parent, "the sculpt is the version's parent: \(st.sculpt) vs \(vq.parent ?? -1)")
+                    // Move a vertex.
+                    let before = st.session.cage.position(0)
+                    let off = st.radius * 0.05
+                    st.session.checkpoint()
+                    var target = [before.x + off, before.y + off, before.z + off]
+                    if let surface = st.surface { target = surface.closestPoints(target).points }
+                    st.session.setPositions([0], target)
+                    let moved = st.session.cage.position(0)
+                    check(st.session.edits == 1 && simd_distance(moved, before) > 1e-6, "a vertex moved (edits \(st.session.edits))")
+                    st.session.undo()
+                    check(st.session.cage.position(0) == before, "undo restores the vertex")
+                    st.session.redo()
+                    check(st.session.cage.position(0) == moved, "redo moves it again")
+                    // Merge two adjacent vertices.
+                    let (pairs, _, _) = CageEdit.edges(st.session.cage)
+                    let faces = st.session.cage.faceCount, verts = st.session.cage.vertexCount
+                    st.session.selectVertices([pairs[0], pairs[1]], extend: false)
+                    st.session.mergeSelection(surface: st.surface)
+                    let c = st.session.cage
+                    var repeated = false
+                    for f in 0..<c.faceCount {
+                        let vs = Array(c.faceVerts[Int(c.faceStart[f])..<Int(c.faceStart[f + 1])])
+                        if Set(vs).count != vs.count { repeated = true }
+                    }
+                    // Collapsing an edge turns the quads that share it into triangles: faces stay, vertices drop.
+                    check(c.vertexCount < verts && c.faceCount >= faces - 2 && c.faceCount <= faces && !repeated,
+                          "merging an edge: \(verts)->\(c.vertexCount) vertices, \(faces)->\(c.faceCount) faces, no repeats: \(!repeated)")
+                    st.session.undo()
+                    check(st.session.cage.faceCount == faces && st.session.cage.vertexCount == verts, "undo restores the merge")
+                    st.session.redo()
+                    st.refresh()
+                    check(st.lines.count > 0 && !st.markers.isEmpty, "the overlay has \(st.lines.count) lines and \(st.markers.count) markers")
+                    doc.retopo = st
+                }
+                await snapshots()
+                let tSave = ContinuousClock.now
+                let versions = doc.project.versions.count
+                do {
+                    let saved = try await model.saveRetopo(doc)
+                    say("[perf] saveRetopo: \(Int((ContinuousClock.now - tSave) / .milliseconds(1))) ms")
+                    check(doc.project.versions.count == versions + 1, "saving made a new version")
+                    check(saved.note.hasPrefix("Manual retopo"), "its note: \(saved.note)")
+                    check((saved.quads ?? 0) > 0, "it has quads: \(saved.quads ?? -1)")
+                    check(doc.retopo?.session.edits == 0, "the session has no unsaved edits")
+                } catch { check(false, "saveRetopo ran: \(error.localizedDescription)") }
+                doc.retopoMode = false
+                check(doc.retopo == nil, "closing the retopology drops the session")
+            }
         }
 
         // 10. Nothing to model from.

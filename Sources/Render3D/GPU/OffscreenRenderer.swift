@@ -30,6 +30,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
     private let markerInstances: MarkerInstances
     private var uploadedMarkers: [Marker3D] = []
     private var uploadedMarkerRadius: Float = 0
+    /// The line instance table and what it holds.
+    private let lineInstances: LineInstances
+    private var uploadedLines = Lines3D()
     private let event: any MTLSharedEvent
     private var eventValue: UInt64 = 0
 
@@ -71,6 +74,13 @@ public final class OffscreenRenderer: @unchecked Sendable {
         return (scene.markerDrawCalls, scene.markerInstancesDrawn)
     }
 
+    /// Line draw calls and segments drawn so far (for tests: 10 000 lines are one draw call, two with x-ray).
+    var lineStats: (drawCalls: Int, segments: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (scene.lineDrawCalls, scene.lineSegmentsDrawn)
+    }
+
     /// Mesh draws encoded so far (for tests: the opaque draws of a scene pass are at most two).
     var meshletDrawCalls: Int {
         lock.lock()
@@ -106,6 +116,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
 
         scene = try SceneEncoder(device: device)
         markerInstances = MarkerInstances(device: device)
+        lineInstances = LineInstances(device: device)
 
         guard let u = device.device.makeBuffer(length: Self.uniformSlot * uniformCapacity,
                                                options: .storageModeShared) else {
@@ -299,22 +310,32 @@ public final class OffscreenRenderer: @unchecked Sendable {
         return images
     }
 
+    /// Rewrites the line table when `lines` differ from what it holds. The previous render has finished (they block),
+    /// so the table can be rewritten in place. Call with `lock` held.
+    private func uploadLines(_ lines: Lines3D) throws {
+        guard lines != uploadedLines else { return }
+        try lineInstances.update(lines)
+        uploadedLines = lines
+    }
+
     /// One view (a wrapper over the array form). `environment` nil bakes (or reuses) `EnvironmentMap.bundled(settings.environment)`.
     public func render(_ model: GPUModel, camera: Camera3D, width: Int, height: Int,
                        settings: RenderSettings = .init(), environment: EnvironmentMap? = nil,
-                       sampleCount: Int = 4, markers: [Marker3D] = [], markerRadius: Float? = nil) throws -> CGImage {
+                       sampleCount: Int = 4, markers: [Marker3D] = [], markerRadius: Float? = nil,
+                       lines: Lines3D = Lines3D()) throws -> CGImage {
         let views = [OffscreenView(camera: camera, width: width, height: height)]
         return try render(model, views: views, settings: settings, environment: environment,
-                          sampleCount: sampleCount, markers: markers, markerRadius: markerRadius)[0]
+                          sampleCount: sampleCount, markers: markers, markerRadius: markerRadius, lines: lines)[0]
     }
 
     /// Renders every view in one command buffer (two passes each) and returns the images in order (sRGB-encoded
     /// bytes, premultiplied alpha). Blocks until the GPU finishes (timeout 10 s → Render3DError.timeout).
     /// `markers` are drawn in every view as one instanced draw each, `markerRadius` replacing the default size
-    /// (the model's bounds radius × 0.018).
+    /// (the model's bounds radius × 0.018). `lines` are drawn over the model in every view (one instanced draw each,
+    /// two with x-ray); their width is in pixels here.
     public func render(_ model: GPUModel, views: [OffscreenView], settings: RenderSettings = .init(),
                        environment: EnvironmentMap? = nil, sampleCount: Int = 4, markers: [Marker3D] = [],
-                       markerRadius: Float? = nil) throws -> [CGImage] {
+                       markerRadius: Float? = nil, lines: Lines3D = Lines3D()) throws -> [CGImage] {
         guard !views.isEmpty else { return [] }
         for v in views where v.width <= 0 || v.height <= 0 {
             throw Render3DError.resource("image size \(v.width)x\(v.height)")
@@ -335,13 +356,14 @@ public final class OffscreenRenderer: @unchecked Sendable {
             uploadedMarkers = markers
             uploadedMarkerRadius = radius
         }
+        try uploadLines(lines)
 
         if traced {
             // Every view takes its samples (chunks of a few per command buffer), then the tone map reads the average.
             for (i, v) in views.enumerated() {
                 let t = targets[keys[i]]!
                 try accumulate(model, view: v, key: keys[i], settings: settings, environment: env, samples: samples,
-                               markers: markerInstances) { commandBuffer, accumulated, frame in
+                               markers: markerInstances, lines: lineInstances) { commandBuffer, accumulated, frame in
                     let image = try postEffects(t, hdr: accumulated, camera: v.camera, view: v, settings: settings,
                                                 into: commandBuffer)
                     guard let toneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: t.finalPass) else {
@@ -379,7 +401,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 throw Render3DError.resource("render encoder")
             }
             do {
-                try scene.encodeScene(model, markers: markerInstances, frame: address,
+                try scene.encodeScene(model, markers: markerInstances, lines: lineInstances, frame: address,
                                       drawBackground: SceneEncoder.drawsBackground(settings),
                                       sampleCount: samples, width: v.width, height: v.height, into: sceneEncoder,
                                       meshlets: settings.meshletCulling)
@@ -454,6 +476,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
     /// last sample's FrameUniforms. Call with `lock` held.
     private func accumulate(_ model: GPUModel, view v: OffscreenView, key: TargetKey, settings: RenderSettings,
                             environment: EnvironmentMap, samples: Int, markers: MarkerInstances?,
+                            lines: LineInstances? = nil,
                             finish: (any MTL4CommandBuffer, any MTLTexture, MTLGPUAddress) throws -> Void) throws {
         let t = targets[key]!
         guard let accumulation = t.accumulation else { throw Render3DError.resource("accumulation targets") }
@@ -479,7 +502,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     guard let sceneEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: accumulation.scenePass)
                     else { throw Render3DError.resource("render encoder") }
                     do {
-                        try scene.encodeScene(model, markers: markers, frame: address,
+                        try scene.encodeScene(model, markers: markers, lines: lines, frame: address,
                                               drawBackground: SceneEncoder.drawsBackground(settings),
                                               sampleCount: samples, width: v.width, height: v.height,
                                               into: sceneEncoder, meshlets: settings.meshletCulling)
@@ -530,7 +553,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
     /// and depth 1, motion 2). `previous` is the camera of the previous frame (nil: no motion). For tests; the targets
     /// are made per call. `markers` are drawn like in `render`.
     func renderGBufferForTesting(_ model: GPUModel, camera: Camera3D, previous: Camera3D?, settings: RenderSettings,
-                                 width: Int, height: Int, sample: Int = 1, markers: [Marker3D] = []) throws
+                                 width: Int, height: Int, sample: Int = 1, markers: [Marker3D] = [],
+                                 lines: Lines3D = Lines3D()) throws
         -> GBufferReadback {
         guard width > 0, height > 0 else { throw Render3DError.resource("image size \(width)x\(height)") }
         let env = try EnvironmentMap.bundled(settings.environment, device: device)
@@ -565,6 +589,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             uploadedMarkers = markers
             uploadedMarkerRadius = radius
         }
+        try uploadLines(lines)
         let aspect = Float(width) / Float(height)
         let previousViewProjection = previous.map { $0.projectionMatrix(aspect: aspect) * $0.viewMatrix }
         uniforms.contents().storeBytes(
@@ -582,7 +607,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 throw Render3DError.resource("render encoder")
             }
             do {
-                try scene.encodeScene(model, markers: markerInstances, frame: uniforms.gpuAddress,
+                try scene.encodeScene(model, markers: markerInstances, lines: lineInstances, frame: uniforms.gpuAddress,
                                       drawBackground: SceneEncoder.drawsBackground(settings), sampleCount: 1,
                                       width: width, height: height, into: sceneEncoder, gbuffer: true,
                                       meshlets: settings.meshletCulling)

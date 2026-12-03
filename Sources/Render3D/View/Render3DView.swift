@@ -33,6 +33,16 @@ public final class Render3DView: NSView {
         }
     }
 
+    /// Line segments drawn over the model (unlit, depth-tested with a small bias, optionally x-ray: see `Lines3D`),
+    /// one instanced draw. Uploaded before the next frame, and only when they change.
+    public var lines = Lines3D() {
+        didSet {
+            guard lines != oldValue else { return }
+            linesDirty = true
+            setNeedsRender()
+        }
+    }
+
     /// Replaces the markers' default radius (the model's bounds radius × 0.018).
     public var markerRadius: Float? {
         didSet {
@@ -47,6 +57,16 @@ public final class Render3DView: NSView {
 
     /// Called with the surface hit when the user clicks the model (a press and release within 4 points).
     public var onPick: ((PickHit) -> Void)?
+
+    /// Edit hooks. On a press, `onEditPress(point, modifiers)` decides whether the gesture is an edit: true sends the
+    /// drags to `onEditDrag(point)` (no orbit) and the release to `onEditRelease(point)`; false (or no hook) keeps
+    /// the normal camera orbit. A press and release within the click slop that was not taken as an edit calls
+    /// `onClick(point, modifiers)` (as well as `onPick`). Points are in the view's coordinates, y up, like
+    /// `ray(through:)`.
+    public var onEditPress: ((CGPoint, NSEvent.ModifierFlags) -> Bool)?
+    public var onEditDrag: ((CGPoint) -> Void)?
+    public var onEditRelease: ((CGPoint) -> Void)?
+    public var onClick: ((CGPoint, NSEvent.ModifierFlags) -> Void)?
 
     public var settings = RenderSettings() { didSet { setNeedsRender() } }
 
@@ -156,6 +176,10 @@ public final class Render3DView: NSView {
     private let sampleCount: Int
     private let markerInstances: MarkerInstances
     private var markersDirty = false
+    private let lineInstances: LineInstances
+    private var linesDirty = false
+    /// An edit gesture is under way (`onEditPress` took the press): drags go to `onEditDrag`, not the camera.
+    private var editing = false
 
     /// The HDR targets for one size, the final pass over the drawable (its texture is set per frame), the residency
     /// set that holds them and the uniforms. `readback` is only made for `renderForTesting`.
@@ -205,6 +229,7 @@ public final class Render3DView: NSView {
         do {
             scene = try SceneEncoder(device: device)
             markerInstances = MarkerInstances(device: device)
+            lineInstances = LineInstances(device: device)
             var a = [any MTL4CommandAllocator](), c = [any MTL4CommandBuffer]()
             for _ in 0..<Self.framesInFlight {
                 guard let alloc = device.device.makeCommandAllocator(), let cb = device.device.makeCommandBuffer() else {
@@ -421,10 +446,15 @@ public final class Render3DView: NSView {
         pressPoint = convert(event.locationInWindow, from: nil)
         gestureActive = true
         animation = nil
+        editing = onEditPress?(pressPoint!, event.modifierFlags) ?? false
         wake()
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if editing {
+            onEditDrag?(convert(event.locationInWindow, from: nil))
+            return
+        }
         changeCamera(camera.orbited(by: SIMD2(Float(event.deltaX), Float(event.deltaY))))
     }
 
@@ -432,13 +462,36 @@ public final class Render3DView: NSView {
         gestureActive = false
         wake()
         let point = convert(event.locationInWindow, from: nil)
+        if editing {
+            // A click inside an edit gesture is the edit's: no onClick, no pick.
+            editing = false
+            pressPoint = nil
+            onEditRelease?(point)
+            return
+        }
         guard let start = pressPoint else { return }
         pressPoint = nil
-        guard hypot(point.x - start.x, point.y - start.y) <= Self.clickSlop,
-              let picking, let onPick else { return }
+        guard hypot(point.x - start.x, point.y - start.y) <= Self.clickSlop else { return }
+        onClick?(point, event.modifierFlags)
+        guard let picking, let onPick else { return }
         // The ray goes against the mesh only: a marker under the click doesn't block it.
         let r = ray(through: point)
         if let hit = picking.intersect(origin: r.origin, direction: r.direction) { onPick(hit) }
+    }
+
+    /// World → clip for the current camera and the view's aspect, consistent with `ray(through:)` (Metal clip, z
+    /// 0...1, reversed: near is 1).
+    public var viewProjection: simd_float4x4 {
+        Self.viewProjection(camera: camera.camera, viewSize: viewportSize)
+    }
+
+    /// The view's size in points.
+    public var viewportSize: SIMD2<Float> { SIMD2(Float(bounds.width), Float(bounds.height)) }
+
+    /// World → clip for `camera` in a view of `viewSize` points (a side under one point counts as one).
+    public static func viewProjection(camera: Camera3D, viewSize: SIMD2<Float>) -> simd_float4x4 {
+        let aspect = max(viewSize.x, 1) / max(viewSize.y, 1)
+        return camera.projectionMatrix(aspect: aspect) * camera.viewMatrix
     }
 
     /// The world-space ray through `point` (the view's own coordinates, AppKit y up) for the current camera and the
@@ -689,6 +742,12 @@ public final class Render3DView: NSView {
         // While samples accumulate, the screen keeps the last denoised frame (when that is what it showed).
         let held = sample != nil && showingDenoised
             ? (readback ? testTargets : targets)?.denoise?.upscaler.output : nil
+        if linesDirty {
+            // Same for the line table.
+            try waitIdle()
+            try lineInstances.update(lines)
+            linesDirty = false
+        }
         if markersDirty {
             // The table is rewritten in place, so no frame may still be reading it.
             try waitIdle()
@@ -744,7 +803,8 @@ public final class Render3DView: NSView {
         }
         var failure: Error?
         do {
-            try scene.encodeScene(model, markers: markerInstances, frame: address,
+            try scene.encodeScene(model, markers: markerInstances, lines: lineInstances,
+                                  lineViewHeight: Float(max(bounds.height, 1)), frame: address,
                                   drawBackground: SceneEncoder.drawsBackground(settings),
                                   sampleCount: denoise == nil ? sampleCount : 1,
                                   width: denoise?.gbuffer.width ?? t.width, height: denoise?.gbuffer.height ?? t.height,

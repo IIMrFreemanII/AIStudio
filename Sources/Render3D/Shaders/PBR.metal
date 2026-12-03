@@ -105,6 +105,25 @@ struct MarkerGPU {
 static_assert(sizeof(MarkerGPU) == 32, "MarkerGPU must match Swift's 32 bytes");
 static_assert(__builtin_offsetof(MarkerGPU, color) == 16, "MarkerGPU.color offset");
 
+/// One line segment of the line overlay's instance table (buffer 6). Mirrors `LineGPU` in GPU/Lines.swift.
+struct LineGPU {
+    packed_float3 a;        // 0
+    packed_float3 b;        // 12
+    uint color;             // 24: RGBA8, r in the low byte, linear
+    float pad;              // 28
+};
+static_assert(sizeof(LineGPU) == 32, "LineGPU must match Swift's 32 bytes");
+static_assert(__builtin_offsetof(LineGPU, b) == 12, "LineGPU.b offset");
+static_assert(__builtin_offsetof(LineGPU, color) == 24, "LineGPU.color offset");
+
+/// What the line overlay needs per pass (buffer 7). Mirrors `LineParamsGPU` in GPU/Lines.swift.
+struct LineParamsGPU {
+    float2 viewport;        // 0: the target size in pixels
+    float width;            // 8: the line width in pixels
+    float pad;              // 12
+};
+static_assert(sizeof(LineParamsGPU) == 16, "LineParamsGPU must match Swift's 16 bytes");
+
 /// One direct light. Mirrors `LightGPU` in GPU/ShaderTypes.swift.
 struct LightGPU {
     float4 directionTan;    // xyz: unit vector toward the light, w: tan(softness)
@@ -1070,6 +1089,68 @@ fragment SceneOut markerFragment(MarkerOut in [[stage_in]], constant FrameUnifor
     sd.normal = normalize(in.world - in.center);
     if (gbufOn) { sd.motion = motionPixels(frame, float4(in.world, 1.0f)); }
     return sceneOut(float4(in.color, 1.0f), sd);
+}
+
+// MARK: Lines
+
+struct LineOut {
+    float4 position [[position]];
+    float4 color;
+};
+
+/// How far a line's depth is pulled toward the camera, as a fraction of its depth value (reversed Z: nearer is
+/// larger), so lines lying on the surface (or a chord a little under it) don't z-fight with it.
+constant float kLineDepthBias = 1.0e-3f;
+
+/// One instanced draw of every line segment, 6 vertices (two triangles) each. The segment is clipped to the near
+/// plane, projected, and widened to `width` pixels perpendicular to its screen direction (with a half-width cap at
+/// both ends, so joints close up). A segment wholly behind the camera collapses to nothing.
+vertex LineOut lineVertex(uint vid [[vertex_id]],
+                          uint instance [[instance_id]],
+                          const device LineGPU* lines [[buffer(14)]],
+                          constant LineParamsGPU& params [[buffer(15)]],
+                          constant FrameUniforms& frame [[buffer(2)]]) {
+    LineGPU l = lines[instance];
+    float4 ca = frame.viewProjection * float4(float3(l.a), 1.0f);
+    float4 cb = frame.viewProjection * float4(float3(l.b), 1.0f);
+    LineOut out;
+    out.color = unpack_unorm4x8_to_float(l.color);
+    // Inside the near plane (reversed Z: ndc depth <= 1) and in front of the camera (w > 0).
+    float da = min(ca.w - ca.z, ca.w), db = min(cb.w - cb.z, cb.w);
+    if (da < 0.0f && db < 0.0f) {
+        out.position = float4(0.0f, 0.0f, 2.0f, 1.0f);   // outside the clip volume
+        return out;
+    }
+    if (da < 0.0f) { ca = mix(ca, cb, da / (da - db)); }
+    else if (db < 0.0f) { cb = mix(cb, ca, db / (db - da)); }
+    // Corner: end (a or b) and side.
+    uint corner = (vid == 0u) ? 0u : (vid == 1u || vid == 4u) ? 1u : (vid == 2u || vid == 3u) ? 2u : 3u;
+    bool atB = corner >= 2u;
+    float side = (corner & 1u) == 0u ? -1.0f : 1.0f;
+    float2 hv = params.viewport * 0.5f;
+    float2 sa = ca.xy / ca.w * hv, sb = cb.xy / cb.w * hv;
+    float2 d = sb - sa;
+    float len = length(d);
+    d = len > 1.0e-4f ? d / len : float2(1.0f, 0.0f);
+    float2 n = float2(-d.y, d.x);
+    float4 c = atB ? cb : ca;
+    float2 s = (atB ? sb : sa) + (n * side + d * (atB ? 1.0f : -1.0f)) * (params.width * 0.5f);
+    float z = c.z + c.z * kLineDepthBias;
+    out.position = float4(s / hv * c.w, z, c.w);
+    return out;
+}
+
+/// Unlit linear colour, premultiplied for the blend.
+fragment SceneOut lineFragment(LineOut in [[stage_in]]) {
+    SurfaceData sd;
+    return sceneOut(float4(in.color.rgb * in.color.a, in.color.a), sd);
+}
+
+/// The hidden parts of an x-ray overlay: dimmer.
+fragment SceneOut lineXrayFragment(LineOut in [[stage_in]]) {
+    SurfaceData sd;
+    float a = in.color.a * 0.35f;
+    return sceneOut(float4(in.color.rgb * a, a), sd);
 }
 
 // MARK: Ground

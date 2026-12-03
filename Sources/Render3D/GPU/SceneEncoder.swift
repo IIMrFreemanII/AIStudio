@@ -67,17 +67,29 @@ final class SceneEncoder {
     private let depthWrite: any MTLDepthStencilState
     private let depthReadOnly: any MTLDepthStencilState
     private let depthOff: any MTLDepthStencilState
+    /// The line overlay: read-only, passing where the lines are in front of or at the scene (`greaterEqual`, reversed
+    /// Z), and where they are behind it (`less`: the x-ray pass).
+    private let depthLines: any MTLDepthStencilState
+    private let depthLinesHidden: any MTLDepthStencilState
+    /// Per-pass line parameters (`LineParamsGPU`, one 256-byte slot each), a ring: a slot is rewritten only after
+    /// `lineParamSlots` later scene passes were encoded, and no more than that many are ever in flight.
+    private let lineParams: any MTLBuffer
+    private var lineParamNext = 0
+    static let lineParamSlots = 16
     /// Ordinary Z for the shadow and contact passes: nearer fragments have the smaller depth (`less`).
     private let depthLess: any MTLDepthStencilState
 
     /// Marker draws encoded and instances drawn since creation (for tests: 1000 markers are one draw).
     private(set) var markerDrawCalls = 0
     private(set) var markerInstancesDrawn = 0
+    /// Line draws encoded and segments drawn since creation (for tests: 10 000 lines are one draw, two with x-ray).
+    private(set) var lineDrawCalls = 0
+    private(set) var lineSegmentsDrawn = 0
     /// Mesh draws encoded since creation (for tests: at most two per scene pass).
     private(set) var meshletDrawCalls = 0
 
     private enum Kind: Hashable {
-        case opaque, blend, background, tonemap, marker, shadow, contact, blur, ground
+        case opaque, blend, background, tonemap, marker, shadow, contact, blur, ground, lines, linesXray
         /// The PBR and ground fragments specialised to trace rays (a function constant, so the raster ones carry no
         /// ray-tracing code), and the accumulation blend.
         case opaqueRT, blendRT, groundRT, accumulate
@@ -131,6 +143,22 @@ final class SceneEncoder {
             throw Render3DError.resource("depth state")
         }
         depthLess = ls
+        dd.depthCompareFunction = .greaterEqual
+        dd.isDepthWriteEnabled = false
+        guard let dl = device.device.makeDepthStencilState(descriptor: dd) else {
+            throw Render3DError.resource("depth state")
+        }
+        dd.depthCompareFunction = .less
+        guard let dh = device.device.makeDepthStencilState(descriptor: dd) else {
+            throw Render3DError.resource("depth state")
+        }
+        depthLines = dl
+        depthLinesHidden = dh
+        guard let lp = device.device.makeBuffer(length: Self.lineParamSlots * 256, options: .storageModeShared) else {
+            throw Render3DError.resource("line parameters")
+        }
+        device.makeResident([lp])
+        lineParams = lp
         depthWrite = w
         depthReadOnly = r
         depthOff = o
@@ -161,6 +189,8 @@ final class SceneEncoder {
         case .background: ("backgroundVertex", "backgroundFragment")
         case .tonemap: ("tonemapVertex", "tonemapFragment")
         case .marker: ("markerVertex", "markerFragment")
+        case .lines: ("lineVertex", "lineFragment")
+        case .linesXray: ("lineVertex", "lineXrayFragment")
         case .shadow: ("shadowVertex", "")
         case .contact: ("contactVertex", "contactFragment")
         case .blur: ("blurVertex", "blurFragment")
@@ -173,7 +203,7 @@ final class SceneEncoder {
         case .opaque, .blend, .ground: false
         default: nil
         }
-        let blending = kind == .blend || kind == .ground || kind == .blendRT || kind == .groundRT
+        let blending = kind == .blend || kind == .ground || kind == .lines || kind == .linesXray || kind == .blendRT || kind == .groundRT
         let p: any MTLRenderPipelineState
         if kind == .shadow {
             p = try device.makeDepthOnlyPipeline(vertex: vertex)
@@ -182,7 +212,7 @@ final class SceneEncoder {
             p = try device.makeRenderPipeline(vertex: vertex, fragment: fragment,
                                               colorFormats: GBufferTargets.colorFormats, sampleCount: 1,
                                               blending: blending, constants: [0: traced ?? false, 1: true],
-                                              colorOnly: kind == .ground)
+                                              colorOnly: kind == .ground || kind == .lines || kind == .linesXray)
         } else {
             p = try device.makeRenderPipeline(vertex: vertex, fragment: fragment, colorFormat: colorFormat,
                                               sampleCount: sampleCount, blending: blending, rayTracing: traced)
@@ -325,11 +355,16 @@ final class SceneEncoder {
     /// Encodes the HDR scene pass into `encoder` (pass already begun on `HDRTargets.pass`): the background, then
     /// `model`'s draws. `frame` is the GPU address of this pass's FrameUniforms.
     /// `markers` (if it holds any) are drawn right after the opaque draws as one instanced draw.
+    /// `lines` (if it holds any) are drawn last, over everything, depth-tested against the opaque draws: one
+    /// instanced draw, and a second for the hidden parts when it has x-ray on. `lineViewHeight` is the height in
+    /// points of the view this pass is for (its width in points is `lines.width`; the default, the pass's own height,
+    /// makes a point one pixel): the line width in pixels is `lines.width` × `height` / `lineViewHeight`.
     /// `gbuffer`: the pass is on a `GBufferTargets.pass` (single sample): the pipelines write all six targets, and the
     /// ground (shadow maps only, masked G-buffer attachments) never traces rays.
     /// `meshlets`: the opaque draws go through the meshlet mesh shaders (culling clusters outside the view or facing
     /// away) instead of the vertex pipeline.
-    func encodeScene(_ model: GPUModel?, markers: MarkerInstances? = nil, frame: MTLGPUAddress, drawBackground: Bool,
+    func encodeScene(_ model: GPUModel?, markers: MarkerInstances? = nil, lines: LineInstances? = nil,
+                     lineViewHeight: Float? = nil, frame: MTLGPUAddress, drawBackground: Bool,
                      sampleCount: Int, width: Int, height: Int, into encoder: any MTL4RenderCommandEncoder,
                      gbuffer: Bool = false, meshlets: Bool = true) throws {
         precondition(!gbuffer || sampleCount == 1, "the G-buffer pass is single-sample")
@@ -350,6 +385,18 @@ final class SceneEncoder {
             argumentTable.setAddress(resources.markerMesh.positions.gpuAddress, index: ShaderSlot.markerMesh)
             argumentTable.setAddress(buffer.gpuAddress, index: ShaderSlot.markerInstances)
         }
+        var drawnLines: LineInstances?
+        var lineBindings: (instances: MTLGPUAddress, params: MTLGPUAddress)?
+        if let lines, lines.count > 0, let buffer = lines.buffer {
+            drawnLines = lines
+            let slot = lineParamNext
+            lineParamNext = (lineParamNext + 1) % Self.lineParamSlots
+            let scale = Float(height) / max(lineViewHeight ?? Float(height), 1)
+            lineParams.contents().advanced(by: slot * 256).storeBytes(
+                of: LineParamsGPU(viewport: SIMD2(Float(width), Float(height)), width: lines.width * scale),
+                as: LineParamsGPU.self)
+            lineBindings = (buffer.gpuAddress, lineParams.gpuAddress + UInt64(slot * 256))
+        }
         encoder.setArgumentTable(argumentTable, stages: [.vertex, .fragment, .object, .mesh])
 
         if drawBackground {
@@ -365,6 +412,29 @@ final class SceneEncoder {
                             meshlets: meshlets, into: encoder)
         } else if let drawnMarkers {
             try encodeMarkers(drawnMarkers, sampleCount: sampleCount, gbuffer: gbuffer, into: encoder)
+        }
+        if let drawnLines, let lineBindings {
+            try encodeLines(drawnLines, bindings: lineBindings, sampleCount: sampleCount, gbuffer: gbuffer, into: encoder)
+        }
+    }
+
+    /// One instanced draw of every line segment (6 vertices each): unlit, alpha blended, no depth write, passing
+    /// where the line is in front of the scene. With `lines.xray`, a second instanced draw of the parts behind it.
+    private func encodeLines(_ lines: LineInstances, bindings: (instances: MTLGPUAddress, params: MTLGPUAddress),
+                             sampleCount: Int, gbuffer: Bool, into encoder: any MTL4RenderCommandEncoder) throws {
+        argumentTable.setAddress(bindings.instances, index: ShaderSlot.lineInstances)
+        argumentTable.setAddress(bindings.params, index: ShaderSlot.lineParams)
+        encoder.setCullMode(.none)
+        let passes: [(Kind, any MTLDepthStencilState)] = lines.xray
+            ? [(.lines, depthLines), (.linesXray, depthLinesHidden)] : [(.lines, depthLines)]
+        for (kind, depth) in passes {
+            encoder.setRenderPipelineState(try pipeline(kind, colorFormat: Self.hdrFormat, sampleCount: sampleCount,
+                                                        gbuffer: gbuffer))
+            encoder.setDepthStencilState(depth)
+            encoder.drawPrimitives(primitiveType: .triangle, vertexStart: 0, vertexCount: 6,
+                                   instanceCount: lines.count, baseInstance: 0)
+            lineDrawCalls += 1
+            lineSegmentsDrawn += lines.count
         }
     }
 

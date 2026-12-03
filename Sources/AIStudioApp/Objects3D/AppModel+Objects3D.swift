@@ -369,6 +369,21 @@ extension AppModel {
         }
         try Task.checkCancellation()
 
+        var used = settings
+        used.guides = result.guides
+        used.layout = result.remesh.layout
+        var note = used.summary(used: result.symmetry)
+        if settings.layout == .patches && result.remesh.layout != .patches {
+            note += " · patch layout not possible (\(result.remesh.patches?.failure ?? "unknown")), field layout used"
+        }
+        return try storeRetopoResult(doc, result, parent: doc.project.current, note: note,
+                                     guides: result.guides.isEmpty ? nil : result.guides, density: current.density)
+    }
+
+    /// Writes a retopology result's GLB into the object's folder and appends it as a new, current version (origin
+    /// .adjusted). `density` is the version's detail stamps (same space, so they show again on the result).
+    func storeRetopoResult(_ doc: Object3DDocument, _ result: RetopoResult, parent: Int?, note: String,
+                           guides: GuideCurves?, density: DensityPaint?) throws -> Object3DVersion {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("aistudio-object3d", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -379,19 +394,12 @@ extension AppModel {
         let n = doc.project.nextVersionNumber
         let stored = try objectStore.storeModel(glb: glb, usdz: nil, of: doc.id, version: n)
         let info = (try? Model3D.load(glb: doc.url(stored.glb)))?.info
-        var used = settings
-        used.guides = result.guides
-        used.layout = result.remesh.layout
-        var note = used.summary(used: result.symmetry)
-        if settings.layout == .patches && result.remesh.layout != .patches {
-            note += " · patch layout not possible (\(result.remesh.patches?.failure ?? "unknown")), field layout used"
-        }
-        var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
+        var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: parent,
                                 origin: .adjusted, note: note,
                                 faces: info?.faces, vertices: info?.vertices, quads: info?.quads,
                                 textured: info?.textured, size: info?.size, costUSD: nil)
-        v.guides = result.guides.isEmpty ? nil : result.guides
-        v.density = current.density   // same space: the stamps show again on the result
+        v.guides = guides
+        v.density = density
         doc.project.append(v)
         saveObject3D(doc)
         return v
