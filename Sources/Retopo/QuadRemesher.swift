@@ -66,6 +66,11 @@ public struct HardSurfaceOptions: Sendable, Codable, Equatable {
     /// Also put lattice lines (quad edge rows) on the creases; off = the creases steer the directions and the quad
     /// vertices near them are snapped on.
     public var latticeLines = true
+    /// Support (holding) loops: this many edge loops cut in beside each crease on both sides, so subdivision keeps the
+    /// edge sharp (0 = none). Each is a loop cut through the quad ring next to the crease.
+    public var supportLoops = 0
+    /// Distance of the support loop from the crease, in quads (clamped to 40 % of each cut edge).
+    public var supportWidth: Float = 0.2
     public init() {}
 }
 
@@ -86,6 +91,7 @@ public struct RemeshReport: Sendable, Codable, Equatable {
     public var creaseGuides: GuideCurves? = nil // the crease curves the remesh used (after fitting)
     public var creaseCoverage: Float = 0        // like guideCoverage, crease curves only
     public var creaseDistance: Float = 0
+    public var supportLoops: SupportLoopReport? = nil   // hard surface with supportLoops > 0
     public var density: DensityReport? = nil    // nil when the sizes were even
     public var patches: PatchQuadsReport? = nil // the patch layout's report when it was tried
     public var layout = RemeshLayout.field      // the layout actually used
@@ -177,6 +183,7 @@ public enum QuadRemesher {
         // steer the kept half too)
         var lines: GuideLines?
         var positionLines: GuideLines?   // the lattice-line guides (without creases when hardSurface.latticeLines is off)
+        var creaseLines: GuideLines?     // the crease curves alone, built like `lines` (support loops find crease edges on them)
         var guides = options.guides
         if options.hardSurface.enabled {
             var co = options.hardSurface.crease
@@ -223,7 +230,14 @@ public enum QuadRemesher {
             }
             var cg = guides
             cg.filter { $0 == "crease" }
-            if !cg.isEmpty { report.creaseGuides = cg }
+            if !cg.isEmpty {
+                report.creaseGuides = cg
+                if options.hardSurface.supportLoops > 0 {
+                    var c = GuideLines(cg, spacing: 0.5 * denseEdge, cell: max(band, snap)).projected(onto: surface)
+                    if let plane { c = c.merged(c.mirrored(plane.vector)) }
+                    creaseLines = c
+                }
+            }
         }
         let fieldGuides = lines.map {
             FieldHierarchy.Guides(lines: $0, hardRadius: options.guide.hard * ro.targetEdgeLength,
@@ -302,6 +316,10 @@ public enum QuadRemesher {
                     QuadExtract.smooth(&quads, rounds: options.subdivisionSmoothing)
                     quads.positions = surface.closestPoints(quads.positions).points
                     if let lines, options.guide.snap > 0 { _ = lines.snap(&quads.positions, tolerance: options.guide.snap * scale) }
+                    if let creaseLines {
+                        report.supportLoops = Self.supportLoops(&quads, creases: creaseLines, scale: scale, options: options.hardSurface,
+                                                                surface: surface)
+                    }
                     report.layout = .patches
                     report.scale = scale
                     var er = QuadExtractReport()
@@ -350,6 +368,10 @@ public enum QuadRemesher {
             _ = lines.snap(&quads.positions, tolerance: options.guide.snap * report.scale)
         }
         if let plane { Symmetry.symmetrize(&quads, plane: plane, tolerance: 0.25 * report.scale) }
+        if let creaseLines {
+            report.supportLoops = Self.supportLoops(&quads, creases: creaseLines, scale: report.scale, options: options.hardSurface,
+                                                    surface: surface)
+        }
         if !guides.isEmpty {
             let a = GuideField.alignment(quads, guides: guides, scale: report.scale)
             report.guideCoverage = a.coverage; report.guideDistance = a.distance
@@ -361,6 +383,22 @@ public enum QuadRemesher {
         report.extract = er
         report.seconds = Date().timeIntervalSince(t0)
         return (quads, report)
+    }
+
+    /// Support loops beside the creases (loop cuts), the new vertices put on the surface. Crease edges are those whose
+    /// ends and midpoint lie within 2 % of a quad of a crease line (snapped vertices sit exactly on them).
+    static func supportLoops(_ quads: inout PolyMesh, creases: GuideLines, scale: Float, options: HardSurfaceOptions,
+                             surface: SurfaceIndex) -> SupportLoopReport {
+        let before = quads.vertexCount
+        let tol = 0.02 * scale
+        let r = SupportLoops.insert(&quads, loops: options.supportLoops, width: options.supportWidth * scale,
+                                    onCrease: { creases.nearest($0, radius: tol) != nil })
+        if quads.vertexCount > before {
+            let added = Array(quads.positions[(before * 3)...])
+            let projected = surface.closestPoints(added).points
+            quads.positions.replaceSubrange((before * 3)..., with: projected)
+        }
+        return r
     }
 
     /// Taubin smoothing (λ 0.5, μ −0.53, uniform weights) of a triangle mesh's positions; border vertices stay put.

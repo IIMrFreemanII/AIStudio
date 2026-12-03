@@ -21,7 +21,7 @@ public enum Baker {
     // MARK: prepare
 
     /// `hardAngle` (degrees): split vertices (and their normals) across edges sharper than this; nil = smooth everywhere.
-    public static func prepare(_ mesh: PolyMesh, layout: UVLayout, hardAngle: Float? = nil) -> BakedModel {
+    public static func prepare(_ mesh: PolyMesh, layout: UVLayout, hardAngle: Float? = nil, triangles: Bool = false) -> BakedModel {
         let nf = mesh.faceCount, nc = mesh.faceVerts.count
         let smoothing = hardAngle.map { smoothingGroups(mesh, hardAngle: $0) }   // per corner: the group's root corner
         // Split: one new vertex per (chart, vertex) key, found by sorting the keys.
@@ -88,7 +88,16 @@ public enum Baker {
         var tris = [Int32]()
         var allQuads = nf > 0
         for f in 0..<nf where mesh.faceSize(f) != 4 { allQuads = false; break }
-        if allQuads {
+        if allQuads && triangles {
+            // plain triangles: each quad along its shorter diagonal
+            tris.reserveCapacity(nf * 6)
+            for f in 0..<nf {
+                let s = Int(mesh.faceStart[f])
+                let a = cornerVertex[s], b = cornerVertex[s + 1], c = cornerVertex[s + 2], d = cornerVertex[s + 3]
+                @inline(__always) func p(_ v: Int32) -> SIMD3<Float> { SIMD3(pos[Int(v) * 3], pos[Int(v) * 3 + 1], pos[Int(v) * 3 + 2]) }
+                if distance(p(a), p(c)) <= distance(p(b), p(d)) { tris += [a, b, c, a, c, d] } else { tris += [b, c, d, b, d, a] }
+            }
+        } else if allQuads {
             tris.reserveCapacity(nf * 6)
             for f in 0..<nf {
                 let s = Int(mesh.faceStart[f])
@@ -103,7 +112,7 @@ public enum Baker {
             }
         }
 
-        var model = BakedModel(positions: pos, normals: normals, tangents: [], uvs: uvs, triangles: tris, quadPairs: allQuads)
+        var model = BakedModel(positions: pos, normals: normals, tangents: [], uvs: uvs, triangles: tris, quadPairs: allQuads && !triangles)
         model.tangents = tangentFrames(positions: pos, normals: normals, uvs: uvs, triangles: tris)
         return model
     }
@@ -234,7 +243,7 @@ public enum Baker {
         var report = BakeReport()
         let S = max(1, options.size)
         report.size = S
-        var model = prepare(mesh, layout: layout, hardAngle: options.hardAngle)
+        var model = prepare(mesh, layout: layout, hardAngle: options.hardAngle, triangles: options.triangles)
 
         // 1. rasterise the low-poly triangles in UV space
         let (texTri, texBary) = rasterize(model, size: S)
