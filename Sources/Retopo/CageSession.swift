@@ -6,7 +6,7 @@ public enum CageSelectMode: String, Sendable, Codable, CaseIterable { case verti
 
 /// An editing session on a quad cage: the cage, the selection (as masks), and the undo history. Plain value data with
 /// pure mutations; the app owns one per open retopology. Snapshots are whole cages (a few hundred KB at 10k quads), kept
-/// up to `undoLimit`.
+/// up to `undoLimit`. With `symmetry` set, moves, selection, merge, loop cut and the other edits act on both sides.
 public struct CageSession: Sendable, Equatable {
     public private(set) var cage: PolyMesh
     public var mode: CageSelectMode = .vertices
@@ -18,6 +18,16 @@ public struct CageSession: Sendable, Equatable {
     /// Changes since the start or the last `markSaved()`.
     public private(set) var edits = 0
     public static let undoLimit = 50
+
+    /// Mirror plane; setting it recomputes `partners` (as does every topology change while it is set).
+    public var symmetry: Symmetry.Plane? { didSet { rebuildPartners() } }
+    /// Distance within which a reflected vertex finds its partner; the app sets it from the model size via `setSymmetry`.
+    public var symmetryTolerance: Float = 1e-3
+    /// Mirror partner of every vertex (-1 none, itself on the plane); empty without symmetry.
+    public private(set) var partners: [Int32] = []
+    /// The selected edge loop, used by slide and dissolve. Any other selection change clears it.
+    public private(set) var loop: CageLoop?
+    private var slideBase: [Float]?
 
     public init(cage: PolyMesh) {
         self.cage = cage
@@ -35,35 +45,111 @@ public struct CageSession: Sendable, Equatable {
         return out
     }
 
-    private mutating func resizeMasks() {
+    private mutating func rebuildPartners() {
+        if let plane = symmetry {
+            partners = CageMirror.partners(cage.positions, plane: plane, tolerance: symmetryTolerance)
+        } else {
+            partners = []
+        }
+    }
+
+    /// Sets (or clears, with nil) the mirror plane and the partner tolerance, rebuilding the partners once.
+    public mutating func setSymmetry(_ plane: Symmetry.Plane?, tolerance: Float) {
+        symmetry = nil
+        symmetryTolerance = tolerance
+        symmetry = plane
+    }
+
+    /// After any change of vertex or face count: new masks, no loop, partners rebuilt.
+    private mutating func topologyChanged() {
         selectedVertices = [Bool](repeating: false, count: cage.vertexCount)
         selectedFaces = [Bool](repeating: false, count: cage.faceCount)
+        loop = nil
+        slideBase = nil
+        rebuildPartners()
+    }
+
+    @inline(__always) private func partner(of v: Int32) -> Int32 {
+        symmetry != nil && v >= 0 && Int(v) < partners.count ? partners[Int(v)] : -1
+    }
+
+    /// The face whose vertices are all partners of face `f`'s vertices (found among the faces at the first partner
+    /// vertex, using `vf` the vertex-to-faces table); -1 if none.
+    private func partnerFace(_ f: Int32, _ vf: (start: [Int32], faces: [Int32]), scratch: inout [Int32]) -> Int32 {
+        let s = Int(cage.faceStart[Int(f)]), e = Int(cage.faceStart[Int(f) + 1])
+        scratch.removeAll(keepingCapacity: true)
+        for i in s..<e {
+            let p = partner(of: cage.faceVerts[i])
+            if p < 0 { return -1 }
+            scratch.append(p)
+        }
+        let first = scratch[0]
+        scratch.sort()
+        for k in Int(vf.start[Int(first)])..<Int(vf.start[Int(first) + 1]) {
+            let g = Int(vf.faces[k])
+            let gs = Int(cage.faceStart[g]), ge = Int(cage.faceStart[g + 1])
+            if ge - gs != scratch.count { continue }
+            var all = true
+            for i in gs..<ge where !scratch.contains(cage.faceVerts[i]) { all = false; break }
+            if all { return Int32(g) }
+        }
+        return -1
+    }
+
+    /// Vertex → faces CSR of the cage.
+    private func vertexFaces() -> (start: [Int32], faces: [Int32]) {
+        let a = CageLoops.adjacency(cage)
+        return (a.vStart, a.vFaces)
     }
 
     // MARK: selection
 
     public mutating func selectVertex(_ v: Int32, extend: Bool) {
         guard v >= 0, Int(v) < selectedVertices.count else { return }
+        loop = nil
+        let p = partner(of: v)
         if extend {
-            selectedVertices[Int(v)].toggle()
+            let state = !selectedVertices[Int(v)]
+            selectedVertices[Int(v)] = state
+            if p >= 0 { selectedVertices[Int(p)] = state }
         } else {
             for i in 0..<selectedVertices.count { selectedVertices[i] = false }
             selectedVertices[Int(v)] = true
+            if p >= 0 { selectedVertices[Int(p)] = true }
         }
+    }
+
+    /// Takes the vertex (and its mirror partner) out of the selection.
+    public mutating func deselectVertex(_ v: Int32) {
+        guard v >= 0, Int(v) < selectedVertices.count else { return }
+        loop = nil
+        selectedVertices[Int(v)] = false
+        let p = partner(of: v)
+        if p >= 0 { selectedVertices[Int(p)] = false }
     }
 
     public mutating func selectFace(_ f: Int32, extend: Bool) {
         guard f >= 0, Int(f) < selectedFaces.count else { return }
+        loop = nil
+        var pf: Int32 = -1
+        if symmetry != nil {
+            var scratch = [Int32]()
+            pf = partnerFace(f, vertexFaces(), scratch: &scratch)
+        }
         if extend {
-            selectedFaces[Int(f)].toggle()
+            let state = !selectedFaces[Int(f)]
+            selectedFaces[Int(f)] = state
+            if pf >= 0 { selectedFaces[Int(pf)] = state }
         } else {
             for i in 0..<selectedFaces.count { selectedFaces[i] = false }
             selectedFaces[Int(f)] = true
+            if pf >= 0 { selectedFaces[Int(pf)] = true }
         }
     }
 
     /// extend: toggles each id; else selects exactly these.
     public mutating func selectVertices(_ ids: [Int32], extend: Bool) {
+        loop = nil
         if !extend { for i in 0..<selectedVertices.count { selectedVertices[i] = false } }
         for v in ids where v >= 0 && Int(v) < selectedVertices.count {
             if extend { selectedVertices[Int(v)].toggle() } else { selectedVertices[Int(v)] = true }
@@ -71,8 +157,53 @@ public struct CageSession: Sendable, Equatable {
     }
 
     public mutating func clearSelection() {
+        loop = nil
         for i in 0..<selectedVertices.count { selectedVertices[i] = false }
         for i in 0..<selectedFaces.count { selectedFaces[i] = false }
+    }
+
+    /// Selects the edge loop through edge (a, b) (vertices mode) and stores it as `loop`. extend adds it to the
+    /// selection, or takes it out when all of it is already selected. With symmetry the mirror loop's vertices are
+    /// selected too, but only the first loop is stored.
+    public mutating func selectLoop(_ a: Int32, _ b: Int32, extend: Bool) {
+        guard let found = CageLoops.edgeLoop(cage, a, b) else { return }
+        mode = .vertices
+        if !extend {
+            for i in 0..<selectedVertices.count { selectedVertices[i] = false }
+            for i in 0..<selectedFaces.count { selectedFaces[i] = false }
+        }
+        var all = extend
+        if extend { for v in found.vertices where !selectedVertices[Int(v)] { all = false; break } }
+        let state = !all
+        for v in found.vertices {
+            selectedVertices[Int(v)] = state
+            let p = partner(of: v)
+            if p >= 0 { selectedVertices[Int(p)] = state }
+        }
+        loop = found
+    }
+
+    /// Selects the faces of the edge ring through edge (a, b) (faces mode); extend as for `selectLoop`.
+    public mutating func selectRing(_ a: Int32, _ b: Int32, extend: Bool, stopAtPoles: Bool = true) {
+        guard let ring = CageLoops.edgeRing(cage, a, b, stopAtPoles: stopAtPoles) else { return }
+        mode = .faces
+        loop = nil
+        if !extend {
+            for i in 0..<selectedVertices.count { selectedVertices[i] = false }
+            for i in 0..<selectedFaces.count { selectedFaces[i] = false }
+        }
+        var faces = ring.faces
+        if symmetry != nil {
+            let vf = vertexFaces()
+            var scratch = [Int32]()
+            for f in ring.faces {
+                let p = partnerFace(f, vf, scratch: &scratch)
+                if p >= 0 { faces.append(p) }
+            }
+        }
+        var all = extend
+        if extend { for f in faces where !selectedFaces[Int(f)] { all = false; break } }
+        for f in faces { selectedFaces[Int(f)] = !all }
     }
 
     // MARK: history
@@ -93,16 +224,22 @@ public struct CageSession: Sendable, Equatable {
         edits = max(0, edits - 1)
     }
 
-    /// Moves vertices without a checkpoint (during a drag). `positions` is xyz flat, 3 per id.
+    /// Moves vertices without a checkpoint (during a drag). `positions` is xyz flat, 3 per id. With symmetry the
+    /// partners move to the mirrored positions, and vertices on the plane stay on it.
     public mutating func setPositions(_ ids: [Int32], _ positions: [Float]) {
-        CageEdit.move(&cage, ids, to: positions)
+        if let plane = symmetry {
+            let m = CageMirror.mirrored(ids: ids, positions: positions, partners: partners, plane: plane)
+            CageEdit.move(&cage, m.ids, to: m.positions)
+        } else {
+            CageEdit.move(&cage, ids, to: positions)
+        }
     }
 
     public mutating func undo() {
         guard let last = undoStack.popLast() else { return }
         redoStack.append(cage)
         cage = last
-        resizeMasks()
+        topologyChanged()
         edits += 1
     }
 
@@ -110,7 +247,7 @@ public struct CageSession: Sendable, Equatable {
         guard let next = redoStack.popLast() else { return }
         undoStack.append(cage)
         cage = next
-        resizeMasks()
+        topologyChanged()
         edits += 1
     }
 
@@ -122,37 +259,174 @@ public struct CageSession: Sendable, Equatable {
         undoStack.removeAll()
         redoStack.removeAll()
         edits = 0
-        resizeMasks()
+        topologyChanged()
     }
 
     // MARK: edits
 
     /// Deletes the selected vertices (vertices mode) or faces (faces mode), with a checkpoint. No-op without a selection.
+    /// With symmetry the selection already holds both sides.
     public mutating func deleteSelection() {
         let ids = mode == .vertices ? selectedVertexIDs : selectedFaceIDs
         if ids.isEmpty { return }
         checkpoint()
         if mode == .vertices { CageEdit.deleteVertices(&cage, ids) } else { CageEdit.deleteFaces(&cage, ids) }
-        resizeMasks()
+        topologyChanged()
     }
 
     /// Merges the selected vertices (two or more) at their average, then puts the merged vertex on `surface` when given.
-    /// The merged vertex becomes the selection.
+    /// The merged vertex becomes the selection. With symmetry each side merges separately (vertices on the plane go with
+    /// the positive side); a side with fewer than 2 vertices is skipped.
     public mutating func mergeSelection(surface: SurfaceIndex?) {
         let ids = selectedVertexIDs
         if ids.count < 2 { return }
+        guard let plane = symmetry else {
+            checkpoint()
+            let merged = CageEdit.merge(&cage, ids).merged
+            if merged >= 0, let surface { CageEdit.snap(&cage, [merged], to: surface) }
+            topologyChanged()
+            if merged >= 0 { selectedVertices[Int(merged)] = true }
+            return
+        }
+        let a = plane.axis.index
+        var pos = [Int32](), neg = [Int32]()
+        for v in ids {
+            if cage.positions[Int(v) * 3 + a] - plane.offset >= -symmetryTolerance { pos.append(v) } else { neg.append(v) }
+        }
+        let doPos = pos.count >= 2, doNeg = neg.count >= 2
+        if !doPos && !doNeg { return }
         checkpoint()
-        let merged = CageEdit.merge(&cage, ids).merged
-        if merged >= 0, let surface { CageEdit.snap(&cage, [merged], to: surface) }
-        resizeMasks()
-        if merged >= 0 { selectedVertices[Int(merged)] = true }
+        var merged = [Int32]()
+        var rest = doNeg ? neg : pos
+        if doPos {
+            let r = CageEdit.merge(&cage, pos)
+            if doNeg {
+                var mapped = [Int32]()
+                for v in rest where r.map[Int(v)] >= 0 { mapped.append(r.map[Int(v)]) }
+                rest = mapped
+            }
+            if r.merged >= 0 { merged.append(r.merged) }
+        }
+        if doNeg {
+            let r = CageEdit.merge(&cage, rest)
+            if doPos { for i in 0..<merged.count { merged[i] = r.map[Int(merged[i])] } }
+            if r.merged >= 0 { merged.append(r.merged) }
+        }
+        merged = merged.filter { $0 >= 0 }
+        if let surface, !merged.isEmpty { CageEdit.snap(&cage, merged, to: surface) }
+        topologyChanged()
+        for v in merged { selectedVertices[Int(v)] = true }
+    }
+
+    /// Loop cut across the edge ring through (a, b): one new vertex per ring edge at `t` from a to b, snapped to
+    /// `surface`. With symmetry the mirror ring is cut too, unless it is the same ring. The new loop is selected and
+    /// stored as `loop`. nil if (a, b) isn't an edge.
+    @discardableResult
+    public mutating func insertLoop(_ a: Int32, _ b: Int32, t: Float = 0.5, stopAtPoles: Bool = true, surface: SurfaceIndex?) -> CageLoop? {
+        guard let ring = CageLoops.edgeRing(cage, a, b, stopAtPoles: stopAtPoles) else { return nil }
+        // the mirror edge, from the partners of the old vertices (a cut only appends vertices)
+        var pa: Int32 = -1, pb: Int32 = -1
+        var mirror = false
+        if symmetry != nil {
+            pa = partner(of: a); pb = partner(of: b)
+            if pa >= 0 && pb >= 0 && CageLoops.ukey(pa, pb) != CageLoops.ukey(a, b) {
+                if let r2 = CageLoops.edgeRing(cage, pa, pb, stopAtPoles: stopAtPoles) {
+                    let k = CageLoops.ukey(a, b)
+                    mirror = true
+                    for i in 0..<(r2.edges.count / 2) where CageLoops.ukey(r2.edges[2 * i], r2.edges[2 * i + 1]) == k { mirror = false; break }
+                }
+            }
+        }
+        checkpoint()
+        let nv0 = cage.vertexCount
+        guard let first = CageLoops.insertLoop(&cage, ring: ring, t: t) else { discardCheckpoint(); return nil }
+        var second: CageLoop?
+        if mirror, let ring2 = CageLoops.edgeRing(cage, pa, pb, stopAtPoles: stopAtPoles) {
+            // pa runs to pb as a runs to b, so the same t mirrors
+            second = CageLoops.insertLoop(&cage, ring: ring2, t: t)
+        }
+        let nv1 = cage.vertexCount
+        if let surface, nv1 > nv0 {
+            var ids = [Int32](); ids.reserveCapacity(nv1 - nv0)
+            for v in nv0..<nv1 { ids.append(Int32(v)) }
+            CageEdit.snap(&cage, ids, to: surface)
+        }
+        topologyChanged()
+        mode = .vertices
+        for v in first.vertices { selectedVertices[Int(v)] = true }
+        if let second { for v in second.vertices { selectedVertices[Int(v)] = true } }
+        loop = first
+        return first
+    }
+
+    /// Starts a slide of the selected `loop`: remembers the positions and makes one checkpoint.
+    public mutating func beginSlide() {
+        slideBase = cage.positions
+        checkpoint()
+    }
+
+    /// Slides the selected loop by `amount` in -1...1 from where `beginSlide` found it (+ to the left of the loop
+    /// direction), snapped to `surface`; with symmetry the mirror side follows.
+    public mutating func slide(_ amount: Float, surface: SurfaceIndex?) {
+        guard let base = slideBase, let loop else { return }
+        var (ids, pos) = CageLoops.slide(cage, loop: loop, amount: amount, base: base)
+        if ids.isEmpty { return }
+        if let surface { pos = surface.closestPoints(pos).points }
+        if let plane = symmetry {
+            let m = CageMirror.mirrored(ids: ids, positions: pos, partners: partners, plane: plane)
+            ids = m.ids; pos = m.positions
+        }
+        CageEdit.move(&cage, ids, to: pos)
+    }
+
+    /// Ends a slide; when nothing moved the checkpoint is discarded.
+    public mutating func endSlide() {
+        if let base = slideBase, base == cage.positions { discardCheckpoint() }
+        slideBase = nil
+    }
+
+    /// Removes the selected `loop` (and its mirror loop with symmetry, when different), with a checkpoint.
+    public mutating func dissolveLoop() {
+        guard let loop else { return }
+        var other: CageLoop?
+        if symmetry != nil, loop.vertices.count >= 2 {
+            let pa = partner(of: loop.vertices[0]), pb = partner(of: loop.vertices[1])
+            if pa >= 0 && pb >= 0, let l2 = CageLoops.edgeLoop(cage, pa, pb) {
+                var same = false
+                let n = loop.vertices.count
+                for i in 0..<(loop.closed ? n : n - 1) where CageLoops.ukey(loop.vertices[i], loop.vertices[(i + 1) % n]) == CageLoops.ukey(pa, pb) { same = true; break }
+                if !same { other = l2 }
+            }
+        }
+        checkpoint()
+        let map = CageLoops.dissolve(&cage, loop: loop)
+        if var other {
+            other.vertices = other.vertices.compactMap { map[Int($0)] >= 0 ? map[Int($0)] : nil }
+            if other.vertices.count >= 2 { CageLoops.dissolve(&cage, loop: other) }
+        }
+        topologyChanged()
+    }
+
+    /// One relax step on the given vertices (weights 0...1, same order), snapped to `surface`; with symmetry the mirror
+    /// side follows. No checkpoint: the app makes one per brush stroke.
+    public mutating func relax(_ ids: [Int32], weights: [Float], strength: Float, surface: SurfaceIndex?) {
+        if ids.isEmpty { return }
+        var pos = CageRelax.relax(cage, ids: ids, weights: weights, strength: strength)
+        if let surface { pos = surface.closestPoints(pos).points }
+        var all = ids
+        if let plane = symmetry {
+            let m = CageMirror.mirrored(ids: ids, positions: pos, partners: partners, plane: plane)
+            all = m.ids; pos = m.positions
+        }
+        CageEdit.move(&cage, all, to: pos)
     }
 }
 
 /// What the overlay draws, by kind (the app maps kinds to colours).
 public enum CageOverlay {
     public enum EdgeKind: UInt8 { case normal = 0, boundary = 1, selected = 2 }
-    public enum VertexKind: UInt8 { case normal = 0, pole = 1, selected = 2 }
+    /// `normal` is unused (plain vertices are `hidden`: the app draws no dot for them); kept for compatibility.
+    public enum VertexKind: UInt8 { case normal = 0, pole = 1, selected = 2, hidden = 3 }
 
     /// Line endpoints (6 floats per unique edge) and a kind per edge. An edge is selected when both ends are selected
     /// (vertices mode) or it belongs to a selected face (faces mode). Selected wins over boundary.
@@ -197,10 +471,10 @@ public enum CageOverlay {
         return (positions, kinds)
     }
 
-    /// A kind per vertex: selected, then pole (interior valence other than 4; unused vertices are never poles), else normal.
+    /// A kind per vertex: selected, then pole (interior valence other than 4; unused vertices are never poles), else hidden.
     public static func vertices(_ s: CageSession) -> [UInt8] {
         let (val, bv) = CageEdit.valence(s.cage)
-        var out = [UInt8](repeating: VertexKind.normal.rawValue, count: val.count)
+        var out = [UInt8](repeating: VertexKind.hidden.rawValue, count: val.count)
         for v in 0..<val.count {
             if s.selectedVertices[v] { out[v] = VertexKind.selected.rawValue }
             else if val[v] > 0 && !bv[v] && val[v] != 4 { out[v] = VertexKind.pole.rawValue }
