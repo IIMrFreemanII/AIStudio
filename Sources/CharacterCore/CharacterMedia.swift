@@ -76,10 +76,15 @@ public enum CharacterMedia {
     public struct Job: Equatable, Sendable {
         public var task: String
         public var work: Double
-        public init(task: String, work: Double) {
+        /// The mode it runs in (tasks with one mode: true, which `GPUTimings.timingTask` leaves as the plain name).
+        public var fast: Bool
+        public init(task: String, work: Double, fast: Bool = true) {
             self.task = task
             self.work = work
+            self.fast = fast
         }
+        /// What the learned timings call this job (`GPUTimings.timingTask`).
+        public var timing: String { GPUTimings.timingTask(task, fast: fast) }
     }
 
     /// Seconds a line takes to say: words / 2.6, at least 1.
@@ -88,15 +93,27 @@ public enum CharacterMedia {
         return max(1, Double(words) / 2.6)
     }
 
+    /// A photo's job (Chroma's mode: `fast`, the character's by default) and a Wan clip's job (`fast`: the character's
+    /// by default), for a Quality redo of one picture or clip.
+    public static func photoJob(_ c: Character, fast: Bool? = nil) -> Job {
+        Job(task: CharacterArt.task(c.artModel.family),
+            work: Double(CharacterArt.photoSize.width * CharacterArt.photoSize.height) / 1e6,
+            fast: c.photosHaveModes ? (c.artModel.variant == nil && (fast ?? c.fastPhotos)) : true)
+    }
+
+    public static func clipJob(_ c: Character, fast: Bool? = nil) -> Job {
+        Job(task: "wan22-i2v", work: MovieShots.work(width: videoSize.width, height: videoSize.height,
+                                                     frames: MovieShots.frames(for: videoSeconds)),
+            fast: fast ?? c.fastVideos)
+    }
+
     /// `clipSeconds`: a motion clip's length (the user's clip, capped at `maxMotionSeconds`).
     public static func jobs(_ kind: MediaKind, character c: Character, text: String, hasVoiceSample: Bool,
                             clipSeconds: Double = maxMotionSeconds) -> [Job] {
-        let photo = Job(task: CharacterArt.task(c.artModel.family),
-                        work: Double(CharacterArt.photoSize.width * CharacterArt.photoSize.height) / 1e6)
+        let photo = photoJob(c)
         let sample = Job(task: c.voiceEngine.rawValue, work: speechSeconds(MovieVoices.sampleText))
         let line = Job(task: c.voiceEngine.rawValue, work: speechSeconds(text))
-        let wan = Job(task: "wan22-i2v", work: MovieShots.work(width: videoSize.width, height: videoSize.height,
-                                                               frames: MovieShots.frames(for: videoSeconds)))
+        let wan = clipJob(c)
         let longcat = Job(task: "longcat-avatar", work: MovieShots.talkingWork(width: videoSize.width, height: videoSize.height,
                                                                                 seconds: speechSeconds(text)))
         switch kind {
@@ -111,11 +128,18 @@ public enum CharacterMedia {
     public static func estimate(_ kind: MediaKind, character c: Character, text: String, hasVoiceSample: Bool,
                                 clipSeconds: Double = maxMotionSeconds, timings: GPUTimings,
                                 price: (String) -> Double?, warm: (String) -> Bool) -> Double? {
+        estimate(jobs: jobs(kind, character: c, text: text, hasVoiceSample: hasVoiceSample, clipSeconds: clipSeconds),
+                 timings: timings, price: price, warm: warm)
+    }
+
+    /// The same for given jobs (a Quality redo's).
+    public static func estimate(jobs: [Job], timings: GPUTimings, price: (String) -> Double?,
+                                warm: (String) -> Bool) -> Double? {
         var total = 0.0
         var loaded = Set<String>()
-        for job in jobs(kind, character: c, text: text, hasVoiceSample: hasVoiceSample, clipSeconds: clipSeconds) {
+        for job in jobs {
             guard let p = price(job.task) else { return nil }
-            total += timings.seconds(task: job.task, megapixels: job.work) * p
+            total += timings.seconds(task: job.timing, megapixels: job.work) * p
             if !warm(job.task), loaded.insert(job.task).inserted { total += timings.loadSeconds(task: job.task) * p }
         }
         return total
@@ -157,7 +181,22 @@ public enum CharacterMedia {
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.;"))
     }
 
-    public static func videoTemplate() -> MovieTemplate { MovieShots.template(name: "character-video") }
+    /// The Wan 2.2 nodes of the video graph: their `fast` input is the character's Fast switch for videos.
+    public static let wanNodeTypes: Set<String> = ["RemoteWanImageToVideo", "RemoteWanTextToVideo"]
+
+    /// The template with every Wan 2.2 node's `fast` set to `fast` (Lightning on or off), whatever the graph was saved
+    /// with. Other nodes, and Wan-Animate, are left alone.
+    public static func videoMode(_ fast: Bool, _ template: MovieTemplate) -> MovieTemplate {
+        var t = template
+        for i in t.graph.nodes.indices where wanNodeTypes.contains(t.graph.nodes[i].type) {
+            t.graph.nodes[i].inputs["fast"] = .value(.bool(fast))
+        }
+        return t
+    }
+
+    public static func videoTemplate(fast: Bool = true) -> MovieTemplate {
+        videoMode(fast, MovieShots.template(name: "character-video"))
+    }
 
     public static func videoStillPrompt(_ c: Character, request: String, scene: Scenario?,
                                         context: CharacterArt.Context = .init()) -> String {

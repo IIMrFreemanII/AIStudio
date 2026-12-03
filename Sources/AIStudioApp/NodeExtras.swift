@@ -231,8 +231,8 @@ struct NodeExtras: View {
             }
             if node.type == "RemoteLTX23" {
                 Text("A clip with synchronized sound, 1\u{2013}10 s: from the prompt alone, or from a start picture "
-                     + "(connect Load Image to image). Fast runs the official distilled model, 8 steps; off: the full "
-                     + "model, 30 steps with guidance and a negative prompt, several times the GPU time. A fine-tune from the library keeps its own weights.")
+                     + "(connect Load Image to image). Fast runs the official distilled model, 8 steps, for iterating; off (Quality): the full "
+                     + "model, 30 steps with guidance and a negative prompt, several times the GPU time, for the final render. A fine-tune from the library keeps its own weights.")
                     .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
             }
             if node.type == "RemoteBreezeSpeech" {

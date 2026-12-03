@@ -80,9 +80,9 @@ public struct FilmEstimate: Sendable, Equatable {
             let v = movie.aspect.videoSize
             let talking = needClip.filter { $0.talking && movie.lipSync && !$0.dialogue.isEmpty }
             let silent = needClip.filter { !($0.talking && movie.lipSync && !$0.dialogue.isEmpty) }
-            add("Clips (Wan 2.2)", task: "wan22-i2v", jobs: silent.map {
+            add(movie.fastClips ? "Clips (Wan 2.2)" : "Clips (Wan 2.2, Quality)", task: "wan22-i2v", jobs: silent.map {
                 MovieShots.work(width: v.width, height: v.height, frames: Int((min($0.duration, 7.5) * 16).rounded(.up)) + 1)
-            })
+            }, fast: movie.fastClips)
             add("Lip-synced clips (\(movie.lipSyncEngine.title))", task: movie.lipSyncEngine.task, jobs: talking.map {
                 MovieShots.talkingWork(width: v.width, height: v.height, seconds: $0.duration)
             })

@@ -136,3 +136,29 @@ struct CharacterMediaKindsRow: View {
         }
     }
 }
+
+/// Fast or Quality for the character's photos (Chroma only: other art models have one mode) and videos (Wan 2.2).
+struct CharacterMediaModesRows: View {
+    @Binding var c: AppModel.Companion
+
+    var body: some View {
+        if c.photosHaveModes {
+            MGFormRow("Photos") {
+                Picker("Photos", selection: $c.fastPhotos) {
+                    Text("Fast").tag(true)
+                    Text("Quality").tag(false)
+                }
+                .labelsHidden().pickerStyle(.segmented).fixedSize()
+                .mgHelp("Fast: Chroma Flash (16 steps), for trying looks; Quality: 40 steps with guidance, for keepers")
+            }
+        }
+        MGFormRow("Videos") {
+            Picker("Videos", selection: $c.fastVideos) {
+                Text("Fast").tag(true)
+                Text("Quality").tag(false)
+            }
+            .labelsHidden().pickerStyle(.segmented).fixedSize()
+            .mgHelp("Fast: Wan Lightning (4 steps), for iterating; Quality: 40 steps, about 10× the GPU time, for the final clip")
+        }
+    }
+}

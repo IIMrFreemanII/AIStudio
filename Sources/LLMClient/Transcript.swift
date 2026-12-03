@@ -186,10 +186,31 @@ public struct ChatMedia: Codable, Equatable, Sendable, Identifiable {
     public var error: String?
     /// A motion video's clip: the user's attachment it copies the moves of (a file name in the chat's files folder).
     public var source: String?
+    /// How a photo or video was made, set when it's done (nil: made before this field, or not a photo or video): what
+    /// the "Quality" redo of a Fast one needs. Also on a redo, before it's made.
+    public var recipe: Recipe?
+
+    /// The final prompt (a photo's, or a video's motion prompt), the seed, the mode, and a video's start picture.
+    public struct Recipe: Codable, Equatable, Sendable {
+        public var prompt: String
+        public var seed: Int
+        /// Fast or Quality (Chroma photos, Wan videos).
+        public var fast: Bool
+        /// A video's start picture: a file name in the chat's files folder.
+        public var start: String?
+        public init(prompt: String, seed: Int, fast: Bool, start: String? = nil) {
+            self.prompt = prompt
+            self.seed = seed
+            self.fast = fast
+            self.start = start
+        }
+    }
 
     public init(id: UUID = UUID(), kind: String, prompt: String, status: Status = .running, file: String? = nil,
-                estimateUSD: Double? = nil, costUSD: Double? = nil, error: String? = nil, source: String? = nil) {
+                estimateUSD: Double? = nil, costUSD: Double? = nil, error: String? = nil, source: String? = nil,
+                recipe: Recipe? = nil) {
         self.id = id
+        self.recipe = recipe
         self.source = source
         self.kind = kind
         self.prompt = prompt

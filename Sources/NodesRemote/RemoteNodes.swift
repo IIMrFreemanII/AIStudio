@@ -1475,7 +1475,9 @@ public struct RemoteLTX23Node: NodeImplementation {
             InputSpec("seconds", .float, default: .double(5), widget: .number(min: 1, max: 10, step: 0.5)),
             InputSpec("width", .int, default: .int(768), widget: .number(min: 256, max: 1280, step: 32)),
             InputSpec("height", .int, default: .int(512), widget: .number(min: 256, max: 1280, step: 32)),
-            InputSpec("fast", .bool, default: .bool(true)),
+            // Fast: the distilled model, 8 steps, for iterating. Off (Quality): the full model, 30 steps with
+            // guidance, for the final render.
+            InputSpec("fast", .bool, default: .bool(true), widget: .toggle),
             // Model evaluations; 0 = automatic (8 fast, 30 full).
             InputSpec("steps", .int, default: .int(0), widget: .number(min: 0, max: 60, step: 1), zeroLabel: "auto"),
             // Used only when `fast` is off.

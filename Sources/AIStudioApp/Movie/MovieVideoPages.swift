@@ -41,22 +41,22 @@ struct MovieClipsPage: View {
                         + "on a B200; its licence excludes the US, EU, UK and Korea without MiniMax's own licence.")
                 .mgTestAnchor("movie-video-engine")
                 .onChange(of: doc.movie.videoEngine) { doc.movie.reopen(.video) }
-            if doc.movie.videoEngine == .minimaxH3 {
-                Picker("Clips", selection: $doc.movie.fastClips) {
-                    Text("Fast").tag(true)
-                    Text("Quality").tag(false)
-                }
-                .pickerStyle(.segmented).fixedSize()
-                .disabled(doc.isBusy)
-                .mgHelp("Fast for iterating (8 steps); Quality for the final render (49 steps, about 6× the GPU time).")
-                .mgTestAnchor("movie-clip-mode")
-                Button("Final Render in Quality…") { model.requestFinalRender(doc) }
-                    .buttonStyle(.mg(.bordered))
-                    .disabled(doc.isBusy || shots.isEmpty)
-                    .mgHelp("Makes each shot's chosen Fast clip again in Quality with the same seed (you see the cost "
-                            + "first); the Quality take becomes the chosen one and the Fast take stays")
-                    .mgTestAnchor("movie-final-render")
+            Picker("Clips", selection: $doc.movie.fastClips) {
+                Text("Fast").tag(true)
+                Text("Quality").tag(false)
             }
+            .pickerStyle(.segmented).fixedSize()
+            .disabled(doc.isBusy)
+            .mgHelp(doc.movie.videoEngine == .minimaxH3
+                    ? "Fast for iterating (8 steps); Quality for the final render (49 steps, about 6× the GPU time)."
+                    : "Fast for iterating (Lightning, 4 steps); Quality for the final render (40 steps, about 10× the GPU time).")
+            .mgTestAnchor("movie-clip-mode")
+            Button("Final Render in Quality…") { model.requestFinalRender(doc) }
+                .buttonStyle(.mg(.bordered))
+                .disabled(doc.isBusy || shots.isEmpty)
+                .mgHelp("Makes each shot's chosen Fast clip again in Quality with the same seed (you see the cost "
+                        + "first); the Quality take becomes the chosen one and the Fast take stays")
+                .mgTestAnchor("movie-final-render")
             if doc.movie.videoEngine == .wan22 {
             Toggle("Lip-sync", isOn: $doc.movie.lipSync)
                 .toggleStyle(.switch).controlSize(.small)
@@ -145,17 +145,22 @@ private struct ClipCard: View {
                 Text([shot.framing, shot.camera, MovieFormat.seconds(shot.duration)].filter { !$0.isEmpty }
                     .joined(separator: " · "))
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
-                if let take = shot.selectedVideoTake, take.engine == VideoEngine.minimaxH3.rawValue {
+                if let take = shot.selectedVideoTake, let engine = take.engine,
+                   engine == VideoEngine.minimaxH3.rawValue || MovieClips.hasMode(shot, in: doc.movie) {
                     let quality = take.fast == false
+                    let h3 = engine == VideoEngine.minimaxH3.rawValue
                     Text(quality ? "Quality" : "Fast").font(.mg(size: 9.5, weight: .medium))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(quality ? MG.accent.opacity(0.15) : MG.fill))
                         .foregroundStyle(quality ? MG.accent : MG.secondaryLabel)
-                        .mgHelp(quality ? "Made in MiniMax H3's Quality mode (49 steps)"
-                                : "Made in MiniMax H3's Fast mode (Turbo LoRA, 8 steps)")
+                        .mgHelp(h3 ? (quality ? "Made in MiniMax H3's Quality mode (49 steps)"
+                                      : "Made in MiniMax H3's Fast mode (Turbo LoRA, 8 steps)")
+                                : (quality ? "Made in Wan 2.2's Quality mode (40 steps with guidance)"
+                                   : "Made in Wan 2.2's Fast mode (Lightning LoRA, 4 steps)"))
                 }
                 Spacer(minLength: 2)
-                if let take = shot.selectedVideoTake, take.engine == VideoEngine.minimaxH3.rawValue, take.fast != false {
+                if let take = shot.selectedVideoTake, take.engine == doc.movie.videoEngine.rawValue, take.fast != false,
+                   MovieClips.hasMode(shot, in: doc.movie) {
                     Button("Quality") {
                         model.requestClips(doc, shots: [shot.id], fast: false,
                                            seeds: take.seed.map { [shot.id: $0] } ?? [:], select: true)

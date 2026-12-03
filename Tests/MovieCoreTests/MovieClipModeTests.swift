@@ -72,7 +72,8 @@ private func decoder() -> JSONDecoder {
     // The Qwen and other tasks keep their rules.
     #expect(GPUTimings.timingTask("qwen-image", fast: true) == "qwen-image:fast")
     #expect(GPUTimings.timingTask("qwen-image", fast: false) == "qwen-image")
-    #expect(GPUTimings.timingTask("wan22-i2v", fast: false) == "wan22-i2v")
+    #expect(GPUTimings.timingTask("wan22-i2v", fast: false) == "wan22-i2v:quality")
+    #expect(GPUTimings.timingTask("wan22-i2v", fast: true) == "wan22-i2v")
     #expect(GPUTimings.serverTask("h3-video:quality") == "h3-video")
     #expect(GPUTimings.defaults["h3-video:quality"] != nil && GPUTimings.defaults["h3-references:quality"] != nil)
 
@@ -109,8 +110,80 @@ private func decoder() -> JSONDecoder {
     #expect(try fast(PromptPreview.videoTemplate(.minimaxVideo, start: false, fast: false)) == .bool(false))
     #expect(try fast(PromptPreview.videoTemplate(.minimaxVideo, start: false)) == .bool(true))
     #expect(try fast(PromptPreview.videoTemplate(.minimaxVideo, start: true, loras: 1, fast: true)) == .bool(true))
-    // Wan and LTX keep fast on whatever is passed.
-    let wan = try #require(PromptPreview.videoTemplate(.wan, start: false, fast: false)?.graph.nodes.first { $0.id == "video" })
-    #expect(wan.inputs["fast"] == .value(.bool(true)))
-    #expect(PromptPreview.fastVideoModels == [.minimaxVideo] && !PromptPreview.fastModels.contains(.minimaxVideo))
+    // Wan and LTX take the mode too.
+    let wan = try #require(PromptPreview.videoTemplate(.wan, start: true, fast: false)?.graph.nodes.first { $0.id == "video" })
+    #expect(wan.inputs["fast"] == .value(.bool(false)))
+    let ltx = try #require(PromptPreview.videoTemplate(.ltx23, start: false, fast: false)?.graph.nodes.first { $0.id == "video" })
+    #expect(ltx.inputs["fast"] == .value(.bool(false)))
+    let wanFast = try #require(PromptPreview.videoTemplate(.wan, start: false)?.graph.nodes.first { $0.id == "video" })
+    #expect(wanFast.inputs["fast"] == .value(.bool(true)))
+    #expect(PromptPreview.fastVideoModels == [.minimaxVideo, .wan, .ltx23] && !PromptPreview.fastModels.contains(.minimaxVideo))
+}
+
+// MARK: both engines' clip modes
+
+@Test func clipModeSetsWanAndH3NodesOnly() throws {
+    let t2v = MovieTemplate(name: "t2v", graph: Graph(nodes: [
+        GraphNode(id: "video", type: "RemoteWanTextToVideo", inputs: [:], position: GraphPoint(x: 0, y: 0)),
+    ]), slots: [:])
+    let templates = [MovieShots.template(), t2v, MovieH3.videoTemplate(), MovieH3.referencesTemplate(),
+                     MovieShots.talkingTemplate(for: .wanS2V), MovieShots.talkingTemplate(for: .longcat),
+                     MovieShots.talkingTemplate(for: .infiniteTalk)]
+    var withMode = 0
+    for template in templates {
+        let quality = MovieClips.clipMode(false, template)
+        for node in quality.graph.nodes {
+            if MovieClips.nodeTypes.contains(node.type) {
+                #expect(node.inputs["fast"] == .value(.bool(false)), "\(node.type)")
+                withMode += 1
+            } else {
+                #expect(node.inputs["fast"] == template.graph[node.id]?.inputs["fast"], "\(node.type) is untouched")
+            }
+        }
+    }
+    #expect(withMode >= 5)
+    for type in ["RemoteWanImageToVideo", "RemoteWanTextToVideo", "RemoteH3Video", "RemoteH3References"] {
+        #expect(MovieClips.nodeTypes.contains(type))
+    }
+    for type in ["RemoteWanSpeechToVideo", "RemoteLongCatAvatar", "RemoteInfiniteTalk", "LoadImage"] {
+        #expect(!MovieClips.nodeTypes.contains(type))
+    }
+    let wan = MovieClips.clipMode(false, MovieShots.template())
+    #expect(wan.graph.nodes.first { $0.type == "RemoteWanImageToVideo" }?.inputs["fast"] == .value(.bool(false)))
+    #expect(wan.graph.nodes.first { $0.type == "LoadImage" }?.inputs["fast"] == nil)
+}
+
+@Test func theTimingTableCoversEveryModeTask() {
+    for task in ["qwen-image", "qwen-image-edit", "chroma"] {
+        #expect(GPUTimings.timingTask(task, fast: true) == task + ":fast")
+        #expect(GPUTimings.timingTask(task, fast: false) == task)
+        #expect(!GPUTimings.assumedFast(task))
+        #expect(GPUTimings.modeTimed.contains(task))
+    }
+    for task in ["h3-video", "h3-references", "wan22-i2v", "wan22-t2v", "ltx23-video", "sd35-large"] {
+        #expect(GPUTimings.timingTask(task, fast: true) == task)
+        #expect(GPUTimings.timingTask(task, fast: false) == task + ":quality")
+        #expect(GPUTimings.assumedFast(task))
+        #expect(GPUTimings.qualityTimed.contains(task))
+    }
+    #expect(GPUTimings.timingTask("sdxl", fast: true) == "sdxl" && GPUTimings.timingTask("sdxl", fast: false) == "sdxl")
+    #expect(!GPUTimings.assumedFast("sdxl"))
+    for task in ["wan22-i2v", "wan22-t2v", "ltx23-video", "sd35-large"] {
+        let fast = GPUTimings.defaults[task], quality = GPUTimings.defaults[task + ":quality"]
+        #expect(fast != nil && quality != nil)
+        #expect((quality?.seconds ?? 0) > (fast?.seconds ?? 1), "\(task) Quality is slower")
+    }
+    #expect((GPUTimings.defaults["chroma:fast"]?.seconds ?? 99) < (GPUTimings.defaults["chroma"]?.seconds ?? 0))
+}
+
+@Test func aWanFilmEstimateFollowsTheClipMode() {
+    let timings = GPUTimings()
+    var m = MovieProject(targetSeconds: 60)
+    m.videoEngine = .wan22
+    let fast = FilmEstimate(movie: m, timings: timings)
+    m.fastClips = false
+    let quality = FilmEstimate(movie: m, timings: timings)
+    func usd(_ e: FilmEstimate, _ label: String) -> Double { e.parts.first { $0.label == label }?.usd ?? 0 }
+    #expect(usd(fast, "Clips (Wan 2.2)") > 0)
+    #expect(usd(quality, "Clips (Wan 2.2, Quality)") > usd(fast, "Clips (Wan 2.2)"))
 }

@@ -13,8 +13,8 @@ extension AppModel {
     /// in film order; a
     /// continuing shot starts from its predecessor's new clip, the others render at the same time.
     ///
-    /// MiniMax H3 only: `fast` (nil: the movie's `fastClips`) picks Fast or Quality; `seeds` (shot id → seed) reuse a
-    /// take's seed instead of a new random one; `select` makes the new take the shot's chosen one when it lands.
+    /// `fast` (nil: the movie's `fastClips`) picks Fast or Quality (Wan 2.2 and MiniMax H3); `seeds` (shot id → seed)
+    /// reuse a take's seed instead of a new random one; `select` makes the new take the shot's chosen one when it lands.
     func requestClips(_ doc: MovieDocument, shots ids: [UUID]? = nil, fast: Bool? = nil, seeds: [UUID: Int] = [:],
                       select: Bool = false) {
         let scoped = doc.scopeShots
@@ -39,8 +39,11 @@ extension AppModel {
         let work = plain.map { MovieShots.work(width: size.width, height: size.height,
                                                frames: MovieShots.frames(for: $0.duration)) }
         let talkWork = talking.map { MovieShots.talkingWork(width: size.width, height: size.height, seconds: $0.duration) }
+        let fast = fast ?? doc.movie.fastClips
         var notes = plain.isEmpty ? ["Clips are \(size.width)×\(size.height) at 16 fps."]
-            : ["Clips are \(size.width)×\(size.height) at 16 fps, Wan 2.2's fast 4-step mode."]
+            : ["Clips are \(size.width)×\(size.height) at 16 fps, " + (fast
+                ? "Wan 2.2's Lightning 4-step mode."
+                : "Wan 2.2's Quality mode (40 steps, about 10× the GPU time).")]
         let continuing = shots.filter(\.continuesPrevious).count
         if continuing > 0 {
             notes.append("\(continuing == 1 ? "1 shot continues" : "\(continuing) shots continue") the one before: it "
@@ -77,30 +80,28 @@ extension AppModel {
         func avg(_ w: [Double]) -> Double { w.isEmpty ? 0 : w.reduce(0, +) / Double(w.count) }
         gateImages(doc, title: shots.count == 1 ? "Make a Clip" : "Make Clips", work: [
             ImageWork(label: plain.count == 1 ? "1 clip" : "\(plain.count) clips", task: "wan22-i2v", jobs: plain.count,
-                      megapixels: avg(work)),
+                      megapixels: avg(work), fast: fast),
             ImageWork(label: engine == .infiniteTalk
                         ? (talking.count == 1 ? "1 lip-sync" : "\(talking.count) lip-syncs")
                         : (talking.count == 1 ? "1 talking clip" : "\(talking.count) talking clips"),
                       task: engine.task, jobs: talking.count, megapixels: avg(talkWork)),
         ], extraNotes: notes) { [weak self] in
-            self?.makeClips(doc, shots: shots.map(\.id))
+            self?.makeClips(doc, shots: shots.map(\.id), fast: fast, seeds: seeds, select: select)
         }
     }
 
-    /// Shots › Final Render in Quality: each shot whose chosen clip is MiniMax H3's and was made in Fast is made
-    /// again in Quality with the same seed, and the new take becomes the chosen one (the Fast take stays in the
-    /// shot's takes). One cost sheet for all of them.
+    /// Shots › Final Render in Quality: each shot whose chosen clip is the movie's engine's (Wan 2.2 or MiniMax H3)
+    /// and was made in Fast is made again in Quality with the same seed, and the new take becomes the chosen one (the
+    /// Fast take stays in the shot's takes). A take without a recorded mode counts as Fast. Wan lip-sync shots made
+    /// by S2V or LongCat have no Fast mode and are left out. One cost sheet for all of them.
     func requestFinalRender(_ doc: MovieDocument) {
-        guard doc.movie.videoEngine == .minimaxH3 else {
-            doc.error = "Final render in Quality is for MiniMax H3 clips: switch the clip engine to MiniMax H3 first."
-            return
-        }
+        let engine = doc.movie.videoEngine.rawValue
         let fastShots = doc.scopeShots.filter { shot in
             guard let take = shot.selectedVideoTake else { return false }
-            return take.engine == VideoEngine.minimaxH3.rawValue && take.fast != false
+            return take.engine == engine && take.fast != false && MovieClips.hasMode(shot, in: doc.movie)
         }
         guard !fastShots.isEmpty else {
-            doc.error = "Every chosen MiniMax H3 clip is already in Quality."
+            doc.error = "Every chosen clip is already in Quality."
             return
         }
         var seeds: [UUID: Int] = [:]
@@ -187,13 +188,13 @@ extension AppModel {
             let render: MovieArt.Render
             let template: MovieTemplate
             if h3, tasks[i] == "h3-references", let key = shot.selectedKeyframeFile {
-                template = MovieH3.clipMode(fast, self.movieTemplate(MovieH3.TemplateName.references, for: doc) {
+                template = MovieClips.clipMode(fast, self.movieTemplate(MovieH3.TemplateName.references, for: doc) {
                     MovieH3.referencesTemplate()
                 })
                 render = MovieH3.referencesRender(shot, movie: doc.movie, folder: folder,
                                                   keyframe: folder.appendingPathComponent(key), seed: seed, server: server)
             } else if h3 {
-                template = MovieH3.clipMode(fast, self.movieTemplate(MovieH3.TemplateName.video, for: doc) {
+                template = MovieClips.clipMode(fast, self.movieTemplate(MovieH3.TemplateName.video, for: doc) {
                     MovieH3.videoTemplate()
                 })
                 render = MovieH3.videoRender(shot, movie: doc.movie, folder: folder, startImage: start, ends: ends,
@@ -204,7 +205,7 @@ extension AppModel {
                 let incoming = MovieVoices.incoming(doc.movie)[shot.id] ?? 0
                 try MovieVoices.voiceTrack(shot, folder: folder, duration: shot.duration, incoming: incoming, to: voice)
                 let name = MovieShots.TemplateName.talking(engine)
-                template = self.movieTemplate(name, for: doc) { MovieShots.talkingTemplate(for: engine) }
+                template = MovieClips.clipMode(fast, self.movieTemplate(name, for: doc) { MovieShots.talkingTemplate(for: engine) })
                 switch engine {
                 case .wanS2V:
                     render = MovieShots.talkingRender(shot, movie: doc.movie, startImage: start, voice: voice,
@@ -231,7 +232,9 @@ extension AppModel {
             } else {
                 render = MovieShots.render(shot, movie: doc.movie, folder: folder, startImage: start, ends: ends,
                                            seed: seed, server: server)
-                template = self.movieTemplate(MovieShots.TemplateName.shot, for: doc) { MovieShots.template() }
+                template = MovieClips.clipMode(fast, self.movieTemplate(MovieShots.TemplateName.shot, for: doc) {
+                    MovieShots.template()
+                })
             }
             let (outputs, jobs) = try await self.runMovieGraph(doc, template: template, render: render,
                                                                title: "\(doc.movie.title): shot \(number)")
@@ -256,7 +259,7 @@ extension AppModel {
             }
             guard let j = doc.movie.shots.firstIndex(where: { $0.id == shot.id }) else { return }
             var take = Take(file: file, poster: poster, seed: seed, costUSD: cost, engine: doc.movie.videoEngine.rawValue,
-                            fast: h3 ? fast : nil)
+                            fast: MovieClips.hasMode(shot, in: doc.movie) ? fast : nil)
             if h3 && !shot.dialogue.isEmpty { take.voice = try? await MovieSpeech.spans(in: url) }
             doc.movie.shots[j].videos.append(take)
             if select || doc.movie.shots[j].selectedVideo == nil { doc.movie.shots[j].selectedVideo = take.id }

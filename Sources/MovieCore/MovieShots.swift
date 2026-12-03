@@ -1,6 +1,31 @@
 import Foundation
 import GraphRuntime
 
+/// The clip mode of both engines' clip templates: the `fast` input of every Wan 2.2 and MiniMax H3 video node.
+public enum MovieClips {
+    /// The video nodes with a `fast` input (the S2V, LongCat and InfiniteTalk nodes have none).
+    public static let nodeTypes: Set<String> = [
+        "RemoteH3Video", "RemoteH3References", "RemoteWanImageToVideo", "RemoteWanTextToVideo",
+    ]
+
+    /// The template with every such node's `fast` set. On: H3's Turbo LoRA (8 steps) or Wan's Lightning LoRA (4 steps).
+    /// Off, Quality: the full models (H3 49 steps, Wan 40 steps with guidance). It applies to a movie's edited copy
+    /// too; the templates' baked `fast: true` is only the default.
+    public static func clipMode(_ fast: Bool, _ template: MovieTemplate) -> MovieTemplate {
+        var t = template
+        for i in t.graph.nodes.indices where nodeTypes.contains(t.graph.nodes[i].type) {
+            t.graph.nodes[i].inputs["fast"] = .value(.bool(fast))
+        }
+        return t
+    }
+
+    /// Whether the shot's clip has a Fast / Quality mode: every MiniMax H3 clip and Wan's plain clips (and
+    /// InfiniteTalk's dub, whose ordinary clip is Wan's), but not S2V's or LongCat's lip-synced ones.
+    public static func hasMode(_ shot: Shot, in movie: MovieProject) -> Bool {
+        movie.videoEngine == .minimaxH3 || !MovieShots.usesLipSync(shot, in: movie) || movie.lipSyncEngine == .infiniteTalk
+    }
+}
+
 /// The Shots stage: each shot's clip, animated from its keyframe by Wan 2.2 image-to-video. A shot that continues
 /// the one before starts from that clip's last frame and ends on its own keyframe, so the moment carries on without a
 /// cut and still lands where the shot was planned.

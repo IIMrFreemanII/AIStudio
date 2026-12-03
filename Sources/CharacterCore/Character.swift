@@ -39,12 +39,23 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
         let own = media.filter { $0 != .motion }
         return own.contains(.video) ? own + [.motion] : own
     }
+    /// Whether photos really run Fast: only Chroma's base model has a Fast mode (a fine-tune always runs full).
+    public var photoModeFast: Bool { fastPhotos && artModel.family == .chroma && artModel.variant == nil }
+    /// Whether the art model has a Fast / Quality choice for photos.
+    public var photosHaveModes: Bool { artModel.family == .chroma }
     /// Own-initiative media per day.
     public var initiative: Int
     /// Hours away after which they text you first when you open the chat; 0: never.
     public var checkInHours: Int
     public var temperature: Double
     public var topP: Double
+    /// Photos: Fast or Quality. Chroma only: Fast = Chroma1-Flash (16 steps), Quality = 40 steps with guidance (the
+    /// default: the negative prompt, which carries AgeGuard's terms, only applies in Quality). A Chroma fine-tune always
+    /// runs full on the server; SDXL and MiniMax H3 Image have one mode.
+    public var fastPhotos: Bool
+    /// Videos: Fast or Quality. Wan 2.2: Fast = Lightning (4 steps, the default), Quality = 40 steps with guidance,
+    /// about 10× the GPU time.
+    public var fastVideos: Bool
     /// The built-in template it was made from.
     public var templateID: String?
     public var created: Date
@@ -52,7 +63,7 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
 
     public init(id: UUID = UUID(), name: String, age: Int, gender: String, look: String = "", personality: String = "",
                 backstory: String = "", speakingStyle: String = "", likes: String = "", greeting: String = "",
-                voice: String = "", date: Date = Date()) {
+                voice: String = "", fastPhotos: Bool = false, fastVideos: Bool = true, date: Date = Date()) {
         self.id = id
         self.name = name
         self.age = age
@@ -77,6 +88,8 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
         self.checkInHours = 8
         self.temperature = 0.9
         self.topP = 0.95
+        self.fastPhotos = fastPhotos
+        self.fastVideos = fastVideos
         self.templateID = nil
         self.created = date
         self.updated = date
@@ -84,7 +97,7 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, age, gender, look, personality, backstory, speakingStyle, likes, greeting, voice, traits, artModel
-        case loras, portraits, selectedPortrait, voiceEngine, voiceSamples, selectedVoiceSample, media, initiative, checkInHours, temperature, topP, templateID, created, updated
+        case loras, portraits, selectedPortrait, voiceEngine, voiceSamples, selectedVoiceSample, media, initiative, checkInHours, temperature, topP, fastPhotos, fastVideos, templateID, created, updated
     }
 
     public init(from decoder: Decoder) throws {
@@ -113,6 +126,8 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
         checkInHours = try c.decodeIfPresent(Int.self, forKey: .checkInHours) ?? 8
         temperature = try c.decodeIfPresent(Double.self, forKey: .temperature) ?? 0.9
         topP = try c.decodeIfPresent(Double.self, forKey: .topP) ?? 0.95
+        fastPhotos = try c.decodeIfPresent(Bool.self, forKey: .fastPhotos) ?? false
+        fastVideos = try c.decodeIfPresent(Bool.self, forKey: .fastVideos) ?? true
         templateID = try c.decodeIfPresent(String.self, forKey: .templateID)
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date(timeIntervalSince1970: 0)
         updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? Date(timeIntervalSince1970: 0)

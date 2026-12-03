@@ -112,6 +112,7 @@ struct CharacterEditor: View {
                         .mgHelp("When you open your chat after this long away, they send a message first (it uses the chat's model)")
                     }
                     CharacterMediaKindsRow(c: $c)
+                    CharacterMediaModesRows(c: $c)
                 } footer: {
                     Text("Videos and video messages always wait for your OK before they're made.")
                 }

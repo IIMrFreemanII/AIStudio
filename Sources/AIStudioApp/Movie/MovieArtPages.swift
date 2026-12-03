@@ -419,12 +419,15 @@ struct MovieFastPicturesToggle: View {
     @Bindable var doc: MovieDocument
 
     var body: some View {
-        Toggle("Fast", isOn: $doc.movie.fastPictures)
-            .toggleStyle(.switch).controlSize(.small)
-            .disabled(doc.isBusy)
-            .mgHelp("Qwen's Lightning mode for sheets, plates and keyframes: 8 steps without guidance, about 6× cheaper "
-                    + "(10× for keyframes with the cast), but the negative prompt is ignored, so text or extra people "
-                    + "can slip in. Off: the full models (50 and 40 steps with guidance)")
+        Picker("Pictures", selection: $doc.movie.fastPictures) {
+            Text("Fast").tag(true)
+            Text("Quality").tag(false)
+        }
+        .pickerStyle(.segmented).fixedSize()
+        .disabled(doc.isBusy)
+        .mgHelp("Fast: Qwen's Lightning mode for sheets, plates and keyframes: 8 steps without guidance, about 6× cheaper "
+                + "(10× for keyframes with the cast), but the negative prompt is ignored, so text or extra people "
+                + "can slip in. Quality: the full models (50 and 40 steps with guidance)")
             .mgTestAnchor("movie-fast-pictures")
     }
 }

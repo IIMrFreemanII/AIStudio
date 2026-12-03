@@ -41,7 +41,8 @@ struct PromptBuilderDraft: Codable, Equatable {
     /// The same seed for every preview, so a changed option shows only its own effect.
     var keepSeed = true
     /// Chroma, SD 3.5 and Qwen-Image previews in their fast modes even with a negative, which they then ignore
-    /// (`PromptPreview.runsFast`); off: in full whenever there is a negative.
+    /// (`PromptPreview.runsFast`); off: in full whenever there is a negative. For Wan, LTX and H3 video drafts
+    /// (`PromptPreview.fastVideoModels`): Fast on, Quality off.
     var fast = false
 
     static let storageKey = "promptBuilder.draft"
