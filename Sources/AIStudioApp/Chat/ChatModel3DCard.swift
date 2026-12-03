@@ -1,5 +1,6 @@
 import MGDesign
 import SwiftUI
+import Viewer3D
 
 /// A 3D model made in a chat (a version from the object tools, a GLB in a reply): its rendered picture with a "3D"
 /// badge. A click opens it full-window (orbit, textured/clay/wireframe), with ← → to the other `siblings`.

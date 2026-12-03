@@ -12,7 +12,7 @@ package enum Model3DViewMode: String, CaseIterable, Identifiable {
     case textured, clay, wireframe, normals
     case baseColor = "base_color", roughness, metallic, occlusion = "ao", uvChecker = "uv_checker"
     package var id: String { rawValue }
-    var title: String {
+    package var title: String {
         switch self {
         case .textured: return "Textured"
         case .clay: return "Clay"
@@ -26,16 +26,17 @@ package enum Model3DViewMode: String, CaseIterable, Identifiable {
         }
     }
     /// The views in the bars' segmented picker.
-    static let main: [Model3DViewMode] = [.textured, .clay, .wireframe, .normals]
+    package static let main: [Model3DViewMode] = [.textured, .clay, .wireframe, .normals]
     /// The material views, in the bars' Inspect menu.
     static let inspect: [Model3DViewMode] = [.baseColor, .roughness, .metallic, .occlusion, .uvChecker]
 }
 
 /// The "Inspect" menu: material views (base colour, roughness, metallic, AO, UV checker).
-struct Model3DInspectMenu: View {
-    @Binding var mode: Model3DViewMode
+package struct Model3DInspectMenu: View {
+    @Binding package var mode: Model3DViewMode
+    package init(mode: Binding<Model3DViewMode>) { _mode = mode }
 
-    var body: some View {
+    package var body: some View {
         let current = mode
         let binding = $mode
         MGMenuButton("Inspect") {
@@ -122,11 +123,12 @@ package enum Model3DPoster {
 // MARK: thumbnail
 
 /// A thumbnail: the poster, aspect-fit; while rendering (or when there's no model file) a cube placeholder.
-struct Model3DThumb: View {
-    let url: URL
+package struct Model3DThumb: View {
+    package let url: URL
+    package init(url: URL) { self.url = url }
     @State private var poster: CGImage?
 
-    var body: some View {
+    package var body: some View {
         Rectangle().fill(MG.fill)
             .overlay {
                 if let poster {
@@ -337,7 +339,7 @@ package enum Model3DStill {
 
     /// Width and height for a picture whose long side is `px` and shape `aspect` (width / height); the short side
     /// rounded to an even number.
-    static func size(long px: Int, aspect: Float) -> (width: Int, height: Int) {
+    package static func size(long px: Int, aspect: Float) -> (width: Int, height: Int) {
         let a = aspect > 0 ? aspect : 1
         func even(_ v: Float) -> Int { max(2, Int((v / 2).rounded()) * 2) }
         return a >= 1 ? (px, even(Float(px) / a)) : (even(Float(px) * a), px)
@@ -374,9 +376,9 @@ package enum Model3DStill {
 // MARK: turntable
 
 package enum Model3DTurntable {
-    static let fps = 30
+    package static let fps = 30
     /// The app's dark surface colour (`MG.contentBackground`, dark).
-    static let background = NSColor(srgbRed: 0.1216, green: 0.1216, blue: 0.1412, alpha: 1)
+    package static let background = NSColor(srgbRed: 0.1216, green: 0.1216, blue: 0.1412, alpha: 1)
 
     /// An MP4 of the model turning once, `size`×`size`, HEVC above 2048 px else H.264. Frames are rendered in
     /// batches (transparent), then drawn over the dark `background` into the writer's pixel buffers.

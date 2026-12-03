@@ -9,25 +9,25 @@ import RetopoIO
 import os
 
 /// Why an object's job couldn't run or failed (shown in the workspace's error bar, or told to the agent).
-struct Object3DError: LocalizedError {
-    let message: String
-    var errorDescription: String? { message }
+package struct Object3DError: LocalizedError {
+    package let message: String
+    package var errorDescription: String? { message }
 }
 
 extension Object3DError {
-    init(_ message: String) { self.init(message: message) }
+    package init(_ message: String) { self.init(message: message) }
 }
 
 /// 3D objects: opening, closing and saving them, their pictures and versions, and the cloud jobs (Hunyuan3D,
 /// mesh tools) behind a cost check.
-extension AppModel {
-    package var objectStore: Object3DStore { Object3DStore(root: library.objects) }
+extension Objects3DModel {
+    package var objectStore: Object3DStore { Object3DStore(root: host.library.objects) }
 
     package nonisolated static let objectAskOverKey = "object3d.askOverUSD"
-    nonisolated static let objectAskOverDefault = 0.05
+    package nonisolated static let objectAskOverDefault = 0.05
 
     /// Jobs costing more than this show the cost sheet first (0 or less: always).
-    var objectAskOver: Double {
+    package var objectAskOver: Double {
         get {
             UserDefaults.standard.object(forKey: Self.objectAskOverKey) != nil
                 ? UserDefaults.standard.double(forKey: Self.objectAskOverKey) : Self.objectAskOverDefault
@@ -45,7 +45,7 @@ extension AppModel {
         let project = Object3DProject()
         let doc = Object3DDocument(project: project, folder: objectStore.folder(project.id))
         objects.append(doc)
-        objectChat(doc)
+        host.openAgentChat(doc)
         activeObjectID = doc.id
         saveObject3D(doc)
         return doc
@@ -84,7 +84,7 @@ extension AppModel {
     }
 
     /// A new object's name from the viewer: its title (trimmed, at most 60 characters) or else the file's name without extension.
-    nonisolated static func objectName(_ title: String?, _ url: URL) -> String {
+    package nonisolated static func objectName(_ title: String?, _ url: URL) -> String {
         let t = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return t.isEmpty ? url.deletingPathExtension().lastPathComponent : String(t.prefix(60))
     }
@@ -95,11 +95,11 @@ extension AppModel {
             let project = try objectStore.load(id)
             let doc = Object3DDocument(project: project, saved: project, folder: objectStore.folder(id))
             objects.append(doc)
-            objectChat(doc)
+            host.openAgentChat(doc)
             activeObjectID = id
         } catch {
             reloadObjects()
-            lastError = "Couldn't open the 3D object: \(error.localizedDescription)"
+            host.lastError = "Couldn't open the 3D object: \(error.localizedDescription)"
         }
     }
 
@@ -108,9 +108,9 @@ extension AppModel {
         guard let doc = objects.first(where: { $0.id == id }) else { return }
         doc.job?.cancel?()
         doc.job = nil
-        closeObjectChat(doc)
+        host.closeAgentChat(doc)
         saveObject3D(doc)
-        leaveFront(.object3d(id))
+        host.leaveFront(object: id)
         objects.removeAll { $0.id == id }
         if activeObjectID == id { activeObjectID = nil }
     }
@@ -118,23 +118,18 @@ extension AppModel {
     /// Moves an object and everything made for it to the Trash.
     package func deleteObject3D(_ id: UUID) {
         var chatID = (try? objectStore.load(id))?.chatID
-        if let doc = objects.first(where: { $0.id == id }) {
+        let open = objects.first(where: { $0.id == id })
+        if let doc = open {
             chatID = doc.project.chatID ?? chatID
             doc.job?.cancel?()
-            if let chat = doc.chat {
-                stopReply(chat)
-                helperChats.removeAll { $0 === chat }
-                doc.chat = nil
-            }
-            leaveFront(.object3d(id))
+        }
+        host.deleteAgentChat(open, chatID: chatID)
+        if open != nil {
+            host.leaveFront(object: id)
             objects.removeAll { $0.id == id }
             if activeObjectID == id { activeObjectID = nil }
         }
-        if let chatID {
-            chatStore.delete(chatID, useTrash: !Self.isAutomatedRun)
-            reloadChats()
-        }
-        try? objectStore.delete(id, useTrash: !Self.isAutomatedRun)
+        try? objectStore.delete(id, useTrash: !host.isAutomatedRunNow)
         reloadObjects()
     }
 
@@ -165,34 +160,34 @@ extension AppModel {
     }
 
     /// The session timer: changed objects are written, and which are open (and in front) is kept for the next launch.
-    func saveObjects3D() {
+    package func saveObjects3D() {
         for doc in objects { saveObject3D(doc) }
-        guard persistSettings, !Self.isAutomatedRun else { return }
+        guard host.persistsSettings, !host.isAutomatedRunNow else { return }
         UserDefaults.standard.set(objects.map(\.id.uuidString), forKey: "openObjects3D")
         UserDefaults.standard.set(activeObjectID?.uuidString, forKey: "activeObject3D")
     }
 
-    func restoreOpenObjects() {
+    package func restoreOpenObjects() {
         reloadObjects()
-        guard persistSettings, !Self.isAutomatedRun else { return }
+        guard host.persistsSettings, !host.isAutomatedRunNow else { return }
         for s in UserDefaults.standard.stringArray(forKey: "openObjects3D") ?? [] {
             if let id = UUID(uuidString: s), let p = try? objectStore.load(id) {
                 let doc = Object3DDocument(project: p, saved: p, folder: objectStore.folder(id))
                 objects.append(doc)
-                objectChat(doc)
+                host.openAgentChat(doc)
             }
         }
         if let s = UserDefaults.standard.string(forKey: "activeObject3D"), let id = UUID(uuidString: s),
-           objects.contains(where: { $0.id == id }), activeChatID == nil, activeMovieID == nil {
+           objects.contains(where: { $0.id == id }), host.activeChatID == nil, host.activeMovieID == nil {
             activeObjectID = id
         }
     }
 
-    func renameObject3D(_ doc: Object3DDocument, to name: String) {
+    package func renameObject3D(_ doc: Object3DDocument, to name: String) {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, n != doc.project.name else { return }
         // The agent chat's title follows the name ("<name> · Agent") unless it was changed by hand.
-        if let chat = doc.chat, chat.transcript.title == "\(doc.project.name) · Agent" { chat.transcript.title = "\(n) · Agent" }
+        host.renameAgentChat(doc, from: doc.project.name, to: n)
         doc.project.name = n
         saveObject3D(doc)
     }
@@ -219,7 +214,7 @@ extension AppModel {
         }
     }
 
-    func useAsConcept(_ reference: Object3DPicture, in doc: Object3DDocument) {
+    package func useAsConcept(_ reference: Object3DPicture, in doc: Object3DDocument) {
         do {
             let picture = try objectStore.addPicture(doc.url(reference.file), to: .concepts, of: doc.id,
                                                      note: reference.source)
@@ -231,13 +226,13 @@ extension AppModel {
         }
     }
 
-    func chooseConcept(_ id: UUID, in doc: Object3DDocument) {
+    package func chooseConcept(_ id: UUID, in doc: Object3DDocument) {
         guard doc.project.concepts.contains(where: { $0.id == id }) else { return }
         doc.project.chosenConcept = id
         saveObject3D(doc)
     }
 
-    func removePicture(_ id: UUID, from doc: Object3DDocument) {
+    package func removePicture(_ id: UUID, from doc: Object3DDocument) {
         if let removed = doc.project.removePicture(id) { objectStore.removeFile(removed.file, of: doc.id) }
         saveObject3D(doc)
     }
@@ -253,7 +248,7 @@ extension AppModel {
         saveObject3D(doc)
     }
 
-    func exportGLB(_ doc: Object3DDocument, version number: Int, to url: URL) throws {
+    package func exportGLB(_ doc: Object3DDocument, version number: Int, to url: URL) throws {
         guard let v = doc.project.version(number) else { throw CocoaError(.fileNoSuchFile) }
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         try FileManager.default.copyItem(at: doc.glbURL(v), to: url)
@@ -306,7 +301,7 @@ extension AppModel {
     }
 
     /// Hunyuan3D's texture only, on the current version's mesh.
-    func retexture(_ doc: Object3DDocument, settings: Object3DMakeSettings) {
+    package func retexture(_ doc: Object3DDocument, settings: Object3DMakeSettings) {
         launchObjectJob(doc) { try self.retexturePlan(doc, settings) }
     }
 
@@ -319,16 +314,16 @@ extension AppModel {
         try await runVersionJob(doc, try makeModelPlan(doc, settings))
     }
 
-    func retextureNow(_ doc: Object3DDocument, settings: Object3DMakeSettings) async throws -> Object3DVersion? {
+    package func retextureNow(_ doc: Object3DDocument, settings: Object3DMakeSettings) async throws -> Object3DVersion? {
         try await runVersionJob(doc, try retexturePlan(doc, settings))
     }
 
-    func adjustNow(_ doc: Object3DDocument, _ adjust: Object3DAdjust) async throws -> Object3DVersion? {
+    package func adjustNow(_ doc: Object3DDocument, _ adjust: Object3DAdjust) async throws -> Object3DVersion? {
         try await runVersionJob(doc, try adjustPlan(doc, adjust))
     }
 
     /// The Remesh button: our own retopology on this Mac as a new version; errors go to the workspace's error bar.
-    func remesh(_ doc: Object3DDocument, _ settings: RetopoSettings) {
+    package func remesh(_ doc: Object3DDocument, _ settings: RetopoSettings) {
         doc.error = nil
         Task { @MainActor [weak self] in
             do { _ = try await self?.remeshNow(doc, settings) }
@@ -382,7 +377,7 @@ extension AppModel {
 
     /// Writes a retopology result's GLB into the object's folder and appends it as a new, current version (origin
     /// .adjusted). `density` is the version's detail stamps (same space, so they show again on the result).
-    func storeRetopoResult(_ doc: Object3DDocument, _ result: RetopoResult, parent: Int?, note: String,
+    package func storeRetopoResult(_ doc: Object3DDocument, _ result: RetopoResult, parent: Int?, note: String,
                            guides: GuideCurves?, density: DensityPaint?) throws -> Object3DVersion {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("aistudio-object3d", isDirectory: true)
@@ -405,7 +400,7 @@ extension AppModel {
         return v
     }
 
-    func stopObjectJob(_ doc: Object3DDocument) {
+    package func stopObjectJob(_ doc: Object3DDocument) {
         doc.job?.cancel?()
         doc.job = nil
     }
@@ -519,7 +514,7 @@ extension AppModel {
 
     /// Shows the cost sheet when `estimate` is over the Ask-over line (or the line is 0) and waits for Run (true) or
     /// Cancel / dismiss (false). Under the line: true at once. A cancelled task clears the sheet.
-    func approveObjectJob(_ doc: Object3DDocument, _ estimate: CostEstimate) async throws -> Bool {
+    package func approveObjectJob(_ doc: Object3DDocument, _ estimate: CostEstimate) async throws -> Bool {
         guard objectAskOver <= 0 || estimate.usd > objectAskOver else { return true }
         final class Pressed { var run = false }
         let pressed = Pressed()
@@ -532,18 +527,11 @@ extension AppModel {
 
     /// When the object's agent chat has its language model running: it stays up (and billed) while the job runs,
     /// since the agent waits for the result. The real run on 2026-12-01 spent more on that H100 than on the 3D work.
-    func objectLLMNotes(_ doc: Object3DDocument) -> [String] {
-        guard let key = doc.chat?.modelKey, let s = llm.status(key), s.isActive else { return [] }
-        let name = llm.model(key)?.name ?? key.modelID
-        var note = "The agent's language model (\(name)\(s.gpu.map { ", \($0)" } ?? "")) stays up while this runs"
-        if let p = s.usdPerSecond, p > 0 { note += ", about \(CostEstimate.format(p * 60)) a minute, not counted above" }
-        if let c = s.costUSD, c > 0 { note += "; it has used \(CostEstimate.format(c)) so far" }
-        return [note + "."]
-    }
+    package func objectLLMNotes(_ doc: Object3DDocument) -> [String] { host.agentLLMNotes(doc) }
 
     private func preflightObjectJob(_ doc: Object3DDocument) throws {
         if doc.isBusy { throw Object3DError("Wait for \(doc.job?.title.lowercased() ?? "the job") to finish.") }
-        guard !connections.gpuServers.isEmpty else { throw Object3DError("Connect a GPU server first (the Servers panel).") }
+        guard host.hasGPUServer else { throw Object3DError("Connect a GPU server first (the Servers panel).") }
     }
 
     /// The buttons' side of a job: the plan is checked now (a problem shows at once), then the job runs in a task
@@ -565,7 +553,7 @@ extension AppModel {
     /// Cost check, the user's OK when it's over the limit, then the job with its status line; `body` does the work in a
     /// temporary folder and may report progress. Returns nil when the cost sheet was declined. Failures other than
     /// Object3DError become "Couldn't <job>: …"; a stop (Stop button or a cancelled caller) throws CancellationError.
-    func runObjectWork<T: Sendable>(
+    package func runObjectWork<T: Sendable>(
         _ doc: Object3DDocument, title: String, jobTitle: String? = nil, tasks: [String],
         body: @escaping @MainActor (_ temp: URL, _ detail: @escaping @MainActor (String) -> Void) async throws -> T
     ) async throws -> T? {
@@ -574,7 +562,7 @@ extension AppModel {
         doc.job = job
         let shown = jobTitle ?? title
         let work = Task<T?, Error> { @MainActor [self] in
-            let e = await workflowRunEstimate(tasks: tasks, workflow: doc.project.name)
+            let e = await host.workflowRunEstimate(tasks: tasks, workflow: doc.project.name)
             try Task.checkCancellation()
             let estimate = CostEstimate(title: title, lines: e.lines, notes: e.notes + objectLLMNotes(doc))
             guard try await approveObjectJob(doc, estimate) else { return nil }
@@ -608,10 +596,11 @@ extension AppModel {
     /// Runs a model job and adds the model it saves as a new version (nil: the cost sheet was declined).
     private func runVersionJob(_ doc: Object3DDocument, _ plan: ObjectJobPlan) async throws -> Object3DVersion? {
         try await runObjectWork(doc, title: plan.title, tasks: plan.tasks) { [self] temp, detail in
-            let (outputs, jobs) = try await runHeadlessGraph(graph: plan.graph(temp), title: "\(doc.project.name): \(plan.title)",
-                                                             progress: detail)
+            let run = try await host.runObjectGraph(plan.graph(temp), title: "\(doc.project.name): \(plan.title)",
+                                                    progress: detail)
+            let jobs = run.jobs
             try Task.checkCancellation()
-            guard let glb = outputs.first(where: { $0.kind == .model3d && $0.url != nil })?.url else {
+            guard let glb = run.models.first else {
                 throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "the server returned no model"])
             }
             let usdz = glb.deletingPathExtension().appendingPathExtension("usdz")
@@ -619,7 +608,7 @@ extension AppModel {
             let stored = try objectStore.storeModel(
                 glb: glb, usdz: FileManager.default.fileExists(atPath: usdz.path) ? usdz : nil, of: doc.id, version: n)
             let info = (try? Model3D.load(glb: doc.url(stored.glb)))?.info
-            let cost = recordGPUJobs(jobs)
+            let cost = host.recordObjectJobs(jobs)
             var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
                                     origin: .generated, faces: info?.faces, vertices: info?.vertices, quads: info?.quads,
                                     textured: info?.textured, size: info?.size, costUSD: cost)
@@ -637,7 +626,7 @@ extension AppModel {
     /// Draws `count` (1…4) concept pictures with MiniMax H3 Image from `prompt`, passing up to four pictures as
     /// <Picture 1>…: `base` (a concept to change) first, then the given references, in order. New concepts are added
     /// to the concepts (source = the prompt); with a base, the first new one is chosen. Nil when declined.
-    func drawConcepts(_ doc: Object3DDocument, prompt: String, count: Int, references: [UUID],
+    package func drawConcepts(_ doc: Object3DDocument, prompt: String, count: Int, references: [UUID],
                       base: UUID?) async throws -> [Object3DPicture]? {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw Object3DError("Say what to draw.") }
@@ -684,18 +673,17 @@ extension AppModel {
                     "directory": .value(.string(temp.path)),
                     "filename_prefix": .value(.string("concept")),
                 ]))
-                let (outputs, jobs) = try await runHeadlessGraph(graph: Graph(nodes: nodes),
-                                                                 title: "\(doc.project.name): \(title)") { line in
+                let run = try await host.runObjectGraph(Graph(nodes: nodes), title: "\(doc.project.name): \(title)") { line in
                     detail("Concept \(n) of \(count) · \(line)")
                 }
                 try Task.checkCancellation()
-                guard let url = outputs.first(where: { $0.kind == .image && $0.url != nil })?.url else {
+                guard let url = run.images.first else {
                     throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "the server returned no picture"])
                 }
                 let picture = try objectStore.addPicture(url, to: .concepts, of: doc.id, note: text)
                 doc.project.concepts.append(picture)
                 if withBase && made.isEmpty { doc.project.chosenConcept = picture.id }
-                doc.project.costSpent += recordGPUJobs(jobs) ?? 0
+                doc.project.costSpent += host.recordObjectJobs(run.jobs) ?? 0
                 saveObject3D(doc)
                 made.append(picture)
             }
@@ -800,7 +788,7 @@ extension AppModel {
         saveObject3D(doc)
     }
 
-    func removePin(_ id: UUID, from doc: Object3DDocument) {
+    package func removePin(_ id: UUID, from doc: Object3DDocument) {
         guard let number = doc.project.currentVersion?.number else { return }
         doc.project.setPins(doc.project.pins(of: number).filter { $0.id != id }, of: number)
         saveObject3D(doc)
@@ -808,22 +796,22 @@ extension AppModel {
 }
 
 /// The remesh job's stop switch, read from the background thread and set by the Stop button.
-final class CancelFlag: @unchecked Sendable {
+package final class CancelFlag: @unchecked Sendable {
     private let lock = OSAllocatedUnfairLock(initialState: false)
-    func cancel() { lock.withLock { $0 = true } }
-    var isCancelled: Bool { lock.withLock { $0 } }
+    package func cancel() { lock.withLock { $0 = true } }
+    package var isCancelled: Bool { lock.withLock { $0 } }
 }
 
 extension FoundLoops {
     /// The kinds of loops found ("eyes", "mouth", "folds", "neck", ...), in a fixed order.
-    var kinds: [String] {
+    package var kinds: [String] {
         let groups: [(String, String)] = [("eye", "eyes"), ("mouth", "mouth"), ("fold", "folds"), ("neck", "neck"),
                                           ("shoulder", "shoulders"), ("elbow", "elbows"), ("knee", "knees")]
         return groups.filter { g in guides.labels.contains { $0.hasPrefix(g.0) } }.map(\.1)
     }
 
     /// "Found 9 loops: eyes, mouth, folds, neck" or "No face or body found".
-    var summary: String {
+    package var summary: String {
         guard guides.count > 0 else { return "No face or body found" }
         let kinds = self.kinds
         return "Found \(guides.count) loop\(guides.count == 1 ? "" : "s")" + (kinds.isEmpty ? "" : ": " + kinds.joined(separator: ", "))

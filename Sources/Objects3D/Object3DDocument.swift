@@ -1,9 +1,11 @@
 import AIStudioLibrary
 import Foundation
+import MovieCore
 import Observation
 import Render3D
 import Retopo
 import RetopoIO
+import Viewer3D
 
 /// An open 3D object: the project as edited, the job running for it, and what the workspace shows.
 @MainActor @Observable
@@ -58,10 +60,11 @@ package final class Object3DDocument: Identifiable {
     @ObservationIgnored package let viewHandle = Model3DViewHandle()
     /// The agent's last camera (used for renders when there is no live viewer).
     package var cameraShot: CameraShot?
-    /// The object's agent chat (also in `AppModel.helperChats` while the object is open).
-    package var chat: ChatDocument?
+    /// The object's agent chat, kept by the app (a chat document, also in its helper chats while the object is open);
+    /// the app reads it back typed as `chat`.
+    package var agentChat: AnyObject?
 
-    init(project: Object3DProject, saved: Object3DProject? = nil, folder: URL) {
+    package init(project: Object3DProject, saved: Object3DProject? = nil, folder: URL) {
         id = project.id
         self.project = project
         self.saved = saved
@@ -78,7 +81,7 @@ package final class Object3DDocument: Identifiable {
         s.modified = project.modified
         return s != project
     }
-    var isBusy: Bool { job != nil }
+    package var isBusy: Bool { job != nil }
 }
 
 /// Work running for an object: what it is, its latest status line, and how to stop it.
@@ -88,13 +91,17 @@ package struct Object3DJob {
     package var detail: String = ""
     /// Stops the work (Stop button).
     var cancel: (@MainActor () -> Void)?
+
+    package init(title: String, detail: String = "", cancel: (@MainActor () -> Void)? = nil) {
+        self.title = title; self.detail = detail; self.cancel = cancel
+    }
 }
 
 /// Hunyuan3D settings for making a model from a picture.
 package struct Object3DMakeSettings: Equatable {
-    var faces = 40000
-    var texture = true
-    var textureSize = "2048"   // "2048" | "4096"
+    package var faces = 40000
+    package var texture = true
+    package var textureSize = "2048"   // "2048" | "4096"
     var seed = 0
 
     package init() {}
@@ -102,21 +109,21 @@ package struct Object3DMakeSettings: Equatable {
 
 /// One mesh-ops change (all fields at once make one new version).
 package struct Object3DAdjust: Equatable {
-    var rotate: [Double] = [0, 0, 0]   // degrees about X, Y, Z
+    package var rotate: [Double] = [0, 0, 0]   // degrees about X, Y, Z
     package var size: Double = 0               // metres along sizeAxis; 0 keeps
-    var sizeAxis = "height"            // height | width | depth | longest
+    package var sizeAxis = "height"            // height | width | depth | longest
     package var pivot = "keep"                 // keep | bottom | center | ground
-    var faces = 0                      // 0 keeps
+    package var faces = 0                      // 0 keeps
 
     package init() {}
 
     /// Nothing would change.
-    var isEmpty: Bool {
+    package var isEmpty: Bool {
         rotate.allSatisfy { $0 == 0 } && size <= 0 && pivot == "keep" && faces <= 0
     }
 
     /// "Rotated X 90° · height 120 cm · pivot at the bottom · 20,000 faces": only the parts that change.
-    var summary: String {
+    package var summary: String {
         var parts: [String] = []
         func num(_ v: Double) -> String {
             v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
@@ -147,7 +154,7 @@ package struct Object3DAdjust: Equatable {
 extension RetopoSettings {
     /// "Quad remesh, about 5,000 quads · symmetry X · no normal map · soft edges": the parts after the first only when
     /// they apply. `used` is the mirror plane the remesher found or was given.
-    func summary(used: SymmetryAxis?) -> String {
+    package func summary(used: SymmetryAxis?) -> String {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.locale = Locale(identifier: "en_US")

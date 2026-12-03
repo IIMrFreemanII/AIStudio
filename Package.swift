@@ -430,11 +430,24 @@ let package = Package(
             dependencies: ["AIStudioLibrary"],
             resources: [.copy("Resources/Fonts")]   // JetBrains Mono (OFL)
         ),
+        // The 3D viewer the app shows models with (live Metal view, stills, turntables, thumbnails).
+        .target(
+            name: "Viewer3D",
+            dependencies: ["MGDesign", "AIStudioLibrary", "Render3D", "Retopo"]
+        ),
+        // The 3D objects feature (workspace, panels, retopology, cloud jobs) behind Objects3DHost, which the app implements.
+        .target(
+            name: "Objects3D",
+            dependencies: ["Viewer3D", "MGDesign", "MovieCore", "AIStudioLibrary", "GraphRuntime", "MLXDiffusionCore",
+                           "NodesRemote", "Render3D", "Retopo", "RetopoIO"]
+        ),
         // The app itself, as a library so the smoke tests can sit beside it (the folder keeps its name).
         .target(
             name: "AIStudioAppCore",
             dependencies: [
                 "MGDesign",
+                "Viewer3D",
+                "Objects3D",
                 "MLXDiffusionCore",
                 "GraphRuntime",
                 "NodesStandard",
@@ -467,7 +480,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "MGDesign", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "MGDesign", "Viewer3D", "Objects3D", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
             ]

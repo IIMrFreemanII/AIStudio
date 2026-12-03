@@ -4,6 +4,7 @@ import AIStudioLibrary
 import MGDesign
 import NodesRemote
 import SwiftUI
+import Viewer3D
 
 /// Callbacks a node card raises; locations are in the editor's "canvas" (view) coordinate space.
 struct NodeActions {

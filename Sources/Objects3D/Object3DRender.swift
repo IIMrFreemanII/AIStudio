@@ -5,6 +5,7 @@ import Foundation
 import ImageIO
 import Render3D
 import simd
+import Viewer3D
 
 /// The pictures the object agent judges a model from: a textured + clay turnaround, a close look at a pinned spot, and
 /// numbered grids of pictures. Static and off the main thread (the Metal 4 renderer, like the poster).
@@ -155,9 +156,6 @@ package enum Object3DRender {
         }
         return grid(images, labels: names, columns: min(images.count, 4), cell: images.count == 1 ? 640 : 384)
     }
-
-    /// A JPEG data URL for the model to see.
-    static func dataURL(_ image: CGImage, maxSide: Int = 1280) -> String? { GraphHelper.dataURL(image, maxSide: maxSide) }
 
     // MARK: drawing
 

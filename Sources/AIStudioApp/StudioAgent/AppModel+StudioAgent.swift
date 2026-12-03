@@ -105,7 +105,7 @@ extension AppModel {
 
     /// The cost sheet for a workflow whose Cloud GPU nodes run `tasks`: a rough figure from the server's prices and the
     /// times these tasks took before.
-    func workflowRunEstimate(tasks: [String], workflow: String) async -> CostEstimate {
+    package func workflowRunEstimate(tasks: [String], workflow: String) async -> CostEstimate {
         var lines: [CostEstimate.Line] = []
         var notes: [String] = []
         let server = connections.gpuServers.first

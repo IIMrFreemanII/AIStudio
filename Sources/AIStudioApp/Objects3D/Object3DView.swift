@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import MGDesign
 import SwiftUI
+import Objects3D
 
 /// The 3D object workspace: chat | 3D view | object panel.
 struct Object3DView: View {
@@ -11,7 +12,7 @@ struct Object3DView: View {
     @State private var draftName = ""
     /// The pin whose note the panel should be editing (just added on the model).
     @State private var editingPin: UUID?
-    @AppStorage(AppModel.objectAskOverKey) private var askOver = AppModel.objectAskOverDefault
+    @AppStorage(Objects3DModel.objectAskOverKey) private var askOver = Objects3DModel.objectAskOverDefault
 
     var body: some View {
         HStack(spacing: 0) {
@@ -60,7 +61,7 @@ struct Object3DView: View {
                 TextField("Name", text: $draftName)
                     .textFieldStyle(MGTextFieldStyle())
                     .frame(maxWidth: 260)
-                    .onSubmit { model.renameObject3D(doc, to: draftName); renaming = false }
+                    .onSubmit { model.objects3D.renameObject3D(doc, to: draftName); renaming = false }
                     .onExitCommand { renaming = false }
             } else {
                 Text(doc.project.name).font(.mgHeadline).lineLimit(1)
@@ -94,7 +95,7 @@ struct Object3DView: View {
                 Text(job.detail).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
             }
             Spacer()
-            Button("Stop") { model.stopObjectJob(doc) }.buttonStyle(.mg(.bordered))
+            Button("Stop") { model.objects3D.stopObjectJob(doc) }.buttonStyle(.mg(.bordered))
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(MG.accent.opacity(0.08))

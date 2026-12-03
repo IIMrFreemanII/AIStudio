@@ -8,17 +8,18 @@ import RetopoIO
 import SwiftUI
 import UniformTypeIdentifiers
 import simd
+import Viewer3D
 
 /// File helpers shared by the viewer and the panel.
 @MainActor
-enum Object3DFiles {
-    static func isImage(_ url: URL) -> Bool {
+package enum Object3DFiles {
+    package static func isImage(_ url: URL) -> Bool {
         UTType(filenameExtension: url.pathExtension.lowercased())?.conforms(to: .image) ?? false
     }
 
-    static func isGLB(_ url: URL) -> Bool { url.pathExtension.lowercased() == "glb" }
+    package static func isGLB(_ url: URL) -> Bool { url.pathExtension.lowercased() == "glb" }
 
-    static func pickImages(multiple: Bool) -> [URL] {
+    package static func pickImages(multiple: Bool) -> [URL] {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = multiple
@@ -26,7 +27,7 @@ enum Object3DFiles {
         return panel.runModal() == .OK ? panel.urls : []
     }
 
-    static func pickGLB() -> URL? {
+    package static func pickGLB() -> URL? {
         let panel = NSOpenPanel()
         if let t = UTType(filenameExtension: "glb") { panel.allowedContentTypes = [t] }
         panel.allowsMultipleSelection = false
@@ -34,7 +35,7 @@ enum Object3DFiles {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    static func exportGLB(_ model: AppModel, _ doc: Object3DDocument, version: Int) {
+    package static func exportGLB(_ model: Objects3DModel, _ doc: Object3DDocument, version: Int) {
         let panel = NSSavePanel()
         if let t = UTType(filenameExtension: "glb") { panel.allowedContentTypes = [t] }
         panel.nameFieldStringValue = "\(doc.project.name) v\(version).glb"
@@ -44,7 +45,7 @@ enum Object3DFiles {
     }
 
     /// Writes the version as an OBJ (with its MTL and textures) where the user picks; a remeshed version keeps real quads.
-    static func exportOBJ(_ model: AppModel, _ doc: Object3DDocument, version: Int) {
+    package static func exportOBJ(_ model: Objects3DModel, _ doc: Object3DDocument, version: Int) {
         guard let v = doc.project.versions.first(where: { $0.number == version }) else { return }
         let panel = NSSavePanel()
         if let t = UTType(filenameExtension: "obj") { panel.allowedContentTypes = [t] }
@@ -54,10 +55,10 @@ enum Object3DFiles {
         catch { doc.error = "Couldn't export: \(error.localizedDescription)" }
     }
 
-    static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    package static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
     /// Dropped files: pictures become concepts (the last is chosen), a .glb is imported; `asReferences` makes pictures references.
-    static func handleDrop(_ providers: [NSItemProvider], model: AppModel, doc: Object3DDocument, asReferences: Bool = false) -> Bool {
+    package static func handleDrop(_ providers: [NSItemProvider], model: Objects3DModel, doc: Object3DDocument, asReferences: Bool = false) -> Bool {
         for provider in providers {
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
@@ -75,10 +76,11 @@ enum Object3DFiles {
 }
 
 /// The centre of the workspace: view tools, the model (or two to compare), pins and the version's caption.
-struct Object3DViewer: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: Object3DDocument
-    @Binding var editingPin: UUID?
+package struct Object3DViewer: View {
+    @Environment(Objects3DModel.self) private var model
+    @Bindable package var doc: Object3DDocument
+    @Binding package var editingPin: UUID?
+    package init(doc: Object3DDocument, editingPin: Binding<UUID?>) { self.doc = doc; _editingPin = editingPin }
     @State private var showAdjust = false
     @State private var showQuads = false
     @State private var dropTargeted = false
@@ -94,7 +96,7 @@ struct Object3DViewer: View {
         return doc.project.version(n)
     }
 
-    var body: some View {
+    package var body: some View {
         VStack(spacing: 0) {
             if current != nil {
                 toolbar
@@ -458,9 +460,9 @@ struct Object3DViewer: View {
 }
 
 /// Number formats for versions.
-enum Object3DFormat {
+package enum Object3DFormat {
     /// "32 × 120 × 28 cm" (width × height × depth), nil without a size.
-    static func sizeCM(_ v: Object3DVersion) -> String? {
+    package static func sizeCM(_ v: Object3DVersion) -> String? {
         guard let s = v.size, s.count == 3 else { return nil }
         func n(_ m: Double) -> String {
             let cm = (m * 100 * 10).rounded() / 10
@@ -472,24 +474,24 @@ enum Object3DFormat {
 
 /// One viewer: the live Metal one on the version's GLB (loaded off the main thread, cached); a message without a
 /// Metal 4 GPU. Reloads when the URL changes.
-struct Object3DSceneHost: View {
-    let glb: URL
-    let mode: Model3DViewMode
-    let lighting: Model3DLighting
-    var lines = Lines3D()
-    var extraMarkers: [Marker3D] = []
-    var edit: Model3DEditHooks? = nil
-    var pins: [Object3DPin] = []
-    var guides = GuideCurves()
-    var guideDraft: [SIMD3<Float>] = []
-    var density = DensityPaint()
-    var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
-    var onAccumulation: ((Int, Int) -> Void)? = nil
-    var handle: Model3DViewHandle? = nil
+package struct Object3DSceneHost: View {
+    package let glb: URL
+    package let mode: Model3DViewMode
+    package let lighting: Model3DLighting
+    package var lines = Lines3D()
+    package var extraMarkers: [Marker3D] = []
+    package var edit: Model3DEditHooks? = nil
+    package var pins: [Object3DPin] = []
+    package var guides = GuideCurves()
+    package var guideDraft: [SIMD3<Float>] = []
+    package var density = DensityPaint()
+    package var onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)?
+    package var onAccumulation: ((Int, Int) -> Void)? = nil
+    package var handle: Model3DViewHandle? = nil
     @State private var live: LiveModel3D?
     @State private var loading = true
 
-    var body: some View {
+    package var body: some View {
         ZStack {
             if let live {
                 Model3DLiveView(model: live, mode: mode, pins: pins, guides: guides, guideDraft: guideDraft, density: density, onPick: onPick, handle: handle, lighting: lighting,
@@ -517,18 +519,18 @@ struct Object3DSceneHost: View {
 }
 
 /// The Adjust popover: only what the user changed goes into the new version.
-struct Object3DAdjustForm: View {
-    let doc: Object3DDocument
-    let version: Object3DVersion
-    let done: () -> Void
-    @Environment(AppModel.self) private var model
+package struct Object3DAdjustForm: View {
+    package let doc: Object3DDocument
+    package let version: Object3DVersion
+    package let done: () -> Void
+    @Environment(Objects3DModel.self) private var model
     @State private var axis = "height"
     @State private var cm: Double
     @State private var rotate: [Double] = [0, 0, 0]
     @State private var pivot = "keep"
     @State private var faces: Int
 
-    init(doc: Object3DDocument, version: Object3DVersion, done: @escaping () -> Void) {
+    package init(doc: Object3DDocument, version: Object3DVersion, done: @escaping () -> Void) {
         self.doc = doc
         self.version = version
         self.done = done
@@ -561,7 +563,7 @@ struct Object3DAdjustForm: View {
     private let axisTitles = ["height": "Height", "width": "Width", "depth": "Depth", "longest": "Longest"]
     private let pivotTitles = [("keep", "Keep"), ("bottom", "Bottom centre"), ("center", "Centre"), ("ground", "On the ground")]
 
-    var body: some View {
+    package var body: some View {
         let a = adjust
         VStack(alignment: .leading, spacing: 12) {
             Text("Adjust").font(.mgHeadline)
@@ -627,11 +629,11 @@ struct Object3DAdjustForm: View {
 }
 
 /// The Quads popover: remeshes the shown version into clean quads with our own retopology on this Mac.
-struct Object3DQuadsForm: View {
-    let doc: Object3DDocument
-    let version: Object3DVersion
-    let done: () -> Void
-    @Environment(AppModel.self) private var model
+package struct Object3DQuadsForm: View {
+    package let doc: Object3DDocument
+    package let version: Object3DVersion
+    package let done: () -> Void
+    @Environment(Objects3DModel.self) private var model
     @State private var settings = RetopoSettings()
 
     private static let targets = [1_000, 2_000, 5_000, 10_000, 20_000]
@@ -640,7 +642,7 @@ struct Object3DQuadsForm: View {
         (.y, "Y (top–bottom)", "Y"), (.z, "Z (front–back)", "Z"),
     ]
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Quads").font(.mgHeadline)
             HStack(spacing: 8) {

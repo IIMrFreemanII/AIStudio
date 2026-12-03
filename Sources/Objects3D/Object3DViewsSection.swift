@@ -3,12 +3,12 @@ import MGDesign
 import SwiftUI
 
 /// The object's view pictures (front, left, back, right) and the Multi-view switch.
-struct Object3DViewsSection: View {
-    @Environment(AppModel.self) private var model
-    let doc: Object3DDocument
+package struct Object3DViewsSection: View {
+    @Environment(Objects3DModel.self) private var model
+    package let doc: Object3DDocument
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 4)
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: MGSpace.sm) {
             Text("VIEWS").font(.mg(size: 11, weight: .semibold)).foregroundStyle(MG.tertiaryLabel)
             Toggle("Multi-view", isOn: Binding(get: { doc.project.multiView },
@@ -81,12 +81,12 @@ struct Object3DViewsSection: View {
 }
 
 /// "Make Views…": a button with the model and sides in a popover.
-struct Object3DMakeViewsButton: View {
-    @Environment(AppModel.self) private var model
-    let doc: Object3DDocument
+package struct Object3DMakeViewsButton: View {
+    @Environment(Objects3DModel.self) private var model
+    package let doc: Object3DDocument
     @State private var show = false
 
-    var body: some View {
+    package var body: some View {
         Button("Make Views…") { show.toggle() }
             .buttonStyle(.mg(.bordered))
             .disabled(doc.isBusy || model.viewSource(doc) == nil)
@@ -98,7 +98,7 @@ struct Object3DMakeViewsButton: View {
 }
 
 private struct Object3DMakeViewsForm: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Objects3DModel.self) private var model
     let doc: Object3DDocument
     let done: () -> Void
     @State private var method = Object3DViewMethod.qwen

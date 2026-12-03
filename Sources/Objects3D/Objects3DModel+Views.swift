@@ -7,10 +7,10 @@ import NodesRemote
 import UniformTypeIdentifiers
 
 /// The prompts and angles used to draw an object's side views.
-enum Object3DViewPrompts {
+package enum Object3DViewPrompts {
     /// Qwen's multi-angle LoRA names the side the camera is on: its "right side view" shows the profile facing left,
     /// which is Hunyuan3D-2mv's "left" (and the other way round).
-    static func qwen(_ side: Object3DViewSide) -> String {
+    package static func qwen(_ side: Object3DViewSide) -> String {
         switch side {
         case .front: "<sks> front view eye-level shot medium shot"
         case .left: "<sks> right side view eye-level shot medium shot"
@@ -19,7 +19,7 @@ enum Object3DViewPrompts {
         }
     }
 
-    static func h3Image(_ side: Object3DViewSide) -> String {
+    package static func h3Image(_ side: Object3DViewSide) -> String {
         let place: String
         switch side {
         case .front: place = "straight from the front"
@@ -31,7 +31,7 @@ enum Object3DViewPrompts {
             + "The whole object centred on a plain light grey background, even studio light."
     }
 
-    static func azimuth(_ side: Object3DViewSide) -> Int {
+    package static func azimuth(_ side: Object3DViewSide) -> Int {
         switch side {
         case .front: 0
         case .left: 90
@@ -42,14 +42,14 @@ enum Object3DViewPrompts {
 }
 
 /// Multi-view pictures of a 3D object: making them in the cloud, choosing your own, and the Multi-view switch.
-extension AppModel {
+extension Objects3DModel {
     /// The picture views are made from: the chosen concept, else the first reference.
-    func viewSource(_ doc: Object3DDocument) -> Object3DPicture? {
+    package func viewSource(_ doc: Object3DDocument) -> Object3DPicture? {
         doc.project.concept ?? doc.project.references.first
     }
 
     /// The button's side: the job runs in a task whose failure goes to the workspace's error bar.
-    func makeViews(_ doc: Object3DDocument, method: Object3DViewMethod, sides: [Object3DViewSide]) {
+    package func makeViews(_ doc: Object3DDocument, method: Object3DViewMethod, sides: [Object3DViewSide]) {
         doc.error = nil
         Task { @MainActor in
             do { _ = try await makeViewsNow(doc, method: method, sides: sides) }
@@ -87,7 +87,7 @@ extension AppModel {
                 let old = doc.project.setView(AIStudioLibrary.Object3DView(side: side, file: pic.file, method: method, from: source.id))
                 removeOldViewFile(old, keeping: pic.file, in: doc)
                 made.append(doc.project.view(side) ?? AIStudioLibrary.Object3DView(side: side, file: pic.file, method: method, from: source.id))
-                if let jobs { doc.project.costSpent += recordGPUJobs(jobs) ?? 0 }
+                if let jobs { doc.project.costSpent += host.recordObjectJobs(jobs) ?? 0 }
                 saveObject3D(doc)
             }
             func graph(_ node: GraphNode) -> Graph {
@@ -101,8 +101,8 @@ extension AppModel {
                     ]),
                 ])
             }
-            func savedImage(_ outputs: [EngineOutput]) throws -> URL {
-                guard let url = outputs.first(where: { $0.kind == .image && $0.url != nil })?.url else {
+            func savedImage(_ run: Object3DGraphRun) throws -> URL {
+                guard let url = run.images.first else {
                     throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "the server returned no picture"])
                 }
                 return url
@@ -114,10 +114,10 @@ extension AppModel {
                     "azimuths": .value(.string(sides.map { String(Object3DViewPrompts.azimuth($0)) }.joined(separator: ","))),
                     "seed": .value(.int(Int.random(in: 0...Int(UInt32.max)))),
                 ])
-                let (outputs, jobs) = try await runHeadlessGraph(graph: graph(node), title: "\(doc.project.name): \(title)",
+                let run = try await host.runObjectGraph(graph(node), title: "\(doc.project.name): \(title)",
                                                                  progress: detail)
                 try Task.checkCancellation()
-                let strip = try savedImage(outputs)
+                let strip = try savedImage(run)
                 guard let src = CGImageSourceCreateWithURL(strip as CFURL, nil),
                       let whole = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
                     throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "the strip couldn't be read"])
@@ -134,7 +134,7 @@ extension AppModel {
                     guard CGImageDestinationFinalize(dest) else { throw CocoaError(.fileWriteUnknown) }
                     files.append(u)
                 }
-                for (i, side) in sides.enumerated() { try store(files[i], side: side, jobs: i == 0 ? jobs : nil) }
+                for (i, side) in sides.enumerated() { try store(files[i], side: side, jobs: i == 0 ? run.jobs : nil) }
                 return made
             }
 
@@ -155,11 +155,11 @@ extension AppModel {
                     inputs["height"] = .value(.int(1024))
                     node = GraphNode(id: "views", type: "RemoteH3Image", inputs: inputs)
                 }
-                let (outputs, jobs) = try await runHeadlessGraph(graph: graph(node), title: "\(doc.project.name): \(title)") { line in
+                let run = try await host.runObjectGraph(graph(node), title: "\(doc.project.name): \(title)") { line in
                     detail("View \(i + 1) of \(n) · \(line)")
                 }
                 try Task.checkCancellation()
-                try store(try savedImage(outputs), side: side, jobs: jobs)
+                try store(try savedImage(run), side: side, jobs: run.jobs)
             }
             return made
         }
@@ -172,7 +172,7 @@ extension AppModel {
         objectStore.removeFile(old.file, of: doc.id)
     }
 
-    func setOwnView(_ url: URL, side: Object3DViewSide, in doc: Object3DDocument) {
+    package func setOwnView(_ url: URL, side: Object3DViewSide, in doc: Object3DDocument) {
         do {
             let pic = try objectStore.addPicture(url, to: .views, of: doc.id)
             let old = doc.project.setView(AIStudioLibrary.Object3DView(side: side, file: pic.file, method: .own, from: nil))
@@ -188,7 +188,7 @@ extension AppModel {
         useConceptAsView(concept.id, side: .front, in: doc)
     }
 
-    func useConceptAsView(_ conceptID: UUID, side: Object3DViewSide, in doc: Object3DDocument) {
+    package func useConceptAsView(_ conceptID: UUID, side: Object3DViewSide, in doc: Object3DDocument) {
         guard let concept = doc.project.concepts.first(where: { $0.id == conceptID }) else {
             doc.error = "There is no such concept."
             return

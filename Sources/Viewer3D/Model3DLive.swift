@@ -8,38 +8,38 @@ import SwiftUI
 import simd
 
 /// A GLB ready for the live viewer: on the GPU, with a picking BVH and its size.
-struct LiveModel3D: @unchecked Sendable {
-    let gpu: GPUModel
-    let picking: PickingMesh
-    let bounds: Bounds3D
-    let faces: Int
-    let vertices: Int
+package struct LiveModel3D: @unchecked Sendable {
+    package let gpu: GPUModel
+    package let picking: PickingMesh
+    package let bounds: Bounds3D
+    package let faces: Int
+    package let vertices: Int
 }
 
 /// Loads GLBs for the live viewer off the main thread and keeps the last 8 (by path + modification date), so Compare
 /// and reopening don't load twice. nil when there's no Metal 4 GPU (RenderDevice.shared) or the file can't be read.
-enum Model3DLiveCache {
-    static let capacity = 8
+package enum Model3DLiveCache {
+    package static let capacity = 8
     private static let lock = NSLock()
     /// Oldest first; keys and models are parallel arrays (a handful of rows, so a linear scan is the right size).
     nonisolated(unsafe) private static var keys: [String] = []
     nonisolated(unsafe) private static var models: [LiveModel3D] = []
 
-    static func key(_ glb: URL) -> String {
+    package static func key(_ glb: URL) -> String {
         let date = (try? glb.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?
             .timeIntervalSince1970 ?? 0
         return "\(glb.standardizedFileURL.path)|\(date)"
     }
 
     /// The cached copy of this file, if the cache holds it (no reordering).
-    static func cached(_ glb: URL) -> LiveModel3D? {
+    package static func cached(_ glb: URL) -> LiveModel3D? {
         let k = key(glb)
         lock.lock()
         defer { lock.unlock() }
         return keys.firstIndex(of: k).map { models[$0] }
     }
 
-    static func load(_ glb: URL) async -> LiveModel3D? {
+    package static func load(_ glb: URL) async -> LiveModel3D? {
         guard let device = RenderDevice.shared else { return nil }
         let k = key(glb)
         lock.lock()
@@ -75,26 +75,27 @@ enum Model3DLiveCache {
 
 /// A way for the bar's stills to reach the live viewer's camera and shape.
 @MainActor package final class Model3DViewHandle {
+    package init() {}
     package weak var view: Render3DView?
     /// Where the viewer's camera is (or is going, in a running move).
-    var camera: Camera3D? { view?.cameraGoal.camera }
-    var orbit: OrbitCamera? { view?.cameraGoal }
+    package var camera: Camera3D? { view?.cameraGoal.camera }
+    package var orbit: OrbitCamera? { view?.cameraGoal }
     var bounds: Bounds3D? { view?.model?.bounds }
     /// Moves the viewer's camera to `shot` around the model; false without a viewer and model.
-    @discardableResult func move(to shot: CameraShot) -> Bool {
+    @discardableResult package func move(to shot: CameraShot) -> Bool {
         guard let view, let bounds else { return false }
         view.move(to: shot.orbit(bounds, fieldOfView: view.camera.fieldOfView))
         return true
     }
     /// World to clip space for the current camera and view size (what CagePick wants).
-    var viewProjection: simd_float4x4? { view?.viewProjection }
-    var viewportSize: SIMD2<Float>? { view.map { $0.viewportSize } }
+    package var viewProjection: simd_float4x4? { view?.viewProjection }
+    package var viewportSize: SIMD2<Float>? { view.map { $0.viewportSize } }
     /// The camera's current position (not its goal).
-    var cameraPosition: SIMD3<Float>? { view?.camera.camera.position }
+    package var cameraPosition: SIMD3<Float>? { view?.camera.camera.position }
     /// The world-space ray through a point of the view (AppKit y up).
-    func ray(_ point: CGPoint) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? { view?.ray(through: point) }
+    package func ray(_ point: CGPoint) -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? { view?.ray(through: point) }
     /// The model surface under a point of the view, through the view's picking mesh.
-    func surfaceHit(_ point: CGPoint) -> PickHit? {
+    package func surfaceHit(_ point: CGPoint) -> PickHit? {
         guard let view, let picking = view.picking else { return nil }
         let r = view.ray(through: point)
         return picking.intersect(origin: r.origin, direction: r.direction)
@@ -107,7 +108,7 @@ enum Model3DLiveCache {
 }
 
 extension Model3DViewMode {
-    var renderMode: RenderSettings.ViewMode {
+    package var renderMode: RenderSettings.ViewMode {
         switch self {
         case .textured: return .lit
         case .clay: return .clay
@@ -126,7 +127,7 @@ extension Model3DViewMode {
 package struct Model3DLighting: Equatable, Sendable {
     package var environment: BundledEnvironment = .studio
     package var rig: LightRig = .studio
-    var ground = true
+    package var ground = true
     /// Traced shadows, occlusion and reflections; ignored on a GPU without ray tracing. Callers set `samples`.
     package var rayTracing = true
     /// While the camera moves: denoised ray-traced frames (MetalFX) instead of raster ones.
@@ -134,7 +135,7 @@ package struct Model3DLighting: Equatable, Sendable {
     /// MetalFX frame interpolation of those moving frames when they can't keep up with the display (auto mode).
     var smoothMotion = true
     /// Post effects (off by default): depth of field focused on the orbit target, a soft bloom, a vignette.
-    var depthOfField = false
+    package var depthOfField = false
     package var bloom = false
     package var vignette = false
 
@@ -159,10 +160,11 @@ package struct Model3DLighting: Equatable, Sendable {
 }
 
 /// The "Lighting" menu: environment, light rig, the ground shadow, ray tracing and the post effects.
-struct Model3DLightingMenu: View {
-    @Binding var lighting: Model3DLighting
+package struct Model3DLightingMenu: View {
+    @Binding package var lighting: Model3DLighting
+    package init(lighting: Binding<Model3DLighting>) { _lighting = lighting }
 
-    var body: some View {
+    package var body: some View {
         let l = lighting
         let binding = $lighting
         let supported = RenderDevice.shared?.supportsRayTracing ?? false
@@ -203,11 +205,15 @@ struct Model3DLightingMenu: View {
 }
 
 /// Edit gestures of the viewer (retopology): see Render3DView's onEditPress, onEditDrag, onEditRelease and onClick.
-struct Model3DEditHooks {
-    var press: (CGPoint, NSEvent.ModifierFlags) -> Bool
-    var drag: (CGPoint) -> Void
-    var release: (CGPoint) -> Void
-    var click: (CGPoint, NSEvent.ModifierFlags) -> Void
+package struct Model3DEditHooks {
+    package var press: (CGPoint, NSEvent.ModifierFlags) -> Bool
+    package var drag: (CGPoint) -> Void
+    package var release: (CGPoint) -> Void
+    package var click: (CGPoint, NSEvent.ModifierFlags) -> Void
+    package init(press: @escaping (CGPoint, NSEvent.ModifierFlags) -> Bool, drag: @escaping (CGPoint) -> Void,
+                 release: @escaping (CGPoint) -> Void, click: @escaping (CGPoint, NSEvent.ModifierFlags) -> Void) {
+        self.press = press; self.drag = drag; self.release = release; self.click = click
+    }
 }
 
 /// The live viewer: Render3DView in SwiftUI. `mode` maps to RenderSettings.viewMode (textured → .lit, clay, wireframe,
@@ -234,6 +240,16 @@ package struct Model3DLiveView: NSViewRepresentable {
     var edit: Model3DEditHooks? = nil
     /// Ray-tracing refinement progress (samples done, target), on the main thread once per frame.
     var onAccumulation: ((Int, Int) -> Void)? = nil
+
+    package init(model: LiveModel3D, mode: Model3DViewMode, pins: [Object3DPin] = [], guides: GuideCurves = GuideCurves(),
+                 guideDraft: [SIMD3<Float>] = [], density: DensityPaint = DensityPaint(),
+                 onPick: ((SIMD3<Float>, SIMD3<Float>) -> Void)? = nil, handle: Model3DViewHandle? = nil,
+                 lighting: Model3DLighting = Model3DLighting(), lines: Lines3D = Lines3D(), extraMarkers: [Marker3D] = [],
+                 edit: Model3DEditHooks? = nil, onAccumulation: ((Int, Int) -> Void)? = nil) {
+        self.model = model; self.mode = mode; self.pins = pins; self.guides = guides; self.guideDraft = guideDraft
+        self.density = density; self.onPick = onPick; self.handle = handle; self.lighting = lighting; self.lines = lines
+        self.extraMarkers = extraMarkers; self.edit = edit; self.onAccumulation = onAccumulation
+    }
     /// Samples the viewer refines to while it is still.
     static let refineSamples = 64
     /// The last report of any viewer, for the smokes.

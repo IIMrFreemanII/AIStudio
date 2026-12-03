@@ -9,10 +9,10 @@ package enum Model3DOffscreen {
         package init(errorDescription: String?) { self.errorDescription = errorDescription }
     }
 
-    static let unsupported = "3D rendering needs a Mac with Apple silicon (Metal 4)."
+    package static let unsupported = "3D rendering needs a Mac with Apple silicon (Metal 4)."
 
     /// The shared renderer (renders are serialized inside it); nil without a Metal 4 GPU.
-    static let renderer: OffscreenRenderer? = RenderDevice.shared.flatMap { try? OffscreenRenderer(device: $0) }
+    package static let renderer: OffscreenRenderer? = RenderDevice.shared.flatMap { try? OffscreenRenderer(device: $0) }
 
     /// url itself when it's a .glb, else the sibling .glb when it exists, else nil.
     static func glb(for url: URL) -> URL? {

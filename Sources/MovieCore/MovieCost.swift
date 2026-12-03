@@ -331,3 +331,17 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         try e.encode(self).write(to: url, options: .atomic)
     }
 }
+
+/// A cost confirmation on screen: the estimate, and what to run when the user approves.
+public struct CostGate: Identifiable {
+    public let id = UUID()
+    public var estimate: CostEstimate
+    public var run: @MainActor () -> Void
+    /// Told the chosen plan's `parallel` before `run`, when the estimate offers plans.
+    public var choose: @MainActor (Int) -> Void = { _ in }
+
+    public init(estimate: CostEstimate, run: @escaping @MainActor () -> Void,
+                choose: @escaping @MainActor (Int) -> Void = { _ in }) {
+        self.estimate = estimate; self.run = run; self.choose = choose
+    }
+}

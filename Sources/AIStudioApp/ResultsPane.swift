@@ -2,6 +2,7 @@ import AppKit
 import ImageIO
 import MGDesign
 import SwiftUI
+import Viewer3D
 
 /// Under the graph: the active tab's live preview while it runs, else its latest (or chosen) result, with players
 /// for video and audio, A/B compare, and a strip of the tab's earlier results.

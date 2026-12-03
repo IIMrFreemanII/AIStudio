@@ -284,7 +284,7 @@ package final class StudioSession {
             return "The workflow “\(w.name)” is open.\n" + ((try? helper().getGraph()) ?? "")
         case "object":
             guard let name, !name.isEmpty else { throw ToolError("name (the 3D object's) is missing") }
-            app.reloadObjects()
+            app.objects3D.reloadObjects()
             let q = name.lowercased()
             var found: (id: UUID, name: String)?
             let open = app.objects.map { (id: $0.id, name: $0.project.name) }
@@ -298,7 +298,7 @@ package final class StudioSession {
             }
             try await studio.act(StudioStep(doing: "Opening “\(found.name)”", done: "Opened “\(found.name)”",
                                             target: "object-row:\(found.name)"), at: .panel(.objects), callID: id) {
-                app.openObject3D(found.id)
+                app.objects3D.openObject3D(found.id)
             }
             await studio.go(.object3d(found.id), waitFor: "object3d-view")
             guard let doc = app.objects.first(where: { $0.id == found.id }) else {
@@ -340,7 +340,7 @@ package final class StudioSession {
                 "- “\($0.title)”: \($0.shots) shots, at the \($0.stage.title) stage"
             }.joined(separator: "\n")
         case "objects":
-            app.reloadObjects()
+            app.objects3D.reloadObjects()
             let front = app.frontItem
             return app.objectSummaries.isEmpty ? "No 3D objects yet." : app.objectSummaries.map { o in
                 "- “\(o.name)”: \(o.versions) version(s)" + (app.objects.contains { $0.id == o.id } ? " (open)" : "")

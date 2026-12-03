@@ -4,17 +4,19 @@ import ImageIO
 import MGDesign
 import MovieCore
 import SwiftUI
+import Viewer3D
 
 /// The right panel: about, pictures, versions, properties and pins.
-struct Object3DPanel: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: Object3DDocument
-    @Binding var editingPin: UUID?
+package struct Object3DPanel: View {
+    @Environment(Objects3DModel.self) private var model
+    @Bindable package var doc: Object3DDocument
+    @Binding package var editingPin: UUID?
+    package init(doc: Object3DDocument, editingPin: Binding<UUID?>) { self.doc = doc; _editingPin = editingPin }
 
     private var current: Object3DVersion? { doc.project.currentVersion }
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
-    var body: some View {
+    package var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 about
@@ -201,12 +203,12 @@ struct Object3DPanel: View {
                         Object3DPinRow(doc: doc, pin: pin, editingPin: $editingPin)
                             .mgTestAnchor("object3d-pin:\(i)")
                     }
-                    if let chat = doc.chat, v.pins.contains(where: { !$0.resolved }) {
+                    if let busy = model.host.agentIsBusy(doc), v.pins.contains(where: { !$0.resolved }) {
                         Button("Ask the Agent to Fix These") {
-                            model.sendText(chat, "Fix the open pins on v\(v.number).")
+                            model.host.askAgent(doc, "Fix the open pins on v\(v.number).")
                         }
                         .buttonStyle(.mg(.bordered))
-                        .disabled(chat.isStreaming)
+                        .disabled(busy)
                         .mgTestAnchor("object3d-ask-fix-pins")
                     }
                 }
@@ -217,7 +219,7 @@ struct Object3DPanel: View {
 
 /// One pin: a coloured dot, its note, a resolved checkbox and delete.
 private struct Object3DPinRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Objects3DModel.self) private var model
     let doc: Object3DDocument
     let pin: Object3DPin
     @Binding var editingPin: UUID?
@@ -269,12 +271,12 @@ private struct Object3DPinRow: View {
 }
 
 /// A square picture thumbnail, with the accent ring and a check when chosen.
-struct Object3DPictureTile: View {
-    let url: URL
-    var chosen = false
+package struct Object3DPictureTile: View {
+    package let url: URL
+    package var chosen = false
     @State private var image: CGImage?
 
-    var body: some View {
+    package var body: some View {
         let shape = RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous)
         Color.clear
             .aspectRatio(1, contentMode: .fit)
@@ -310,17 +312,17 @@ struct Object3DPictureTile: View {
 }
 
 /// "Make 3D…" / "Redo Texture…": a button with the Hunyuan3D settings in a popover.
-struct Object3DMakeButton: View {
-    @Environment(AppModel.self) private var model
-    let doc: Object3DDocument
-    let retexture: Bool
-    let anchor: String
-    var prominent = false
+package struct Object3DMakeButton: View {
+    @Environment(Objects3DModel.self) private var model
+    package let doc: Object3DDocument
+    package let retexture: Bool
+    package let anchor: String
+    package var prominent = false
     @State private var show = false
 
     private var hasPicture: Bool { doc.project.concept != nil || !doc.project.references.isEmpty }
 
-    var body: some View {
+    package var body: some View {
         Button(retexture ? "Redo Texture…" : "Make 3D…") { show.toggle() }
             .buttonStyle(.mg(prominent ? .prominent : .bordered))
             .disabled(doc.isBusy || !hasPicture)
@@ -333,7 +335,7 @@ struct Object3DMakeButton: View {
 }
 
 private struct Object3DMakeForm: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Objects3DModel.self) private var model
     let doc: Object3DDocument
     let retexture: Bool
     let done: () -> Void

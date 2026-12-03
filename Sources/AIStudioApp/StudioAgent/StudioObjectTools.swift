@@ -2,6 +2,7 @@ import Agent
 import AIStudioLibrary
 import Foundation
 import LLMClient
+import Objects3D
 
 /// The Studio agent's 3D object tools: the object agent's own tools (Object3DTools), named object_…, acting on the
 /// 3D object in front, and object_create. One per reply, so what a tool keeps between calls (the pin looked at) lasts the reply.
@@ -97,7 +98,7 @@ import LLMClient
         let brief = a.string("brief")
         let doc = try await s.studio.act(StudioStep(doing: "Making the 3D object “\(shown)”", done: "Made the 3D object “\(shown)”",
                                                     target: "objects-new"), at: .panel(.objects), callID: id) {
-            app.newObject3D(name: name?.isEmpty == false ? name : nil, brief: brief, references: refs, concept: picture,
+            app.objects3D.newObject3D(name: name?.isEmpty == false ? name : nil, brief: brief, references: refs, concept: picture,
                             conceptSource: picture.map { "From \($0.lastPathComponent)" }, model: model)
         }
         if model != nil {

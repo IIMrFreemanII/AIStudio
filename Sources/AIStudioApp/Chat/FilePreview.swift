@@ -6,6 +6,7 @@ import PDFKit
 import QuickLookUI
 import SwiftUI
 import UniformTypeIdentifiers
+import Viewer3D
 
 /// What kind of viewer a file gets.
 package enum PreviewKind: Equatable {

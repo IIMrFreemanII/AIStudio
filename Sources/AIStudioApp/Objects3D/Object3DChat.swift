@@ -2,6 +2,7 @@ import Agent
 import AIStudioLibrary
 import Foundation
 import LLMClient
+import Objects3D
 
 /// A 3D object's agent chat: kept with the other chats in the chat store, but shown only in the object's workspace.
 extension AppModel {
@@ -30,7 +31,7 @@ extension AppModel {
             useEngineModel(chat)
             if doc.project.chatID != chat.id {
                 doc.project.chatID = chat.id
-                saveObject3D(doc)
+                objects3D.saveObject3D(doc)
             }
         }
         helperChats.append(chat)
@@ -61,7 +62,7 @@ extension AppModel {
         setup.chatOverride = object3DChatClient
         setup.finished = { [weak self, weak chat, weak doc] in
             if let chat { self?.saveChat(chat) }
-            if let doc { self?.saveObject3D(doc) }
+            if let doc { self?.objects3D.saveObject3D(doc) }
         }
         runAgent(chat, key: key, client: client, setup: setup, add: add)
     }
