@@ -288,6 +288,48 @@ public enum CageStrokes {
 
     // MARK: contour ring
 
+    /// The closed loop (xyz flat) re-started at the point of the loop nearest `start` (an exact point on a segment, put
+    /// first), running the way that heads toward `next`. Distances leave out the component along `axis` (the tube's
+    /// direction): rings cut by tilted planes otherwise pull the start toward where they rise, and the columns of a
+    /// contour tube spiral. Successive rings then line up vertex for vertex.
+    public static func aligned(_ loop: [Float], start: SIMD3<Float>, next: SIMD3<Float>, axis: SIMD3<Float>) -> [Float] {
+        let n = loop.count / 3
+        guard n >= 3 else { return loop }
+        @inline(__always) func P(_ i: Int) -> SIMD3<Float> { SIMD3(loop[i * 3], loop[i * 3 + 1], loop[i * 3 + 2]) }
+        let al = simd_length(axis)
+        let ax = al > 1e-12 ? axis / al : SIMD3<Float>.zero
+        @inline(__always) func flat(_ v: SIMD3<Float>) -> SIMD3<Float> { v - ax * simd_dot(v, ax) }
+        // The closest point over all segments, measured across the axis.
+        var bestSeg = 0
+        var bestT: Float = 0
+        var bestD = Float.infinity
+        let s0 = flat(start)
+        for i in 0..<n {
+            let a = flat(P(i)), b = flat(P((i + 1) % n))
+            let ab = b - a
+            let l2 = simd_length_squared(ab)
+            let t = l2 > 0 ? min(max(simd_dot(s0 - a, ab) / l2, 0), 1) : 0
+            let d = simd_distance_squared(a + ab * t, s0)
+            if d < bestD { bestD = d; bestSeg = i; bestT = t }
+        }
+        let i0 = bestSeg, i1 = (bestSeg + 1) % n
+        let q = P(i0) + (P(i1) - P(i0)) * bestT
+        // Forward runs i1, i1+1, …, i0; backward runs i0, i0-1, …, i1. Pick the one whose first few points head toward
+        // `next` (a few points: section points are dense).
+        let dir = flat(next - start)
+        let k = max(1, n / 16)
+        let fwd = simd_dot(flat(P((i1 + k) % n) - q), dir)
+        let bwd = simd_dot(flat(P((i0 - k % n + n) % n) - q), dir)
+        var out = [Float]()
+        out.reserveCapacity((n + 1) * 3)
+        out.append(q.x); out.append(q.y); out.append(q.z)
+        for j in 0..<n {
+            let i = bwd > fwd ? (i0 - j % n + n) % n : (i1 + j) % n
+            out.append(loop[i * 3]); out.append(loop[i * 3 + 1]); out.append(loop[i * 3 + 2])
+        }
+        return out
+    }
+
     /// Appends the vertices of a closed loop resampled to `count` points; returns their ids in order.
     public static func ring(_ m: inout PolyMesh, loop: [Float], count: Int) -> [Int32] {
         let pts = resampleClosed(loop, count: count)

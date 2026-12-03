@@ -646,6 +646,27 @@ struct CageSessionStrokeTests {
         #expect(s.addContour([0, 0, 0], count: 8, surface: nil) == 0)
     }
 
+    @Test func contourRingsLineUp() {
+        // The second loop starts elsewhere and runs the other way: its ring is aligned to the first, so each column
+        // of the tube is straight (vertex i of both rings at the same angle).
+        var s = CageSession(cage: PolyMesh())
+        let a = Self.circleLoop(z: 0, n: 48)
+        var b = [Float]()
+        let n = 48
+        for j in 0..<n {
+            let i = (17 - j + n) % n
+            b.append(a[i * 3]); b.append(a[i * 3 + 1]); b.append(1)
+        }
+        _ = s.addContour(a, count: 8, surface: nil)
+        let r0 = s.contourRing
+        #expect(s.addContour(b, count: 8, surface: nil) == 8)
+        let r1 = s.contourRing
+        for i in 0..<8 {
+            let p = s.cage.position(Int(r0[i])), q = s.cage.position(Int(r1[i]))
+            #expect(simd_distance(SIMD2(p.x, p.y), SIMD2(q.x, q.y)) < 1e-3)
+        }
+    }
+
     @Test func endContoursRemovesALoneRing() {
         var s = CageSession(cage: PatchFillTests.grid(2, removed: []))
         let before = s.cage

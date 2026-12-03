@@ -499,7 +499,15 @@ public struct CageSession: Sendable, Equatable {
             return 0
         }
         checkpoint()
-        let ring = CageStrokes.ring(&cage, loop: loop, count: n)
+        let prev0 = cage.position(Int(contourRing[0])), prev1 = cage.position(Int(contourRing[1 % contourRing.count]))
+        var prevC = SIMD3<Float>.zero, loopC = SIMD3<Float>.zero
+        for v in contourRing { prevC += cage.position(Int(v)) }
+        prevC /= Float(contourRing.count)
+        let lp = loop.count / 3
+        for i in 0..<lp { loopC += SIMD3(loop[i * 3], loop[i * 3 + 1], loop[i * 3 + 2]) }
+        loopC /= Float(lp)
+        let ring = CageStrokes.ring(&cage, loop: CageStrokes.aligned(loop, start: prev0, next: prev1, axis: loopC - prevC),
+                                    count: n)
         let r = CageStrokes.bridge(&cage, contourRing, ring, closed: true, segments: 1, surface: surface)
         if r.quads + r.triangles == 0 { restoreCheckpoint(redo: redo); return 0 }
         contourBase = nil
