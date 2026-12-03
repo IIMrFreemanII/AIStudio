@@ -77,6 +77,22 @@ func tempURL(_ ext: String) -> URL {
     #expect(await MediaIO.posterFrame(url) != nil)
 }
 
+/// A 10 s 832×480 clip at 25 fps (252 frames), the size of a character's talking video. Reading it used to take
+/// ≈ 30 s in Debug (a per-frame exact `reserveCapacity` copied the whole buffer every frame).
+@Test func readingALongClipIsQuick() async throws {
+    let url = tempURL("mp4")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let clip = MediaOps.testPattern(width: 832, height: 480, frames: 252, fps: 25)
+    try await MediaIO.writeVideo(clip, to: url)
+    let start = Date()
+    let back = try await MediaIO.readVideo(url)
+    let seconds = Date().timeIntervalSince(start)
+    print("readVideo 252 × 832×480: \(String(format: "%.2f", seconds)) s")
+    #expect(back.frameCount == 252 && back.width == 832 && back.height == 480)
+    #expect(abs(back.frames - clip.frames).mean().item(Float.self) < 0.06)
+    #expect(seconds < 10, "read in \(seconds) s")
+}
+
 @Test func waveformPeaks() {
     let t = MediaOps.tone(frequency: 100, seconds: 1, sampleRate: 8000, channels: 1, amplitude: 0.5)
     let w = MediaIO.waveform(t, buckets: 20)
