@@ -214,10 +214,19 @@ enum StudioTools {
                           "character": ("string", "The character"), "take": ("integer", "The take's number, from 1")], required: ["kind", "take"]),
                        title: { a in "Delete \(a.string("kind") ?? "the") take \(a.int("take") ?? 0)" }) { a, id in ToolOutput(try await s.deleteTake(a, id)) },
             StudioTool("movie_export",
-                       "Exports the film as an MP4 in ~/Movies under a new name (never over an existing file), with a chapter per sequence and an .srt beside it. With sequence: only that sequence, to review it before the rest is done.",
+                       "Exports the film as an MP4 in ~/Movies under a new name (never over an existing file), with a chapter per sequence and an .srt beside it. With sequence: only that sequence, to review it before the rest is done. With resolution 4k the chosen clips are first upscaled to 4K with SeedVR2 on the cloud GPU (a cost sheet only the user can answer; the copies are kept, so a second 4K export costs nothing), then the film is written as 4K HEVC; mode fast (SeedVR2 3B) or quality (7B).",
                        p(["movie": movieArg, "name": ("string", "The file name without .mp4 (default: the title, and the sequence's)"),
-                          "sequence": ("string", "Only this sequence: its number or title (default: the whole film)")]),
+                          "sequence": ("string", "Only this sequence: its number or title (default: the whole film)"),
+                          "resolution": ("string", "4k to export at 4K (paid; default: the clips' own size)"),
+                          "mode": ("string", "With resolution 4k: fast (default) or quality")]),
                        title: { a in a.string("sequence") == nil ? "Exported the film" : "Exported sequence \(a.string("sequence")!)" }) { a, id in ToolOutput(try await s.export(a, id)) },
+            StudioTool("upscale",
+                       "Upscales a picture or a clip (up to 30 s) with SeedVR2 on the cloud GPU and saves the result in the outputs' upscaled folder. path: the file (absolute, or relative to the outputs folder; a path another tool returned). mode: fast (SeedVR2 3B, default) or quality (7B, dearer). target: 4k (default: long edge 3840), 2x or 4x. It shows a cost sheet and waits: only the user can press Run. Returns the new file's path, size and cost; check it with look_at.",
+                       p(["path": ("string", "The picture or clip to upscale"),
+                          "mode": ("string", "fast (default) | quality"), "target": ("string", "4k (default) | 2x | 4x")], required: ["path"]),
+                       title: { a in "Upscaled \(((a.string("path") ?? "") as NSString).lastPathComponent)" }) { a, id in
+                ToolOutput(try await s.upscale(a, id))
+            },
             StudioTool("look_at", effect: .read,
                        "Looks at a result, opening it in the viewer while it does: a shot's keyframe or clip (the clip itself when you can watch video, else 4 frames), a character's sheet, outputs (the workflow's latest results), or draft (a prompt draft again, by the file path its draft call returned; a clip draft comes as the video itself when you can watch one). Use it to check work before approving or going on.",
                        p(["movie": movieArg, "kind": ("string", "keyframe | clip | sheet | outputs | draft"), "shot": shotArg,
@@ -278,6 +287,8 @@ enum StudioTools {
         can't press Run: say what it will cost and wait; the tool returns when the user decides. If they cancel, ask \
         how to go on — don't start it again on your own.
         - \(vision ? "Check what you made with look_at before approving or going on: the right number of people, who they are, faces and clothes matching the cast, the setting, and nothing broken (doubled people, extra limbs, garbled text). Retake what's wrong with movie_run and the item, after editing its prompt if the prompt caused it." : "This model can't see images: after making images or clips, ask the user to check them before approving.")
+        - upscale makes any picture or clip 4K (SeedVR2; mode fast or quality), and movie_export with resolution 4k \
+        exports the film at 4K: both are paid (a cost sheet) and keep the original.
         - Deleting asks the user. Exports never overwrite files.
         - If the user used the window while you worked, a tool result says so: call studio_state before going on.
         - The app_* tools click and type in the window like a person. Use them only when no other tool does the step \

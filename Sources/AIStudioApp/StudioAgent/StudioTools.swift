@@ -874,10 +874,18 @@ final class StudioSession {
         if let sequence, !doc.movie.shots(inSequence: sequence).contains(where: { $0.selectedVideoTake != nil }) {
             throw ToolError("that sequence has no clips yet")
         }
+        let resolution = (a.string("resolution") ?? "").lowercased()
+        guard ["", "default", "4k"].contains(resolution) else { throw ToolError("resolution: 4k, or leave it out for the clips' own size") }
+        let fourK = resolution == "4k"
+        let mode = (a.string("mode") ?? "fast").lowercased()
+        guard mode == "fast" || mode == "quality" else { throw ToolError("mode: fast or quality (with resolution 4k)") }
         let name = a.string("name").flatMap { $0.isEmpty ? nil : $0 }
-            ?? String(app.exportName(doc, sequence: sequence).dropLast(4))
+            ?? String(app.exportName(doc, sequence: sequence, fourK: fourK).dropLast(4))
         let url = StudioFiles.unused(name, ext: "mp4", in: folder) { FileManager.default.fileExists(atPath: $0.path) }
         let what = sequence == nil ? "the film" : "the sequence"
+        if fourK {
+            return try await export4K(doc, to: url, sequence: sequence, fast: mode == "fast", what: what, id)
+        }
         let made = try await studio.act(StudioStep(doing: "Exporting \(what)", done: "Exported \(what)",
                                                    target: sequence == nil ? "movie-export" : "movie-export-sequence"),
                                         at: .movie(doc.id, .edit), callID: id) {
@@ -885,6 +893,122 @@ final class StudioSession {
         }
         guard let made else { return "The export failed: \(doc.error ?? "unknown error")" }
         return "Exported to \(made.path) (a new file; nothing was overwritten)."
+    }
+
+    /// A 4K export: the clips without a SeedVR2 copy are upscaled first, after the movie's cost sheet, which only the
+    /// user can answer (pressing Run, or Cancel: then nothing is exported). Then the film is composed (HEVC).
+    private func export4K(_ doc: MovieDocument, to url: URL, sequence: String?, fast: Bool, what: String, _ id: String) async throws -> String {
+        let app = try appModel()
+        let spent = doc.movie.costSpent
+        let started = Date()
+        try await studio.lock("sheet", caption: studio.actorPrefix + "Waiting for another cost sheet")
+        var sheetHeld = true
+        defer { if sheetHeld { studio.unlock("sheet"); studio.releaseScreen() } }
+        try await studio.holdScreen(.movie(doc.id, .edit))
+        final class Done { var made: URL?; var finished = false }
+        let done = Done()
+        let work = Task { @MainActor in
+            done.made = await app.exportMovie(doc, to: url, codec: .hevc, sequence: sequence, fourK: true, fourKFast: fast)
+            done.finished = true
+        }
+        do {
+            try await studio.act(StudioStep(doing: "Exporting \(what) in 4K", done: "Started the 4K export of \(what)",
+                                            target: "movie-export-4k"), at: .movie(doc.id, .edit), callID: id) {}
+            // The cost check, then the sheet (none when every clip already has its 4K copy).
+            while doc.pendingGate == nil, !done.finished {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            if let gate = doc.pendingGate {
+                let usd = gate.estimate.lines.reduce(0) { $0 + $1.usd }
+                studio.waitingOnUser = studio.actorPrefix + String(format: "4K export ≈ $%.2f: waiting for you to press Run", usd)
+                await studio.point(at: "movie-gate-run", fallback: "movie-cost-gate", caption: studio.waitingOnUser ?? "")
+                defer { studio.waitingOnUser = nil }
+                while doc.pendingGate != nil { try await Task.sleep(for: .milliseconds(200)) }
+            }
+            studio.unlock("sheet")
+            studio.releaseScreen()
+            sheetHeld = false
+            while !done.finished {
+                let caption = doc.job.map { $0.title + ($0.progress.map { String(format: " · %.0f%%", $0 * 100) } ?? "") } ?? "Exporting in 4K"
+                if studio.caption != caption { studio.caption = caption }
+                try await Task.sleep(for: .milliseconds(400))
+            }
+        } catch {
+            work.cancel()
+            if doc.pendingGate != nil { doc.pendingGate = nil }
+            throw error
+        }
+        let cost = doc.movie.costSpent - spent
+        if cost > 0 { studio.current.spent += cost }
+        guard let made = done.made else {
+            if let e = doc.error { return "The 4K export failed: \(e)" }
+            return "The user cancelled the 4K export on the cost sheet. Nothing was upscaled or exported; ask them how to go on."
+        }
+        var out = "Exported the 4K film to \(made.path) in \(Int(Date().timeIntervalSince(started))) s (a new file; nothing was overwritten)."
+        if cost > 0 { out += String(format: " The upscaling cost ≈ $%.2f (the clips' 4K copies are kept for the next 4K export).", cost) }
+        return out
+    }
+
+    // MARK: upscaling
+
+    /// Upscales a picture or clip with SeedVR2: the cost sheet on Studio's run sheet (only the user can press Run),
+    /// then the job; the result is saved in the outputs' `upscaled` folder.
+    func upscale(_ a: ToolArgs, _ id: String) async throws -> String {
+        let app = try appModel()
+        let raw = (a.string("path") ?? "").trimmingCharacters(in: .whitespaces)
+        guard !raw.isEmpty else { throw ToolError("path is missing: a picture or clip (the file path another tool returned)") }
+        let mode = (a.string("mode") ?? "fast").lowercased()
+        guard mode == "fast" || mode == "quality" else { throw ToolError("mode: fast or quality") }
+        let target = (a.string("target") ?? "4k").lowercased()
+        guard Upscale.targets.contains(target) else { throw ToolError("target: \(Upscale.targets.joined(separator: ", "))") }
+        let fast = mode == "fast"
+        // Absolute, ~/…, or relative to the outputs folder (where generations are saved).
+        let outputs = URL(fileURLWithPath: (app.outputDirectory as NSString).expandingTildeInPath)
+        let path = (raw as NSString).expandingTildeInPath
+        let url = (path.hasPrefix("/") ? URL(fileURLWithPath: path) : outputs.appendingPathComponent(path)).standardizedFileURL
+        guard FileManager.default.fileExists(atPath: url.path) else { throw ToolError("no file at \(url.path)") }
+        guard AppModel.upscaleInfo(url) != nil else {
+            throw ToolError("\(url.lastPathComponent) isn't a picture or clip the upscaler reads (png, jpg, heic, webp, mp4, mov)")
+        }
+        guard let size = AppModel.upscaleOutputSize(url, target: target) else {
+            throw ToolError("\(target) wouldn't make \(url.lastPathComponent) bigger, or it's a clip over \(Int(AppModel.upscaleMaxSeconds)) s")
+        }
+        try await studio.lock("sheet", caption: studio.actorPrefix + "Waiting for another cost sheet")
+        var sheetHeld = true
+        defer { if sheetHeld { studio.unlock("sheet") } }
+        let estimate = await app.upscaleEstimate(url, fast: fast, target: target)
+        let usd = estimate.lines.reduce(0) { $0 + $1.usd }
+        final class Pressed { var run = false }
+        let pressed = Pressed()
+        app.studioRunGate = CostGate(estimate: estimate, run: { pressed.run = true })
+        studio.waitingOnUser = studio.actorPrefix + String(format: "Upscale ≈ $%.2f: waiting for you to press Run", usd)
+        await studio.point(at: "movie-gate-run", fallback: "movie-cost-gate", caption: studio.waitingOnUser ?? "")
+        defer { studio.waitingOnUser = nil }
+        do {
+            while app.studioRunGate != nil { try await Task.sleep(for: .milliseconds(200)) }
+        } catch {
+            app.studioRunGate = nil
+            throw error
+        }
+        guard pressed.run else {
+            return String(format: "The user cancelled the upscale on the cost sheet (it estimated ≈ $%.2f). Nothing ran; ask them how to go on.", usd)
+        }
+        studio.unlock("sheet")
+        sheetHeld = false
+        studio.caption = "Upscaling \(url.lastPathComponent)…"
+        let panel = self.studio
+        let result = try await app.upscaleNow(url, fast: fast, target: target) { text in
+            panel.caption = "Upscaling \(url.lastPathComponent) · \(text)"
+        }
+        let got = AppModel.upscaleInfo(result.url).map { "\($0.width)×\($0.height)" } ?? "\(size.width)×\(size.height)"
+        var out = "Upscaled \(url.lastPathComponent) to \(got) (\(target), SeedVR2 \(fast ? "Fast" : "Quality")): \(result.url.path)"
+        if let cost = result.costUSD {
+            out += String(format: ". It cost ≈ $%.2f.", cost)
+            studio.current.spent += cost
+        } else {
+            out += String(format: ". Estimated ≈ $%.2f (the server didn't report the cost).", usd)
+        }
+        return out
     }
 
     // MARK: looking

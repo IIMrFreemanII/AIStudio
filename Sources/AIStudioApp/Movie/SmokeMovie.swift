@@ -571,6 +571,72 @@ extension SmokeTest {
                   "an 832×480 MP4 at 24 fps, as long as the timeline: \(String(describing: info))")
             check(film.path.hasPrefix(store.folder(doc.id, .renders).path), "in the movie's renders folder")
         }
+        // Export in 4K (Fast): SeedVR2 copies of the chosen clips (the fake server resizes), a cost sheet that always
+        // asks, then the film composed at 4K; a second 4K export reuses the copies and asks nothing.
+        do {
+            for (w, h) in [(832, 480), (1344, 768), (480, 832), (640, 640)] {
+                let mine = Movie4K.size(of: (w, h)), theirs = Upscale.targetSize(width: w, height: h, target: "4k", maxLong: Upscale.videoMaxLong)
+                check(theirs.map { $0.width == mine.width && $0.height == mine.height } == true,
+                      "Movie4K.size agrees with Upscale.targetSize for \(w)×\(h): \(mine) vs \(String(describing: theirs))")
+            }
+            let size4K = Movie4K.size(of: doc.movie.videoSize)
+            let chosen = doc.movie.shots.compactMap(\.selectedVideoTake)
+            check(chosen.count == 4 && chosen.allSatisfy { $0.upscaled == nil }
+                  && Movie4K.pending(doc.movie, fast: true, sequence: nil).count == 4, "no clip has a 4K copy yet")
+            final class Run { var out: URL?; var finished = false }
+            func start4K(_ to: URL) -> Run {
+                let run = Run()
+                Task { @MainActor in
+                    run.out = await model.exportMovie(doc, to: to, codec: .hevc, fourK: true, fourKFast: true)
+                    run.finished = true
+                }
+                return run
+            }
+            let url4K = store.folder(doc.id, .renders).appendingPathComponent("smoke-4k.mp4")
+            let first = start4K(url4K)
+            for _ in 0..<200 where doc.pendingGate == nil && !first.finished { try? await Task.sleep(for: .milliseconds(100)) }
+            check(doc.pendingGate != nil, "a 4K export asks with a cost sheet first (\(doc.error ?? "no error"))")
+            if let gate = doc.pendingGate {
+                check(gate.estimate.title == "Export in 4K"
+                      && gate.estimate.lines.filter { $0.label.hasPrefix("Upscale shot ") && $0.label.hasSuffix("to 4K · Fast") }.count == 4
+                      && gate.estimate.lines.count == 5 && gate.estimate.lines.allSatisfy { $0.usd >= 0 },
+                      "the sheet has a line per clip and one for the GPU's start and idle: \(gate.estimate.lines.map(\.label))")
+                doc.pendingGate = nil  // what Run does: close the sheet, then run
+                gate.run()
+            }
+            for _ in 0..<3000 where !first.finished { try? await Task.sleep(for: .milliseconds(100)) }
+            check(first.finished && first.out == url4K && doc.error == nil,
+                  "the 4K film was exported\(doc.error.map { ": \($0)" } ?? "")")
+            let copies = doc.movie.shots.compactMap(\.selectedVideoTake)
+            check(copies.count == 4 && copies.allSatisfy { t in
+                t.upscaled.map { $0.fast && $0.file == Movie4K.file(for: t) && $0.width == size4K.width && $0.height == size4K.height
+                    && FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.file).path) } ?? false
+            }, "every chosen clip got its 4K copy, saved next to it: \(copies.map { $0.upscaled?.file ?? "none" })")
+            if let t = copies.first?.upscaled {
+                let copy = AVURLAsset(url: folder.appendingPathComponent(t.file))
+                let copySize = try? await copy.loadTracks(withMediaType: .video).first?.load(.naturalSize)
+                check(copySize == CGSize(width: size4K.width, height: size4K.height), "a copy is \(size4K.width)×\(size4K.height): \(String(describing: copySize))")
+            }
+            let reloaded = try? store.load(doc.id)
+            check(reloaded?.shots.compactMap(\.selectedVideoTake).allSatisfy { $0.upscaled != nil } == true,
+                  "the copies are saved with the movie")
+            if let out = first.out {
+                let track = try? await AVURLAsset(url: out).loadTracks(withMediaType: .video).first
+                let info = try? await track?.load(.naturalSize)
+                check(info == CGSize(width: size4K.width, height: size4K.height), "the 4K film's video is \(size4K.width)×\(size4K.height): \(String(describing: info))")
+                let audio = (try? await AVURLAsset(url: out).loadTracks(withMediaType: .audio)) ?? []
+                check(!audio.isEmpty, "with sound")
+            }
+            check(Movie4K.pending(doc.movie, fast: true, sequence: nil).isEmpty
+                  && Movie4K.pending(doc.movie, fast: false, sequence: nil).count == 4, "Fast copies satisfy a Fast export but not a Quality one")
+            let url4Kb = store.folder(doc.id, .renders).appendingPathComponent("smoke-4k-again.mp4")
+            let second = start4K(url4Kb)
+            for _ in 0..<3000 where !second.finished && doc.pendingGate == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            check(doc.pendingGate == nil && second.finished && second.out == url4Kb,
+                  "a second 4K export upscales nothing and asks nothing")
+            if doc.pendingGate != nil { doc.pendingGate = nil }
+            check(model.exportName(doc, fourK: true) == model.exportName(doc).dropLast(4) + " 4K.mp4", "the 4K file is named \"<title> 4K.mp4\"")
+        }
         // A busy server: other work holds every Wan I2V GPU, so two retakes that could run at once go one at a time
         // (one always runs; the next waits until a GPU is free), and both still finish.
         if parallel > 1, let png = try? Data(contentsOf: folder.appendingPathComponent(doc.movie.shots[0].selectedKeyframeFile!)) {
