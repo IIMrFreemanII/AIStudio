@@ -7,10 +7,10 @@ import NodesStandard
 /// Character LoRAs (CharacterCore.CharacterTraining): training pictures drawn with the character's face on their own
 /// image model, picked by the user, then a LoRA trained on the first GPU server and added to the Models library and to
 /// the character. State lives in `<character>/training/training.json`.
-extension AppModel {
-    enum TrainingError: Error, CustomStringConvertible {
+extension CharactersModel {
+    package enum TrainingError: Error, CustomStringConvertible {
         case noServer, noTask(String), noPortrait, pick(Int), noEndpoint
-        var description: String {
+        package var description: String {
             switch self {
             case .noServer: "Add a GPU server in Servers first"
             case .noTask(let model): "LoRA training isn't available for \(model) yet: use SDXL or MiniMax"
@@ -22,7 +22,7 @@ extension AppModel {
     }
 
     /// Rough GPU seconds of a training run, until the server's timings are learned.
-    static func trainingSeconds(_ family: ArtModel.Family, pictures: Int) -> Double {
+    package static func trainingSeconds(_ family: ArtModel.Family, pictures: Int) -> Double {
         switch family {
         case .sdxl: return Double(min(max(40 * pictures, 600), 1200)) * 1.0 + 120  // ≈ 1 s a step on an L40S
         case .minimax: return Double(min(max(50 * pictures, 800), 1600)) * 2.2 + Double(pictures) * 12 + 240
@@ -31,11 +31,11 @@ extension AppModel {
     }
 
     /// (drawing `pictures` training pictures, training on `picked`) in USD; nil when a price isn't known.
-    func trainingEstimate(_ c: Companion, pictures: Int, picked: Int) -> (draw: Double?, train: Double?) {
-        guard let server = connections.gpuServers.first?.id else { return (nil, nil) }
+    package func trainingEstimate(_ c: Companion, pictures: Int, picked: Int) -> (draw: Double?, train: Double?) {
+        guard let server = gpuServer else { return (nil, nil) }
         let draw = photoEstimate(server: server, family: c.artModel.family).map { $0 * Double(pictures) }
         var train: Double?
-        if let task = CharacterTraining.task(c.artModel.family), case .gpuOnline(let info)? = connections.status[server],
+        if let task = CharacterTraining.task(c.artModel.family), let info = host.gpuInfo(server),
            let price = info.task(task)?.pricePerSecond {
             train = price * Self.trainingSeconds(c.artModel.family, pictures: picked)
         }
@@ -43,7 +43,7 @@ extension AppModel {
     }
 
     /// The cost sheet shown before drawing `count` training pictures, or drawing one again (`redraw`).
-    func trainingPicturesCost(_ c: Companion, count: Int, redraw: Bool = false) -> CostEstimate {
+    package func trainingPicturesCost(_ c: Companion, count: Int, redraw: Bool = false) -> CostEstimate {
         let family = c.artModel.family
         let task = trainingServerInfo()?.task(CharacterArt.task(family))
         let usd = trainingEstimate(c, pictures: count, picked: CharacterTraining.minPicked).draw
@@ -58,7 +58,7 @@ extension AppModel {
     }
 
     /// The cost sheet shown before training a LoRA on `picked` pictures.
-    func trainingLoRACost(_ c: Companion, picked: Int) -> CostEstimate {
+    package func trainingLoRACost(_ c: Companion, picked: Int) -> CostEstimate {
         let family = c.artModel.family
         let task = CharacterTraining.task(family).flatMap { trainingServerInfo()?.task($0) }
         let seconds = Self.trainingSeconds(family, pictures: picked)
@@ -83,7 +83,7 @@ extension AppModel {
     }
 
     private func trainingServerInfo() -> GPUServerInfo? {
-        guard let server = connections.gpuServers.first?.id, case .gpuOnline(let info)? = connections.status[server]
+        guard let server = gpuServer, let info = host.gpuInfo(server)
         else { return nil }
         return info
     }
@@ -95,7 +95,7 @@ extension AppModel {
         trainingRevision += 1
     }
 
-    func setTrainingPicked(_ id: UUID, file: String, picked: Bool) {
+    package func setTrainingPicked(_ id: UUID, file: String, picked: Bool) {
         var set = trainingSet(id)
         guard let i = set.pictures.firstIndex(where: { $0.file == file }) else { return }
         set.pictures[i].picked = picked
@@ -105,7 +105,7 @@ extension AppModel {
     /// Draws `count` training pictures (added to any already there), with the character's face, on their model.
     package func makeTrainingPictures(_ c: Companion, count: Int = CharacterTraining.pictureCount,
                               progress: @escaping @MainActor (String) -> Void) async throws {
-        guard let server = connections.gpuServers.first?.id else { throw TrainingError.noServer }
+        guard let server = gpuServer else { throw TrainingError.noServer }
         guard CharacterTraining.task(c.artModel.family) != nil else { throw TrainingError.noTask(c.artModel.family.title) }
         guard portraitURL(c) != nil else { throw TrainingError.noPortrait }
         var set = trainingSet(c.id)
@@ -140,8 +140,8 @@ extension AppModel {
     }
 
     /// Draws one training picture again (same request, new seed).
-    func redrawTrainingPicture(_ c: Companion, file: String, progress: @escaping @MainActor (String) -> Void) async throws {
-        guard let server = connections.gpuServers.first?.id else { throw TrainingError.noServer }
+    package func redrawTrainingPicture(_ c: Companion, file: String, progress: @escaping @MainActor (String) -> Void) async throws {
+        guard let server = gpuServer else { throw TrainingError.noServer }
         var set = trainingSet(c.id)
         guard let p = set.pictures.first(where: { $0.file == file }) else { return }
         let prompt = CharacterArt.photoPrompt(c, request: p.request, scene: nil, context: artContext(c))
@@ -158,7 +158,7 @@ extension AppModel {
     /// character (replacing their previous trained one). Returns its library id. `steps` 0: the server's default.
     @discardableResult
     package func trainLoRA(_ c: Companion, steps: Int = 0, progress: @escaping @MainActor (String) -> Void) async throws -> String {
-        guard let server = connections.gpuServers.first?.id else { throw TrainingError.noServer }
+        guard let server = gpuServer else { throw TrainingError.noServer }
         var set = trainingSet(c.id)
         let family = set.family ?? c.artModel.family
         guard let task = CharacterTraining.task(family) else { throw TrainingError.noTask(family.title) }
@@ -205,7 +205,7 @@ extension AppModel {
             progress("Downloading the LoRA")
             let file = tmp.appendingPathComponent("\(trigger).safetensors")
             try await client.downloadResult(job.id, to: file)
-            guard let library = store?.library else { throw TrainingError.noEndpoint }
+            guard let library = host.loraLibrary else { throw TrainingError.noEndpoint }
             let id = try library.addFile(file, title: "\(c.name) (trained \(family.title))",
                                          family: family.libraryFamily, servers: [server])
             try? Library.update(id) {
@@ -234,7 +234,7 @@ extension AppModel {
     }
 
     /// Runs `work` as the character's training task (one at a time), keeping its status line.
-    func runTraining(_ id: UUID, _ work: @escaping @MainActor (@escaping @MainActor (String) -> Void) async throws -> Void) {
+    package func runTraining(_ id: UUID, _ work: @escaping @MainActor (@escaping @MainActor (String) -> Void) async throws -> Void) {
         guard trainingTasks[id] == nil else { return }
         trainingStatus[id] = "Starting…"
         trainingTasks[id] = Task { @MainActor in

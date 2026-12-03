@@ -324,8 +324,8 @@ extension SmokeTest {
             }
             var c = AppModel.Companion(name: name, age: 29, gender: "woman", look: "shoulder-length auburn hair, green eyes, freckles")
             c.artModel = ArtModel(family: family)
-            guard model.saveCharacter(c).isEmpty else { say("couldn't save \(name)"); return false }
-            model.reloadCharacters()
+            guard model.charactersModel.saveCharacter(c).isEmpty else { say("couldn't save \(name)"); return false }
+            model.charactersModel.reloadCharacters()
             say("saved character \(name) on \(family.rawValue)")
         }
         let host = HarnessPromptHost(app: model, autoRun: CommandLine.arguments.contains("--engine-auto-run"))

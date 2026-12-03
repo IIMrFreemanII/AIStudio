@@ -5,6 +5,7 @@ import Combine
 import MGDesign
 import MovieCore
 import SwiftUI
+import StudioUI
 
 // MARK: shots (clips)
 

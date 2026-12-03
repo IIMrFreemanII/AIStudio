@@ -3,15 +3,15 @@ import MGDesign
 import SwiftUI
 
 /// File › New Character Chat…: the user's characters, and the built-in templates to start from.
-struct CharacterGallery: View {
-    @Environment(AppModel.self) private var model
+package struct CharacterGallery: View {
+    @Environment(CharactersModel.self) private var model
     @Environment(\.mgDismiss) private var dismiss
     /// Choosing who's in a new group chat (nil: not choosing), in the order they were ticked.
     @State private var group: [UUID]?
 
-    init(group: [UUID]? = nil) { _group = State(initialValue: group) }
+    package init(group: [UUID]? = nil) { _group = State(initialValue: group) }
 
-    var body: some View {
+    package var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Characters").font(.mgTitle2)
@@ -28,7 +28,7 @@ struct CharacterGallery: View {
                             : "Chat with two to four of your characters at once")
                 }
                 Button {
-                    create(AppModel.Companion(name: "", age: 25, gender: "woman"))
+                    create(CharactersModel.Companion(name: "", age: 25, gender: "woman"))
                 } label: {
                     Label("New Character", systemImage: "plus")
                 }
@@ -83,7 +83,7 @@ struct CharacterGallery: View {
         .onAppear { model.sweepStaleDrafts() }
     }
 
-    private func grid(_ items: [AppModel.Companion], mine: Bool) -> some View {
+    private func grid(_ items: [CharactersModel.Companion], mine: Bool) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 300, maximum: 340), spacing: 12)], alignment: .leading, spacing: 12) {
             ForEach(items) { c in
                 if mine, let picked = group {
@@ -99,33 +99,33 @@ struct CharacterGallery: View {
         }
     }
 
-    private func open(_ c: AppModel.Companion, isNew: Bool) {
+    private func open(_ c: CharactersModel.Companion, isNew: Bool) {
         model.editingCharacter = CharacterEdit(character: c, isNew: isNew)
     }
-    private func create(_ c: AppModel.Companion) {
+    private func create(_ c: CharactersModel.Companion) {
         model.creatingCharacter = CharacterEdit(character: c, isNew: true)
     }
-    private func edit(_ c: AppModel.Companion) { open(c, isNew: false) }
-    private func use(_ t: AppModel.Companion) { create(CharacterTemplates.make(t)) }
+    private func edit(_ c: CharactersModel.Companion) { open(c, isNew: false) }
+    private func use(_ t: CharactersModel.Companion) { create(CharacterTemplates.make(t)) }
     private func startGroup(_ ids: [UUID]) {
         dismiss()
-        model.newCharacterChat(ids)
+        model.host.startCharacterChat(ids)
     }
-    private func chat(_ c: AppModel.Companion) {
+    private func chat(_ c: CharactersModel.Companion) {
         dismiss()
-        model.chat(withCharacter: c.id)
+        model.host.chat(withCharacter: c.id)
     }
 }
 
-struct CharacterCard: View {
-    let character: AppModel.Companion
-    let mine: Bool
-    var photo: URL? = nil
-    var chat: () -> Void = {}
-    var edit: () -> Void = {}
-    var use: () -> Void = {}
+package struct CharacterCard: View {
+    package let character: CharactersModel.Companion
+    package let mine: Bool
+    package var photo: URL? = nil
+    package var chat: () -> Void = {}
+    package var edit: () -> Void = {}
+    package var use: () -> Void = {}
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 CharacterAvatar(name: character.name, size: 56, photo: photo)
@@ -157,15 +157,15 @@ struct CharacterCard: View {
 }
 
 /// A character card while choosing a group chat's cast: tick it in or out.
-struct CharacterPickCard: View {
-    let character: AppModel.Companion
-    var photo: URL? = nil
-    let picked: Bool
+package struct CharacterPickCard: View {
+    package let character: CharactersModel.Companion
+    package var photo: URL? = nil
+    package let picked: Bool
     /// Four are ticked already: only ticked ones can change.
-    let full: Bool
-    let toggle: () -> Void
+    package let full: Bool
+    package let toggle: () -> Void
 
-    var body: some View {
+    package var body: some View {
         Button(action: toggle) {
             HStack(spacing: 10) {
                 Image(systemName: picked ? "checkmark.circle.fill" : "circle")

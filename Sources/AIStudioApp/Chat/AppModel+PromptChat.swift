@@ -150,7 +150,7 @@ extension AppModel {
         doc.promptRecord = host.record
         let state = doc.promptState
         let fixed = host.fixedModel, aspect = host.aspect
-        let character = host.characterID.flatMap { self.character($0)?.name }
+        let character = host.characterID.flatMap { self.charactersModel.character($0)?.name }
         let loras = pinnedLoRALines(host.pinnedLoRAs)
         let tune = pinnedFineTuneLine(host.pinnedFineTune)
         var setup = AgentSetup(tools: PromptTools.tools(host, finish: false), root: library.root) {
@@ -222,7 +222,7 @@ package final class ChatPromptHost: PromptToolHost {
         self.app = app
         self.doc = doc
         fixedModel = doc.promptFixedModel
-        characterID = doc.transcript.promptCharacterID.flatMap { app.character($0) != nil ? $0 : nil }
+        characterID = doc.transcript.promptCharacterID.flatMap { app.charactersModel.character($0) != nil ? $0 : nil }
         aspect = doc.promptAspect
         pinnedLoRAs = doc.transcript.promptLoRAs ?? []
         pinnedFineTune = doc.transcript.promptFineTune

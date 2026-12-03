@@ -441,6 +441,20 @@ let package = Package(
             dependencies: ["Viewer3D", "MGDesign", "MovieCore", "AIStudioLibrary", "GraphRuntime", "MLXDiffusionCore",
                            "NodesRemote", "Render3D", "Retopo", "RetopoIO"]
         ),
+        // App-wide views the feature libraries share: the cost sheet, the audio player.
+        .target(
+            name: "StudioUI",
+            dependencies: ["MGDesign", "MovieCore", "MLXDiffusionCore"]
+        ),
+        // The characters feature (gallery, editor, creator, portraits, voice samples, LoRA training) behind
+        // CharactersHost, which the app implements. Character chats stay in the app.
+        .target(
+            name: "Characters",
+            dependencies: ["StudioUI", "MGDesign", "CharacterCore", "MovieCore", "AIStudioLibrary", "LLMClient",
+                           "NodesRemote", "NodesStandard"],
+            // The creator's option example photos (made with OptionImageMaker).
+            resources: [.copy("Resources/OptionImages")]
+        ),
         // The app itself, as a library so the smoke tests can sit beside it (the folder keeps its name).
         .target(
             name: "AIStudioAppCore",
@@ -448,6 +462,8 @@ let package = Package(
                 "MGDesign",
                 "Viewer3D",
                 "Objects3D",
+                "StudioUI",
+                "Characters",
                 "MLXDiffusionCore",
                 "GraphRuntime",
                 "NodesStandard",
@@ -468,8 +484,6 @@ let package = Package(
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
             path: "Sources/AIStudioApp",
-            // The creator's option example photos (made with OptionImageMaker).
-            resources: [.copy("Resources/OptionImages")],
             // AVKit's SwiftUI VideoPlayer (and the chat's PDF and Quick Look previews) need their frameworks linked
             // explicitly in a SwiftPM build.
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
@@ -480,7 +494,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "MGDesign", "Viewer3D", "Objects3D", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "MGDesign", "Viewer3D", "Objects3D", "Characters", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
             ]

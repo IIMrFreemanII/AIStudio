@@ -12,6 +12,8 @@ import NodesRemote
 import NodesStandard
 import MovieCore
 import SwiftUI
+import Characters
+import StudioUI
 
 /// `AIStudioApp --snapshot <dir>` renders the main window offscreen in a few representative states and exits.
 /// Used to check layouts without driving the GUI by hand. Runs against a throwaway library.
@@ -263,8 +265,8 @@ enum Snapshot {
         let m = makeModel(dir)
         var mia = AppModel.Companion(name: "Mia", age: 29, gender: "woman")
         mia.artModel = ArtModel(family: .sdxl)
-        _ = m.saveCharacter(mia)
-        m.reloadCharacters()
+        _ = m.charactersModel.saveCharacter(mia)
+        m.charactersModel.reloadCharacters()
         guard let preset = m.preset(id: "cloud-prompt-engine") else { print("no cloud-prompt-engine preset"); return }
         let tab = m.openPreset(preset)
         let url = dir.appendingPathComponent("engine-node-result.png")
@@ -396,8 +398,8 @@ enum Snapshot {
         // 75: the look in sections (face and body details picked) with the 18+ options on: their switch, and the
         // Nudity row (left unpicked: these snapshots stay SFW).
         let defaults = UserDefaults.standard
-        let savedAdult = defaults.object(forKey: AppModel.adultOptionsKey)
-        defaults.set(true, forKey: AppModel.adultOptionsKey)
+        let savedAdult = defaults.object(forKey: CharactersModel.adultOptionsKey)
+        defaults.set(true, forKey: CharactersModel.adultOptionsKey)
         var f = d
         f.model = .chroma
         f.traits.merge(["faceShape": ["heart"], "eyeShape": ["almond"], "lips": ["full"], "makeup": ["soft-glam"],
@@ -409,7 +411,7 @@ enum Snapshot {
         n.traits = [:]
         await render(PromptBuilderView(draft: .constant(n)).mgWindow("Prompt Builder").environment(m),
                      to: dir.appendingPathComponent("76-prompt-builder-nudity-row.png"), size: CGSize(width: 1000, height: 2000))
-        if let savedAdult { defaults.set(savedAdult, forKey: AppModel.adultOptionsKey) } else { defaults.removeObject(forKey: AppModel.adultOptionsKey) }
+        if let savedAdult { defaults.set(savedAdult, forKey: CharactersModel.adultOptionsKey) } else { defaults.removeObject(forKey: CharactersModel.adultOptionsKey) }
         // 73: the sheet a Cloud SDXL node opens (Use in Node writes the prompt and negative).
         await render(sheet(PromptBuilderSheet(target: PromptBuilderTarget(id: "sdxl", model: .sdxl, takesNegative: true))
                         .environment(m)),
@@ -435,7 +437,7 @@ enum Snapshot {
                 try? png.write(to: folder.appendingPathComponent(name))
             }
         }
-        let portraitsDir = m.characterStore.portraitsFolder(mia.id)
+        let portraitsDir = m.charactersModel.characterStore.portraitsFolder(mia.id)
         for (i, n) in ["portrait-a.png", "portrait-b.png", "portrait-c.png"].enumerated() {
             dummy(n, in: portraitsDir, hue: 0.05 + CGFloat(i) * 0.3)
         }
@@ -443,7 +445,7 @@ enum Snapshot {
         mia.selectedPortrait = "portrait-b.png"
         mia.loras = [CharacterLoRA(lora: "detail-tweaker", strength: 0.6), CharacterLoRA(lora: "soft-light", strength: 1.1)]
         // Two dummy voice samples (a 2 s tone, 16-bit mono WAV), the second chosen.
-        let voiceDir = m.characterStore.voiceFolder(mia.id)
+        let voiceDir = m.charactersModel.characterStore.voiceFolder(mia.id)
         try? FileManager.default.createDirectory(at: voiceDir, withIntermediateDirectories: true)
         for (i, n) in ["voice-a.wav", "voice-b.wav"].enumerated() {
             let rate = 16_000, count = 2 * rate
@@ -501,7 +503,7 @@ enum Snapshot {
                      to: dir.appendingPathComponent("62b-character-editor-saved.png"), size: CGSize(width: 608, height: 3350))
         // 62e. The Character LoRA section: 18 training pictures (coloured stand-ins), 16 picked.
         var training = TrainingSet()
-        let trainFolder = m.characterStore.trainingFolder(mia.id)
+        let trainFolder = m.charactersModel.characterStore.trainingFolder(mia.id)
         try? FileManager.default.createDirectory(at: trainFolder, withIntermediateDirectories: true)
         for i in 0..<18 {
             let file = "train-\(i).png"
@@ -518,16 +520,16 @@ enum Snapshot {
         training.status = .ready
         training.family = .sdxl
         training.spentUSD = 0.06
-        try? m.characterStore.saveTraining(training, for: mia.id)
+        try? m.charactersModel.characterStore.saveTraining(training, for: mia.id)
         let trainee = mia
         await render(sheet(MGForm { CharacterTrainingSection(c: .constant(trainee)) }.frame(width: 560).environment(m)),
                      to: dir.appendingPathComponent("62e-character-training.png"), size: CGSize(width: 608, height: 640))
         // The cost sheets before its paid steps (no server in snapshots: the price-unknown note shows).
-        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.trainingPicturesCost(trainee, count: 40)) {})),
+        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.charactersModel.trainingPicturesCost(trainee, count: 40)) {})),
                      to: dir.appendingPathComponent("62f-training-pictures-cost.png"), size: CGSize(width: 568, height: 360))
-        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.trainingLoRACost(trainee, picked: 20)) {})),
+        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.charactersModel.trainingLoRACost(trainee, picked: 20)) {})),
                      to: dir.appendingPathComponent("62g-training-lora-cost.png"), size: CGSize(width: 568, height: 360))
-        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.trainingPicturesCost(trainee, count: 1, redraw: true)) {})),
+        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.charactersModel.trainingPicturesCost(trainee, count: 1, redraw: true)) {})),
                      to: dir.appendingPathComponent("62h-training-redraw-cost.png"), size: CGSize(width: 568, height: 360))
         try? FileManager.default.removeItem(at: trainFolder)
         // The memory sheet reads the store: a throwaway folder entry, removed after.
@@ -538,13 +540,13 @@ enum Snapshot {
         memory.relationship.affection = 47
         memory.summary = "You met on a rainy Tuesday and talked about painting until closing time."
         memory.spentUSD = 0.04
-        let albumDir = m.characterStore.albumFolder(mia.id)
+        let albumDir = m.charactersModel.characterStore.albumFolder(mia.id)
         for i in 0..<5 {
             dummy("photo-\(i).png", in: albumDir, hue: 0.1 + CGFloat(i) * 0.17)
             memory.album.append(AlbumItem(file: "photo-\(i).png", kind: .photo, prompt: "selfie",
                                           date: Date(timeIntervalSinceNow: -Double(i) * 86_400)))
         }
-        try? m.characterStore.saveMemory(memory, for: mia.id)
+        try? m.charactersModel.characterStore.saveMemory(memory, for: mia.id)
         await render(sheet(CharacterMemoryView(characterID: mia.id).environment(m)),
                      to: dir.appendingPathComponent("63-character-memory.png"), size: CGSize(width: 608, height: 728))
         // 64a–f: the creator's six steps on the template, with its portraits and voice samples (last: a closed
@@ -572,7 +574,7 @@ enum Snapshot {
         }.padding(20).frame(width: 640, alignment: .topLeading).background(MG.windowBackground).environment(m)),
                      to: dir.appendingPathComponent("64i-character-basics-habits-options.png"),
                      size: CGSize(width: 688, height: 700))
-        m.characterStore.delete(mia.id, useTrash: false)
+        m.charactersModel.characterStore.delete(mia.id, useTrash: false)
     }
 
     /// 51: a coding chat: an edit's diff card, a finished command, and a write waiting for permission.

@@ -6,11 +6,11 @@ import SwiftUI
 /// New Character: a character made step by step from option chips: who they are, their look, personality and
 /// habits, then their profile photo (drawn from the chosen look) and their voice (designed from the chosen voice).
 /// Photos and voice samples are made before the character is saved; Cancel removes them again.
-struct CharacterCreator: View {
-    @Environment(AppModel.self) private var model
+package struct CharacterCreator: View {
+    @Environment(CharactersModel.self) private var model
     @Environment(\.mgDismiss) private var dismiss
-    let edit: CharacterEdit
-    @State private var c: AppModel.Companion
+    package let edit: CharacterEdit
+    @State private var c: CharactersModel.Companion
     @State private var step: Int
     @State private var saved = false
     @State private var saveProblems: [String] = []
@@ -21,10 +21,10 @@ struct CharacterCreator: View {
     @State private var writeNote: String?
     @State private var writeProblem: String?
 
-    static let steps = ["Basics", "Look", "Personality", "Habits", "Photo", "Voice"]
+    package static let steps = ["Basics", "Look", "Personality", "Habits", "Photo", "Voice"]
     private static let genders = ["woman", "man", "non-binary"]
 
-    init(edit: CharacterEdit, step: Int = 0) {
+    package init(edit: CharacterEdit, step: Int = 0) {
         self.edit = edit
         _c = State(initialValue: edit.character)
         _step = State(initialValue: min(max(step, 0), Self.steps.count - 1))
@@ -38,7 +38,7 @@ struct CharacterCreator: View {
 
     private var isLast: Bool { step == Self.steps.count - 1 }
 
-    var body: some View {
+    package var body: some View {
         let shown = saveProblems.isEmpty ? problems : saveProblems
         VStack(spacing: 0) {
             header
@@ -104,8 +104,8 @@ struct CharacterCreator: View {
                     .buttonStyle(.mg(.bordered)).disabled(writing != nil)
                     .mgHelp("Pick a random name, age and options on every step (their text is cleared)")
                 Button { writeDetails() } label: { Label("Write Details", systemImage: "sparkles") }
-                    .buttonStyle(.mg(.bordered)).disabled(writing != nil || model.defaultChatModel == nil)
-                    .mgHelp(model.defaultChatModel == nil ? "Install a chat model on your GPU server first"
+                    .buttonStyle(.mg(.bordered)).disabled(writing != nil || !model.hasChatModel)
+                    .mgHelp(!model.hasChatModel ? "Install a chat model on your GPU server first"
                             : "Your chat model writes their story, personality, likes, texting style and first message from the options")
             }
             if writing != nil {
@@ -225,7 +225,7 @@ struct CharacterCreator: View {
         writing = Task { @MainActor in
             defer { writing = nil }
             do {
-                let (details, cost) = try await model.writeCharacterDetails(snapshot, newName: rename) { writingPhase = $0 }
+                let (details, cost) = try await model.host.writeDetails(snapshot, newName: rename) { writingPhase = $0 }
                 guard !Task.isCancelled else { return }
                 c = details.apply(to: c, name: rename)
                 if rename { rolledName = false }
@@ -262,7 +262,7 @@ struct CharacterCreator: View {
         dismiss()
         if chat {
             model.showCharacterGallery = false
-            model.chat(withCharacter: new.id)
+            model.host.chat(withCharacter: new.id)
         }
     }
 }

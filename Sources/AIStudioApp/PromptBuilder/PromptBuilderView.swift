@@ -4,6 +4,7 @@ import MGDesign
 import MovieCore
 import NodesStandard
 import SwiftUI
+import Characters
 
 /// Builds a prompt from choices: the model to write for, the subject (a person with the character creator's look
 /// options, or anything), what happens and where, then chips for medium, shot, camera, light, time, mood, colour,
@@ -23,7 +24,7 @@ struct PromptBuilderView: View {
     var onRefine: ((WrittenPrompt) -> Void)? = nil
 
     @State private var copied: String?
-    @AppStorage(AppModel.adultOptionsKey) private var adult = false
+    @AppStorage(CharactersModel.adultOptionsKey) private var adult = false
     /// The look options take room (photo tiles): folded until opened; open at first when something is picked.
     @State private var lookOpen = false
 

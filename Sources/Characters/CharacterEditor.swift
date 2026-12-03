@@ -3,28 +3,30 @@ import MGDesign
 import SwiftUI
 
 /// What the editor sheet edits: a copy of a character, new (unsaved) or existing.
-struct CharacterEdit: Identifiable {
-    let id = UUID()
-    var character: CharacterCore.Character
-    var isNew: Bool
+package struct CharacterEdit: Identifiable {
+    package let id = UUID()
+    package var character: CharacterCore.Character
+    package var isNew: Bool
+    package init(character: CharacterCore.Character, isNew: Bool) { self.character = character; self.isNew = isNew }
 }
 
 /// A character by id (the memory sheet's item).
-struct CharacterRef: Identifiable {
-    let id: UUID
+package struct CharacterRef: Identifiable {
+    package let id: UUID
+    package init(id: UUID) { self.id = id }
 }
 
 /// The persona, voice and chat settings of one character.
-struct CharacterEditor: View {
-    @Environment(AppModel.self) private var model
+package struct CharacterEditor: View {
+    @Environment(CharactersModel.self) private var model
     @Environment(\.mgDismiss) private var dismiss
-    let edit: CharacterEdit
+    package let edit: CharacterEdit
     /// The sheet's height (taller only in snapshots, to see the whole form).
-    var height: CGFloat = 680
-    @State private var c: AppModel.Companion
+    package var height: CGFloat = 680
+    @State private var c: CharactersModel.Companion
     @State private var saveProblems: [String] = []
 
-    init(edit: CharacterEdit) {
+    package init(edit: CharacterEdit) {
         self.edit = edit
         _c = State(initialValue: edit.character)
     }
@@ -35,7 +37,7 @@ struct CharacterEditor: View {
         return p
     }
 
-    var body: some View {
+    package var body: some View {
         let shown = saveProblems.isEmpty ? problems : saveProblems
         VStack(spacing: 0) {
             HStack {
@@ -171,7 +173,7 @@ struct CharacterEditor: View {
         dismiss()
         if chat {
             model.showCharacterGallery = false
-            model.chat(withCharacter: saved.id)
+            model.host.chat(withCharacter: saved.id)
         }
     }
 

@@ -1,9 +1,9 @@
 import CharacterCore
 import ImageIO
-import LLMClient
 import MGDesign
 import MovieCore
 import SwiftUI
+import LLMClient
 
 /// How a character's reply shows in the transcript: a media tag is its photo, video or voice message once made,
 /// else a line about where it is.
@@ -12,7 +12,7 @@ package enum CharacterDisplay {
         markdown(ChatTurn(role: .assistant, text: text))
     }
 
-    static func label(_ k: CharacterCore.MediaKind) -> (icon: String, name: String, making: String) {
+    package static func label(_ k: CharacterCore.MediaKind) -> (icon: String, name: String, making: String) {
         switch k {
         case .photo: ("📷", "Photo", "Taking a photo…")
         case .video: ("🎬", "Video", "Filming a video…")
@@ -74,24 +74,24 @@ package enum CharacterDisplay {
 
 /// A character's profile photo in a circle (their chosen portrait, top of the picture so the face shows); the
 /// name's first letter on a colour from the name when they have none.
-struct CharacterAvatar: View {
-    let name: String
-    var size: CGFloat = 32
-    /// The portrait file (`AppModel.portraitURL`).
-    var photo: URL? = nil
+package struct CharacterAvatar: View {
+    package let name: String
+    package var size: CGFloat = 32
+    /// The portrait file (`CharactersModel.portraitURL`).
+    package var photo: URL? = nil
     @State private var image: CGImage?
 
-    init(name: String, size: CGFloat = 32, photo: URL? = nil) {
+    package init(name: String, size: CGFloat = 32, photo: URL? = nil) {
         self.name = name
         self.size = size
         self.photo = photo
     }
 
-    init(_ c: AppModel.Companion, model: AppModel, size: CGFloat = 32) {
+    package init(_ c: CharactersModel.Companion, model: CharactersModel, size: CGFloat = 32) {
         self.init(name: c.name, size: size, photo: model.portraitURL(c))
     }
 
-    var body: some View {
+    package var body: some View {
         let hue = CharacterDisplay.hue(name)
         Group {
             if let image, photo != nil {

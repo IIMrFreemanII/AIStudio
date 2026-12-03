@@ -365,7 +365,7 @@ package enum PromptTools {
             }
         }
         if out.isEmpty { return "No \(video ? "video" : "picture") models are installed on the GPU server." }
-        if let c = host.characterID.flatMap({ app.character($0) }) {
+        if let c = host.characterID.flatMap({ app.charactersModel.character($0) }) {
             out.append("\nDrafts draw \(c.name) with their face reference and LoRAs on \(c.artModel.family) models.")
         } else if !video {
             let saved = app.savedCharacters()

@@ -1,6 +1,7 @@
 import CharacterCore
 import MGDesign
 import SwiftUI
+import Characters
 
 /// A character chat's items in the chat header: who, the scene, and how they get along.
 struct CharacterHeaderItems: View {
@@ -9,7 +10,7 @@ struct CharacterHeaderItems: View {
 
     var body: some View {
         let people = model.characters(of: doc)
-        let store = model.characterStore
+        let store = model.charactersModel.characterStore
         let scene = model.scene(of: doc)
         MGMenuButton(kind: .bordered) {
             if people.count == 1, let first = people.first {
@@ -30,7 +31,7 @@ struct CharacterHeaderItems: View {
             }
         } label: {
             HStack(spacing: 6) {
-                ForEach(people.prefix(3)) { CharacterAvatar($0, model: model, size: 18) }
+                ForEach(people.prefix(3)) { CharacterAvatar($0, model: model.charactersModel, size: 18) }
                 Text(people.isEmpty ? "Deleted character" : ListFormatter.localizedString(byJoining: people.map(\.name))).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
             }

@@ -12,6 +12,7 @@ import NodesRemote
 import NodesStandard
 import Observation
 import Objects3D
+import Characters
 
 package enum NodeRunState: Equatable {
     case pending
@@ -94,20 +95,30 @@ package final class AppModel {
 
     /// Loaded chats: the recent ones (`isRecent`) and hidden sessions that are still working.
     package var chats: [ChatDocument] = []
+    /// The characters feature (its own library); this model is its host (AppModel+CharactersHost).
+    package let charactersModel = CharactersModel()
     /// Saved characters (CharacterCore), newest first.
-    package var characters: [CharacterCore.Character] = []
-    var showCharacterGallery = false
-    var editingCharacter: CharacterEdit?
+    package var characters: [CharacterCore.Character] {
+        get { charactersModel.characters }
+        set { charactersModel.characters = newValue }
+    }
+    package var showCharacterGallery: Bool {
+        get { charactersModel.showCharacterGallery }
+        set { charactersModel.showCharacterGallery = newValue }
+    }
+    package var editingCharacter: CharacterEdit? {
+        get { charactersModel.editingCharacter }
+        set { charactersModel.editingCharacter = newValue }
+    }
     /// The step-by-step creator of a new character (File › New Character Chat… › New Character).
-    var creatingCharacter: CharacterEdit?
-    /// Unsaved characters that were cancelled: a portrait or voice still being made for one removes its folder again.
-    @ObservationIgnored var discardedDrafts: Set<UUID> = []
-    /// Character LoRA training (AppModel+CharacterTraining): each running character's status line, a counter that
-    /// redraws the training section when its pictures or state change, and the running tasks.
-    var trainingStatus: [UUID: String] = [:]
-    var trainingRevision = 0
-    @ObservationIgnored var trainingTasks: [UUID: Task<Void, Never>] = [:]
-    var memoryCharacter: CharacterRef?
+    package var creatingCharacter: CharacterEdit? {
+        get { charactersModel.creatingCharacter }
+        set { charactersModel.creatingCharacter = newValue }
+    }
+    package var memoryCharacter: CharacterRef? {
+        get { charactersModel.memoryCharacter }
+        set { charactersModel.memoryCharacter = newValue }
+    }
     /// The chat in front of the graph (nil: the active workflow is in front).
     package var activeChatID: UUID? {
         didSet {
@@ -424,6 +435,7 @@ package final class AppModel {
             if defaults.object(forKey: "memoryBudget") != nil { memoryBudget = defaults.double(forKey: "memoryBudget") }
         }
         objects3D.host = self
+        charactersModel.host = self
         reloadPresets()
         reloadAssets()
         installPromptEngineHook()

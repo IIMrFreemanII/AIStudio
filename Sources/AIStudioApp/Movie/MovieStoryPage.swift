@@ -1,6 +1,7 @@
 import MGDesign
 import MovieCore
 import SwiftUI
+import StudioUI
 
 /// Story: the bible (premise, tone, the score's theme, the characters with what drives them, the places) and the
 /// outline (acts → sequences → scenes, each with its beat and seconds). Approved, the script is written from it a

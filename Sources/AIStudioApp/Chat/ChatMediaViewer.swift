@@ -3,6 +3,7 @@ import AVFoundation
 import AVKit
 import MGDesign
 import SwiftUI
+import StudioUI
 
 /// Files shown full-window from a chat (a message's attachments, an image in a reply), and the one in front.
 package struct ChatViewerItem: Equatable {

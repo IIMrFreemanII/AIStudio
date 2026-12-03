@@ -14,20 +14,20 @@ private func describe(_ error: Error) -> String {
 /// The character's portraits: make or import them, and choose which one is their profile photo and the face in
 /// their photos. Works before the character is saved: the files go to its folder, the names into the edited copy
 /// (`c`); for a saved character the stored one gets them too, so a portrait isn't lost when the editor is cancelled.
-struct CharacterLookSection: View {
-    @Environment(AppModel.self) private var model
-    @Binding var c: AppModel.Companion
-    var title = "Look"
+package struct CharacterLookSection: View {
+    @Environment(CharactersModel.self) private var model
+    @Binding package var c: CharactersModel.Companion
+    package var title = "Look"
     /// The thumbnails' side (the creator shows them larger).
-    var thumbSize: CGFloat = 96
+    package var thumbSize: CGFloat = 96
     @State private var running = false
     @State private var progress = ""
     @State private var task: Task<Void, Never>?
     @State private var problem: String?
 
-    private var server: String? { model.connections.gpuServers.first?.id }
+    private var server: String? { model.gpuServer }
 
-    var body: some View {
+    package var body: some View {
         MGSection(title) {
             thumbnails
             HStack(spacing: 8) {
@@ -182,19 +182,19 @@ private struct PortraitThumb: View {
 
 /// The image model (SDXL, Chroma or MiniMax, and a fine-tune of the first two), art style and LoRAs their photos use, and what one photo
 /// may cost without asking.
-struct CharacterPhotosSection: View {
-    @Environment(AppModel.self) private var model
-    @Binding var c: AppModel.Companion
+package struct CharacterPhotosSection: View {
+    @Environment(CharactersModel.self) private var model
+    @Binding package var c: CharactersModel.Companion
     @State private var autoUSD = 0.05
 
-    private var library: LinkLibrary? { model.store?.library }
+    private var library: (any CharacterLoRALibrary)? { model.host.loraLibrary }
     /// The library family of the character's image model.
     private var family: String { c.artModel.family.libraryFamily }
     private var familyName: String { LoRASources.familyName(family) }
     private var fineTunes: [LibraryEntry] { library?.models(for: family) ?? [] }
     private var loras: [LibraryEntry] { library?.loras(for: family) ?? [] }
 
-    var body: some View {
+    package var body: some View {
         MGSection("Photos") {
             MGFormRow("Image model") {
                 MGSegmentedPicker(selection: modelFamily,
@@ -263,7 +263,7 @@ struct CharacterPhotosSection: View {
     }
 
     private func loraOptions(current: String) -> [(value: String, title: String)] {
-        var o = loras.map { (value: $0.id, title: LinkLibrary.loraTitle($0, for: family)) }
+        var o = loras.map { (value: $0.id, title: library?.loraTitle($0, for: family) ?? $0.title) }
         if !o.contains(where: { $0.value == current }) {
             o.append((current, current.isEmpty ? "Pick a LoRA" : "Missing: \(current)"))
         }
@@ -293,12 +293,12 @@ struct CharacterPhotosSection: View {
 }
 
 /// The photos a character has sent, newest first; a click opens one.
-struct CharacterAlbumGrid: View {
-    @Environment(AppModel.self) private var model
-    let characterID: UUID
-    let items: [AlbumItem]
+package struct CharacterAlbumGrid: View {
+    @Environment(CharactersModel.self) private var model
+    package let characterID: UUID
+    package let items: [AlbumItem]
 
-    var body: some View {
+    package var body: some View {
         if items.isEmpty {
             Text("Photos they send appear here.").foregroundStyle(MG.secondaryLabel)
         } else {
@@ -322,7 +322,7 @@ struct CharacterAlbumGrid: View {
                     .contextMenu {
                         Button("Open") { NSWorkspace.shared.open(url) }
                         if item.kind == .photo || item.kind == .video {
-                            Button("Use This Look Again") { model.reuseAlbumLook(item, characterID: characterID) }
+                            Button("Use This Look Again") { model.host.reuseAlbumLook(item, characterID: characterID) }
                         }
                     }
                     .mgHelp(item.kind == .photo || item.kind == .video

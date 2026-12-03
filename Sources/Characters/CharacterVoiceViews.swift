@@ -2,6 +2,7 @@ import CharacterCore
 import MGDesign
 import MovieCore
 import SwiftUI
+import StudioUI
 
 private func describe(_ error: Error) -> String {
     (error as? CustomStringConvertible)?.description ?? error.localizedDescription
@@ -10,18 +11,18 @@ private func describe(_ error: Error) -> String {
 /// The character's voice: its options and description, the speech model, and the voice samples designed from them
 /// (the chosen one is cloned for every voice message and video message). Like the Look section it works before the
 /// character is saved: samples go to its folder and into the edited copy (`c`), and into the stored one if any.
-struct CharacterVoiceSection: View {
-    @Environment(AppModel.self) private var model
-    @Binding var c: AppModel.Companion
+package struct CharacterVoiceSection: View {
+    @Environment(CharactersModel.self) private var model
+    @Binding package var c: CharactersModel.Companion
     /// The voice option chips above the description (the editor; the creator shows them itself).
-    var chips = true
+    package var chips = true
     @State private var running = false
     @State private var problem: String?
 
-    private var server: String? { model.connections.gpuServers.first?.id }
+    private var server: String? { model.gpuServer }
     private static let typicalLine = "Hey you, I was just thinking about you. Call me when you're free tonight?"
 
-    var body: some View {
+    package var body: some View {
         MGSection("Voice") {
             if chips { TraitGroupView(group: .voice, c: $c) }
             MGFormRow(chips ? "More about the voice" : "Voice description") {
@@ -117,10 +118,10 @@ struct CharacterVoiceSection: View {
 }
 
 /// Which kinds of media the character may send.
-struct CharacterMediaKindsRow: View {
-    @Binding var c: AppModel.Companion
+package struct CharacterMediaKindsRow: View {
+    @Binding package var c: CharactersModel.Companion
 
-    var body: some View {
+    package var body: some View {
         MGFormRow("Sends") {
             HStack(spacing: 12) {
                 ForEach(CharacterCore.MediaKind.toggled, id: \.self) { k in
@@ -139,10 +140,10 @@ struct CharacterMediaKindsRow: View {
 }
 
 /// Fast or Quality for the character's photos (Chroma only: other art models have one mode) and videos (Wan 2.2).
-struct CharacterMediaModesRows: View {
-    @Binding var c: AppModel.Companion
+package struct CharacterMediaModesRows: View {
+    @Binding package var c: CharactersModel.Companion
 
-    var body: some View {
+    package var body: some View {
         if c.photosHaveModes {
             MGFormRow("Photos") {
                 Picker("Photos", selection: $c.fastPhotos) {

@@ -6,13 +6,13 @@ import SwiftUI
 /// One option category as a row of chips: tap to pick, tap again to drop. A pick-one category swaps its choice; a full
 /// one drops its oldest pick. Look options show their bundled example photo as a tile, colors a swatch, and jobs and
 /// habits an icon; every option's hint shows under the row while it's hovered (and in its tooltip).
-struct TraitChips: View {
-    let category: CharacterOptions.Category
-    @Binding var c: AppModel.Companion
+package struct TraitChips: View {
+    package let category: CharacterOptions.Category
+    @Binding package var c: CharactersModel.Companion
     /// The option under the pointer: its hint shows under the row.
     @State private var hovered: String?
 
-    static let tileSize = CGSize(width: 76, height: 112)
+    package static let tileSize = CGSize(width: 76, height: 112)
 
     private var picked: [String] { c.traits[category.id] ?? [] }
     private var options: [CharacterOptions.Option] { CharacterOptions.options(category, gender: c.gender) }
@@ -24,7 +24,7 @@ struct TraitChips: View {
         return hint.isEmpty ? o.label : "\(o.label): \(hint)"
     }
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(category.title).foregroundStyle(MG.label)
@@ -115,7 +115,7 @@ struct TraitChips: View {
     }
 
     /// "#RRGGBB" as a color (gray when it doesn't parse).
-    static func color(_ hex: String) -> Color {
+    package static func color(_ hex: String) -> Color {
         guard hex.count == 7, hex.hasPrefix("#"), let v = UInt32(hex.dropFirst(), radix: 16) else { return .gray }
         return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255,
                      blue: Double(v & 0xFF) / 255)
@@ -125,12 +125,16 @@ struct TraitChips: View {
 /// Every category of one option group, then (when given) a free-text field for what the chips don't cover. The look
 /// group is laid out in folding sections (hair, face, body, style), then the 18+ switch and, when it is on, the
 /// intimate details.
-struct TraitGroupView: View {
-    let group: CharacterOptions.Group
-    @Binding var c: AppModel.Companion
-    var detailsTitle: String? = nil
-    var details: Binding<String>? = nil
-    @AppStorage(AppModel.adultOptionsKey) private var adult = false
+package struct TraitGroupView: View {
+    package let group: CharacterOptions.Group
+    @Binding package var c: CharactersModel.Companion
+    package var detailsTitle: String? = nil
+    package var details: Binding<String>? = nil
+    package init(group: CharacterOptions.Group, c: Binding<CharactersModel.Companion>, detailsTitle: String? = nil,
+                 details: Binding<String>? = nil) {
+        self.group = group; _c = c; self.detailsTitle = detailsTitle; self.details = details
+    }
+    @AppStorage(CharactersModel.adultOptionsKey) private var adult = false
     /// Open look sections; nil until the user folds one: Hair and those with picks start open.
     @State private var open: Set<CharacterOptions.Section>?
 
@@ -147,7 +151,7 @@ struct TraitGroupView: View {
         open ?? Set(CharacterOptions.Section.allCases.filter { $0 == .hair || picks($0) > 0 })
     }
 
-    var body: some View {
+    package var body: some View {
         if group == .look {
             ForEach(CharacterOptions.Section.allCases, id: \.self) { section in
                 let cats = shown(CharacterOptions.categories(section))

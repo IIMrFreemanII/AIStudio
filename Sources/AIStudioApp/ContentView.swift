@@ -1,6 +1,8 @@
 import MGDesign
 import SwiftUI
 import UniformTypeIdentifiers
+import Characters
+import StudioUI
 
 /// The main window: icon rail and panel on the left, the graph (or a chat) and the results pane in the middle,
 /// the inspector on the right, and the full-window viewer on top when it's open.

@@ -2,6 +2,7 @@ import CharacterCore
 import Foundation
 import MovieCore
 import NodesRemote
+import Characters
 
 /// One Prompt Builder preview: the picture and everything that made it.
 package struct PromptPreviewShot: Codable, Identifiable, Equatable {
@@ -51,7 +52,7 @@ extension AppModel {
     /// The linked character, when the preview draws through their own art model (the draft's model is one their
     /// family writes for).
     package func previewCharacter(_ draft: PromptBuilderDraft) -> Companion? {
-        guard let id = draft.characterID, let c = character(id) else { return nil }
+        guard let id = draft.characterID, let c = charactersModel.character(id) else { return nil }
         return Self.characterModels(c.artModel.family).contains(draft.model) ? c : nil
     }
 
@@ -142,11 +143,11 @@ extension AppModel {
             guard let wp = override ?? d.written else { throw PromptPreviewError.empty }
             written = wp
             try CharacterArt.check(wp.prompt)
-            let context = artContext(c)
+            let context = charactersModel.artContext(c)
             var who = c
             who.artModel.variant = draft.variant.isEmpty ? nil : draft.variant
             render = CharacterArt.render(who, prompt: wp.prompt, seed: draft.seed, server: server,
-                                         face: await faceReference(c), negative: wp.negative, context: context)
+                                         face: await charactersModel.faceReference(c), negative: wp.negative, context: context)
             render.values["width"] = .int(w)
             render.values["height"] = .int(h)
             // The character's own LoRAs first, then the builder's, up to the limit.

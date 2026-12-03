@@ -5,7 +5,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// The example photos on the creator's look chips: made once on a GPU server (photoreal; SDXL unless another family is
-/// asked for) and bundled with the app in `Resources/OptionImages`.
+/// asked for) and bundled with this library in `Sources/Characters/Resources/OptionImages`.
 package enum OptionImageMaker {
     package static let maxPixelSize = 352
     static let quality = 0.8
@@ -15,7 +15,7 @@ package enum OptionImageMaker {
     /// gender, when given), skipping files already there. Returns the
     /// files it made and their summed cost; a failed example is reported through `say` and skipped.
     @MainActor
-    package static func make(_ model: AppModel, server: String, out: URL, categories: Set<String>? = nil,
+    package static func make(_ model: CharactersModel, server: String, out: URL, categories: Set<String>? = nil,
                      files: [String]? = nil, family: ArtModel.Family = .sdxl, faces: [String: URL] = [:],
                      limit: Int? = nil, say: (String) -> Void) async -> (made: [URL], cost: Double) {
         let fm = FileManager.default
@@ -36,7 +36,7 @@ package enum OptionImageMaker {
             if fm.fileExists(atPath: file.path) { continue }
             // A throwaway character: photoreal, no portraits; the face reference is the model's (`faces` by gender:
             // scripts/option-models), so every example shows the same woman or man. Hairstyles keep only the face.
-            var c = AppModel.Companion(name: "Example", age: CharacterOptions.exampleAge(gender: ex.gender),
+            var c = CharactersModel.Companion(name: "Example", age: CharacterOptions.exampleAge(gender: ex.gender),
                                        gender: ex.gender)
             c.artModel = ArtModel(family: family)
             let prompt = CharacterOptions.examplePrompt(category: ex.category, option: ex.option, gender: ex.gender,

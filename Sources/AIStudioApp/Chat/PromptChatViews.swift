@@ -5,6 +5,8 @@ import MGDesign
 import MovieCore
 import NodesStandard
 import SwiftUI
+import Characters
+import StudioUI
 
 /// A prompt chat's items in the chat header: the character its drafts draw, the model every draft must use, the
 /// fine-tune and LoRAs pinned to every draft, and the drafts' shape ("Agent picks" leaves each to the agent).
@@ -28,7 +30,7 @@ struct PromptHeaderItems: View {
             }
         } label: {
             HStack(spacing: 6) {
-                if let character { CharacterAvatar(character, model: model, size: 18) }
+                if let character { CharacterAvatar(character, model: model.charactersModel, size: 18) }
                 else { Image(systemName: "person.crop.circle").foregroundStyle(MG.secondaryLabel) }
                 Text(character?.name ?? "No character").lineLimit(1)
                 chevron

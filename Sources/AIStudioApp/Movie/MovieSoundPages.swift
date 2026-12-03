@@ -4,6 +4,7 @@ import MGDesign
 import MLXDiffusionCore
 import MovieCore
 import SwiftUI
+import StudioUI
 
 // MARK: voices
 

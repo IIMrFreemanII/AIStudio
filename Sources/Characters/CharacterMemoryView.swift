@@ -3,16 +3,17 @@ import MGDesign
 import SwiftUI
 
 /// What a character remembers about the user: relationship, facts and the story so far. Everything can be corrected.
-struct CharacterMemoryView: View {
-    @Environment(AppModel.self) private var model
+package struct CharacterMemoryView: View {
+    @Environment(CharactersModel.self) private var model
     @Environment(\.mgDismiss) private var dismiss
-    let characterID: UUID
+    package let characterID: UUID
+    package init(characterID: UUID) { self.characterID = characterID }
     @State private var memory = CharacterMemory()
-    @State private var character: AppModel.Companion?
+    @State private var character: CharactersModel.Companion?
     @State private var loaded = false
     @State private var newFact = ""
 
-    var body: some View {
+    package var body: some View {
         VStack(spacing: 0) {
             HStack {
                 if let character { CharacterAvatar(character, model: model, size: 28) }

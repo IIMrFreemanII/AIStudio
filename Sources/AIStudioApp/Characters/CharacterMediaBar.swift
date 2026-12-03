@@ -3,6 +3,7 @@ import LLMClient
 import MGDesign
 import MovieCore
 import SwiftUI
+import Characters
 
 /// Above the composer of a character chat: the media waiting for the user's OK (videos and video messages always,
 /// photos and voice messages over the automatic limit), one row each with Make It (Take It for a photo) and Skip.
@@ -20,7 +21,7 @@ struct CharacterMediaBar: View {
     private var items: [Item] {
         doc.transcript.turns.flatMap { t in
             (t.media ?? []).filter { $0.status == .waiting }.map { m in
-                Item(turn: t.id, media: m, name: t.speaker.flatMap { model.character($0)?.name } ?? "Your character")
+                Item(turn: t.id, media: m, name: t.speaker.flatMap { model.charactersModel.character($0)?.name } ?? "Your character")
             }
         }
     }
@@ -31,7 +32,7 @@ struct CharacterMediaBar: View {
         let redone = Set(all.compactMap { m in m.recipe.flatMap { $0.fast ? nil : "\($0.seed)|\($0.prompt)" } })
         var out: [Item] = []
         for t in doc.transcript.turns.reversed() where t.role == .assistant {
-            guard let who = t.speaker.flatMap({ model.character($0) }) else { continue }
+            guard let who = t.speaker.flatMap({ model.charactersModel.character($0) }) else { continue }
             for m in (t.media ?? []).reversed() where model.canRedoInQuality(m, character: who) {
                 guard let r = m.recipe, !redone.contains("\(r.seed)|\(r.prompt)") else { continue }
                 out.append(Item(turn: t.id, media: m, name: who.name))
