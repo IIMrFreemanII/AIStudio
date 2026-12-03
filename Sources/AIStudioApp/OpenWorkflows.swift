@@ -78,9 +78,9 @@ struct OpenWorkflowRow: View {
 /// Closing and saving open workflows, shared by the Workflows panel and the menus. Questions go through the window's presenter, so
 /// they finish later: `then` runs once the tab is closed or saved.
 @MainActor
-enum TabCommands {
+package enum TabCommands {
     /// Closes a tab, asking first when it has unsaved changes.
-    static func close(_ doc: WorkflowDocument, model: AppModel, then: (() -> Void)? = nil) {
+    package static func close(_ doc: WorkflowDocument, model: AppModel, then: (() -> Void)? = nil) {
         guard doc.isDirty else { model.closeTab(doc.id); then?(); return }
         model.activate(doc.id)
         model.presenter.alert("Save changes to “\(doc.name)”?", message: "Your changes are lost if you don't save them.",
@@ -96,7 +96,7 @@ enum TabCommands {
     }
 
     /// Closes tabs one after another (each dirty one asks); stops at the first Cancel.
-    static func close(_ docs: [WorkflowDocument], model: AppModel) {
+    package static func close(_ docs: [WorkflowDocument], model: AppModel) {
         guard let first = docs.first else { return }
         close(first, model: model) { close(Array(docs.dropFirst()), model: model) }
     }

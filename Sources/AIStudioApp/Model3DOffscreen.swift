@@ -3,8 +3,11 @@ import Foundation
 import Render3D
 
 /// Offscreen pictures of GLBs on the Metal 4 renderer: posters, stills, turntable frames and the object agent's pictures.
-enum Model3DOffscreen {
-    struct Failure: LocalizedError { let errorDescription: String? }
+package enum Model3DOffscreen {
+    package struct Failure: LocalizedError {
+        package let errorDescription: String?
+        package init(errorDescription: String?) { self.errorDescription = errorDescription }
+    }
 
     static let unsupported = "3D rendering needs a Mac with Apple silicon (Metal 4)."
 
@@ -20,7 +23,7 @@ enum Model3DOffscreen {
 
     /// A GLB on the GPU: the live viewer cache's copy when it holds this file, else loaded now and not cached.
     /// Blocking: call off the main thread.
-    static func load(_ glb: URL) throws -> (gpu: GPUModel, bounds: Bounds3D) {
+    package static func load(_ glb: URL) throws -> (gpu: GPUModel, bounds: Bounds3D) {
         guard let device = RenderDevice.shared, renderer != nil else { throw Failure(errorDescription: unsupported) }
         if let hit = Model3DLiveCache.cached(glb) { return (hit.gpu, hit.bounds) }
         // The underlying error goes into the message (a smoke once failed with only "can't be read").
@@ -37,7 +40,7 @@ enum Model3DOffscreen {
     /// `samples` is the ray-traced samples per image; 0 keeps ray tracing off (raster only, fast).
     /// `lighting` (studio environment, studio rig and ground by default), transparent background, `mode`'s view mode. Pictures are composited onto their backdrop
     /// with CoreGraphics, so backgrounds are exact colours, untouched by tone mapping.
-    static func settings(_ mode: Model3DViewMode, lighting: Model3DLighting = .init(),
+    package static func settings(_ mode: Model3DViewMode, lighting: Model3DLighting = .init(),
                          samples: Int = 0) -> RenderSettings {
         var s = RenderSettings()
         s.viewMode = mode.renderMode
@@ -49,7 +52,7 @@ enum Model3DOffscreen {
     }
 
     /// Renders `views` in batches sized for the largest view, calling `each(index, image)` in order.
-    static func render(_ gpu: GPUModel, views: [OffscreenView], settings: RenderSettings,
+    package static func render(_ gpu: GPUModel, views: [OffscreenView], settings: RenderSettings,
                        each: (Int, CGImage) throws -> Void) throws {
         guard let renderer else { throw Failure(errorDescription: unsupported) }
         guard !views.isEmpty else { return }

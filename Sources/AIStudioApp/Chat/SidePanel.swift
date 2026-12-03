@@ -37,10 +37,10 @@ struct CodingSidePanel: View {
 
 /// Each side pane's width, kept as JSON in one setting (`[pane: points]`). Until resized, a pane gets its default
 /// (Changes and Flow start from the widths the single panel and the flow panel had).
-enum SidePanelWidths {
+package enum SidePanelWidths {
     static let range: ClosedRange<Double> = 300...1000
 
-    static func defaultWidth(_ pane: SidePanel) -> Double {
+    package static func defaultWidth(_ pane: SidePanel) -> Double {
         let d = UserDefaults.standard
         switch pane {
         case .files: return 340
@@ -56,12 +56,12 @@ enum SidePanelWidths {
         (try? JSONDecoder().decode([String: Double].self, from: Data(json.utf8))) ?? [:]
     }
 
-    static func width(_ json: String, _ pane: SidePanel) -> Double {
+    package static func width(_ json: String, _ pane: SidePanel) -> Double {
         min(max(decode(json)[pane.rawValue] ?? defaultWidth(pane), range.lowerBound), range.upperBound)
     }
 
     /// The pane's width, read from and written to the setting.
-    static func binding(_ json: Binding<String>, _ pane: SidePanel) -> Binding<Double> {
+    package static func binding(_ json: Binding<String>, _ pane: SidePanel) -> Binding<Double> {
         Binding(get: { width(json.wrappedValue, pane) }, set: { w in
             var all = decode(json.wrappedValue)
             all[pane.rawValue] = w.rounded()

@@ -6,9 +6,9 @@ import MovieCore
 import NodesRemote
 
 /// What the 4K upscaler needs to know about a file: its pixel size (and for a clip its length and frame rate).
-struct UpscaleMediaInfo {
-    var width: Int
-    var height: Int
+package struct UpscaleMediaInfo {
+    package var width: Int
+    package var height: Int
     var isVideo: Bool
     var seconds: Double = 0
     var fps: Double = 0
@@ -25,7 +25,7 @@ extension AppModel {
     private final class Box<T> { let value: T; init(_ v: T) { value = v } }
 
     /// The file's size by ImageIO, or by the video track (its rotation applied); nil for anything else.
-    static func upscaleInfo(_ url: URL) -> UpscaleMediaInfo? {
+    package static func upscaleInfo(_ url: URL) -> UpscaleMediaInfo? {
         if let hit = upscaleInfoCache.object(forKey: url as NSURL) { return hit.value }
         let ext = url.pathExtension.lowercased()
         var info: UpscaleMediaInfo?
@@ -60,7 +60,7 @@ extension AppModel {
                                   maxLong: info.isVideo ? Upscale.videoMaxLong : Upscale.imageMaxLong)
     }
 
-    func canUpscale(_ url: URL) -> Bool { Self.upscaleOutputSize(url) != nil }
+    package func canUpscale(_ url: URL) -> Bool { Self.upscaleOutputSize(url) != nil }
 
     /// The GPU work of upscaling `url`: output megapixels (a picture), or megapixels × frames (a clip).
     func upscaleWork(_ url: URL, target: String = "4k") -> (work: Double, video: Bool)? {
@@ -118,7 +118,7 @@ extension AppModel {
     }
 
     /// The cost sheet: one line, the job at its learned (or guessed) time, plus loading when cold and the idle wait.
-    func upscaleEstimate(_ url: URL, fast: Bool, target: String = "4k") async -> CostEstimate {
+    package func upscaleEstimate(_ url: URL, fast: Bool, target: String = "4k") async -> CostEstimate {
         let w = upscaleWork(url, target: target)
         let p = await upscalePricing(serverTask: (w?.video ?? false) ? "upscale-video" : "upscale-image")
         let seconds = p.jobSeconds(fast: fast, work: w?.work ?? 1) + p.startAndIdleSeconds
@@ -130,7 +130,7 @@ extension AppModel {
     }
 
     /// Asks (always) with the cost sheet, then upscales; the result opens in the viewer in place of the original.
-    func upscale(_ url: URL, fast: Bool, source: WelcomeRecents.Open?) {
+    package func upscale(_ url: URL, fast: Bool, source: WelcomeRecents.Open?) {
         guard upscaling[url] == nil, canUpscale(url) else { return }
         upscaling[url] = "Checking the price"
         Task { @MainActor [weak self] in

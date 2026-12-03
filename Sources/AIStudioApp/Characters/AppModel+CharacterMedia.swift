@@ -12,7 +12,7 @@ import NodesRemote
 extension AppModel {
     /// What a photo or voice message may cost without asking (UserDefaults; 5 cents when unset). The key keeps its
     /// first name. Automated runs keep it in memory: they must not change the user's setting.
-    var characterAutoMediaUSD: Double {
+    package var characterAutoMediaUSD: Double {
         get {
             if Self.isAutomatedRun { return Self.automatedAutoMediaUSD }
             return UserDefaults.standard.object(forKey: "characterAutoPhotoUSD") as? Double ?? 0.05
@@ -42,7 +42,7 @@ extension AppModel {
     }
 
     /// The chosen voice sample's file, when it exists.
-    func voiceSampleURL(_ c: Companion) -> URL? {
+    package func voiceSampleURL(_ c: Companion) -> URL? {
         guard let name = c.selectedVoiceSample else { return nil }
         let url = characterStore.voiceFolder(c.id).appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
@@ -163,7 +163,7 @@ extension AppModel {
 
     /// The character who can copy a clip's moves in this chat: a one-character chat whose character sends motion
     /// videos and whose GPU server makes them (nil otherwise).
-    func motionCharacter(_ doc: ChatDocument) -> Companion? {
+    package func motionCharacter(_ doc: ChatDocument) -> Companion? {
         let people = characters(of: doc)
         guard people.count == 1, let c = people.first else { return nil }
         return mediaKinds(c, server: photoServer(for: doc)).contains(.motion) ? c : nil
@@ -171,7 +171,7 @@ extension AppModel {
 
     /// "Have them do this" on a clip the user sent: the character's turn with a motion video of that clip, waiting for
     /// the user's OK (its cost shows on it, as every video's does).
-    func requestMotion(_ doc: ChatDocument, clip: String, character c: Companion) {
+    package func requestMotion(_ doc: ChatDocument, clip: String, character c: Companion) {
         guard !doc.isStreaming, let server = photoServer(for: doc) else { return }
         let estimate = mediaEstimate(.motion, character: c, text: "", server: server)
         var t = ChatTurn(role: .assistant, text: "<video>the moves from your clip</video>", model: doc.transcript.modelID)
@@ -183,7 +183,7 @@ extension AppModel {
     }
 
     /// The user said yes to waiting media.
-    func approveMedia(_ doc: ChatDocument, turnID: UUID, mediaID: UUID) {
+    package func approveMedia(_ doc: ChatDocument, turnID: UUID, mediaID: UUID) {
         guard let c = doc.transcript.turn(turnID)?.speaker.flatMap({ character($0) }) ?? characters(of: doc).first,
               doc.transcript.turn(turnID)?.media?.first(where: { $0.id == mediaID })?.status == .waiting else { return }
         setMedia(doc, turnID, mediaID) { $0.status = .running; $0.error = nil }
@@ -194,7 +194,7 @@ extension AppModel {
     }
 
     /// The user said no to waiting media.
-    func skipMedia(_ doc: ChatDocument, turnID: UUID, mediaID: UUID) {
+    package func skipMedia(_ doc: ChatDocument, turnID: UUID, mediaID: UUID) {
         setMedia(doc, turnID, mediaID) { $0.status = .skipped }
     }
 
@@ -372,7 +372,7 @@ extension AppModel {
 
     /// Draws one picture of the character (with the chosen portrait's face, cropped to it unless `wholePortrait`;
     /// `face` instead, when given) into `file` (PNG); returns its cost.
-    func drawPhoto(_ c: Companion, prompt: String, server: String, to file: URL, title: String, seed: Int? = nil,
+    package func drawPhoto(_ c: Companion, prompt: String, server: String, to file: URL, title: String, seed: Int? = nil,
                    fast: Bool? = nil, wholePortrait: Bool = false, extraNegative: String = "", face given: URL? = nil,
                    keepHair: Bool = true,
                    faceStrength: Double = CharacterArt.faceStrength,
@@ -435,7 +435,7 @@ extension AppModel {
     /// server when nil); it's added to their samples and chosen when they have none chosen. Returns its file name
     /// and cost (also added to what the character has spent).
     @discardableResult
-    func makeVoiceSample(for id: UUID, server: String? = nil,
+    package func makeVoiceSample(for id: UUID, server: String? = nil,
                          progress: @escaping @MainActor (String) -> Void = { _ in }) async throws -> (name: String, cost: Double?) {
         guard let c = character(id) else { throw PortraitError.noCharacter }
         return try await makeVoiceSample(for: c, server: server, progress: progress)
@@ -444,7 +444,7 @@ extension AppModel {
     /// The same for `c` as given, saved or not yet (the file goes to its voice folder either way; the stored
     /// character, when there is one, gets it added).
     @discardableResult
-    func makeVoiceSample(for c: Companion, server: String? = nil,
+    package func makeVoiceSample(for c: Companion, server: String? = nil,
                          progress: @escaping @MainActor (String) -> Void = { _ in }) async throws -> (name: String, cost: Double?) {
         let id = c.id
         guard let server = server ?? connections.gpuServers.first?.id else { throw PortraitError.noServer }

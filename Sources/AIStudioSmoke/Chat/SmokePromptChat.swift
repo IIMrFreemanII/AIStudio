@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import AVFoundation
 import Agent
 import CharacterCore

@@ -6,21 +6,21 @@ import LLMClient
 /// Character chats: the saved characters, and what makes a chat with them reply as one.
 extension AppModel {
     /// `Character` would collide with Swift's own.
-    typealias Companion = CharacterCore.Character
+    package typealias Companion = CharacterCore.Character
 
-    var characterStore: CharacterStore {
+    package var characterStore: CharacterStore {
         CharacterStore(root: library.root.appendingPathComponent("characters", isDirectory: true))
     }
 
-    func reloadCharacters() { characters = characterStore.list() }
+    package func reloadCharacters() { characters = characterStore.list() }
 
-    func character(_ id: UUID) -> Companion? {
+    package func character(_ id: UUID) -> Companion? {
         characters.first { $0.id == id } ?? characterStore.load(id)
     }
 
     /// Saves (`updated` = now); returns the age-guard problems (nothing is saved) or [] when saved.
     @discardableResult
-    func saveCharacter(_ c: Companion) -> [String] {
+    package func saveCharacter(_ c: Companion) -> [String] {
         let problems = AgeGuard.problems(c)
         guard problems.isEmpty else { return problems }
         var saved = c
@@ -34,7 +34,7 @@ extension AppModel {
         return []
     }
 
-    func deleteCharacter(_ id: UUID) {
+    package func deleteCharacter(_ id: UUID) {
         characterStore.delete(id, useTrash: !Self.isAutomatedRun)
         reloadCharacters()
     }
@@ -44,7 +44,7 @@ extension AppModel {
     /// A new chat with these characters, in front: titled with their names, in the default scene, and, with one
     /// character that has a greeting, started by it.
     @discardableResult
-    func newCharacterChat(_ ids: [UUID], model key: LLMKey? = nil) -> ChatDocument {
+    package func newCharacterChat(_ ids: [UUID], model key: LLMKey? = nil) -> ChatDocument {
         let doc = newChat(model: key)
         let people = ids.compactMap { character($0) }
         doc.transcript.characterIDs = ids
@@ -74,16 +74,16 @@ extension AppModel {
     }
 
     /// The chat's characters in `characterIDs` order (deleted ones are skipped).
-    func characters(of doc: ChatDocument) -> [Companion] {
+    package func characters(of doc: ChatDocument) -> [Companion] {
         (doc.transcript.characterIDs ?? []).compactMap { character($0) }
     }
 
-    func scene(of doc: ChatDocument) -> Scenario? {
+    package func scene(of doc: ChatDocument) -> Scenario? {
         guard let id = doc.transcript.sceneID else { return nil }
         return characterStore.scenarios().first { $0.id == id }
     }
 
-    func setScene(_ id: String?, for doc: ChatDocument) {
+    package func setScene(_ id: String?, for doc: ChatDocument) {
         doc.transcript.sceneID = id
         saveChat(doc)
     }
@@ -165,7 +165,7 @@ extension AppModel {
 
     /// Album › Use This Look Again: a scene with the photo's place, time and mood and what they wore in it, set on
     /// your chat with them (the one in front when it's theirs, else your newest one with them, else a new one).
-    func reuseAlbumLook(_ item: AlbumItem, characterID: UUID) {
+    package func reuseAlbumLook(_ item: AlbumItem, characterID: UUID) {
         let store = characterStore
         let all = store.scenarios()
         let base = all.first { $0.title == item.scene }
@@ -190,7 +190,7 @@ extension AppModel {
 
     /// Opening a one-to-one character chat after time away (`checkInHours`, the shown chat or the app coming back):
     /// the character texts first. Not while a reply runs, nor after a message of yours that has no answer.
-    func characterCheckInIfDue(_ doc: ChatDocument, now: Date = Date()) {
+    package func characterCheckInIfDue(_ doc: ChatDocument, now: Date = Date()) {
         let people = characters(of: doc)
         guard doc.isCharacter, people.count == 1, let c = people.first, !doc.isStreaming, doc.question == nil,
               !doc.compacting, let key = doc.modelKey, let client = llm.client(key.serverID),
@@ -240,7 +240,7 @@ extension AppModel {
 extension AppModel {
     /// The chat model writes `c`'s details (story, personality, likes, texting style, first message, a look detail and,
     /// when `newName`, a name) from its picks, on the default chat model. Returns them and the cost.
-    func writeCharacterDetails(_ c: Companion, newName: Bool, model chosen: LLMKey? = nil,
+    package func writeCharacterDetails(_ c: Companion, newName: Bool, model chosen: LLMKey? = nil,
                                progress: @escaping @MainActor (String) -> Void = { _ in }) async throws
         -> (details: CharacterDetails, cost: Double)
     {

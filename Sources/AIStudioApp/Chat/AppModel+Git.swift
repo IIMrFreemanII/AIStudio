@@ -4,13 +4,13 @@ import Foundation
 import LLMClient
 
 /// A coding chat's repository at a glance.
-struct GitState: Equatable {
+package struct GitState: Equatable {
     var root: URL                // the repo's top folder
-    var status: GitStatus
-    var base: String             // the worktree's base branch, else Git.defaultBranch
+    package var status: GitStatus
+    package var base: String             // the worktree's base branch, else Git.defaultBranch
     var baseChanges: [GitChange] // Git.changes(root, base:): everything that differs from base
     var aheadOfBase: Int         // GitWorktree.unmergedCommits(branch: "HEAD", base: base, repo: root)
-    var ghReady: Bool
+    package var ghReady: Bool
     var pr: PRInfo?
     var onBase: Bool { status.branch == base }
 }
@@ -27,9 +27,9 @@ struct PRDraft: Identifiable {
     var drafting = true
 }
 
-@MainActor enum GitActions {
+@MainActor package enum GitActions {
     /// How a reverted new file is removed (the Trash; the smoke test deletes instead).
-    static var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    package static var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     /// Whether `gh` is signed in, by repo path, with when it was asked (`gh auth status` is slow).
     fileprivate static var ghCache: [String: (at: Date, ready: Bool)] = [:]
 }
@@ -60,7 +60,7 @@ extension AppModel {
 
     /// Reads the repository's state into `doc.git`. Waits for a refresh in progress, then runs its own, so the state is
     /// fresh when it returns.
-    func refreshGit(_ doc: ChatDocument) async {
+    package func refreshGit(_ doc: ChatDocument) async {
         guard let project = doc.projectURL else {
             doc.git = nil
             return
@@ -116,7 +116,7 @@ extension AppModel {
     }
 
     /// Has the chat's model write the commit message (into `doc.commitDraft`).
-    func draftCommitMessage(_ doc: ChatDocument) async {
+    package func draftCommitMessage(_ doc: ChatDocument) async {
         doc.gitError = nil
         guard let git = doc.git, let key = doc.modelKey, let client = llm.client(key.serverID) else {
             doc.gitError = "Couldn't draft: choose a model for this chat."
@@ -138,7 +138,7 @@ extension AppModel {
 
     /// Commits the ticked files, everything when none is unticked (with the co-author line when it's on), and pushes
     /// when asked.
-    func commit(_ doc: ChatDocument, push: Bool) async -> Bool {
+    package func commit(_ doc: ChatDocument, push: Bool) async -> Bool {
         doc.gitError = nil
         guard let git = doc.git else { return false }
         let draft = doc.commitDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -167,7 +167,7 @@ extension AppModel {
         return ok
     }
 
-    func revertFile(_ doc: ChatDocument, _ change: GitChange) async -> Bool {
+    package func revertFile(_ doc: ChatDocument, _ change: GitChange) async -> Bool {
         doc.gitError = nil
         guard let git = doc.git else { return false }
         var ok = false
@@ -270,19 +270,19 @@ extension AppModel {
     func toggleChanges(_ doc: ChatDocument) { toggleSidePanel(doc, .changes) }
 
     /// Shows a tab of the side panel, or closes the panel when it already shows that tab; remembered with the chat.
-    func toggleSidePanel(_ doc: ChatDocument, _ panel: SidePanel) {
+    package func toggleSidePanel(_ doc: ChatDocument, _ panel: SidePanel) {
         showSidePanel(doc, doc.sidePanel == panel ? nil : panel)
     }
 
     /// Shows or hides the side panel (on the tab it last showed).
-    func toggleSidePanel(_ doc: ChatDocument) {
+    package func toggleSidePanel(_ doc: ChatDocument) {
         showSidePanel(doc, doc.sidePanel != nil ? nil : doc.sideTab)
     }
 
     /// The side panel is on screen (on any pane, a flow's run included).
-    func sidePanelShown(_ doc: ChatDocument) -> Bool { doc.isCoding && doc.sidePanel != nil }
+    package func sidePanelShown(_ doc: ChatDocument) -> Bool { doc.isCoding && doc.sidePanel != nil }
 
-    func showSidePanel(_ doc: ChatDocument, _ panel: SidePanel?) {
+    package func showSidePanel(_ doc: ChatDocument, _ panel: SidePanel?) {
         guard doc.isCoding else { return }
         var panel = panel
         if panel == .flow && doc.flowPanelRunID == nil { panel = .files }
@@ -301,7 +301,7 @@ extension AppModel {
 
     /// Close Run: the Flow pane and its rail item go (the run itself goes on); the panel goes back to the pane shown
     /// before the run's, or stays hidden.
-    func closeFlowPanel(_ doc: ChatDocument) {
+    package func closeFlowPanel(_ doc: ChatDocument) {
         let back = doc.tabBeforeFlow ?? .files
         let shown = doc.sidePanel == .flow
         doc.flowPanelRunID = nil

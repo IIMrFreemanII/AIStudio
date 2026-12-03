@@ -6,8 +6,8 @@ import Observation
 import Security
 
 /// A server the app can send work to. The token lives in `TokenFile`, not in this record.
-struct ServerConnection: Codable, Identifiable, Hashable {
-    enum Kind: String, Codable, CaseIterable {
+package struct ServerConnection: Codable, Identifiable, Hashable {
+    package enum Kind: String, Codable, CaseIterable {
         /// `aistudio-cli serve` on another Mac: runs whole graphs (a tab's run target).
         case aistudio
         /// The GPU server (server/gpu, on Modal or a GPU box): runs jobs for the Cloud GPU nodes.
@@ -15,10 +15,14 @@ struct ServerConnection: Codable, Identifiable, Hashable {
         var label: String { self == .aistudio ? "Mac server" : "GPU server" }
     }
 
-    var id: String = UUID().uuidString
-    var name: String
-    var kind: Kind = .aistudio
+    package var id: String = UUID().uuidString
+    package var name: String
+    package var kind: Kind = .aistudio
     var baseURL: String
+
+    package init(id: String = UUID().uuidString, name: String, kind: Kind = .aistudio, baseURL: String) {
+        self.id = id; self.name = name; self.kind = kind; self.baseURL = baseURL
+    }
 
     var url: URL? {
         guard var c = URLComponents(string: baseURL.trimmingCharacters(in: .whitespaces)),
@@ -50,11 +54,11 @@ struct ServerConnection: Codable, Identifiable, Hashable {
 }
 
 /// Tokens of server connections (and the search key), kept in `TokenFile` as `connection:<id>`.
-enum ConnectionToken {
+package enum ConnectionToken {
     /// Where they were kept before (moved over when first read).
     static let service = "AIStudio.connection"
 
-    static func read(_ id: String) -> String? {
+    package static func read(_ id: String) -> String? {
         TokenFile.get("connection:" + id, keychain: KeychainItem(service: service, account: id),
                       persist: !AppModel.isAutomatedRun)
     }
@@ -70,8 +74,8 @@ enum ConnectionToken {
 
 /// The saved connections, their live status, and the backends made from them.
 @MainActor @Observable
-final class ConnectionStore {
-    enum Status: Equatable {
+package final class ConnectionStore {
+    package enum Status: Equatable {
         case unknown
         case checking
         case online(ServerInfo)
@@ -80,7 +84,7 @@ final class ConnectionStore {
     }
 
     private(set) var connections: [ServerConnection] = []
-    var status: [String: Status] = [:]
+    package var status: [String: Status] = [:]
     /// Whether the Servers panel checks every server when it appears (off for snapshots, which set statuses).
     @ObservationIgnored var checksOnAppear = true
     @ObservationIgnored private var backends: [String: RemoteMLXBackend] = [:]
@@ -101,7 +105,7 @@ final class ConnectionStore {
         publishEndpoints()
     }
 
-    static var defaultFileURL: URL {
+    package static var defaultFileURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AIStudio/connections.json")
     }
@@ -111,7 +115,7 @@ final class ConnectionStore {
     /// Mac servers: run targets for whole tabs.
     var macServers: [ServerConnection] { connections.filter { $0.kind == .aistudio } }
     /// GPU servers: where the Cloud GPU nodes send their jobs.
-    var gpuServers: [ServerConnection] { connections.filter { $0.kind == .gpu } }
+    package var gpuServers: [ServerConnection] { connections.filter { $0.kind == .gpu } }
 
     /// Tells the remote nodes which GPU servers exist (tokens are read when a node runs).
     private func publishEndpoints() {
@@ -123,7 +127,7 @@ final class ConnectionStore {
         }
     }
 
-    func save(_ c: ServerConnection, token: String?) {
+    package func save(_ c: ServerConnection, token: String?) {
         if let i = connections.firstIndex(where: { $0.id == c.id }) { connections[i] = c } else { connections.append(c) }
         if let token { ConnectionToken.save(token, for: c.id, persist: fileURL != nil) }
         backends.removeValue(forKey: c.id)?.client.close()
@@ -132,7 +136,7 @@ final class ConnectionStore {
         publishEndpoints()
     }
 
-    func remove(_ id: String) {
+    package func remove(_ id: String) {
         connections.removeAll { $0.id == id }
         if fileURL != nil { ConnectionToken.delete(id) }
         backends.removeValue(forKey: id)?.client.close()
@@ -160,7 +164,7 @@ final class ConnectionStore {
     }
 
     /// Asks the server for `/v1/info` with the saved (or given) token.
-    func test(_ id: String, token: String? = nil) async {
+    package func test(_ id: String, token: String? = nil) async {
         guard let c = connection(id), let url = c.url else {
             status[id] = .offline("Not a valid http(s) URL")
             return
@@ -195,10 +199,10 @@ final class ConnectionStore {
     }
 
     /// True while `refreshAll` runs (the Servers panel's refresh button spins and can't be pressed again).
-    var refreshingAll = false
+    package var refreshingAll = false
 
     /// Checks every server, all at once; a second call while one runs does nothing.
-    func refreshAll() async {
+    package func refreshAll() async {
         guard !refreshingAll else { return }
         refreshingAll = true
         defer { refreshingAll = false }
@@ -225,7 +229,7 @@ final class ConnectionStore {
     }
 
     /// The server's models (for showing what a remote target can run).
-    func info(_ id: String) -> ServerInfo? {
+    package func info(_ id: String) -> ServerInfo? {
         if case .online(let i)? = status[id] { return i }
         return nil
     }

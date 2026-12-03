@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// The agent's plans (its `exit_plan` calls), each also saved as a Markdown file in the chat's folder
 /// (`<chat>/plans/2026-11-13 0840 Add a file explorer.md`).
 extension AppModel {
-    func plansFolder(_ doc: ChatDocument) -> URL {
+    package func plansFolder(_ doc: ChatDocument) -> URL {
         chatStore.filesFolder(doc.id).appendingPathComponent("plans", isDirectory: true)
     }
 
@@ -22,7 +22,7 @@ extension AppModel {
     }
 
     /// The file a plan is saved in.
-    func planFile(_ doc: ChatDocument, _ callID: String) -> URL? {
+    package func planFile(_ doc: ChatDocument, _ callID: String) -> URL? {
         let all = plans(doc)
         return PlanFiles.names(all)[callID].map { plansFolder(doc).appendingPathComponent($0) }
     }
@@ -53,7 +53,7 @@ extension AppModel {
 
     /// A Plan-mode reply that wrote its plan as text instead of calling `exit_plan` (small models do): whether it can be
     /// taken as the plan.
-    func canAdoptPlan(_ doc: ChatDocument, _ turn: ChatTurn) -> Bool {
+    package func canAdoptPlan(_ doc: ChatDocument, _ turn: ChatTurn) -> Bool {
         doc.isCoding && doc.mode == .plan && !doc.isStreaming && turn.role == .assistant && turn.error == nil
             && turn.toolCalls.isEmpty && !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && doc.transcript.turns.last?.id == turn.id
@@ -62,7 +62,7 @@ extension AppModel {
     /// Takes the reply as the plan and approves it, as if the model had called `exit_plan` and the user had approved:
     /// the call and its answer go into the transcript (the Plans tab lists it and saves its file), the mode switches,
     /// and the agent goes on to carry it out.
-    func adoptPlan(_ doc: ChatDocument, _ turnID: UUID, mode: PermissionMode) {
+    package func adoptPlan(_ doc: ChatDocument, _ turnID: UUID, mode: PermissionMode) {
         guard let turn = doc.transcript.turn(turnID), canAdoptPlan(doc, turn),
               let data = try? JSONSerialization.data(withJSONObject: ["plan": turn.text]),
               let args = String(data: data, encoding: .utf8) else { return }

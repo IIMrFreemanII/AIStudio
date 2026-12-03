@@ -3,9 +3,9 @@ import SwiftUI
 
 /// `AIStudioApp --ui-fixture`: a tiny standalone app for testing the `ui_*` tools (`--smoke-ui` starts it as a child
 /// process). It runs before any of AIStudio's startup: no models, stores, servers or user data.
-enum UIFixture {
+package enum UIFixture {
     /// The list's rows, long enough to scroll: Apple, Banana, Cherry, then Item 4…Item 40.
-    static let rows = ["Apple", "Banana", "Cherry"] + (4...40).map { "Item \($0)" }
+    package static let rows = ["Apple", "Banana", "Cherry"] + (4...40).map { "Item \($0)" }
 
     static func run() -> Never {
         let app = NSApplication.shared

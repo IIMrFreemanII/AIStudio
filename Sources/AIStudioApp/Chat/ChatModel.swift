@@ -11,10 +11,10 @@ import Observation
 
 /// An open chat tab: the saved transcript plus what only exists while it's open (the draft, the reply streaming in).
 /// A coding chat's right-hand panel.
-enum SidePanel: String, CaseIterable, Identifiable {
+package enum SidePanel: String, CaseIterable, Identifiable {
     case files, changes, plans, web, terminal, flow
 
-    var id: String { rawValue }
+    package var id: String { rawValue }
     var title: String {
         switch self {
         case .files: "Files"
@@ -49,30 +49,30 @@ enum SidePanel: String, CaseIterable, Identifiable {
 }
 
 @MainActor @Observable
-final class ChatDocument: Identifiable {
-    let id: UUID
-    var transcript: ChatTranscript
-    var draft = ""
+package final class ChatDocument: Identifiable {
+    package let id: UUID
+    package var transcript: ChatTranscript
+    package var draft = ""
     /// A message typed while a reply streamed: sent when that reply ends well, else put back in the draft.
-    var queued: String?
+    package var queued: String?
     /// The assistant turn being written, while a reply streams.
-    var liveTurnID: UUID?
+    package var liveTurnID: UUID?
     /// The engine's state reported during the request (cold start phases).
-    var engine: EngineStatus?
+    package var engine: EngineStatus?
     /// What each character media being made is doing ("picture: Starting GPU 0:42"), by `ChatMedia` id; not saved.
-    var mediaPhase: [UUID: String] = [:]
+    package var mediaPhase: [UUID: String] = [:]
     /// When the request in progress started.
     var requestStarted: Date?
     /// Attachments for the message being written.
-    var pending: [PendingAttachment] = []
+    package var pending: [PendingAttachment] = []
     /// Videos being made smaller before they're added to `pending`, and why the last one couldn't be.
-    var preparingVideos = 0
-    var attachNote: String?
+    package var preparingVideos = 0
+    package var attachNote: String?
     /// The user message being edited in place.
     var editingTurnID: UUID?
     /// One of the chats the user opened lately, kept loaded and listed in the Window menu. Only the most recent few
     /// stay so (`AppModel.recentChatLimit`); a session that is still working when it drops out stays loaded, hidden.
-    var isRecent = true
+    package var isRecent = true
     /// Called after a permission, question or plan card is answered (the dock badge).
     @ObservationIgnored var onPendingChange: (@MainActor () -> Void)?
     @ObservationIgnored var task: Task<Void, Never>?
@@ -80,27 +80,27 @@ final class ChatDocument: Identifiable {
     // MARK: coding chats
 
     /// The `ask_user` questions waiting for the user's answer (their card), and the answer channel.
-    var question: PendingQuestion?
+    package var question: PendingQuestion?
     @ObservationIgnored var questionAnswer: CheckedContinuation<[UserAnswer]?, Never>?
     /// The passage the message being written replies to.
-    var replyTo: ChatQuote?
+    package var replyTo: ChatQuote?
     /// Widgets' last reported state (JSON), by tool call id, and what was last sent to the model.
-    var widgetStates: [String: String] = [:]
+    package var widgetStates: [String: String] = [:]
     @ObservationIgnored var sentWidgetStates: [String: String] = [:]
     /// A turn to scroll to and flash (a quote's original).
     var highlightTurnID: UUID?
 
     /// A tool call waiting for the user's answer, and the question's answer channel.
-    var permission: PermissionRequest?
+    package var permission: PermissionRequest?
     @ObservationIgnored var permissionAnswer: CheckedContinuation<PermissionAnswer, Never>?
     /// Live output of running commands, by call id.
-    var toolOutputs: [String: String] = [:]
+    package var toolOutputs: [String: String] = [:]
     /// Auto mode's verdicts on this reply's calls (call id → allowed, why), for the shield on their rows.
     var reviews: [String: (allowed: Bool, reason: String)] = [:]
     /// The to-do list of the run in progress (nil: the transcript's last `todo_write` is the list).
     var liveTodos: [ToolContext.Todo]?
     /// The agent's to-do list: the run's while it works, else derived from the transcript.
-    var todos: [ToolContext.Todo] {
+    package var todos: [ToolContext.Todo] {
         get { liveTodos ?? transcript.todoList }
         set { liveTodos = newValue }
     }
@@ -116,7 +116,7 @@ final class ChatDocument: Identifiable {
     /// The app being recorded (the "controlling" panel stays up until the recording stops or the reply ends).
     @ObservationIgnored var uiRecordingApp: String?
     /// A prompt chat's draft waiting on its cost card (above the composer); Run or Cancel answers it.
-    var costGate: CostGate?
+    package var costGate: CostGate?
     /// A docked prompt chat's node (its workflow is `workflowID`): Use in Node writes a try into it. Not saved.
     var promptTarget: PromptBuilderTarget?
     /// A prompt chat's record while a reply runs (its tools write it; saved to `transcript.promptState`).
@@ -129,11 +129,11 @@ final class ChatDocument: Identifiable {
     var runningJobs: [String] = []
     /// The chat's terminals (the side panel's Terminal tab), in memory only: a shell can't be saved. A chat with
     /// terminals stays loaded; they end when the chat or the app closes.
-    var terminals: [TerminalSession] = []
-    var activeTerminalID: UUID?
+    package var terminals: [TerminalSession] = []
+    package var activeTerminalID: UUID?
     /// Bumped to put the cursor back in the composer (⌃` from the terminal).
     var composerFocusRequest = 0
-    var activeTerminal: TerminalSession? {
+    package var activeTerminal: TerminalSession? {
         terminals.first { $0.id == activeTerminalID } ?? terminals.last
     }
     /// Where the files the agent changed are saved, for "Rewind to Here".
@@ -148,7 +148,7 @@ final class ChatDocument: Identifiable {
     var contextOverhead: Int?
     /// The message a rewind goes back to before (its card), and the files that would be restored.
     var rewindTarget: UUID?
-    var rewindFiles: [URL]?
+    package var rewindFiles: [URL]?
 
     // MARK: sessions
 
@@ -165,32 +165,32 @@ final class ChatDocument: Identifiable {
     /// Flow results that arrived while a reply was streaming; delivered when it ends.
     var pendingFlowEvents: [FlowEvent] = []
     /// The run a `flow` tool call started, by call id (in memory; the tool's result text names the run too).
-    var flowRunByCall: [String: String] = [:]
+    package var flowRunByCall: [String: String] = [:]
     /// The run open in the side panel's Flow pane (nil: none, and the rail has no Flow item). Whether it's on screen
     /// is `sidePanel == .flow`: switching to another pane keeps the run, to come back to.
-    var flowPanelRunID: String?
+    package var flowPanelRunID: String?
     /// The pane shown before a run's Flow pane took over: where Close Run goes back to.
     var tabBeforeFlow: SidePanel?
 
     // MARK: git
 
     /// The chat's repository at a glance (nil: not a repository, or not looked at yet).
-    var git: GitState?
-    var gitRefreshing = false
+    package var git: GitState?
+    package var gitRefreshing = false
     @ObservationIgnored var gitRefreshAgain = false
-    var gitError: String?
+    package var gitError: String?
     var changesScope: ChangesScope = .uncommitted
     /// The path of the file whose diff is shown.
     var selectedChange: String?
     /// Diff text by "\(scope)|\(path)"; cleared on every refresh.
     var diffCache: [String: String] = [:]
-    var commitDraft = ""
+    package var commitDraft = ""
     /// Changed files left out of the next commit (unticked in Changes); every other file goes in.
-    var commitExcluded: Set<String> = []
+    package var commitExcluded: Set<String> = []
     var drafting = false
     var prSheet: PRDraft?
     /// The side panel's tab, kept while the panel is closed (Files until another is picked).
-    var sideTab: SidePanel {
+    package var sideTab: SidePanel {
         get {
             let tab = transcript.sidePanel.flatMap(SidePanel.init(rawValue:)) ?? .files
             return tab == .flow && flowPanelRunID == nil ? .files : tab  // the run isn't kept with the chat
@@ -199,7 +199,7 @@ final class ChatDocument: Identifiable {
     }
     /// The right-hand panel of a coding chat: shown (on its tab) unless the user closed it; nil: closed. Saved with
     /// the chat.
-    var sidePanel: SidePanel? {
+    package var sidePanel: SidePanel? {
         get { transcript.sidePanelClosed == true ? nil : sideTab }
         set {
             if let newValue { sideTab = newValue; transcript.sidePanelClosed = nil } else { transcript.sidePanelClosed = true }
@@ -212,23 +212,23 @@ final class ChatDocument: Identifiable {
     }
 
     /// The Browser tab's page (made when the tab is first shown; the address is saved as `transcript.browserURL`).
-    var webPage: ChatWebPage?
+    package var webPage: ChatWebPage?
 
     // MARK: files (the side panel's Files tab)
 
     /// The project's files (nil: not listed yet), while a listing runs, and a listing asked for meanwhile.
-    var fileTree: FileTree?
+    package var fileTree: FileTree?
     /// The same files for finding paths in replies (links to them).
-    var fileIndex: ProjectFileIndex?
+    package var fileIndex: ProjectFileIndex?
     var filesRefreshing = false
     @ObservationIgnored var filesRefreshAgain = false
-    var expandedFolders: Set<String> = []
+    package var expandedFolders: Set<String> = []
     /// What's opened in the transcript (in memory): a run's folded work (`run:<first reply>`), a long message
     /// (`msg:<id>`), a step's text in a run (`prose:<id>`), a thinking block (`think:<id>`). Kept here, not in the
     /// views, so lazily rebuilt rows don't forget it.
-    var openRuns: Set<String> = []
+    package var openRuns: Set<String> = []
     /// Tool cards opened or closed by hand, by call ID (absent: the card's default).
-    var toolOpen: [String: Bool] = [:]
+    package var toolOpen: [String: Bool] = [:]
 
     /// Opens or closes an item of `openRuns`.
     func toggleOpen(_ key: String) {
@@ -236,9 +236,9 @@ final class ChatDocument: Identifiable {
     }
     var fileFilter = ""
     /// The files open under the tree (tabs, saved with the chat) and their editors.
-    let openFiles = OpenFiles()
+    package let openFiles = OpenFiles()
     /// The editor takes the chat column (Expand).
-    var editorExpanded = false
+    package var editorExpanded = false
     /// The Files pane's width before Widen (nil: not widened).
     var filesWideRestore: Double?
     /// The tabs restored from the transcript are checked against the tree once, after its first listing.
@@ -252,21 +252,21 @@ final class ChatDocument: Identifiable {
     /// A graph helper: its tools work on a workflow tab (`workflowID`, else the active one).
     var isGraphHelper: Bool { transcript.graphHelper == true }
     /// Uses tools (and so permission modes).
-    var isAgent: Bool { isCoding || isGraphHelper || isStudio || isPrompt }
+    package var isAgent: Bool { isCoding || isGraphHelper || isStudio || isPrompt }
     /// The Studio agent (it drives AIStudio from the floating panel).
-    var isStudio: Bool { transcript.studioAgent == true }
+    package var isStudio: Bool { transcript.studioAgent == true }
     /// A prompt chat: the prompt engine's tools, one request a message (see `promptReply`).
-    var isPrompt: Bool { transcript.promptChat == true }
+    package var isPrompt: Bool { transcript.promptChat == true }
     /// A 3D object's agent chat (see `object3DReply`); lives in the object's workspace, not in the Sessions list.
-    var isObject3D: Bool { transcript.object3D != nil }
+    package var isObject3D: Bool { transcript.object3D != nil }
     /// A chat with one or more characters (see `characterReply`).
-    var isCharacter: Bool { transcript.characterIDs?.isEmpty == false }
+    package var isCharacter: Bool { transcript.characterIDs?.isEmpty == false }
     /// The workflow tab a docked helper belongs to.
-    var workflowID: UUID?
+    package var workflowID: UUID?
     /// The graph before and after the helper's last reply that changed it (for its Undo button).
-    var lastHelperEdit: (before: Graph, after: Graph, changes: [String])?
-    var projectURL: URL? { transcript.projectPath.map { URL(fileURLWithPath: $0) } }
-    var mode: PermissionMode {
+    package var lastHelperEdit: (before: Graph, after: Graph, changes: [String])?
+    package var projectURL: URL? { transcript.projectPath.map { URL(fileURLWithPath: $0) } }
+    package var mode: PermissionMode {
         get { transcript.permissionMode.flatMap(PermissionMode.init(rawValue:)) ?? .ask }
         set { transcript.permissionMode = newValue.rawValue }
     }
@@ -277,7 +277,7 @@ final class ChatDocument: Identifiable {
     }
 
     /// Answers the pending permission question.
-    func answer(_ a: PermissionAnswer) {
+    package func answer(_ a: PermissionAnswer) {
         let c = permissionAnswer
         permissionAnswer = nil
         permission = nil
@@ -286,7 +286,7 @@ final class ChatDocument: Identifiable {
     }
 
     /// Answers the open `ask_user` questions (nil: skipped) and lets the reply go on.
-    func answerQuestion(_ answers: [UserAnswer]?) {
+    package func answerQuestion(_ answers: [UserAnswer]?) {
         let c = questionAnswer
         questionAnswer = nil
         question = nil
@@ -303,7 +303,7 @@ final class ChatDocument: Identifiable {
         onPendingChange?()
     }
 
-    init(transcript: ChatTranscript) {
+    package init(transcript: ChatTranscript) {
         id = transcript.id
         self.transcript = transcript
         if let files = transcript.openFiles, !files.isEmpty {
@@ -313,8 +313,8 @@ final class ChatDocument: Identifiable {
         }
     }
 
-    var title: String { transcript.title }
-    var isStreaming: Bool { liveTurnID != nil }
+    package var title: String { transcript.title }
+    package var isStreaming: Bool { liveTurnID != nil }
 
     /// A tool call's status from its result turn. "running" only while the reply runs: a call the reply was stopped
     /// before (no result yet) or left running is "failed", not a spinner ("Asking…") that never ends.
@@ -332,9 +332,9 @@ final class ChatDocument: Identifiable {
 }
 
 /// `ask_user` questions shown as a card until the user answers.
-struct PendingQuestion: Equatable {
+package struct PendingQuestion: Equatable {
     var callID: String
-    var questions: [UserQuestion]
+    package var questions: [UserQuestion]
 }
 
 /// An `exit_plan` plan shown as a card until the user answers.
@@ -344,7 +344,7 @@ struct PendingPlan: Equatable {
 }
 
 /// An image or video (a file in the chat's folder) or a text file waiting to be sent.
-enum PendingAttachment: Hashable {
+package enum PendingAttachment: Hashable {
     case image(String)
     case file(ChatFile)
 
@@ -357,22 +357,22 @@ enum PendingAttachment: Hashable {
 }
 
 /// A chat in the Chats panel (read from its file's header fields).
-struct ChatSummary: Identifiable, Hashable {
-    var id: UUID
+package struct ChatSummary: Identifiable, Hashable {
+    package var id: UUID
     var title: String
     var updated: Date
     var modelID: String?
     var coding = false
     var helper = false
     var studio = false
-    var character = false
-    var prompt = false
+    package var character = false
+    package var prompt = false
     /// A 3D object's agent chat (hidden from the Sessions list and the welcome page).
-    var object3D = false
+    package var object3D = false
     var status: SessionStatus = .idle
     var pinned = false
     var archived = false
-    var parentID: UUID?
+    package var parentID: UUID?
     var branch: String?
     var projectName: String?
     /// The project folder (a worktree session's repository), for "new session in this project".
@@ -386,11 +386,11 @@ struct ChatSummary: Identifiable, Hashable {
 }
 
 /// Saved chats in the library's `chats/` folder: `<id>.json` (the transcript) and `<id>/` (attachments).
-struct ChatStore {
+package struct ChatStore {
     let root: URL
 
     func url(_ id: UUID) -> URL { root.appendingPathComponent("\(id.uuidString).json") }
-    func filesFolder(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
+    package func filesFolder(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
     func exists(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: url(id).path) }
 
     static let encoder: JSONEncoder = {
@@ -406,7 +406,7 @@ struct ChatStore {
         return d
     }()
 
-    func load(_ id: UUID) -> ChatTranscript? {
+    package func load(_ id: UUID) -> ChatTranscript? {
         guard let data = try? Data(contentsOf: url(id)) else { return nil }
         return try? Self.decoder.decode(ChatTranscript.self, from: data)
     }
@@ -417,7 +417,7 @@ struct ChatStore {
     }
 
     /// `made`: also each chat's pictures and videos (the welcome page's recent generations).
-    func list(made: Bool = false) -> [ChatSummary] {
+    package func list(made: Bool = false) -> [ChatSummary] {
         let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }.compactMap { u -> ChatSummary? in
             guard let data = try? Data(contentsOf: u), let t = try? Self.decoder.decode(ChatTranscript.self, from: data)
@@ -435,7 +435,7 @@ struct ChatStore {
     }
 
     /// To the Trash (deleted outright in automated runs).
-    func delete(_ id: UUID, useTrash: Bool) {
+    package func delete(_ id: UUID, useTrash: Bool) {
         for u in [url(id), filesFolder(id)] where FileManager.default.fileExists(atPath: u.path) {
             if useTrash { try? FileManager.default.trashItem(at: u, resultingItemURL: nil) }
             else { try? FileManager.default.removeItem(at: u) }
@@ -444,13 +444,14 @@ struct ChatStore {
 }
 
 /// A model on a GPU server.
-struct LLMKey: Hashable, Codable {
-    var serverID: String
-    var modelID: String
+package struct LLMKey: Hashable, Codable {
+    package var serverID: String
+    package var modelID: String
+    package init(serverID: String, modelID: String) { self.serverID = serverID; self.modelID = modelID }
 }
 
 /// A model action the user started that the server hasn't finished.
-enum LLMAction: Equatable {
+package enum LLMAction: Equatable {
     case starting, stopping, cancelling, removing
 }
 
@@ -461,10 +462,10 @@ enum LLMAction: Equatable {
 /// model gets a keepalive every minute (the server shuts the GPU down a few minutes after the last one). Its status
 /// is polled every 10 s while it isn't cold, for the chat header.
 @MainActor @Observable
-final class LLMCatalog {
-    var listings: [String: LLMListing] = [:]
-    var errors: [String: String] = [:]
-    var statuses: [LLMKey: LLMStatus] = [:] {
+package final class LLMCatalog {
+    package var listings: [String: LLMListing] = [:]
+    package var errors: [String: String] = [:]
+    package var statuses: [LLMKey: LLMStatus] = [:] {
         didSet {
             // "$x so far" never goes down within one warm period: the server's figure can step back (Stop sets the end
             // time, a snapshot restore its own start), and the money was spent anyway.
@@ -486,16 +487,16 @@ final class LLMCatalog {
     var gpuFallbacks: [String: [GPUPreset]] = GPUFallback.decode(UserDefaults.standard.string(forKey: "gpuFallbacks")) {
         didSet { if !AppModel.isAutomatedRun { UserDefaults.standard.set(GPUFallback.encode(gpuFallbacks), forKey: "gpuFallbacks") } }
     }
-    var gpuNotes: [LLMKey: String] = [:]
+    package var gpuNotes: [LLMKey: String] = [:]
     @ObservationIgnored var fallbackRuns: [LLMKey: (original: LLMModel, tried: Set<GPUPreset>)] = [:]
     @ObservationIgnored var switchTasks: [LLMKey: Task<String?, Never>] = [:]
-    @ObservationIgnored var lastSwitch: [LLMKey: Date] = [:]
+    @ObservationIgnored package var lastSwitch: [LLMKey: Date] = [:]
     var refreshing: Set<String> = []
     /// What the user asked a model's server to do and it hasn't finished: one at a time per model. Menus show it
     /// greyed out ("Starting…"), and polls don't overwrite the status while it runs.
-    var pending: [LLMKey: LLMAction] = [:]
+    package var pending: [LLMKey: LLMAction] = [:]
     /// The last action that failed, per model, shown under its row and in the chat's model menu until the next one.
-    var actionErrors: [LLMKey: String] = [:]
+    package var actionErrors: [LLMKey: String] = [:]
     /// Bumped by every action: a poll asked before it answers about the old state, so its answer is dropped.
     @ObservationIgnored private var epoch: [LLMKey: Int] = [:]
     @ObservationIgnored let connections: ConnectionStore
@@ -510,7 +511,7 @@ final class LLMCatalog {
 
     init(connections: ConnectionStore) { self.connections = connections }
 
-    func client(_ serverID: String) -> LLMServerClient? {
+    package func client(_ serverID: String) -> LLMServerClient? {
         guard let c = connections.connection(serverID), c.kind == .gpu, let url = c.url else { return nil }
         var client = LLMServerClient(baseURL: url, token: ConnectionToken.read(serverID) ?? "")
         client.gpuWait = gpuWaitPolicy(serverID)
@@ -524,11 +525,11 @@ final class LLMCatalog {
         servers.flatMap { s in (listings[s.id]?.models ?? []).filter { $0.installed != false }.map { (s, $0) } }
     }
 
-    func model(_ key: LLMKey) -> LLMModel? {
+    package func model(_ key: LLMKey) -> LLMModel? {
         listings[key.serverID]?.models.first { $0.id == key.modelID }
     }
 
-    func status(_ key: LLMKey) -> LLMStatus? {
+    package func status(_ key: LLMKey) -> LLMStatus? {
         var known = statuses[key] ?? model(key)?.status
         // Start pressed, the server hasn't answered yet: show it starting (the chip spins, the menu offers Cancel).
         if pending[key] == .starting, known?.isActive != true {
@@ -543,7 +544,7 @@ final class LLMCatalog {
         return s
     }
 
-    func refresh(_ serverID: String) async {
+    package func refresh(_ serverID: String) async {
         guard let client = client(serverID) else { return }
         refreshing.insert(serverID)
         defer { refreshing.remove(serverID) }
@@ -561,11 +562,11 @@ final class LLMCatalog {
         }
     }
 
-    func refreshAll() async {
+    package func refreshAll() async {
         for s in servers { await refresh(s.id) }
     }
 
-    func refreshStatus(_ key: LLMKey) async {
+    package func refreshStatus(_ key: LLMKey) async {
         guard let client = client(key.serverID) else { return }
         let asked = askEpoch(key)
         guard let s = try? await client.status(key.modelID) else { return }
@@ -573,16 +574,16 @@ final class LLMCatalog {
     }
 
     /// The number a poll notes before asking (see `applyPolled`).
-    func askEpoch(_ key: LLMKey) -> Int { epoch[key] ?? 0 }
+    package func askEpoch(_ key: LLMKey) -> Int { epoch[key] ?? 0 }
 
     /// A poll's answer (listing, status, keepalive): kept unless an action started since it was asked, or is running.
-    func applyPolled(_ s: LLMStatus, for key: LLMKey, epoch asked: Int) {
+    package func applyPolled(_ s: LLMStatus, for key: LLMKey, epoch asked: Int) {
         guard pending[key] == nil, (epoch[key] ?? 0) == asked else { return }
         statuses[key] = s
     }
 
     /// What the menus say while an action runs.
-    func busyLabel(_ key: LLMKey) -> String? {
+    package func busyLabel(_ key: LLMKey) -> String? {
         switch pending[key] {
         case .starting: "Starting…"
         case .stopping: "Shutting Down…"
@@ -611,7 +612,7 @@ final class LLMCatalog {
         errors[key.serverID] = error.localizedDescription
     }
 
-    func warm(_ key: LLMKey) async {
+    package func warm(_ key: LLMKey) async {
         guard pending[key] == nil, let client = client(key.serverID) else { return }
         let n = begin(.starting, key)
         defer { finish(n, key) }
@@ -630,7 +631,7 @@ final class LLMCatalog {
 
     /// Stop: "stopping" at once (the GPU takes ~15–25 s to go), then the server's word every 2 s until it's gone.
     /// Allowed while a Start's request is out (it cancels that start); otherwise one action at a time.
-    func stop(_ key: LLMKey) async {
+    package func stop(_ key: LLMKey) async {
         guard pending[key] == nil || pending[key] == .starting, let client = client(key.serverID) else { return }
         let before = statuses[key] ?? model(key)?.status  // the server's word, not the pending Start's stand-in
         let cancelling = before?.isStarting == true || pending[key] == .starting
@@ -659,7 +660,7 @@ final class LLMCatalog {
         }
     }
 
-    func remove(_ key: LLMKey) async {
+    package func remove(_ key: LLMKey) async {
         guard pending[key] == nil, let client = client(key.serverID) else { return }
         let n = begin(.removing, key)
         do {
@@ -673,7 +674,7 @@ final class LLMCatalog {
     }
 
     /// Forgets a server's models (it was removed from the list).
-    func forget(server id: String) {
+    package func forget(server id: String) {
         listings[id] = nil
         errors[id] = nil
         for key in Set(statuses.keys).union(pending.keys).union(actionErrors.keys) where key.serverID == id {
@@ -698,7 +699,7 @@ final class LLMCatalog {
         }
     }
 
-    func tick() async {
+    package func tick() async {
         ticks += 1
         // Installs in progress: refresh their server's listing.
         for (sid, l) in listings where !l.installs.isEmpty { await refresh(sid) }

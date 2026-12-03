@@ -8,9 +8,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The panels the icon rail switches between.
-enum SidebarPanel: String, CaseIterable, Identifiable {
+package enum SidebarPanel: String, CaseIterable, Identifiable {
     case workflows, movies, objects, chats, presets, assets, queue, nodes, servers
-    var id: String { rawValue }
+    package var id: String { rawValue }
 
     var title: String {
         switch self {

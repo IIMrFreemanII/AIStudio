@@ -56,7 +56,7 @@ extension AppModel {
     }
 
     /// Opens the rewind card for a message, with the files that would be restored.
-    func prepareRewind(_ doc: ChatDocument, to id: UUID) {
+    package func prepareRewind(_ doc: ChatDocument, to id: UUID) {
         guard !doc.isStreaming else { return }
         doc.rewindTarget = id
         doc.rewindFiles = nil
@@ -71,7 +71,7 @@ extension AppModel {
 
     /// Goes back to before the message `rewindTarget`: its files (and later ones) put back, and/or the chat shown up to
     /// it (the message goes back in the field; the old messages stay as a branch).
-    func rewind(_ doc: ChatDocument, files: Bool, chat: Bool) {
+    package func rewind(_ doc: ChatDocument, files: Bool, chat: Bool) {
         guard let id = doc.rewindTarget, !doc.isStreaming, let target = doc.transcript.turn(id) else {
             doc.rewindTarget = nil
             doc.rewindFiles = nil

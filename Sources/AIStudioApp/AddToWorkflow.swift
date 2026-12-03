@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// Ready-made chains the Graph menu, the canvas and the inspector can splice into the current workflow
 /// (see SimpleChains.swift). The multi-node ones arrive as a labelled group.
 @MainActor
-enum AddOn: String, CaseIterable {
+package enum AddOn: String, CaseIterable {
     case reference, inpaint, outpaint, hires, lora, firstFrame
 
     var title: String {
@@ -55,7 +55,7 @@ extension AppModel {
     /// A Cloud GPU image node (FLUX.1 dev, Qwen-Image) and no local sampler: LoRAs go to the cloud node.
     var usesCloudLoRAs: Bool { !hasImageSampler && !hasVideoSampler && cloudImageNode != nil }
 
-    func canAdd(_ a: AddOn) -> Bool {
+    package func canAdd(_ a: AddOn) -> Bool {
         switch a {
         case .reference: return firstNode(ofType: "TextEncode") != nil && hasImageSampler
         case .inpaint: return referenceImageNode != nil && hasImageSampler
@@ -66,7 +66,7 @@ extension AppModel {
         }
     }
 
-    func isActive(_ a: AddOn) -> Bool {
+    package func isActive(_ a: AddOn) -> Bool {
         switch a {
         case .reference: return referenceImageNode != nil
         case .inpaint: return maskPath != nil
@@ -80,7 +80,7 @@ extension AppModel {
     // MARK: doing it
 
     /// Runs an add-on; the ones that need a file or a mask ask for it first.
-    func add(_ a: AddOn) {
+    package func add(_ a: AddOn) {
         let undo = activeUndoManager
         switch a {
         case .reference:
@@ -116,7 +116,7 @@ extension AppModel {
     }
 
     /// Removes an add-on again (where that makes sense).
-    func remove(_ a: AddOn) {
+    package func remove(_ a: AddOn) {
         let undo = activeUndoManager
         switch a {
         case .reference: clearReferenceImage(undoManager: undo)
@@ -132,7 +132,7 @@ extension AppModel {
     }
 
     /// Lays out a chain that was just spliced in, puts it in free space, and wraps it in a group titled after it (once).
-    func groupAddedChain(_ a: AddOn, undoManager: UndoManager? = nil) {
+    package func groupAddedChain(_ a: AddOn, undoManager: UndoManager? = nil) {
         guard let title = a.groupTitle, !(graph.groups ?? []).contains(where: { $0.title == title }) else { return }
         var k = (graph.groups?.count ?? 0) + 1
         while (graph.groups ?? []).contains(where: { $0.id == "group\(k)" }) { k += 1 }
@@ -146,7 +146,7 @@ extension AppModel {
     }
 
     /// Drops the labelled groups of chains that are no longer in the graph.
-    func tidyChainGroups() {
+    package func tidyChainGroups() {
         let stale = (graph.groups ?? []).filter { grp in
             guard let a = AddOn.allCases.first(where: { $0.groupTitle == grp.title }) else { return false }
             return !graph.nodes.contains { a.chain.contains($0.id) }

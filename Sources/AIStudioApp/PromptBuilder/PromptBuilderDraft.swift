@@ -7,16 +7,16 @@ import NodesRemote
 /// What the Prompt Builder has picked: the model to write for, the subject (a person, with the character creator's
 /// look options, or anything typed), what happens, and the catalog's chips. `written` turns it into that model's
 /// prompt (PromptWriter; docs/prompting.md has the rules).
-struct PromptBuilderDraft: Codable, Equatable {
-    var model: PromptModel = .sdxl
+package struct PromptBuilderDraft: Codable, Equatable {
+    package var model: PromptModel = .sdxl
     /// Free text: the whole subject, or for a person what they are ("a lighthouse keeper").
     var subject = ""
     var isPerson = true
-    var gender = "woman"
-    var age = 28
+    package var gender = "woman"
+    package var age = 28
     /// The character creator's look picks (category id → option ids).
-    var traits: [String: [String]] = [:]
-    var action = ""
+    package var traits: [String: [String]] = [:]
+    package var action = ""
     var place = ""
     var text = ""
     var avoid = ""
@@ -25,19 +25,19 @@ struct PromptBuilderDraft: Codable, Equatable {
     var triggerWords = ""
     /// LoRAs from the Models library that fit the model (up to `PromptPreview.maxLoRAs`): their trigger words join the
     /// prompt, the preview draws with them, and Use in Node wires them into the node.
-    var loras: [PromptBuilderLoRA] = []
+    package var loras: [PromptBuilderLoRA] = []
     /// Catalog picks (group id → choice ids).
-    var picks: [String: [String]] = [:]
+    package var picks: [String: [String]] = [:]
 
     // The preview (PromptBuilderPreview).
     /// The saved character the look came from ("Start from Character"): the preview uses their face, LoRAs and
     /// fine-tune. Changing the draft never changes the character.
-    var characterID: UUID?
+    package var characterID: UUID?
     var characterName = ""
     /// The library fine-tune the preview draws with ("" = the base model).
-    var variant = ""
-    var aspect: PromptPreview.Aspect = .portrait
-    var seed = Int.random(in: 0..<Int(Int32.max))
+    package var variant = ""
+    package var aspect: PromptPreview.Aspect = .portrait
+    package var seed = Int.random(in: 0..<Int(Int32.max))
     /// The same seed for every preview, so a changed option shows only its own effect.
     var keepSeed = true
     /// Chroma, SD 3.5 and Qwen-Image previews in their fast modes even with a negative, which they then ignore
@@ -47,10 +47,10 @@ struct PromptBuilderDraft: Codable, Equatable {
 
     static let storageKey = "promptBuilder.draft"
 
-    init() {}
+    package init() {}
 
     /// Missing keys (a draft saved by an older build) keep their defaults.
-    init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let k = try decoder.container(keyedBy: CodingKeys.self)
         func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? k.decodeIfPresent(T.self, forKey: key)) ?? fallback }
         model = v(.model, model)
@@ -78,7 +78,7 @@ struct PromptBuilderDraft: Codable, Equatable {
 
     /// Takes a saved character's look, age, gender, image model and trigger words (`model`/`triggerWords` from
     /// `CharacterArt.promptModel` and `AppModel.artContext`). The scene, picks and Keep-out text stay.
-    mutating func apply(character c: CharacterCore.Character, model: PromptModel, triggerWords words: [String]) {
+    package mutating func apply(character c: CharacterCore.Character, model: PromptModel, triggerWords words: [String]) {
         characterID = c.id
         characterName = c.name
         isPerson = true
@@ -97,7 +97,7 @@ struct PromptBuilderDraft: Codable, Equatable {
     }
 
     /// What differs from `old`, in words ("+ Freckles", "− Golden hour", "Seed 12 → 40"): under two previews compared.
-    func changes(from old: PromptBuilderDraft) -> [String] {
+    package func changes(from old: PromptBuilderDraft) -> [String] {
         var out: [String] = []
         func field(_ name: String, _ a: String, _ b: String) {
             if a != b { out.append(b.isEmpty ? "− \(name)" : "\(name): \(b)") }
@@ -133,7 +133,7 @@ struct PromptBuilderDraft: Codable, Equatable {
     }
 
     /// Unlinks the character (the look picks stay).
-    mutating func detachCharacter() {
+    package mutating func detachCharacter() {
         characterID = nil
         characterName = ""
     }
@@ -180,13 +180,13 @@ struct PromptBuilderDraft: Codable, Equatable {
     nonisolated(unsafe) static var adultOverride: Bool?
 
     /// The prompt for the picked model; nil when a free-text field describes someone under 18.
-    var written: WrittenPrompt? {
+    package var written: WrittenPrompt? {
         if problem != nil { return nil }
         return PromptWriter.write(spec, for: model)
     }
 
     /// Why nothing can be written (a youth term in the text), else nil.
-    var problem: String? {
+    package var problem: String? {
         for (field, value) in [("Subject", subject), ("What happens", action), ("Place", place), ("Text", text)] {
             if let term = AgeGuard.youthTerm(in: value) { return "\(field) describes someone under 18 (“\(term)”)." }
         }
@@ -203,7 +203,7 @@ struct PromptBuilderDraft: Codable, Equatable {
 
     /// The library family whose LoRAs fit `model` in the builder window (nil: it takes none). In a node's sheet the
     /// node's own family is used (`PromptBuilderTarget.loraFamily`).
-    static func loraFamily(_ model: PromptModel) -> String? {
+    package static func loraFamily(_ model: PromptModel) -> String? {
         switch model {
         case .wan: "wan-2.2-t2v"  // LinkLibrary.fits counts every Wan 2.2 LoRA
         case .ltx23: "ltx-2.3"
@@ -213,7 +213,7 @@ struct PromptBuilderDraft: Codable, Equatable {
     }
 
     /// Drops the LoRAs that don't fit `family` (the model changed); nil family: all of them.
-    @MainActor mutating func keepLoRAs(fitting family: String?, library: LinkLibrary?) {
+    @MainActor package mutating func keepLoRAs(fitting family: String?, library: LinkLibrary?) {
         guard let family else { loras = []; return }
         loras.removeAll { l in
             guard let f = library?.item(l.id)?.family else { return false }  // unknown family: fits everything
@@ -223,7 +223,7 @@ struct PromptBuilderDraft: Codable, Equatable {
 
     /// The prompt model of a node type (and, for SDXL, its fine-tune's Civitai base model); nil when the node takes no
     /// prompt the builder can write.
-    static func promptModel(nodeType: String, baseModel: String?) -> PromptModel? {
+    package static func promptModel(nodeType: String, baseModel: String?) -> PromptModel? {
         switch nodeType {
         case "RemoteSDXL": PromptModel.sdxl(baseModel: baseModel)
         case "RemoteSD35": .sd35
@@ -241,13 +241,17 @@ struct PromptBuilderDraft: Codable, Equatable {
 }
 
 /// The node the Prompt Builder sheet writes into.
-struct PromptBuilderTarget: Identifiable, Equatable {
-    let id: String  // node id
+package struct PromptBuilderTarget: Identifiable, Equatable {
+    package let id: String  // node id
     let model: PromptModel
     /// The node has a negative prompt input.
     let takesNegative: Bool
     /// The library family of the node's LoRAs (nil: it takes none).
     var loraFamily: String? = nil
+
+    package init(id: String, model: PromptModel, takesNegative: Bool, loraFamily: String? = nil) {
+        self.id = id; self.model = model; self.takesNegative = takesNegative; self.loraFamily = loraFamily
+    }
 }
 
 extension PromptBuilderDraft {
@@ -286,8 +290,12 @@ extension PromptBuilderDraft {
 }
 
 /// One LoRA the Prompt Builder uses: a Models library id, its strength, and its trigger words (copied when picked).
-struct PromptBuilderLoRA: Codable, Equatable, Hashable {
-    var id: String
+package struct PromptBuilderLoRA: Codable, Equatable, Hashable {
+    package var id: String
     var strength = 0.8
     var triggerWords: [String] = []
+
+    package init(id: String, strength: Double = 0.8, triggerWords: [String] = []) {
+        self.id = id; self.strength = strength; self.triggerWords = triggerWords
+    }
 }

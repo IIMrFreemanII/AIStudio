@@ -6,7 +6,7 @@ import MLXDiffusionCore
 import NodesStandard
 
 /// An XY plot being generated: the axes, the graph it varies, and the cell images received so far.
-struct PlotJob {
+package struct PlotJob {
     let id: UUID
     let spec: PlotSpec
     let base: Graph
@@ -62,7 +62,7 @@ extension AppModel {
     }
 
     /// Sets (or clears) a Text Encode node's style, as an undoable edit.
-    func setStyle(_ name: String?, node: String, undoManager: UndoManager?) {
+    package func setStyle(_ name: String?, node: String, undoManager: UndoManager?) {
         guard graph.metadata?[Self.styleKey(node)] != name else { return }
         mutate(name == nil ? "Remove Style" : "Set Style", undoManager: undoManager) { g in
             var meta = g.metadata ?? [:]
@@ -76,7 +76,7 @@ extension AppModel {
 
     /// The prompt-like text input of each generating node (local or Cloud GPU): where wildcards are expanded and
     /// what titles a queue row. Speech text is never expanded (it's read aloud as written).
-    static let promptFields: [String: String] = [
+    package static let promptFields: [String: String] = [
         "TextEncode": "prompt", "TextToAudio": "prompt", "TextToMusic": "tags",
         "RemoteWanTextToVideo": "prompt", "RemoteWanImageToVideo": "prompt", "RemoteWanSpeechToVideo": "prompt", "RemoteLongCatAvatar": "prompt", "RemoteInfiniteTalk": "prompt", "RemoteWanAnimate": "prompt", "RemoteH3Video": "prompt", "RemoteH3References": "prompt", "RemoteLTX23": "prompt", "RemoteFlux": "prompt", "RemoteQwenImage": "prompt", "RemoteQwenImageEdit": "prompt", "RemoteSD35": "prompt", "RemoteSDXL": "prompt", "RemoteAnima": "prompt", "RemoteChroma": "prompt", "RemoteH3Image": "prompt",
         "RemoteTextToSound": "prompt", "RemoteTextToMusic": "tags",
@@ -85,7 +85,7 @@ extension AppModel {
     /// The graph as it will run: each Text Encode's style applied, then choices and wildcards expanded in every
     /// literal prompt (seeded by the job's seed), and outputs sent to the workflow's folder. The templates and the
     /// workflow name are kept in `metadata` so the saved file records how it was made.
-    func prepared(_ graph: Graph, seed: Int, workflow: String) -> Graph {
+    package func prepared(_ graph: Graph, seed: Int, workflow: String) -> Graph {
         var g = graph
         let wildcards = PromptTemplate.wildcardFiles(in: Self.wildcardDirectory)
         var meta = g.metadata ?? [:]
@@ -128,7 +128,7 @@ extension AppModel {
     }
 
     /// Queues one job per cell. Cells preview instead of saving; the finished grid is saved as one PNG.
-    func enqueuePlot(_ spec: PlotSpec) {
+    package func enqueuePlot(_ spec: PlotSpec) {
         if let err = validationError { lastError = err; NSSound.beep(); return }
         lastError = nil
         let id = UUID()
@@ -194,7 +194,7 @@ extension AppModel {
     }
 
     /// Progress of a plot for its collapsed queue row.
-    func plotProgress(_ id: UUID) -> (done: Int, total: Int, running: Bool) {
+    package func plotProgress(_ id: UUID) -> (done: Int, total: Int, running: Bool) {
         let cells = queue.filter { $0.groupID == id }
         let running = cells.contains { if case .running = $0.status { return true }; return false }
         return (cells.filter(\.isFinished).count, cells.count, running)

@@ -74,8 +74,8 @@ enum Model3DLiveCache {
 }
 
 /// A way for the bar's stills to reach the live viewer's camera and shape.
-@MainActor final class Model3DViewHandle {
-    weak var view: Render3DView?
+@MainActor package final class Model3DViewHandle {
+    package weak var view: Render3DView?
     /// Where the viewer's camera is (or is going, in a running move).
     var camera: Camera3D? { view?.cameraGoal.camera }
     var orbit: OrbitCamera? { view?.cameraGoal }
@@ -123,20 +123,28 @@ extension Model3DViewMode {
 }
 
 /// The viewer's lighting choice: plain data, applied to RenderSettings.
-struct Model3DLighting: Equatable, Sendable {
-    var environment: BundledEnvironment = .studio
-    var rig: LightRig = .studio
+package struct Model3DLighting: Equatable, Sendable {
+    package var environment: BundledEnvironment = .studio
+    package var rig: LightRig = .studio
     var ground = true
     /// Traced shadows, occlusion and reflections; ignored on a GPU without ray tracing. Callers set `samples`.
-    var rayTracing = true
+    package var rayTracing = true
     /// While the camera moves: denoised ray-traced frames (MetalFX) instead of raster ones.
     var rayTraceWhileMoving = true
     /// MetalFX frame interpolation of those moving frames when they can't keep up with the display (auto mode).
     var smoothMotion = true
     /// Post effects (off by default): depth of field focused on the orbit target, a soft bloom, a vignette.
     var depthOfField = false
-    var bloom = false
-    var vignette = false
+    package var bloom = false
+    package var vignette = false
+
+    package init(environment: BundledEnvironment = .studio, rig: LightRig = .studio, ground: Bool = true,
+                 rayTracing: Bool = true, rayTraceWhileMoving: Bool = true, smoothMotion: Bool = true,
+                 depthOfField: Bool = false, bloom: Bool = false, vignette: Bool = false) {
+        self.environment = environment; self.rig = rig; self.ground = ground; self.rayTracing = rayTracing
+        self.rayTraceWhileMoving = rayTraceWhileMoving; self.smoothMotion = smoothMotion
+        self.depthOfField = depthOfField; self.bloom = bloom; self.vignette = vignette
+    }
     func apply(to s: inout RenderSettings) {
         s.environment = environment
         s.lightRig = rig
@@ -207,7 +215,7 @@ struct Model3DEditHooks {
 /// Pins become markers: resolved green, open orange (MG's systemGreen/systemOrange as linear colours).
 /// `onPick` (nil = no picking) gets the hit's position and normal. F frames the model: the view registers with
 /// FocusKey.shared (Design/FocusKey.swift), so the smallest area under the pointer wins.
-struct Model3DLiveView: NSViewRepresentable {
+package struct Model3DLiveView: NSViewRepresentable {
     let model: LiveModel3D
     let mode: Model3DViewMode
     var pins: [Object3DPin] = []
@@ -229,10 +237,10 @@ struct Model3DLiveView: NSViewRepresentable {
     /// Samples the viewer refines to while it is still.
     static let refineSamples = 64
     /// The last report of any viewer, for the smokes.
-    nonisolated(unsafe) static var lastAccumulation: (done: Int, target: Int)?
+    package nonisolated(unsafe) static var lastAccumulation: (done: Int, target: Int)?
 
     /// Render3DView is final, so this holds it and does the FocusKey registration for it.
-    final class Container: NSView {
+    package final class Container: NSView {
         let live: Render3DView
         init(device: RenderDevice) {
             live = Render3DView(device: device)
@@ -243,7 +251,7 @@ struct Model3DLiveView: NSViewRepresentable {
         }
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-        override func viewDidMoveToWindow() {
+        package override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil {
                 FocusKey.shared.register(self) { [weak self] in
@@ -257,7 +265,7 @@ struct Model3DLiveView: NSViewRepresentable {
         }
     }
 
-    final class Coordinator {
+    package final class Coordinator {
         var gpuID: ObjectIdentifier?
         var mode: Model3DViewMode?
         var lighting: Model3DLighting?
@@ -273,9 +281,9 @@ struct Model3DLiveView: NSViewRepresentable {
         var onAccumulation: ((Int, Int) -> Void)?
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    package func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> Container {
+    package func makeNSView(context: Context) -> Container {
         // Only reached with a device: callers check RenderDevice.shared first.
         let container = Container(device: RenderDevice.shared!)
         var s = RenderSettings()
@@ -296,7 +304,7 @@ struct Model3DLiveView: NSViewRepresentable {
         return container
     }
 
-    func updateNSView(_ container: Container, context: Context) {
+    package func updateNSView(_ container: Container, context: Context) {
         let c = context.coordinator
         let view = container.live
         handle?.view = view
@@ -342,7 +350,7 @@ struct Model3DLiveView: NSViewRepresentable {
         }
     }
 
-    static func dismantleNSView(_ container: Container, coordinator: Coordinator) {
+    package static func dismantleNSView(_ container: Container, coordinator: Coordinator) {
         FocusKey.shared.unregister(container)
     }
 
@@ -357,7 +365,7 @@ struct Model3DLiveView: NSViewRepresentable {
     }
 
     /// One marker row per pin with a position (a batch, one array).
-    static func markers(_ pins: [Object3DPin]) -> [Marker3D] {
+    package static func markers(_ pins: [Object3DPin]) -> [Marker3D] {
         var out = [Marker3D]()
         out.reserveCapacity(pins.count)
         for pin in pins where pin.position.count == 3 {
@@ -376,7 +384,7 @@ struct Model3DLiveView: NSViewRepresentable {
     /// Every marker of the viewer in one batch: the pins, then guide dots (a dot every 0.6 × the marker radius along
     /// each straight segment, the loop's closing segment included) and the draft curve's points. A dot's normal is
     /// the direction from the model's centre to it, which is close enough to lift it off the surface.
-    static func markers(pins: [Object3DPin], guides: GuideCurves, draft: [SIMD3<Float>],
+    package static func markers(pins: [Object3DPin], guides: GuideCurves, draft: [SIMD3<Float>],
                         density: DensityPaint = DensityPaint(), bounds: Bounds3D,
                         extraMarkers: [Marker3D] = []) -> [Marker3D] {
         var out = baseMarkers(pins: pins, guides: guides, draft: draft, density: density, bounds: bounds)

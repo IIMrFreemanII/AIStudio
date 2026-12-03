@@ -63,7 +63,7 @@ extension AppModel {
     // MARK: open files
 
     /// The editable buffer for an open file, made and wired on first use (nil for images, PDFs…).
-    func fileBuffer(_ doc: ChatDocument, _ rel: String) -> FileBuffer? {
+    package func fileBuffer(_ doc: ChatDocument, _ rel: String) -> FileBuffer? {
         guard let root = doc.projectURL else { return nil }
         if doc.openFiles.wire == nil {
             doc.openFiles.wire = { [weak self, weak doc] rel, buffer in
@@ -95,7 +95,7 @@ extension AppModel {
 
     /// Shows a file as the active tab (a click replaces the transient tab; `pin` keeps it), at lines. Switching tabs
     /// saves the one left.
-    func openFile(_ doc: ChatDocument, _ rel: String, lines: ClosedRange<Int>? = nil, pin: Bool = false) {
+    package func openFile(_ doc: ChatDocument, _ rel: String, lines: ClosedRange<Int>? = nil, pin: Bool = false) {
         if let a = doc.openFiles.list.active { doc.openFiles.buffers[a]?.save() }
         let old = doc.openFiles.list.transient
         doc.openFiles.list.open(rel, pin: pin)
@@ -105,7 +105,7 @@ extension AppModel {
     }
 
     /// Closes a tab (saving the file).
-    func closeFile(_ doc: ChatDocument, _ rel: String) {
+    package func closeFile(_ doc: ChatDocument, _ rel: String) {
         doc.openFiles.remove(rel)
         doc.openFiles.list.close(rel)
         if doc.openFiles.list.tabs.isEmpty { doc.editorExpanded = false }
@@ -113,7 +113,7 @@ extension AppModel {
     }
 
     /// Writes every open file's unsaved edits (before a message is sent, on closing the chat, on quit).
-    func flushOpenFiles(_ doc: ChatDocument) { doc.openFiles.all.forEach { $0.save() } }
+    package func flushOpenFiles(_ doc: ChatDocument) { doc.openFiles.all.forEach { $0.save() } }
 
     /// Looks at the disk for every open file (the app became active, the agent ran a tool).
     func checkOpenFiles(_ doc: ChatDocument) { doc.openFiles.all.forEach { $0.checkDisk() } }
@@ -151,7 +151,7 @@ extension AppModel {
 
     /// A link the chat's text was clicked on: a project file (`aistudio-file:`) opens in the Files tab, a media file
     /// in the viewer. Returns false for links the system should open.
-    func openChatLink(_ url: URL, in doc: ChatDocument) -> Bool {
+    package func openChatLink(_ url: URL, in doc: ChatDocument) -> Bool {
         if url.scheme == ChatLinks.scheme {
             guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
                   let path = c.queryItems?.first(where: { $0.name == "path" })?.value else { return true }
@@ -178,8 +178,8 @@ extension AppModel {
 }
 
 /// Links to project files in a chat's text: `aistudio-file://open?path=Sources/a.swift&line=42`.
-enum ChatLinks {
-    static let scheme = "aistudio-file"
+package enum ChatLinks {
+    package static let scheme = "aistudio-file"
 
     static func url(path: String, line: Int?) -> URL? {
         var c = URLComponents()
@@ -231,7 +231,7 @@ enum ChatLinks {
 }
 
 /// A project's files for resolving paths in text: by path, and by file name.
-struct ProjectFileIndex: Equatable, Sendable {
+package struct ProjectFileIndex: Equatable, Sendable {
     let root: String
     let paths: Set<String>
     let byName: [String: [String]]
@@ -250,7 +250,7 @@ struct ProjectFileIndex: Equatable, Sendable {
     /// The project files an "@word" in the composer may mean, best first: the name starts with it, then the name
     /// contains it, then the path does, then the path has its letters in order. Shorter paths first among equals; with
     /// nothing typed yet, the shortest paths.
-    func matches(_ query: String, limit: Int = 8) -> [String] {
+    package func matches(_ query: String, limit: Int = 8) -> [String] {
         let q = query.lowercased()
         func subsequence(_ text: String) -> Bool {
             var it = q.makeIterator()

@@ -5,16 +5,16 @@ import SwiftUI
 
 /// The prompt tools' work in the latest reply that used them, under the plan: one line per actor (status, tries,
 /// spend); unfolded, each actor's checklist and drafts with their verdicts.
-struct StudioPromptCard: View {
+package struct StudioPromptCard: View {
     let studio: StudioController
     @State private var folded: Bool
 
-    init(studio: StudioController, folded: Bool = true) {
+    package init(studio: StudioController, folded: Bool = true) {
         self.studio = studio
         _folded = State(initialValue: folded)
     }
 
-    var body: some View {
+    package var body: some View {
         let runs = studio.promptRuns.filter { !$0.record.checklist.isEmpty || !$0.record.tries.isEmpty }
         if !runs.isEmpty {
             VStack(alignment: .leading, spacing: 6) {

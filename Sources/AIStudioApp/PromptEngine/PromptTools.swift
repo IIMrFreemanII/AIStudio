@@ -9,20 +9,22 @@ import NodesStandard
 /// What the prompt tools record and show while an agent works: the checklist, the drafts, the verdicts and the end.
 /// The headless engine shows it in the Prompt Builder; the Studio agent keeps one per reply.
 @MainActor @Observable
-final class PromptEngineRecord {
-    var checklist: [String] = []
-    var tries: [EngineTry] = []
-    var verdicts: [EngineVerdict] = []
-    var result: EngineResult?
+package final class PromptEngineRecord {
+    package var checklist: [String] = []
+    package var tries: [EngineTry] = []
+    package var verdicts: [EngineVerdict] = []
+    package var result: EngineResult?
     /// What's happening now ("Drafting try 2…").
-    var status = ""
-    var gpuUSD = 0.0
-    var llmUSD = 0.0
+    package var status = ""
+    package var gpuUSD = 0.0
+    package var llmUSD = 0.0
     /// The model of the last `write_prompt` and the last `draft` (Studio's `set_prompt` checks them against its node).
     var lastWritten: PromptModel?
     var lastDrafted: PromptModel?
 
-    func verdict(_ n: Int) -> EngineVerdict? { verdicts.last { $0.attempt == n } }
+    package init() {}
+
+    package func verdict(_ n: Int) -> EngineVerdict? { verdicts.last { $0.attempt == n } }
 
     func finish(best n: Int?, notes: String) {
         let best = n.flatMap { k in tries.first { $0.n == k } } ?? tries.last
@@ -34,7 +36,7 @@ final class PromptEngineRecord {
 /// Where the prompt tools run: the app, the record, the model the result must use, the character drafts draw, and
 /// the cost sheet (each host shows it its own way and says whether the user pressed Run).
 @MainActor
-protocol PromptToolHost: AnyObject {
+package protocol PromptToolHost: AnyObject {
     var app: AppModel? { get }
     var record: PromptEngineRecord { get }
     /// The model every draft must use (a node's target), nil: the agent picks.
@@ -54,20 +56,20 @@ protocol PromptToolHost: AnyObject {
 }
 
 extension PromptToolHost {
-    var aspect: PromptPreview.Aspect? { nil }
-    var usesFinish: Bool { true }
-    var pinnedLoRAs: [PromptLoRAPin] { [] }
-    var pinnedFineTune: String? { nil }
+    package var aspect: PromptPreview.Aspect? { nil }
+    package var usesFinish: Bool { true }
+    package var pinnedLoRAs: [PromptLoRAPin] { [] }
+    package var pinnedFineTune: String? { nil }
 }
 
 /// The prompt tools: the rule book, writing and checking a prompt, drafting it on the GPU behind a cost sheet, and
 /// recording the checklist, verdicts and the end. Shared by the headless prompt engine and the Studio agent.
-enum PromptTools {
+package enum PromptTools {
     static let names: Set<String> = ["set_checklist", "draft_models", "model_rules", "write_prompt", "draft", "verdict",
                                      "finish"]
 
     /// The GPU server's seeds are 32-bit (0…4294967295); it refuses anything larger.
-    static let maxSeed = Int(UInt32.max)
+    package static let maxSeed = Int(UInt32.max)
 
     /// The draft's seed: the one asked for, folded into the server's range (models pick 10-digit seeds past it), or a
     /// random one.
@@ -77,7 +79,7 @@ enum PromptTools {
     }
 
     /// `finish`: only the engine ends with it (the Studio agent ends its reply instead).
-    static func tools(_ host: PromptToolHost, finish: Bool = true) -> [any AgentTool] {
+    package static func tools(_ host: PromptToolHost, finish: Bool = true) -> [any AgentTool] {
         let models: LLMClient.JSONValue = .object(["type": .string("string"),
                                                    "enum": .array(PromptModel.allCases.map { .string($0.rawValue) })])
         let loras: LLMClient.JSONValue = .object([
@@ -227,7 +229,7 @@ enum PromptTools {
     /// The LoRAs a draft on `m` uses: the host's pinned ones that fit its family first, then the agent's own (a LoRA in
     /// both keeps the agent's strength), at most `PromptPreview.maxLoRAs`; and the pinned ones left out, with why.
     @MainActor
-    static func draftLoRAs(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel)
+    package static func draftLoRAs(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel)
         -> (loras: [(id: String, strength: Double)], pinned: [String], skipped: [String]) {
         let lib = host.app?.store?.library
         let own = loraArgs(args)
@@ -254,7 +256,7 @@ enum PromptTools {
 
     /// The prompt with the pinned LoRAs' trigger words it lacks put first (the agent usually writes them in itself).
     @MainActor
-    static func withPinnedTriggers(_ prompt: String, _ host: PromptToolHost, pinned loras: [(id: String, strength: Double)]) -> String {
+    package static func withPinnedTriggers(_ prompt: String, _ host: PromptToolHost, pinned loras: [(id: String, strength: Double)]) -> String {
         let pinnedIDs = Set(host.pinnedLoRAs.map(\.id))
         let lower = prompt.lowercased()
         let missing = triggerWords(host, loras.filter { pinnedIDs.contains($0.id) }).filter { !lower.contains($0.lowercased()) }
@@ -263,7 +265,7 @@ enum PromptTools {
 
     /// Whether a library fine-tune runs on `m`: a whole model of its family, and for SDXL of its base (Pony and
     /// Illustrious fine-tunes are models of their own).
-    static func fineTuneFits(_ e: LibraryEntry, _ m: PromptModel) -> Bool {
+    package static func fineTuneFits(_ e: LibraryEntry, _ m: PromptModel) -> Bool {
         guard e.kind == .model, PromptPreview.takesFineTune(m), let type = PromptPreview.nodeType(m),
               let family = RemoteNodes.libraryFamilies[type], e.family == family else { return false }
         return [.sdxl, .sdxlPony, .sdxlIllustrious].contains(m) ? PromptModel.sdxl(baseModel: e.baseModel) == m : true
@@ -275,7 +277,7 @@ enum PromptTools {
     /// The fine-tune a picture draft on `m` uses: the host's pinned one when it runs on `m` (over the agent's), else
     /// the agent's own; and what the result says about the pin.
     @MainActor
-    static func draftVariant(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel) -> (variant: String, note: String) {
+    package static func draftVariant(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel) -> (variant: String, note: String) {
         let own = args.string("variant") ?? ""
         guard let id = host.pinnedFineTune else { return (own, "") }
         guard let e = host.app?.store?.library.item(id) else { return (own, " The chat's pinned fine-tune \(id) isn't in the library any more.") }

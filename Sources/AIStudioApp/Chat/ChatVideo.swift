@@ -57,7 +57,7 @@ extension AppModel {
     }
 
     /// Where a video's poster frame is saved.
-    nonisolated static func posterURL(_ video: URL) -> URL { video.appendingPathExtension("jpg") }
+    package nonisolated static func posterURL(_ video: URL) -> URL { video.appendingPathExtension("jpg") }
 
     nonisolated static func savePoster(of video: URL, to dest: URL) async {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))

@@ -2,11 +2,15 @@ import Agent
 import SwiftUI
 
 /// One actor's ghost echoes (or the handoff sparkle's) at a moment, ready to draw.
-struct StudioEchoGroup {
+package struct StudioEchoGroup {
     let actor: StudioActor
     let echoes: [StudioEcho]
     /// The handoff sparkle's echoes: small sparkles instead of glass.
     var sparkle = false
+
+    package init(actor: StudioActor, echoes: [StudioEcho], sparkle: Bool = false) {
+        self.actor = actor; self.echoes = echoes; self.sparkle = sparkle
+    }
 }
 
 extension StudioActor {
@@ -43,12 +47,14 @@ extension StudioCursor {
 /// The ghost echoes behind flying orbs: glass spheres (the 3D orb's dark glass with no eyes, its glow and rim in the
 /// trail colour), each smaller and fainter towards the back, plus small sparkles behind the handoff sparkle. Drawn
 /// under the orbs. Without the 3D orb (no shader library, or Reduce Transparency) they're flat glass silhouettes.
-struct StudioEchoesView: View {
+package struct StudioEchoesView: View {
     let groups: [StudioEchoGroup]
+
+    package init(groups: [StudioEchoGroup]) { self.groups = groups }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    var body: some View {
+    package var body: some View {
         let spheres = StudioOrbShader.available && !reduceTransparency
         ZStack(alignment: .topLeading) {
             canvas(spheres: spheres)

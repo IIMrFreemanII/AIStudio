@@ -7,14 +7,14 @@ import MovieCore
 /// caption, like `run_workflow`. One host per reply, one record per actor in it (the architect and each worker keep
 /// their own checklist and tries), shown on the panel's prompt card.
 @MainActor
-final class StudioPromptHost: PromptToolHost {
-    weak var app: AppModel?
+package final class StudioPromptHost: PromptToolHost {
+    package weak var app: AppModel?
     let studio: StudioController
-    let fixedModel: PromptModel? = nil
+    package let fixedModel: PromptModel? = nil
     /// Nil: a draft names its character (`character`), if any.
-    let characterID: UUID? = nil
+    package let characterID: UUID? = nil
     /// The agent ends its reply instead of calling `finish`.
-    var usesFinish: Bool { false }
+    package var usesFinish: Bool { false }
     private var records: [StudioActor: PromptEngineRecord] = [:]
 
     init(app: AppModel, studio: StudioController) {
@@ -23,7 +23,7 @@ final class StudioPromptHost: PromptToolHost {
     }
 
     /// The calling actor's record (`StudioActorScope`), made on its first prompt tool call and put on the card.
-    var record: PromptEngineRecord {
+    package var record: PromptEngineRecord {
         let actor = StudioActorScope.actor
         if let r = records[actor] { return r }
         let r = PromptEngineRecord()
@@ -33,9 +33,9 @@ final class StudioPromptHost: PromptToolHost {
     }
 
     /// The calling actor's record when it has one (doesn't make one).
-    func peek() -> PromptEngineRecord? { records[StudioActorScope.actor] }
+    package func peek() -> PromptEngineRecord? { records[StudioActorScope.actor] }
 
-    func approve(_ estimate: CostEstimate) async throws -> Bool {
+    package func approve(_ estimate: CostEstimate) async throws -> Bool {
         guard let app else { return false }
         try await studio.lock("sheet", caption: studio.actorPrefix + "Waiting for another cost sheet")
         defer { studio.unlock("sheet") }
@@ -57,10 +57,10 @@ final class StudioPromptHost: PromptToolHost {
 }
 
 /// One actor's prompt record on the Studio panel's card.
-struct StudioPromptRun: Identifiable {
-    let actor: StudioActor
-    let record: PromptEngineRecord
-    var id: Int { actor.number }
+package struct StudioPromptRun: Identifiable {
+    package let actor: StudioActor
+    package let record: PromptEngineRecord
+    package var id: Int { actor.number }
 }
 
 extension StudioController {

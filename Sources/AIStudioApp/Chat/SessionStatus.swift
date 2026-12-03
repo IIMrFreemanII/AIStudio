@@ -5,7 +5,7 @@ import LLMClient
 import UserNotifications
 
 /// What a session is doing, for its tab, the sidebar and the dock badge.
-enum SessionStatus: String, Equatable {
+package enum SessionStatus: String, Equatable {
     case working, waiting, failed, unread, idle
 }
 
@@ -21,7 +21,7 @@ extension ChatTranscript {
 extension ChatDocument {
     /// Waiting for the user (a permission, question or plan card), working (a reply or a summary in progress), failed,
     /// unread (changed since it was last in front) or idle.
-    var status: SessionStatus {
+    package var status: SessionStatus {
         if permission != nil || question != nil || plan != nil || costGate != nil { return .waiting }
         if isStreaming || compacting { return .working }
         return transcript.savedStatus
@@ -33,7 +33,7 @@ extension ChatDocument {
     }
 
     /// Short text of what the session is waiting for.
-    var pendingText: String? {
+    package var pendingText: String? {
         if let p = permission { return [p.preview.title, p.preview.detail].compactMap { $0 }.joined(separator: ": ") }
         if let q = question { return q.questions.first?.question ?? "A question" }
         if plan != nil { return "A plan to approve" }
@@ -77,19 +77,19 @@ extension AppModel {
     }
 
     /// The shortest time a reply's model is kept warm while the reply waits on its tools.
-    static let keepWarmToolMinimum: TimeInterval = 300
+    package static let keepWarmToolMinimum: TimeInterval = 300
 
     /// How long a model is kept warm while a reply waits on its tools: about one cold start (at least 5 minutes).
     /// Keeping it up costs its GPU's price a minute; letting it go costs a cold start later. Paying for warmth only
     /// as long as a cold start takes keeps the worst case near twice the best (the 2026-12-01 3D run kept an H100 up
     /// 13 extra minutes while a mesh waited for a free L40S). After that the keepalives stop, the server shuts the
     /// GPU down after its idle time, and the next request starts the model again.
-    func keepWarmToolCap(_ key: LLMKey?) -> TimeInterval {
+    package func keepWarmToolCap(_ key: LLMKey?) -> TimeInterval {
         max(Self.keepWarmToolMinimum, key.flatMap { llm.status($0)?.coldStart?.typicalSeconds } ?? 0)
     }
 
     /// The reply has been waiting on running tools for longer than `keepWarmToolCap`.
-    func inLongToolWait(_ doc: ChatDocument, now: Date = Date()) -> Bool {
+    package func inLongToolWait(_ doc: ChatDocument, now: Date = Date()) -> Bool {
         guard let since = doc.transcript.runningToolsSince else { return false }
         return now.timeIntervalSince(since) > keepWarmToolCap(doc.modelKey)
     }

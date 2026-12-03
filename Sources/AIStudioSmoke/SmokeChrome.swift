@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import AppKit
 import GraphRuntime
 import AIStudioLibrary

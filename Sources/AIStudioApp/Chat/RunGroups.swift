@@ -5,7 +5,7 @@ import LLMClient
 /// Folding an agent run's work: a run (the replies between two of your messages) with tool calls shows its thinking,
 /// the text between its steps and its tool calls as one summary row, opened into a timeline on a click; while it works,
 /// as a small box of its steps. What needs you stays outside at full size (pinned), and so does the run's answer.
-struct RunFolding {
+package struct RunFolding {
     /// The runs and items opened (`ChatDocument.openRuns`).
     var open: Set<String>
     /// Tool results by call ID.
@@ -15,6 +15,10 @@ struct RunFolding {
     /// The call waiting for permission.
     var asking: String?
 
+    package init(open: Set<String>, results: [String: ChatTurn], streaming: Bool, asking: String? = nil) {
+        self.open = open; self.results = results; self.streaming = streaming; self.asking = asking
+    }
+
     /// Cards that stay outside the fold: questions, plans, widgets, session proposals, flows (they run in the
     /// background with their own card), prompt drafts (their pictures are the point), and the call waiting for your
     /// permission.
@@ -22,7 +26,7 @@ struct RunFolding {
 
     func pinned(_ call: ToolCall) -> Bool { Self.pinnedTools.contains(call.name) || call.id == asking }
 
-    static func key(_ run: [ChatTurn]) -> String { "run:\(run[0].id.uuidString)" }
+    package static func key(_ run: [ChatTurn]) -> String { "run:\(run[0].id.uuidString)" }
 
     /// Whether a run folds: it has a tool call.
     static func folds(_ run: [ChatTurn]) -> Bool { run.contains { !$0.toolCalls.isEmpty } }
@@ -35,14 +39,14 @@ struct RunFolding {
 }
 
 /// A run's header row.
-struct RunHeaderInfo {
+package struct RunHeaderInfo {
     let key: String
     let summary: RunSummary
     let open: Bool
 }
 
 /// A live run's box: its steps so far.
-struct LiveRunInfo {
+package struct LiveRunInfo {
     let key: String
     let summary: RunSummary
     let steps: [ChatTurn]
@@ -51,24 +55,24 @@ struct LiveRunInfo {
 }
 
 /// What a run did, for its header: "✓ Worked 2 min 14 s · 12 actions" over "read 5 · edited 2 +18 −4 · ran 3".
-struct RunSummary: Equatable {
-    enum Status: Equatable { case running, done, stopped, failed }
+package struct RunSummary: Equatable {
+    package enum Status: Equatable { case running, done, stopped, failed }
 
-    var status: Status
+    package var status: Status
     var started: Date
     /// From the first step to the last thing that happened (finished runs).
-    var seconds: Double
+    package var seconds: Double
     /// Tool calls, not counting to-do list updates.
-    var actions: Int
+    package var actions: Int
     /// What kinds of things it did, in a fixed order ("read 5", "ran 3", "1 task").
-    var kinds: [String]
+    package var kinds: [String]
     /// Edited files' lines added and removed.
-    var added = 0
-    var removed = 0
+    package var added = 0
+    package var removed = 0
     /// Calls that failed or weren't allowed.
-    var failed = 0
+    package var failed = 0
 
-    static func of(_ steps: [ChatTurn], results: [String: ChatTurn], live: Bool) -> RunSummary {
+    package static func of(_ steps: [ChatTurn], results: [String: ChatTurn], live: Bool) -> RunSummary {
         var reads = 0, searches = 0, ran = 0, tasks = 0, web = 0, sessions = 0, flows = 0, skills = 0, other = 0
         var drafts = 0, prompts = 0, judged = 0
         var edited: Set<String> = []

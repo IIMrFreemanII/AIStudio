@@ -11,7 +11,7 @@ import MovieCore
 extension AppModel {
     /// A new prompt chat in front, on the engine's language model. `idea` is sent as its first message.
     @discardableResult
-    func newPromptChat(idea: String? = nil, characterID: UUID? = nil, fixedModel: PromptModel? = nil,
+    package func newPromptChat(idea: String? = nil, characterID: UUID? = nil, fixedModel: PromptModel? = nil,
                        aspect: PromptPreview.Aspect? = nil) -> ChatDocument {
         let doc = newChat(model: defaultChatModel)
         doc.transcript.promptChat = true
@@ -54,7 +54,7 @@ extension AppModel {
 
     /// The Prompt Builder's prompt in a new prompt chat (Refine in Chat): the Builder's model, character and shape
     /// become the chat's settings, and its prompt waits in the composer for what to change.
-    func refineInChat(_ draft: PromptBuilderDraft, written: WrittenPrompt) {
+    package func refineInChat(_ draft: PromptBuilderDraft, written: WrittenPrompt) {
         let doc = newPromptChat(characterID: draft.characterID, fixedModel: draft.model, aspect: draft.aspect)
         // The Builder's LoRAs are pinned: every draft keeps them.
         if !draft.loras.isEmpty { doc.transcript.promptLoRAs = draft.loras.map { PromptLoRAPin(id: $0.id, strength: $0.strength) } }
@@ -73,7 +73,7 @@ extension AppModel {
     /// A prompt chat docked beside `wf` for one node: the node's model is fixed, and Use in Node writes a try into
     /// it. The same node's open dock is reused; another node's is saved and replaced.
     @discardableResult
-    func openPromptDock(_ target: PromptBuilderTarget, in wf: WorkflowDocument) -> ChatDocument {
+    package func openPromptDock(_ target: PromptBuilderTarget, in wf: WorkflowDocument) -> ChatDocument {
         if let d = promptDock, d.workflowID == wf.id, d.promptTarget == target {
             activeChatID = nil
             return d
@@ -105,13 +105,13 @@ extension AppModel {
     }
 
     /// Whether a try can go into the docked chat's node now: its workflow is in front and still has the node.
-    func canUseEngineTry(in doc: ChatDocument) -> Bool {
+    package func canUseEngineTry(in doc: ChatDocument) -> Bool {
         guard let target = doc.promptTarget, let wf = doc.workflowID, activeTabID == wf, workflowInFront else { return false }
         return active.graph[target.id] != nil
     }
 
     /// A try into a node, as one undo step: prompt, negative, seed, fine-tune and LoRAs.
-    func useEngineTry(_ t: EngineTry, in target: PromptBuilderTarget) {
+    package func useEngineTry(_ t: EngineTry, in target: PromptBuilderTarget) {
         // A node left at its defaults has no value for these yet: ask its schema whether it takes them.
         let schema = active.graph[target.id].flatMap { registry.schema($0.type) }
         mutate("Prompt Engine", undoManager: activeUndoManager) { g in
@@ -172,7 +172,7 @@ extension AppModel {
 
 extension ChatDocument {
     /// The chat's saved record (empty for a new chat).
-    var promptState: PromptChatState {
+    package var promptState: PromptChatState {
         guard let json = transcript.promptState, let data = try? JSONEncoder().encode(json),
               let s = try? JSONDecoder().decode(PromptChatState.self, from: data) else { return PromptChatState() }
         return s
@@ -190,14 +190,14 @@ extension ChatDocument {
         if transcript.promptState != json { transcript.promptState = json }
     }
 
-    var promptFixedModel: PromptModel? { transcript.promptModel.flatMap(PromptModel.init(rawValue:)) }
-    var promptAspect: PromptPreview.Aspect? { transcript.promptAspect.flatMap(PromptPreview.Aspect.init(rawValue:)) }
+    package var promptFixedModel: PromptModel? { transcript.promptModel.flatMap(PromptModel.init(rawValue:)) }
+    package var promptAspect: PromptPreview.Aspect? { transcript.promptAspect.flatMap(PromptPreview.Aspect.init(rawValue:)) }
 }
 
 extension AppModel {
     /// Prompt chats run a draft without a cost card when it's estimated under this many dollars (0: always ask).
-    nonisolated static let promptAskOverKey = "promptChat.askOverUSD"
-    nonisolated static let promptAskOverDefault = 0.05
+    package nonisolated static let promptAskOverKey = "promptChat.askOverUSD"
+    package nonisolated static let promptAskOverDefault = 0.05
     nonisolated static let promptAskOverChoices: [Double] = [0, 0.02, 0.05, 0.25, 1]
     nonisolated static var promptAskOverUSD: Double {
         (UserDefaults.standard.object(forKey: promptAskOverKey) as? Double) ?? promptAskOverDefault
@@ -207,18 +207,18 @@ extension AppModel {
 /// A prompt chat's side of the prompt tools: its record (seeded from the saved one, so try numbers go on), its
 /// settings, and the cost card above the composer.
 @MainActor
-final class ChatPromptHost: PromptToolHost {
-    weak var app: AppModel?
+package final class ChatPromptHost: PromptToolHost {
+    package weak var app: AppModel?
     weak var doc: ChatDocument?
-    let record = PromptEngineRecord()
-    let fixedModel: PromptModel?
-    let characterID: UUID?
-    let aspect: PromptPreview.Aspect?
-    let pinnedLoRAs: [PromptLoRAPin]
-    let pinnedFineTune: String?
-    var usesFinish: Bool { false }
+    package let record = PromptEngineRecord()
+    package let fixedModel: PromptModel?
+    package let characterID: UUID?
+    package let aspect: PromptPreview.Aspect?
+    package let pinnedLoRAs: [PromptLoRAPin]
+    package let pinnedFineTune: String?
+    package var usesFinish: Bool { false }
 
-    init(app: AppModel, doc: ChatDocument) {
+    package init(app: AppModel, doc: ChatDocument) {
         self.app = app
         self.doc = doc
         fixedModel = doc.promptFixedModel
@@ -235,7 +235,7 @@ final class ChatPromptHost: PromptToolHost {
         record.lastDrafted = s.tries.last?.model
     }
 
-    func approve(_ estimate: CostEstimate) async throws -> Bool {
+    package func approve(_ estimate: CostEstimate) async throws -> Bool {
         guard let doc else { return false }
         if let auto = app?.promptChatAutoRun { return auto }
         // Cheap drafts (a picture is about a cent) run without a card; the header's "Ask over" menu sets the line.

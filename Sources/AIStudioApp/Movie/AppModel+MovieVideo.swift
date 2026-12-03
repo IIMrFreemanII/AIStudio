@@ -15,7 +15,7 @@ extension AppModel {
     ///
     /// `fast` (nil: the movie's `fastClips`) picks Fast or Quality (Wan 2.2 and MiniMax H3); `seeds` (shot id → seed)
     /// reuse a take's seed instead of a new random one; `select` makes the new take the shot's chosen one when it lands.
-    func requestClips(_ doc: MovieDocument, shots ids: [UUID]? = nil, fast: Bool? = nil, seeds: [UUID: Int] = [:],
+    package func requestClips(_ doc: MovieDocument, shots ids: [UUID]? = nil, fast: Bool? = nil, seeds: [UUID: Int] = [:],
                       select: Bool = false) {
         let scoped = doc.scopeShots
         let missing = scoped.filter { !$0.hasClip(by: doc.movie.videoEngine) }.map(\.id)
@@ -94,7 +94,7 @@ extension AppModel {
     /// and was made in Fast is made again in Quality with the same seed, and the new take becomes the chosen one (the
     /// Fast take stays in the shot's takes). A take without a recorded mode counts as Fast. Wan lip-sync shots made
     /// by S2V or LongCat have no Fast mode and are left out. One cost sheet for all of them.
-    func requestFinalRender(_ doc: MovieDocument) {
+    package func requestFinalRender(_ doc: MovieDocument) {
         let engine = doc.movie.videoEngine.rawValue
         let fastShots = doc.scopeShots.filter { shot in
             guard let take = shot.selectedVideoTake else { return false }
@@ -281,7 +281,7 @@ extension AppModel {
     /// The edit's timeline, with each chosen clip's real length.
     /// The edit's timeline: the whole film, or one sequence (`sequence`) on its own.
     /// `fourK`: each chosen clip's 4K copy (`Take.upscaled`) in place of the clip, where it has one.
-    func movieTimeline(_ doc: MovieDocument, sequence: String? = nil, fourK: Bool = false) async -> MovieTimeline {
+    package func movieTimeline(_ doc: MovieDocument, sequence: String? = nil, fourK: Bool = false) async -> MovieTimeline {
         let folder = movieStore.folder(doc.id)
         await findClipVoices(doc, in: folder)
         var movie = sequence.map { doc.movie.excerpt(sequence: $0) } ?? doc.movie
@@ -309,7 +309,7 @@ extension AppModel {
     }
 
     /// The export's file name: "<title>.mp4", or "<title> – <sequence>.mp4" for one sequence.
-    func exportName(_ doc: MovieDocument, sequence: String? = nil, fourK: Bool = false) -> String {
+    package func exportName(_ doc: MovieDocument, sequence: String? = nil, fourK: Bool = false) -> String {
         var name = doc.movie.title
         if let sequence, let i = doc.movie.sequences.firstIndex(where: { $0.id == sequence }) {
             let q = doc.movie.sequences[i]
@@ -327,7 +327,7 @@ extension AppModel {
     /// Quality one). The clips that have no copy yet are upscaled first, after a cost sheet that always asks (this
     /// returns nil when it's cancelled); copies made before are reused.
     @discardableResult
-    func exportMovie(_ doc: MovieDocument, to url: URL? = nil, codec: MovieComposer.Codec = .h264,
+    package func exportMovie(_ doc: MovieDocument, to url: URL? = nil, codec: MovieComposer.Codec = .h264,
                      sequence: String? = nil, fourK: Bool = false, fourKFast: Bool = false) async -> URL? {
         guard doc.job == nil else { return nil }
         doc.error = nil
@@ -373,7 +373,7 @@ extension AppModel {
     }
 
     /// Moves a shot to another place in the film (the edit's drag and drop).
-    func moveShot(_ doc: MovieDocument, _ id: UUID, before target: UUID?) {
+    package func moveShot(_ doc: MovieDocument, _ id: UUID, before target: UUID?) {
         guard let from = doc.movie.shots.firstIndex(where: { $0.id == id }) else { return }
         let shot = doc.movie.shots.remove(at: from)
         let to = target.flatMap { t in doc.movie.shots.firstIndex { $0.id == t } } ?? doc.movie.shots.endIndex

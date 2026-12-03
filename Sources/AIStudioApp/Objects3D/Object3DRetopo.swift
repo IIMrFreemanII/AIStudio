@@ -7,27 +7,27 @@ import SwiftUI
 import simd
 
 /// The tool the pointer drives in retopology mode.
-enum RetopoTool: String, CaseIterable { case draw, strokes, select, relax, loopCut }
+package enum RetopoTool: String, CaseIterable { case draw, strokes, select, relax, loopCut }
 
 /// The kind of stroke the Strokes tool makes.
 enum RetopoStroke: String, CaseIterable { case strip, contour, fill, bridge }
 
 /// An open manual retopology: the cage session, what it snaps to, and the cached overlay. Plain data; the overlay is
 /// rebuilt by `refresh()` after every change, never in a view body.
-struct RetopoState {
-    var session: CageSession
+package struct RetopoState {
+    package var session: CageSession
     /// The version shown and snapped to (the sculpt).
-    var sculpt: Int
+    package var sculpt: Int
     /// The version the cage came from; nil when started empty. A saved version becomes the new base.
     var base: Int?
-    var surface: SurfaceIndex?
+    package var surface: SurfaceIndex?
     var xray = false
     /// The sculpt's bounding sphere: marker normals point away from `center`.
-    var center = SIMD3<Float>.zero
-    var radius: Float = 1
+    package var center = SIMD3<Float>.zero
+    package var radius: Float = 1
     // The cached overlay.
-    var lines = Lines3D()
-    var markers: [Marker3D] = []
+    package var lines = Lines3D()
+    package var markers: [Marker3D] = []
     var stats = CageStats()
     // Drag scratch, reused across events.
     var grabbed: Int32?
@@ -40,7 +40,7 @@ struct RetopoState {
     /// A shift-clicked, already selected vertex: deselected on release when the gesture did not drag.
     var pendingDeselect: Int32?
     // Tools.
-    var tool: RetopoTool = .select
+    package var tool: RetopoTool = .select
     var brushRadius: Float = 60
     var brushStrength: Float = 0.5
     /// A relax stroke is under way, and whether any dab moved something.
@@ -68,8 +68,8 @@ struct RetopoState {
     var contourCount = 8
     var bridgeSegments = 1
     /// The sculpt's positions and welded triangles, for contour sections.
-    var sculptPositions: [Float] = []
-    var sculptTriangles: [Int32] = []
+    package var sculptPositions: [Float] = []
+    package var sculptTriangles: [Int32] = []
     // Stroke scratch, reused across strokes: screen samples (x, y), surface hits and their normals (xyz).
     var stroking = false
     var strokeScreen: [Float] = []
@@ -100,7 +100,7 @@ struct RetopoState {
     private static let drawLineColor = Lines3D.rgba8(linear(.systemGreen))
 
     /// Rebuilds the lines, markers and stats from the session.
-    mutating func refresh() {
+    package mutating func refresh() {
         let (edgePos, kinds) = CageOverlay.edges(session)
         var colors = [UInt32]()
         colors.reserveCapacity(kinds.count)
@@ -1079,7 +1079,7 @@ struct Object3DRetopoBar: View {
 
 extension AppModel {
     /// `enterRetopo`, then the Draw tool when the cage starts empty (drawing is all there is to do).
-    func enterRetopoStarting(_ doc: Object3DDocument, _ how: RetopoStart) async throws {
+    package func enterRetopoStarting(_ doc: Object3DDocument, _ how: RetopoStart) async throws {
         try await enterRetopo(doc, how)
         if how == .empty, let r = doc.retopo, r.session.cage.faceCount == 0 { doc.retopoSetTool(.draw) }
     }

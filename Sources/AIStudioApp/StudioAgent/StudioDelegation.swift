@@ -3,8 +3,8 @@ import Foundation
 import LLMClient
 
 /// One step a worker took, for its task row in the panel's plan (live; saved in the `delegate` result's text).
-struct StudioWorkerStep: Identifiable, Equatable {
-    var id: String
+package struct StudioWorkerStep: Identifiable, Equatable {
+    package var id: String
     var title: String
     var status: String  // running, done, failed, denied
 }
@@ -27,7 +27,7 @@ extension StudioController {
 /// to. A worker is its own agent loop on the same model and GPU with less thinking, a brief instead of the chat, and
 /// a smaller set of studio tools; its actions carry its own pointer (`StudioActorScope`).
 @MainActor
-final class StudioWorkers {
+package final class StudioWorkers {
     let session: StudioSession
     let client: any ChatStreaming
     let model: String
@@ -39,7 +39,7 @@ final class StudioWorkers {
     /// Each task's last brief and report, for a retry with the architect's feedback.
     private var history: [String: [ChatMessage]] = [:]
 
-    init(session: StudioSession, client: any ChatStreaming, model: String, effort: String?, inlineThinking: Bool, vision: Bool,
+    package init(session: StudioSession, client: any ChatStreaming, model: String, effort: String?, inlineThinking: Bool, vision: Bool,
          uploadVideo: (@Sendable (URL) async throws -> String)? = nil) {
         self.uploadVideo = uploadVideo
         self.session = session
@@ -255,7 +255,7 @@ private final class WorkerReport: @unchecked Sendable {
 
 extension StudioController {
     /// The plan card's buttons.
-    func answerPlan(_ a: StudioPlanAnswer) {
+    package func answerPlan(_ a: StudioPlanAnswer) {
         guard let p = pendingPlan else { return }
         pendingPlan = nil
         p.answer(a)
@@ -265,7 +265,7 @@ extension StudioController {
 extension StudioTools {
     /// The architect's planning tools.
     @MainActor
-    static func architect(_ w: StudioWorkers) -> [any AgentTool] {
+    package static func architect(_ w: StudioWorkers) -> [any AgentTool] {
         [
             StudioTool("studio_plan",
                        "Shows the user your plan for a job with independent parts and waits for their answer (Approve, a change note, or Reject). Workers start only after Approve. Each task: id, title, brief (complete: the worker sees only this), kind (act or review), paid (the paid stages it runs), estimate (rough $ for them), depends_on (task ids that must be done first).",

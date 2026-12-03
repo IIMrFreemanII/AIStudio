@@ -5,10 +5,10 @@ import Observation
 /// A coding chat's open files: the tabs (saved with the chat) and an editable, watched buffer per text file, made when
 /// the file is first shown.
 @MainActor @Observable
-final class OpenFiles {
-    var list = FileTabList()
+package final class OpenFiles {
+    package var list = FileTabList()
     /// Made on demand (also while a view's body runs), so not observed.
-    @ObservationIgnored private(set) var buffers: [String: FileBuffer] = [:]
+    @ObservationIgnored package private(set) var buffers: [String: FileBuffer] = [:]
     /// Set up for each new buffer (the owner wires its callbacks).
     @ObservationIgnored var wire: ((String, FileBuffer) -> Void)?
 

@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import AppKit
 import AVFoundation
 import CoreGraphics

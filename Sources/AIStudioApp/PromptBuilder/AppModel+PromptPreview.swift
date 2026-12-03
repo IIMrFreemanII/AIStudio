@@ -4,18 +4,18 @@ import MovieCore
 import NodesRemote
 
 /// One Prompt Builder preview: the picture and everything that made it.
-struct PromptPreviewShot: Codable, Identifiable, Equatable {
-    var id = UUID()
+package struct PromptPreviewShot: Codable, Identifiable, Equatable {
+    package var id = UUID()
     /// The PNG's name in the previews folder.
-    var file: String
-    var prompt: String
-    var negative: String
-    var model: PromptModel
-    var seed: Int
+    package var file: String
+    package var prompt: String
+    package var negative: String
+    package var model: PromptModel
+    package var seed: Int
     var date = Date()
-    var costUSD: Double?
+    package var costUSD: Double?
     /// The choices, to restore them ("Use These Choices") and to say what changed between two previews.
-    var draft: PromptBuilderDraft
+    package var draft: PromptBuilderDraft
 }
 
 /// The Prompt Builder's preview: draws the written prompt on the first GPU server, on the model it was written for.
@@ -28,13 +28,13 @@ extension AppModel {
     private var promptPreviewIndex: URL { promptPreviewFolder.appendingPathComponent("index.json") }
 
     /// The saved previews, newest first.
-    func promptPreviews() -> [PromptPreviewShot] {
+    package func promptPreviews() -> [PromptPreviewShot] {
         guard let data = try? Data(contentsOf: promptPreviewIndex),
               let shots = try? JSONDecoder().decode([Lossy<PromptPreviewShot>].self, from: data) else { return [] }
         return shots.compactMap(\.value)  // a preview of a model the app no longer has (SD 1.5) is skipped
     }
 
-    func promptPreviewURL(_ shot: PromptPreviewShot) -> URL { promptPreviewFolder.appendingPathComponent(shot.file) }
+    package func promptPreviewURL(_ shot: PromptPreviewShot) -> URL { promptPreviewFolder.appendingPathComponent(shot.file) }
 
     func savePromptPreviews(_ shots: [PromptPreviewShot]) throws {
         try FileManager.default.createDirectory(at: promptPreviewFolder, withIntermediateDirectories: true)
@@ -43,14 +43,14 @@ extension AppModel {
         try e.encode(shots).write(to: promptPreviewIndex, options: .atomic)
     }
 
-    func deletePromptPreview(_ shot: PromptPreviewShot) {
+    package func deletePromptPreview(_ shot: PromptPreviewShot) {
         try? FileManager.default.removeItem(at: promptPreviewURL(shot))
         try? savePromptPreviews(promptPreviews().filter { $0.id != shot.id })
     }
 
     /// The linked character, when the preview draws through their own art model (the draft's model is one their
     /// family writes for).
-    func previewCharacter(_ draft: PromptBuilderDraft) -> Companion? {
+    package func previewCharacter(_ draft: PromptBuilderDraft) -> Companion? {
         guard let id = draft.characterID, let c = character(id) else { return nil }
         return Self.characterModels(c.artModel.family).contains(draft.model) ? c : nil
     }
@@ -65,7 +65,7 @@ extension AppModel {
     }
 
     /// The saved characters (the list loaded at start, or the store's when it isn't loaded yet).
-    func savedCharacters() -> [Companion] {
+    package func savedCharacters() -> [Companion] {
         characters.isEmpty ? characterStore.list() : characters
     }
 
@@ -108,7 +108,7 @@ extension AppModel {
     }
 
     /// Draws one preview of the draft (with its own seed) and keeps it with the newest `maxPromptPreviews`.
-    func previewPrompt(_ draft: PromptBuilderDraft, progress: @escaping @MainActor (String) -> Void = { _ in })
+    package func previewPrompt(_ draft: PromptBuilderDraft, progress: @escaping @MainActor (String) -> Void = { _ in })
         async throws -> PromptPreviewShot
     {
         if let problem = draft.problem { throw PromptPreviewError.refused(problem) }
@@ -122,7 +122,7 @@ extension AppModel {
 
     /// The graph and values one preview of `draft` runs (also the dry run's, which prints its LoRA nodes).
     /// `override`: a prompt written elsewhere (the prompt engine's) instead of the draft's own.
-    func previewJob(_ draft: PromptBuilderDraft, server: String, written override: WrittenPrompt? = nil) async throws
+    package func previewJob(_ draft: PromptBuilderDraft, server: String, written override: WrittenPrompt? = nil) async throws
         -> (template: MovieTemplate, render: MovieArt.Render, written: WrittenPrompt)
     {
         if let problem = draft.problem { throw PromptPreviewError.refused(problem) }
@@ -189,9 +189,9 @@ extension AppModel {
     }
 }
 
-enum PromptPreviewError: Error, CustomStringConvertible {
+package enum PromptPreviewError: Error, CustomStringConvertible {
     case refused(String), video, empty
-    var description: String {
+    package var description: String {
         switch self {
         case .refused(let why): why
         case .video: "The preview draws stills: pick an image model."

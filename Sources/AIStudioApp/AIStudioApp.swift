@@ -5,11 +5,13 @@ import AIStudioLibrary
 import SwiftUI
 import UniformTypeIdentifiers
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+package final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Launch-argument hooks from outside this module (the smoke tests), started after the app's setup.
+    @MainActor package static var launchHooks: (@MainActor () -> Void)?
     /// Set by the App so launch-argument hooks can drive the same model the window uses.
-    @MainActor static weak var model: AppModel?
+    @MainActor package static weak var model: AppModel?
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
+    package func applicationWillFinishLaunching(_ notification: Notification) {
         // Messages, prompts and commands are typed for models and shells: "--name" must stay "--name", not "—name",
         // and quotes straight. Off by default in this app (before any text view exists); Edit › Substitutions still
         // turns them back on, and that choice is kept.
@@ -24,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if SmokeTest.isLaunchHookRun { d.register(defaults: ["ApplePersistenceIgnoreState": true]) }
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    package func applicationDidFinishLaunching(_ notification: Notification) {
         // Running as a bare SwiftPM executable: become a regular foreground app with a Dock icon and menu bar.
         // Headless runs (`--headless`) stay out of the Dock and the menu bar and never take focus.
         if SmokeTest.headless {
@@ -46,160 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .direct: return nil
             }
         }
-        if let url = SmokeTest.argument("--smoke-gpu") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runGPU(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-graph-helper") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runGraphHelper(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-agent") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runAgent(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-sessions") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runSessions(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-flow") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runFlow(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-code-graph") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runCodeGraph(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-git") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runGit(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-ui") {
-            Task { @MainActor in
-                let ok = await SmokeTest.runUI()
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-tokens") { exit(SmokeTest.runTokens() ? 0 : 1) }
-        if CommandLine.arguments.contains("--smoke-explorer") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runExplorer(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--perf-chats") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runPerfChats(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-chat") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runChat(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-studio-agent") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runStudioAgent(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-movie") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runMovie(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-characters") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runCharacters(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let id = SmokeTest.argument("--smoke-characters-real") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runCharactersReal(AppDelegate.model!, modelID: id)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-remote") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runRemote(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-sound") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runSound(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-speech") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runSpeech(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-music") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runMusic(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-video") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runVideo(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-wan") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runWan(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let link = SmokeTest.argument("--smoke-wan-lora") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runWanLoRA(AppDelegate.model!, link: link)
-                exit(ok ? 0 : 1)
-            }
-        }
+        // Smoke tests (AIStudioSmoke), set by the executable before launch.
+        AppDelegate.launchHooks?()
         if let file = SmokeTest.argument("--install-links") {
             Task { @MainActor in
                 await SmokeTest.waitForModel(store: true)
@@ -207,130 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(ok ? 0 : 1)
             }
         }
-        if let message = SmokeTest.argument("--smoke-object3d-real") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runObject3DReal(AppDelegate.model!, message: message)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-object3d-reach") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runObject3DReach(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-object3d-agent") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runObject3DAgent(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-object3d") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runObject3D(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-welcome") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runWelcome(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-prompt-chat") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runPromptChat(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let url = SmokeTest.argument("--smoke-prompt-engine-fake") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runPromptEngineFake(AppDelegate.model!, url: url)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let folder = SmokeTest.argument("--smoke-engine-judge") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runEngineJudge(AppDelegate.model!, folder: folder)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let calls = SmokeTest.argument("--smoke-prompt-draft") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runPromptDraftReal(AppDelegate.model!, calls: calls)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let idea = SmokeTest.argument("--smoke-prompt-engine-node") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runPromptEngineNodeReal(AppDelegate.model!, idea: idea)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let idea = SmokeTest.argument("--smoke-prompt-engine") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runPromptEngineReal(AppDelegate.model!, idea: idea)
-                exit(ok ? 0 : 1)
-            }
-        }
         if let link = SmokeTest.argument("--install-llm") {
             Task { @MainActor in
                 await SmokeTest.waitForModel(store: true)
                 let ok = await InstallLLM.run(AppDelegate.model!, link: link)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let link = SmokeTest.argument("--smoke-library-model") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel(store: true)
-                let ok = await SmokeTest.runLibraryModel(AppDelegate.model!, link: link)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-flux") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runFlux(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-media") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runMedia(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let prompt = SmokeTest.requestedPrompt {
-            Task { @MainActor in
-                // Wait for SwiftUI to create the model.
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.run(AppDelegate.model!, prompt: prompt)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-xy") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runPlot(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if let idea = SmokeTest.argument("--smoke-assist") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runAssistant(AppDelegate.model!, idea: idea)
                 exit(ok ? 0 : 1)
             }
         }
@@ -346,20 +76,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try? await Task.sleep(nanoseconds: 300_000_000)
                     model.enqueue(undoManager: nil)
                 }
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-workflows") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeTest.runWorkflows(AppDelegate.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
-        if CommandLine.arguments.contains("--smoke-chrome") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeChrome.run(AppDelegate.model!)
-                exit(ok ? 0 : 1)
             }
         }
         if let dir = SmokeTest.argument("--export-presets") {
@@ -379,10 +95,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// A headless run has no window; it ends with its own exit.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !SmokeTest.headless }
+    package func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !SmokeTest.headless }
 
     /// Open tabs and their unsaved changes come back on the next launch.
-    func applicationWillTerminate(_ notification: Notification) {
+    package func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
             if let model = AppDelegate.model {
                 for doc in model.chats + model.helperChats { model.flushOpenFiles(doc) }
@@ -403,8 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-@main
-struct AIStudioApp: App {
+package struct AIStudioApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @State private var model: AppModel
     @State private var store: ModelStore
@@ -413,7 +128,7 @@ struct AIStudioApp: App {
     /// The Prompt Builder window's own sheets (the Engine pane's cost sheet); without a host they never show.
     @State private var builderPresenter = MGPresenter()
 
-    init() {
+    package init() {
         // The UI test fixture is a standalone window with none of the app's state: it takes over before anything loads.
         if CommandLine.arguments.contains("--ui-fixture") { UIFixture.run() }
         // An install from before the rename keeps its folders and settings; this runs before either is read.
@@ -432,7 +147,7 @@ struct AIStudioApp: App {
         }
     }
 
-    var body: some Scene {
+    package var body: some Scene {
         Window("AIStudio", id: "main") {
             ContentView()
                 .environment(model)

@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The Studio agent's floating panel: over AIStudio (and only while it's active), movable and resizable anywhere,
 /// remembered where you left it.
-final class StudioPanelWindow: NSPanel, NSWindowDelegate {
+package final class StudioPanelWindow: NSPanel, NSWindowDelegate {
     static let pillSize = NSSize(width: 340, height: 46)
     private weak var controller: StudioController?
     /// The frame before folding, put back when unfolded.
@@ -36,10 +36,10 @@ final class StudioPanelWindow: NSPanel, NSWindowDelegate {
         delegate = self
     }
 
-    override var canBecomeKey: Bool { true }
+    package override var canBecomeKey: Bool { true }
 
     /// Esc doesn't close the panel (a panel's default): closing it stops the agent's reply. Its menus still close on Esc.
-    override func cancelOperation(_ sender: Any?) {}
+    package override func cancelOperation(_ sender: Any?) {}
 
     @MainActor
     func show(_ model: AppModel) {
@@ -83,7 +83,7 @@ final class StudioPanelWindow: NSPanel, NSWindowDelegate {
         }
     }
 
-    func windowWillClose(_ notification: Notification) {
+    package func windowWillClose(_ notification: Notification) {
         MainActor.assumeIsolated { controller?.panelClosed() }
     }
 }

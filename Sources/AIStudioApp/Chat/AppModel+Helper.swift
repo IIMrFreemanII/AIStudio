@@ -11,7 +11,7 @@ extension AppModel {
 
     /// The tab's helper chat: open, loaded from its file, or new (with the last model used).
     @discardableResult
-    func ensureHelper(_ doc: WorkflowDocument) -> ChatDocument {
+    package func ensureHelper(_ doc: WorkflowDocument) -> ChatDocument {
         if let c = existingHelper(doc) { return c }
         let chat: ChatDocument
         if let id = doc.helperChatID, let t = chatStore.load(id) {
@@ -36,7 +36,7 @@ extension AppModel {
     }
 
     /// Undoes the helper's last reply (its one undo step), if nothing changed the workflow since.
-    func undoHelperEdit(_ chat: ChatDocument) {
+    package func undoHelperEdit(_ chat: ChatDocument) {
         guard let edit = chat.lastHelperEdit, let wf = helperWorkflow(chat), wf.graph == edit.after else { return }
         if wf.undoManager.undoActionName == GraphHelper.undoName {
             wf.undoManager.undo()
@@ -47,7 +47,7 @@ extension AppModel {
     }
 
     /// Saves and closes a tab's helper (the tab is closing).
-    func closeHelper(of doc: WorkflowDocument) {
+    package func closeHelper(of doc: WorkflowDocument) {
         guard let chat = existingHelper(doc) else { return }
         chat.task?.cancel()
         saveChat(chat)

@@ -412,13 +412,13 @@ struct SettingsView: View {
 
 
 /// Small image preview with the inpainting mask tinted red on top.
-struct Thumbnail: View {
+package struct Thumbnail: View {
     let path: String
     let maskPath: String?
     @State private var image: CGImage?
     @State private var mask: CGImage?
 
-    var body: some View {
+    package var body: some View {
         ZStack {
             if let image {
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill)
@@ -446,7 +446,7 @@ struct Thumbnail: View {
 
 extension Thumbnail {
     /// Pixel size from the image header, without decoding it.
-    static func pixelSize(_ path: String) -> (width: Int, height: Int)? {
+    package static func pixelSize(_ path: String) -> (width: Int, height: Int)? {
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int

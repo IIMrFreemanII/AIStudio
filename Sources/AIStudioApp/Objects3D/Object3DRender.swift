@@ -8,12 +8,12 @@ import simd
 
 /// The pictures the object agent judges a model from: a textured + clay turnaround, a close look at a pinned spot, and
 /// numbered grids of pictures. Static and off the main thread (the Metal 4 renderer, like the poster).
-enum Object3DRender {
+package enum Object3DRender {
     // MARK: models
 
     /// A 4×2 sheet on white: row 1 textured, row 2 clay; columns front, right, back, left. Nil without a Metal 4
     /// renderer or when the GLB won't load.
-    static func views(glb: URL, size: Int = 320) -> CGImage? {
+    package static func views(glb: URL, size: Int = 320) -> CGImage? {
         guard let (gpu, bounds) = try? Model3DOffscreen.load(glb) else { return nil }
         let names = ["front", "right", "back", "left"]
         var cameras = [OffscreenView]()
@@ -49,7 +49,7 @@ enum Object3DRender {
 
     /// A close view of a pinned spot (the camera on the pin's normal, looking at the spot) with a red ring on it, and
     /// the whole model (front-right) in the bottom-right corner with the spot ringed too.
-    static func pin(glb: URL, pin: Object3DPin, size: Int = 768) -> CGImage? {
+    package static func pin(glb: URL, pin: Object3DPin, size: Int = 768) -> CGImage? {
         guard pin.position.count == 3, let (gpu, bounds) = try? Model3DOffscreen.load(glb) else { return nil }
         let p = SIMD3<Float>(Float(pin.position[0]), Float(pin.position[1]), Float(pin.position[2]))
         var n = pin.normal.count == 3 ? SIMD3<Float>(Float(pin.normal[0]), Float(pin.normal[1]), Float(pin.normal[2])) : SIMD3(0, 1, 0)
@@ -141,7 +141,7 @@ enum Object3DRender {
     }
 
     /// The pictures at `urls` (any image format) as a numbered grid, up to 4 across; a single picture is drawn larger.
-    static func pictures(_ urls: [URL], labels: [String]) -> CGImage? {
+    package static func pictures(_ urls: [URL], labels: [String]) -> CGImage? {
         var images: [CGImage] = [], names: [String] = []
         for (i, url) in urls.enumerated() {
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),

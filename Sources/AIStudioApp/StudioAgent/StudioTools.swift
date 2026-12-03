@@ -54,15 +54,15 @@ struct StudioTool: AgentTool {
 /// One Studio agent reply's side: the app it drives, the controller showing its focus, and the graph helper sessions of
 /// the workflows it edits (each workflow's edits are one undo step at the end).
 @MainActor
-final class StudioSession {
+package final class StudioSession {
     weak var app: AppModel?
     let studio: StudioController
     let vision: Bool
     private var helpers: [UUID: GraphHelperSession] = [:]
     /// The prompt tools' side: their checklist, drafts and verdicts in this reply, drafts behind the run sheet.
-    let prompts: StudioPromptHost
+    package let prompts: StudioPromptHost
 
-    init(app: AppModel, vision: Bool) {
+    package init(app: AppModel, vision: Bool) {
         self.app = app
         studio = app.studio
         self.vision = vision
@@ -75,7 +75,7 @@ final class StudioSession {
     }
 
     /// The reply ended: each workflow's edits become one undo step.
-    func finish() {
+    package func finish() {
         for h in helpers.values { _ = h.commit() }
         helpers.removeAll()
     }
@@ -150,7 +150,7 @@ final class StudioSession {
 
     // MARK: where the app is
 
-    func state() throws -> String {
+    package func state() throws -> String {
         let app = try appModel()
         var out: [String] = []
         let panel = SidebarPanel(rawValue: UserDefaults.standard.string(forKey: "sidebarPanel") ?? "") ?? .workflows
@@ -235,7 +235,7 @@ final class StudioSession {
 
     // MARK: navigation
 
-    func open(_ a: ToolArgs, _ id: String) async throws -> String {
+    package func open(_ a: ToolArgs, _ id: String) async throws -> String {
         let app = try appModel()
         let what = (a.string("what") ?? "").lowercased()
         let name = a.string("name")
@@ -331,7 +331,7 @@ final class StudioSession {
         }
     }
 
-    func list(_ what: String) throws -> String {
+    package func list(_ what: String) throws -> String {
         let app = try appModel()
         switch what.lowercased() {
         case "movies":
@@ -1234,10 +1234,10 @@ final class StudioSession {
 }
 
 /// Pictures of a file for the model: an image, or frames of a clip.
-enum MediaFrames {
+package enum MediaFrames {
     static func isVideo(_ url: URL) -> Bool { ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) }
 
-    static func image(_ url: URL) -> CGImage? {
+    package static func image(_ url: URL) -> CGImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }

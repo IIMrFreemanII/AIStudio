@@ -4,8 +4,9 @@ import MGDesign
 import SwiftUI
 
 /// A four-point sparkle with gently curved sides: the architect's orbiting spark.
-struct SparkleShape: Shape {
-    func path(in rect: CGRect) -> Path {
+package struct SparkleShape: Shape {
+    package init() {}
+    package func path(in rect: CGRect) -> Path {
         let c = CGPoint(x: rect.midX, y: rect.midY)
         let rx = rect.width / 2, ry = rect.height / 2
         let k: CGFloat = 0.27, j: CGFloat = 0.13
@@ -90,7 +91,7 @@ extension StudioActor {
 /// architect's ring passes behind and in front of it and the sparkles orbit it. In flight it tilts into the way it's
 /// going; it stretches on take-off, squashes on landing, and squashes and stretches on its pop-in, its done jump and
 /// while talking; the glow inside drifts slowly.
-struct StudioOrb: View {
+package struct StudioOrb: View {
     let actor: StudioActor
     var state: StudioActorState = .idle
     var size: CGFloat = 32
@@ -107,6 +108,14 @@ struct StudioOrb: View {
     var still = false
     /// How fast it flies, in points per second (zero when it isn't): it tilts into the way it's going.
     var velocity: CGVector = .zero
+
+    package init(actor: StudioActor, state: StudioActorState = .idle, size: CGFloat = 32, pace: StudioPace = .watchable,
+                 talking: Bool = false, moving: Bool = false, gaze: CGVector = .zero, moment: Int = 0, popIn: Int = 0,
+                 still: Bool = false, velocity: CGVector = .zero) {
+        self.actor = actor; self.state = state; self.size = size; self.pace = pace; self.talking = talking
+        self.moving = moving; self.gaze = gaze; self.moment = moment; self.popIn = popIn; self.still = still
+        self.velocity = velocity
+    }
 
     /// Bumped when a flight starts or ends: the take-off stretch and the landing squash.
     @State private var tookOff = 0
@@ -127,7 +136,7 @@ struct StudioOrb: View {
 
     private var seed: UInt64 { UInt64(actor.number + 1) &* 7919 &+ UInt64(size) }
 
-    var body: some View {
+    package var body: some View {
         let f = face
         Group {
             if f.animates {

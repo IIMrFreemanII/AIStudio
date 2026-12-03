@@ -7,25 +7,25 @@ import SwiftTerm
 /// for a worktree session). The terminal view is made once and kept, so switching tabs or rebuilding the pane never
 /// restarts the shell; it ends when the tab, the chat or the app closes.
 @MainActor @Observable
-final class TerminalSession: Identifiable {
-    let id = UUID()
+package final class TerminalSession: Identifiable {
+    package let id = UUID()
     let folder: URL
     /// The shell's name, or the title it set (most shells set it to the folder or the running command).
-    private(set) var title: String
+    package private(set) var title: String
     /// The folder the shell reports it's in (OSC 7), when it does.
     private(set) var directory: String?
-    private(set) var running = false
-    private(set) var exitCode: Int32?
+    package private(set) var running = false
+    package private(set) var exitCode: Int32?
     /// Counts starts, so a late exit notice of an earlier shell doesn't end a restarted one.
     private(set) var starts = 0
 
-    @ObservationIgnored let view: AppTerminalView
+    @ObservationIgnored package let view: AppTerminalView
     @ObservationIgnored private var events: Events?
     /// Called for the context menu's Add to Chat.
     @ObservationIgnored var onAddToChat: (() -> Void)?
 
     /// The shell: yours ($SHELL) when it's there, else zsh.
-    nonisolated static var shell: String {
+    package nonisolated static var shell: String {
         if let s = ProcessInfo.processInfo.environment["SHELL"], FileManager.default.isExecutableFile(atPath: s) { return s }
         return "/bin/zsh"
     }
@@ -56,7 +56,7 @@ final class TerminalSession: Identifiable {
     }()
 
     /// Starts (or, after it exited, restarts) the shell as a login shell in the project folder.
-    func start() {
+    package func start() {
         resetModes()
         var env = ProcessInfo.processInfo.environment
         env["TERM"] = "xterm-256color"
@@ -109,10 +109,10 @@ final class TerminalSession: Identifiable {
     }
 
     /// The shell's process ID (0 before it starts).
-    var pid: pid_t { view.process.shellPid }
+    package var pid: pid_t { view.process.shellPid }
 
     /// Waiting at its prompt: the shell runs, nothing it started is in front (no command running, no vim).
-    var isIdle: Bool {
+    package var isIdle: Bool {
         guard running, pid > 0, !view.getTerminal().isCurrentBufferAlternate else { return false }
         let fd = view.process.childfd
         guard fd >= 0 else { return false }
@@ -132,11 +132,11 @@ final class TerminalSession: Identifiable {
     }
 
     /// Types text into the terminal as if from the keyboard (`\r` for Return).
-    func send(_ text: String) { view.send(txt: text) }
+    package func send(_ text: String) { view.send(txt: text) }
 
     /// The last lines of the scrollback and screen as plain text (no colours), trailing blank lines dropped. While a
     /// full-screen program runs (vim, htop) it's that program's screen.
-    func text(lastLines n: Int) -> String {
+    package func text(lastLines n: Int) -> String {
         let data = view.getTerminal().getBufferAsData()
         var lines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
         while let l = lines.last, l.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
@@ -146,7 +146,7 @@ final class TerminalSession: Identifiable {
     /// The text without the prompt waiting at its end, when that prompt can be told apart: the lines after the last
     /// blank line (prompts such as Starship's and Powerlevel10k's start with one), at most 3, whose first line was
     /// printed before (the same prompt, above the previous command, maybe with that command after it). Otherwise the text as it is.
-    nonisolated static func withoutTrailingPrompt(_ text: String) -> String {
+    package nonisolated static func withoutTrailingPrompt(_ text: String) -> String {
         var lines = text.components(separatedBy: "\n")
         while let l = lines.last, l.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
         guard let blank = lines.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }),
@@ -221,15 +221,15 @@ final class TerminalSession: Identifiable {
 }
 
 /// The terminal view, with the app's context menu and theme kept in step with light and dark mode.
-final class AppTerminalView: LocalProcessTerminalView {
+package final class AppTerminalView: LocalProcessTerminalView {
     var onAddToChat: (() -> Void)?
 
-    override func viewDidChangeEffectiveAppearance() {
+    package override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         TerminalTheme.apply(to: self)
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
+    package override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         let add = NSMenuItem(title: getSelection()?.isEmpty == false ? "Add Selection to Chat" : "Add Last Lines to Chat",
                              action: #selector(addToChat), keyEquivalent: "")
@@ -246,7 +246,7 @@ final class AppTerminalView: LocalProcessTerminalView {
 
     @objc func addToChat() { onAddToChat?() }
 
-    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+    package override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         item.action == #selector(addToChat) ? true : super.validateUserInterfaceItem(item)
     }
 }

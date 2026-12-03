@@ -4,29 +4,33 @@ import GraphRuntime
 import Observation
 
 /// One output a node produced in a run: shown on the node, in the results pane and in the viewer.
-struct NodeResult: Identifiable {
-    let id = UUID()
+package struct NodeResult: Identifiable {
+    package let id = UUID()
     let node: String
-    let kind: MediaKind
-    let image: CGImage?
-    let url: URL?
+    package let kind: MediaKind
+    package let image: CGImage?
+    package let url: URL?
     var isPreview = false
     var date = Date()
+
+    package init(node: String, kind: MediaKind, image: CGImage?, url: URL?, isPreview: Bool = false, date: Date = Date()) {
+        self.node = node; self.kind = kind; self.image = image; self.url = url; self.isPreview = isPreview; self.date = date
+    }
 }
 
 /// One open workflow tab: its graph, editor state, undo history and the results of the runs it queued.
 @MainActor @Observable
-final class WorkflowDocument: Identifiable {
-    let id: UUID
-    var name: String
+package final class WorkflowDocument: Identifiable {
+    package let id: UUID
+    package var name: String
     /// The workflow file it was opened from or saved to (nil: never saved).
-    var fileURL: URL?
+    package var fileURL: URL?
     /// The preset it started from, if any.
-    var presetID: String?
+    package var presetID: String?
     /// Where its runs go: "local" or a server connection id (the toolbar's run target).
-    var backendID: String = BackendID.local
+    package var backendID: String = BackendID.local
 
-    var graph: Graph
+    package var graph: Graph
     /// The graph as last saved (or as the tab was created); `isDirty` compares against it.
     var cleanGraph: Graph
     var selection: Set<String> = []
@@ -37,20 +41,20 @@ final class WorkflowDocument: Identifiable {
     /// Its graph helper chat (docked next to the graph), once it has one.
     var helperChatID: UUID?
     /// Each tab has its own undo history.
-    @ObservationIgnored let undoManager = UndoManager()
+    @ObservationIgnored package let undoManager = UndoManager()
 
     // MARK: run results
 
     var nodeStates: [String: NodeRunState] = [:]
     /// Status lines of nodes in the run in progress ("Starting GPU 0:41").
-    var nodeStatus: [String: String] = [:]
+    package var nodeStatus: [String: String] = [:]
     /// The live step preview of the run in progress, and the node sending it.
     var previewImage: CGImage?
     var previewNode: String?
     /// The latest result of each output node (flattened node id).
-    var nodeResults: [String: NodeResult] = [:]
+    package var nodeResults: [String: NodeResult] = [:]
     /// Every result this tab produced, oldest first (the viewer steps through them).
-    var outputs: [NodeResult] = []
+    package var outputs: [NodeResult] = []
     /// The result shown in the results pane and viewer.
     var displayedImage: CGImage?
     var displayedURL: URL?
@@ -63,13 +67,13 @@ final class WorkflowDocument: Identifiable {
     // MARK: editor & session
 
     /// Zoom and pan of the graph editor, kept while the tab is in the background.
-    @ObservationIgnored var viewport: (zoom: CGFloat, pan: CGSize)?
+    @ObservationIgnored package var viewport: (zoom: CGFloat, pan: CGSize)?
     /// The canvas size when `viewport` was last saved, so a differently sized canvas can keep the same centre.
     @ObservationIgnored var viewportSize: CGSize?
     /// The graph last written as this tab's draft.
     @ObservationIgnored var lastDraft: Graph?
 
-    var isDirty: Bool { graph != cleanGraph }
+    package var isDirty: Bool { graph != cleanGraph }
     var isUntitled: Bool { fileURL == nil }
 
     init(id: UUID = UUID(), name: String, graph: Graph, fileURL: URL? = nil, presetID: String? = nil,

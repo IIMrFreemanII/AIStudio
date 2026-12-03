@@ -7,41 +7,41 @@ import RetopoIO
 
 /// An open 3D object: the project as edited, the job running for it, and what the workspace shows.
 @MainActor @Observable
-final class Object3DDocument: Identifiable {
-    let id: UUID
-    var project: Object3DProject
+package final class Object3DDocument: Identifiable {
+    package let id: UUID
+    package var project: Object3DProject
     /// What was last written to disk.
     @ObservationIgnored var saved: Object3DProject?
     /// The object's folder (files in the project are relative to it).
-    let folder: URL
+    package let folder: URL
     /// One job at a time (making, adjusting, importing).
-    var job: Object3DJob?
-    var error: String?
+    package var job: Object3DJob?
+    package var error: String?
     /// Work waiting for the user's OK on its cost.
-    var pendingGate: CostGate?
+    package var pendingGate: CostGate?
     /// The version shown beside the current one (Compare); nil when not comparing.
-    var compareWith: Int?
+    package var compareWith: Int?
     /// Clicking the model adds a pin.
-    var pinMode = false { didSet { if pinMode { guideMode = false; detailMode = false; retopoMode = false } } }
+    package var pinMode = false { didSet { if pinMode { guideMode = false; detailMode = false; retopoMode = false } } }
     /// Clicking the model draws a guide loop (exclusive with `pinMode`).
-    var guideMode = false {
+    package var guideMode = false {
         didSet {
             if guideMode { pinMode = false; detailMode = false; retopoMode = false }
             if !guideMode { guideDraft = []; guideStatus = nil }
         }
     }
     /// The guide curve being drawn: surface points in the model's own space.
-    var guideDraft: [SIMD3<Float>] = []
+    package var guideDraft: [SIMD3<Float>] = []
     /// Clicking the model stamps more or fewer quads there (exclusive with `pinMode` and `guideMode`).
-    var detailMode = false { didSet { if detailMode { pinMode = false; guideMode = false; retopoMode = false } } }
+    package var detailMode = false { didSet { if detailMode { pinMode = false; guideMode = false; retopoMode = false } } }
     /// Edit the quads by hand on top of the model (exclusive with the other three modes). Turning it off drops the session.
-    var retopoMode = false {
+    package var retopoMode = false {
         didSet {
             if retopoMode { pinMode = false; guideMode = false; detailMode = false } else { retopo = nil }
         }
     }
     /// The open retopology session; nil until a cage is loaded.
-    var retopo: RetopoState?
+    package var retopo: RetopoState?
     /// A cage is being loaded (or made) for the retopology.
     var retopoLoading = false
     /// The stamp makes more quads (true) or fewer (false).
@@ -52,14 +52,14 @@ final class Object3DDocument: Identifiable {
     var guideStatus: String?
     /// "Find character loops" is running.
     var findingLoops = false
-    var viewMode: Model3DViewMode = .textured
-    var lighting = Model3DLighting()
+    package var viewMode: Model3DViewMode = .textured
+    package var lighting = Model3DLighting()
     /// The live viewer's handle (camera and shape); the main viewer fills it in.
-    @ObservationIgnored let viewHandle = Model3DViewHandle()
+    @ObservationIgnored package let viewHandle = Model3DViewHandle()
     /// The agent's last camera (used for renders when there is no live viewer).
-    var cameraShot: CameraShot?
+    package var cameraShot: CameraShot?
     /// The object's agent chat (also in `AppModel.helperChats` while the object is open).
-    var chat: ChatDocument?
+    package var chat: ChatDocument?
 
     init(project: Object3DProject, saved: Object3DProject? = nil, folder: URL) {
         id = project.id
@@ -68,9 +68,9 @@ final class Object3DDocument: Identifiable {
         self.folder = folder
     }
 
-    func url(_ relative: String) -> URL { folder.appendingPathComponent(relative) }
-    func glbURL(_ v: Object3DVersion) -> URL { url(v.glb) }
-    func usdzURL(_ v: Object3DVersion) -> URL? { v.usdz.map { url($0) } }
+    package func url(_ relative: String) -> URL { folder.appendingPathComponent(relative) }
+    package func glbURL(_ v: Object3DVersion) -> URL { url(v.glb) }
+    package func usdzURL(_ v: Object3DVersion) -> URL? { v.usdz.map { url($0) } }
 
     /// Changed since it was written (the modification date set on save doesn't count).
     var isDirty: Bool {
@@ -82,29 +82,33 @@ final class Object3DDocument: Identifiable {
 }
 
 /// Work running for an object: what it is, its latest status line, and how to stop it.
-struct Object3DJob {
+package struct Object3DJob {
     let id = UUID()
-    var title: String
-    var detail: String = ""
+    package var title: String
+    package var detail: String = ""
     /// Stops the work (Stop button).
     var cancel: (@MainActor () -> Void)?
 }
 
 /// Hunyuan3D settings for making a model from a picture.
-struct Object3DMakeSettings: Equatable {
+package struct Object3DMakeSettings: Equatable {
     var faces = 40000
     var texture = true
     var textureSize = "2048"   // "2048" | "4096"
     var seed = 0
+
+    package init() {}
 }
 
 /// One mesh-ops change (all fields at once make one new version).
-struct Object3DAdjust: Equatable {
+package struct Object3DAdjust: Equatable {
     var rotate: [Double] = [0, 0, 0]   // degrees about X, Y, Z
-    var size: Double = 0               // metres along sizeAxis; 0 keeps
+    package var size: Double = 0               // metres along sizeAxis; 0 keeps
     var sizeAxis = "height"            // height | width | depth | longest
-    var pivot = "keep"                 // keep | bottom | center | ground
+    package var pivot = "keep"                 // keep | bottom | center | ground
     var faces = 0                      // 0 keeps
+
+    package init() {}
 
     /// Nothing would change.
     var isEmpty: Bool {

@@ -5,7 +5,7 @@ import MovieCore
 import SwiftUI
 
 /// A place in the app the Studio agent works on, and goes back to when you click its step.
-enum StudioPlace: Equatable {
+package enum StudioPlace: Equatable {
     case none
     case panel(SidebarPanel)
     case movie(UUID, MovieStage?)
@@ -14,7 +14,7 @@ enum StudioPlace: Equatable {
 }
 
 /// A free change the agent made that its step row can put back ("Revert").
-struct StudioRevert {
+package struct StudioRevert {
     let title: String
     let apply: @MainActor () -> Void
 }
@@ -24,8 +24,8 @@ struct StudioSkipped: Error {}
 
 /// Which actor a Studio tool call belongs to: the architect, or the worker whose loop it runs in (set by the worker
 /// runner around its loop, so the tools need no actor argument). `prefix` keeps workers' call ids apart.
-enum StudioActorScope {
-    @TaskLocal static var actor: StudioActor = .architect
+package enum StudioActorScope {
+    @TaskLocal package static var actor: StudioActor = .architect
     @TaskLocal static var prefix = ""
     /// The run's context while a Studio tool runs (whether the model sees, the video uploader).
     @TaskLocal static var context: ToolContext?
@@ -34,24 +34,24 @@ enum StudioActorScope {
 /// One actor's marks on screen: its icon (resting spot, the flight it's on), the ring on its control, its caption, and
 /// what it's doing (for the icon's motion). Positions are in the overlay's coordinates (top-left of the display).
 @MainActor @Observable
-final class StudioCursor: Identifiable {
-    let actor: StudioActor
-    var id: Int { actor.number }
+package final class StudioCursor: Identifiable {
+    package let actor: StudioActor
+    package var id: Int { actor.number }
 
     /// Where the icon rests (nil: not shown).
-    var position: CGPoint?
+    package var position: CGPoint?
     var flight: StudioFlight?
     var flightStart = Date.distantPast
     /// Its last flights (at most two), which its ghost echoes follow.
     var trail: [StudioTrailLeg] = []
     var ring: CGRect?
     var ringShown = false
-    var caption: String?
-    var state: StudioActorState = .idle
+    package var caption: String?
+    package var state: StudioActorState = .idle
     /// A step waiting on the user (its cost sheet): the hourglass text.
     var waiting: String?
     /// Acting on a page that isn't in front: no pointer, just the log.
-    var offscreen = false
+    package var offscreen = false
     /// Its model is writing text until then (the orb's talking bounce).
     var talkingUntil = Date.distantPast
     /// Which way its eyes look (a unit-ish vector; zero: ahead).
@@ -90,12 +90,12 @@ final class StudioCursor: Identifiable {
 /// The Studio agent: its chat in the floating panel, the pointer, ring and caption it shows in the main window, the gate
 /// its actions pass (paused when you use the window; Step pace's Next), and what each step can revisit or revert.
 @MainActor @Observable
-final class StudioController {
-    let gate = StudioGate(pace: StudioPace(rawValue: UserDefaults.standard.string(forKey: "studioPace") ?? "") ?? .watchable)
-    @ObservationIgnored weak var model: AppModel?
+package final class StudioController {
+    package let gate = StudioGate(pace: StudioPace(rawValue: UserDefaults.standard.string(forKey: "studioPace") ?? "") ?? .watchable)
+    @ObservationIgnored package weak var model: AppModel?
 
     /// The panel's chat (nil until the panel is first opened).
-    var chat: ChatDocument?
+    package var chat: ChatDocument?
     /// The panel is folded to a pill.
     var folded = false
     var panelShown = false {
@@ -103,17 +103,17 @@ final class StudioController {
     }
 
     /// The actors on screen: the architect first, then the workers that have worked in this chat.
-    var cursors: [StudioCursor] = [StudioCursor(.architect)]
+    package var cursors: [StudioCursor] = [StudioCursor(.architect)]
     /// The approved plan (nil until the architect has one approved), shown as the panel's checklist.
-    var plan: StudioPlan?
+    package var plan: StudioPlan?
     /// Each task's worker steps (live), for its row in the plan checklist.
-    var workerSteps: [String: [StudioWorkerStep]] = [:]
+    package var workerSteps: [String: [StudioWorkerStep]] = [:]
     /// The prompt tools' records of the latest reply that used them, one per actor (the panel's prompt card).
-    var promptRuns: [StudioPromptRun] = []
+    package var promptRuns: [StudioPromptRun] = []
     /// Which reply `promptRuns` belong to (its prompt host).
     var promptReply: ObjectIdentifier?
     /// The plan card waiting on the user, and the note they typed for Change….
-    var pendingPlan: (plan: StudioPlan, callID: String, answer: (StudioPlanAnswer) -> Void)?
+    package var pendingPlan: (plan: StudioPlan, callID: String, answer: (StudioPlanAnswer) -> Void)?
     /// The icons wander around the screen while the app is idle (Studio menu › Wander when idle).
     var wanders: Bool = AppModel.isAutomatedRun ? false : (UserDefaults.standard.object(forKey: "studioWanders") as? Bool ?? true) {
         didSet {
@@ -124,7 +124,7 @@ final class StudioController {
     /// The overlay's frame on screen (the visible frame of the main window's display).
     var overlayFrame: CGRect = .zero
 
-    func cursor(_ actor: StudioActor) -> StudioCursor {
+    package func cursor(_ actor: StudioActor) -> StudioCursor {
         if let c = cursors.first(where: { $0.actor == actor }) { return c }
         let c = StudioCursor(actor)
         cursors.append(c)
@@ -147,11 +147,11 @@ final class StudioController {
     var current: StudioCursor { cursor(StudioActorScope.actor) }
 
     // The current actor's focus (the architect's outside a worker), in the overlay's coordinates.
-    var pointer: CGPoint? {
+    package var pointer: CGPoint? {
         get { current.position }
         set { current.position = newValue }
     }
-    var ring: CGRect? {
+    package var ring: CGRect? {
         get { current.ring }
         set { current.ring = newValue }
     }
@@ -169,7 +169,7 @@ final class StudioController {
 
     /// A step waiting on you (the cost sheet's Run): what the panel's hourglass row says. Clicks in the window don't
     /// pause the agent meanwhile. Set: the current actor's; read: the current actor's, else any actor's.
-    var waitingOnUser: String? {
+    package var waitingOnUser: String? {
         get { current.waiting ?? cursors.lazy.compactMap(\.waiting).first }
         set {
             let c = current
@@ -180,9 +180,9 @@ final class StudioController {
     var anyoneWaiting: Bool { cursors.contains { $0.waiting != nil } || pendingPlan != nil }
 
     /// Calls whose change was put back.
-    var reverted: Set<String> = []
-    @ObservationIgnored var reverts: [String: StudioRevert] = [:]
-    @ObservationIgnored var revisits: [String: (place: StudioPlace, target: String?)] = [:]
+    package var reverted: Set<String> = []
+    @ObservationIgnored package var reverts: [String: StudioRevert] = [:]
+    @ObservationIgnored package var revisits: [String: (place: StudioPlace, target: String?)] = [:]
     /// The last action went through after you used the window: its result says to look again (per actor).
     @ObservationIgnored private var rereads: Set<StudioActor> = []
     var reread: Bool {
@@ -199,10 +199,10 @@ final class StudioController {
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var resizeObserver: NSObjectProtocol?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
-    @ObservationIgnored lazy var panel = StudioPanelWindow(controller: self)
-    @ObservationIgnored lazy var overlay = StudioOverlayWindow(controller: self)
+    @ObservationIgnored package lazy var panel = StudioPanelWindow(controller: self)
+    @ObservationIgnored package lazy var overlay = StudioOverlayWindow(controller: self)
 
-    var pace: StudioPace {
+    package var pace: StudioPace {
         get { gate.pace }
         set {
             gate.pace = newValue
@@ -215,23 +215,23 @@ final class StudioController {
     // MARK: the main window
 
     /// AIStudio's main window (the one with the sidebar rail), not the panel or a sheet.
-    var mainWindow: NSWindow? {
+    package var mainWindow: NSWindow? {
         if let w = MGTestAnchors.window("sidebar-rail") { return w }
         return NSApp.windows.first { !($0 is NSPanel) && $0.isVisible && $0.contentView != nil && $0.title == "AIStudio" }
     }
 
     /// A screen rectangle in the overlay's coordinates (top-left of the main window's display).
-    func local(_ screen: CGRect, in _: NSWindow? = nil) -> CGRect {
+    package func local(_ screen: CGRect, in _: NSWindow? = nil) -> CGRect {
         CGRect(x: screen.minX - overlayFrame.minX, y: overlayFrame.maxY - screen.maxY, width: screen.width, height: screen.height)
     }
 
-    func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - overlayFrame.minX, y: overlayFrame.maxY - p.y) }
+    package func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - overlayFrame.minX, y: overlayFrame.maxY - p.y) }
 
     /// The display the overlay covers: the main window's (its visible frame, without the menu bar and Dock).
-    var displayFrame: CGRect { (mainWindow?.screen ?? NSScreen.main)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900) }
+    package var displayFrame: CGRect { (mainWindow?.screen ?? NSScreen.main)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900) }
 
     /// Where a control in the Studio panel is on screen (a dock spot).
-    func panelFrame(_ target: String?) -> CGRect? {
+    package func panelFrame(_ target: String?) -> CGRect? {
         guard let target, let f = MGTestAnchors.frame(target), MGTestAnchors.window(target) === panel else { return nil }
         return f
     }
@@ -243,7 +243,7 @@ final class StudioController {
     }
 
     /// Where a named control is on screen, if it's in the main window now.
-    func frame(_ target: String?) -> CGRect? {
+    package func frame(_ target: String?) -> CGRect? {
         guard let target, let f = MGTestAnchors.frame(target), let main = mainWindow,
               let w = MGTestAnchors.window(target), w === main || w.parent === main else { return nil }
         return f
@@ -274,7 +274,7 @@ final class StudioController {
     ///
     /// Several actors share one screen: an action on a page that isn't in front navigates there only when no other
     /// actor is acting on a different page right then; otherwise it acts off screen (no pointer, its row says so).
-    func act<T>(_ step: StudioStep, at place: StudioPlace = .none, callID: String? = nil,
+    package func act<T>(_ step: StudioStep, at place: StudioPlace = .none, callID: String? = nil,
                 fallback: String? = nil, _ work: () async throws -> T) async throws -> T {
         let actor = StudioActorScope.actor
         let c = cursor(actor)
@@ -343,7 +343,7 @@ final class StudioController {
     @ObservationIgnored private var locks: Set<String> = []
 
     /// Waits until the screen may show `place` for the current actor, then holds it there (a cost sheet needs its page).
-    func holdScreen(_ place: StudioPlace) async throws {
+    package func holdScreen(_ place: StudioPlace) async throws {
         let actor = StudioActorScope.actor
         var said = false
         while !mayNavigate(actor, to: place) {
@@ -353,7 +353,7 @@ final class StudioController {
         holds[actor] = place
     }
 
-    func releaseScreen() { holds[StudioActorScope.actor] = nil }
+    package func releaseScreen() { holds[StudioActorScope.actor] = nil }
 
     /// Waits for the turn called `key`, saying `caption` meanwhile, then takes it.
     func lock(_ key: String, caption: String? = nil) async throws {
@@ -374,7 +374,7 @@ final class StudioController {
     var isOffscreen: Bool { current.offscreen }
 
     /// One fallback action at a screen rectangle (an element of the window, not a named control).
-    func act<T>(rect: CGRect?, _ step: StudioStep, callID: String? = nil, _ work: () async throws -> T) async throws -> T {
+    package func act<T>(rect: CGRect?, _ step: StudioStep, callID: String? = nil, _ work: () async throws -> T) async throws -> T {
         switch await gate.proceed(step.doing) {
         case .skipped: throw StudioSkipped()
         case .go(let again): if again { reread = true }
@@ -389,7 +389,7 @@ final class StudioController {
     }
 
     /// Where the app is now, as a place to come back to.
-    func currentPlace() -> StudioPlace {
+    package func currentPlace() -> StudioPlace {
         guard let model else { return .none }
         switch model.frontItem {
         case .movie(let id): return .movie(id, model.activeMovie?.stage)
@@ -399,7 +399,7 @@ final class StudioController {
         }
     }
 
-    func containerTarget(_ place: StudioPlace) -> String? {
+    package func containerTarget(_ place: StudioPlace) -> String? {
         switch place {
         case .movie: return "movie-view"
         case .workflow: return "graph-canvas"
@@ -413,7 +413,7 @@ final class StudioController {
     }
 
     /// Brings `place` to the front and waits (up to 1.5 s) for `target` to be on screen.
-    func go(_ place: StudioPlace, waitFor target: String? = nil) async {
+    package func go(_ place: StudioPlace, waitFor target: String? = nil) async {
         guard let model else { return }
         switch place {
         case .none: break
@@ -447,7 +447,7 @@ final class StudioController {
     }
 
     /// Whether a control is in the main window's visible area now.
-    func onScreen(_ target: String) -> Bool {
+    package func onScreen(_ target: String) -> Bool {
         guard let f = frame(target), let main = mainWindow, let content = main.contentView else { return false }
         let visible = main.convertToScreen(content.convert(content.visibleRect, to: nil))
         return visible.insetBy(dx: 0, dy: 40).intersects(f) && f.midY > visible.minY && f.midY < visible.maxY
@@ -628,7 +628,7 @@ final class StudioController {
     }
 
     /// The reply ended: anything waiting is let go and the overlay fades after a moment.
-    func replyEnded() {
+    package func replyEnded() {
         gate.reset()
         holds = [:]
         locks = []
@@ -680,7 +680,7 @@ final class StudioController {
         }
     }
 
-    func revert(_ callID: String) {
+    package func revert(_ callID: String) {
         guard let r = reverts[callID], !reverted.contains(callID) else { return }
         r.apply()
         reverted.insert(callID)
@@ -689,7 +689,7 @@ final class StudioController {
 }
 
 /// What the user said on the plan card.
-enum StudioPlanAnswer: Equatable {
+package enum StudioPlanAnswer: Equatable {
     case approved
     /// Change…: their note, for the architect to re-plan.
     case change(String)

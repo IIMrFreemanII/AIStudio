@@ -6,12 +6,12 @@ import RetopoIO
 import simd
 
 /// Where a manual retopology starts from.
-enum RetopoStart { case current, autoRemesh, empty }
+package enum RetopoStart { case current, autoRemesh, empty }
 
 extension AppModel {
     /// Opens a cage for hand editing (the caller has set `doc.retopoMode`). Loads the cage and the sculpt's surface off
     /// the main thread; errors go to `doc.error` by the caller (this throws them).
-    func enterRetopo(_ doc: Object3DDocument, _ start: RetopoStart) async throws {
+    package func enterRetopo(_ doc: Object3DDocument, _ start: RetopoStart) async throws {
         guard let current = doc.project.currentVersion else { throw Object3DError("There is no model to retopologize yet.") }
         if doc.retopoLoading { return }
         doc.retopoLoading = true
@@ -83,7 +83,7 @@ extension AppModel {
 
     /// Bakes the edited cage onto the sculpt and stores it as a new version. The retopology stays open.
     @discardableResult
-    func saveRetopo(_ doc: Object3DDocument) async throws -> Object3DVersion {
+    package func saveRetopo(_ doc: Object3DDocument) async throws -> Object3DVersion {
         guard let state = doc.retopo else { throw Object3DError("There is no retopology to save.") }
         guard let sculpt = doc.project.version(state.sculpt) else { throw Object3DError("The model it was made on is gone.") }
         if doc.isBusy { throw Object3DError("Wait for \(doc.job?.title.lowercased() ?? "the job") to finish.") }

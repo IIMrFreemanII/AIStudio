@@ -10,7 +10,7 @@ import RetopoIO
 
 /// The object agent's tools and instructions. Numbers (references, concepts, versions, pins) are 1-based, as the user
 /// sees them. Tools that touch the object run on the main actor; renders run off it.
-enum Object3DTools {
+package enum Object3DTools {
     // MARK: tools
 
     /// Pins looked at in this reply (resolve_pin answers for the version it was last looked at on).
@@ -887,7 +887,7 @@ enum Object3DTools {
     }
 
     /// What `object_state` returns and the instructions end with.
-    @MainActor static func stateText(_ doc: Object3DDocument) -> String {
+    @MainActor package static func stateText(_ doc: Object3DDocument) -> String {
         let p = doc.project
         var out = ["Object: \(p.name)", "Brief: \(p.brief.isEmpty ? "(none yet)" : p.brief)"]
         out.append(p.references.isEmpty ? "References: none." : "References:")
@@ -955,7 +955,7 @@ enum Object3DTools {
 
     /// The instructions from "How the work goes:" through the costs, with each tool name written through `prefix`
     /// (the Studio agent passes "object_"; names already starting with object_ stay as they are).
-    static func guide(_ prefix: String = "") -> String {
+    package static func guide(_ prefix: String = "") -> String {
         func n(_ s: String) -> String { s.hasPrefix("object_") ? s : prefix + s }
         return """
         How the work goes:

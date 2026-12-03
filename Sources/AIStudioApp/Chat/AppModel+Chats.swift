@@ -8,13 +8,13 @@ import UIControl
 
 /// Chat tabs: opening, closing, sending, and saving them.
 extension AppModel {
-    var chatStore: ChatStore { ChatStore(root: library.chats) }
+    package var chatStore: ChatStore { ChatStore(root: library.chats) }
 
-    func reloadChats() { chatSummaries = chatStore.list() }
+    package func reloadChats() { chatSummaries = chatStore.list() }
 
     /// A new chat with the given model (else the last one used, else the first installed one), in front.
     @discardableResult
-    func newChat(model key: LLMKey? = nil) -> ChatDocument {
+    package func newChat(model key: LLMKey? = nil) -> ChatDocument {
         let k = key ?? defaultChatModel
         let doc = ChatDocument(transcript: ChatTranscript(serverID: k?.serverID, modelID: k?.modelID))
         chats.append(doc)
@@ -34,7 +34,7 @@ extension AppModel {
 
     /// A coding chat in a project folder: the agent's tools work there, with the permission mode chosen in the chat.
     @discardableResult
-    func newCodingChat(project: URL, model key: LLMKey? = nil) -> ChatDocument {
+    package func newCodingChat(project: URL, model key: LLMKey? = nil) -> ChatDocument {
         let doc = newChat(model: key)
         doc.transcript.projectPath = project.standardizedFileURL.path
         doc.transcript.title = project.lastPathComponent
@@ -88,7 +88,7 @@ extension AppModel {
     }
 
     /// Opens a saved chat (or brings it to the front if it's loaded).
-    func openChat(_ id: UUID) {
+    package func openChat(_ id: UUID) {
         // The Studio agent's sessions open in its floating panel.
         if studio.chat?.id == id || chatSummaries.first(where: { $0.id == id })?.studio == true {
             openStudioAgent(id)
@@ -124,7 +124,7 @@ extension AppModel {
         activeChatID = id
     }
 
-    func activateChat(_ id: UUID) {
+    package func activateChat(_ id: UUID) {
         guard let doc = chats.first(where: { $0.id == id }) else { return }
         doc.isRecent = true
         activeChatID = id
@@ -132,7 +132,7 @@ extension AppModel {
 
     /// ⌘W on a chat: it leaves the recent list and the front (what was used before it comes back). A working session
     /// goes on in the background, nothing stops; anything else is saved and unloaded.
-    func closeChat(_ id: UUID) {
+    package func closeChat(_ id: UUID) {
         guard let doc = chats.first(where: { $0.id == id }) else { return }
         doc.isRecent = false
         leaveFront(.chat(id))
@@ -156,7 +156,7 @@ extension AppModel {
         chats.removeAll { $0 === doc }
     }
 
-    func deleteChat(_ id: UUID) {
+    package func deleteChat(_ id: UUID) {
         if let doc = chats.first(where: { $0.id == id }) {
             stopReply(doc)
             doc.jobs.stopAll()
@@ -170,13 +170,13 @@ extension AppModel {
     }
 
     /// Saves a chat that has something in it.
-    func saveChat(_ doc: ChatDocument) {
+    package func saveChat(_ doc: ChatDocument) {
         guard !doc.transcript.turns.isEmpty else { return }
         try? chatStore.save(doc.transcript)
         reloadChats()
     }
 
-    var lastChatModel: LLMKey? {
+    package var lastChatModel: LLMKey? {
         get {
             guard let d = UserDefaults.standard.data(forKey: "lastChatModel") else { return nil }
             return try? JSONDecoder().decode(LLMKey.self, from: d)
@@ -187,7 +187,7 @@ extension AppModel {
         }
     }
 
-    func setModel(_ key: LLMKey, for doc: ChatDocument) {
+    package func setModel(_ key: LLMKey, for doc: ChatDocument) {
         doc.transcript.serverID = key.serverID
         doc.transcript.modelID = key.modelID
         lastChatModel = key
@@ -196,7 +196,7 @@ extension AppModel {
     // MARK: sending
 
     /// Sends the draft as a user message and streams the reply.
-    func send(_ doc: ChatDocument) {
+    package func send(_ doc: ChatDocument) {
         // Dictation's later words would otherwise fill the emptied composer again.
         if ChatDictation.shared.isOn(doc) { ChatDictation.shared.stop() }
         flushOpenFiles(doc)
@@ -242,7 +242,7 @@ extension AppModel {
     }
 
     /// Sends `text` as the user's message (a follow-up chip, a widget's `sendPrompt`), unless a reply is running.
-    func sendText(_ doc: ChatDocument, _ text: String) {
+    package func sendText(_ doc: ChatDocument, _ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !doc.isStreaming, doc.question == nil else { return }
         let draft = doc.draft
@@ -273,7 +273,7 @@ extension AppModel {
     }
 
     /// Starts a reply to a passage: the quote bar above the composer.
-    func quote(_ doc: ChatDocument, _ text: String, from turn: ChatTurn?, source: String? = nil) {
+    package func quote(_ doc: ChatDocument, _ text: String, from turn: ChatTurn?, source: String? = nil) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         doc.replyTo = ChatQuote(turnID: turn?.id, role: turn?.role ?? (source != nil ? .tool : .assistant), text: t, source: source)
@@ -324,7 +324,7 @@ extension AppModel {
     }
 
     /// Sends an edited version of a user message: a new branch from the same point, then a reply.
-    func resend(_ doc: ChatDocument, editing id: UUID, text: String) {
+    package func resend(_ doc: ChatDocument, editing id: UUID, text: String) {
         guard !doc.isStreaming, let old = doc.transcript.turn(id), old.role == .user else { return }
         var turn = ChatTurn(role: .user, text: text, images: old.images, files: old.files)
         turn.date = Date()
@@ -333,7 +333,7 @@ extension AppModel {
     }
 
     /// Another reply in place of `id` (kept as a sibling), from the same messages before it.
-    func regenerate(_ doc: ChatDocument, _ id: UUID) {
+    package func regenerate(_ doc: ChatDocument, _ id: UUID) {
         guard !doc.isStreaming, let old = doc.transcript.turn(id), old.role == .assistant else { return }
         // Send only up to the message it answers (that message's newest branch may go on past it).
         doc.transcript.activeLeaf = old.parent
@@ -424,7 +424,7 @@ extension AppModel {
     /// videos (made smaller in the background, see `saveVideo`) and text files up to 256 KB. Returns why any were left
     /// out.
     @discardableResult
-    func attach(_ urls: [URL], to doc: ChatDocument) -> String? {
+    package func attach(_ urls: [URL], to doc: ChatDocument) -> String? {
         var skipped: [String] = []
         let folder = chatStore.filesFolder(doc.id)
         for url in urls {
@@ -520,7 +520,7 @@ extension AppModel {
         return "data:image/jpeg;base64," + data.base64EncodedString()
     }
 
-    func stopReply(_ doc: ChatDocument) {
+    package func stopReply(_ doc: ChatDocument) {
         // Stopped while the model was still starting for this reply (waiting for a GPU, or loading): cancel the
         // start too, unless another chat is waiting on the same model. Otherwise the GPU starts anyway and runs,
         // billed, until it goes idle.
@@ -884,7 +884,7 @@ extension AppModel {
 
     /// Keeps a ui_* result's screenshots (data URLs, as JPEG files) and recordings in the chat's files folder, and
     /// gives their names for the tool turn.
-    func saveToolImages(_ output: ToolOutput, doc: ChatDocument) -> (images: [String], files: [String]) {
+    package func saveToolImages(_ output: ToolOutput, doc: ChatDocument) -> (images: [String], files: [String]) {
         let folder = chatStore.filesFolder(doc.id)
         let fm = FileManager.default
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -7,12 +7,12 @@ import AIStudioLibrary
 extension AppModel {
     // MARK: geometry of the editing level
 
-    func frame(of node: GraphNode) -> CGRect? {
+    package func frame(of node: GraphNode) -> CGRect? {
         schema(for: node).map { NodeLayout.frame(node, $0) }
     }
 
     /// The links of `level` as layout edges; model links are weak (they're hidden by default and fan out everywhere).
-    func layoutEdges(_ level: Graph) -> [GraphArranger.Edge] {
+    package func layoutEdges(_ level: Graph) -> [GraphArranger.Edge] {
         var out: [GraphArranger.Edge] = []
         for n in level.nodes {
             for (name, input) in n.inputs.sorted(by: { $0.key < $1.key }) {
@@ -28,7 +28,7 @@ extension AppModel {
     // MARK: arrange
 
     /// Lays the editing level (or just the selection) out in left-to-right columns, as one undo step.
-    func arrange(selectionOnly: Bool, undoManager: UndoManager?) {
+    package func arrange(selectionOnly: Bool, undoManager: UndoManager?) {
         let level = editorGraph
         let ids = selectionOnly ? selection : Set(level.nodes.map(\.id))
         var sizes: [String: CGSize] = [:]
@@ -111,7 +111,7 @@ extension AppModel {
 
     // MARK: align
 
-    func alignSelection(_ mode: AlignMode, undoManager: UndoManager?) {
+    package func alignSelection(_ mode: AlignMode, undoManager: UndoManager?) {
         var frames: [String: CGRect] = [:]
         for n in editorGraph.nodes where selection.contains(n.id) { frames[n.id] = frame(of: n) }
         let moves = Alignment.apply(mode, to: frames)
@@ -124,7 +124,7 @@ extension AppModel {
     // MARK: collapse
 
     /// Collapses the given nodes, or expands them all when every one is already collapsed.
-    func toggleCollapsed(_ ids: Set<String>, undoManager: UndoManager?) {
+    package func toggleCollapsed(_ ids: Set<String>, undoManager: UndoManager?) {
         let targets = editorGraph.nodes.filter {
             ids.contains($0.id) && !NodeLayout.isReroute($0) && !NodeLayout.isNote($0)
         }
@@ -143,7 +143,7 @@ extension AppModel {
     // MARK: wires
 
     /// Removes the link into `node.input`.
-    func disconnect(node: String, input: String, undoManager: UndoManager?) {
+    package func disconnect(node: String, input: String, undoManager: UndoManager?) {
         guard case .link? = editorGraph[node]?.inputs[input] else { return }
         mutateEditor("Disconnect", undoManager: undoManager) { g in g[node]?.inputs[input] = nil }
     }
@@ -151,7 +151,7 @@ extension AppModel {
     // MARK: clipboard
 
     /// The selection (and groups wholly inside it) as clipboard contents.
-    func clipboardForSelection() -> NodeClipboard? {
+    package func clipboardForSelection() -> NodeClipboard? {
         guard !selection.isEmpty else { return nil }
         let level = editorGraph
         let groupIDs = Set((level.groups ?? []).filter { g in
@@ -191,7 +191,7 @@ extension AppModel {
                keepExternalLinks: keepExternalLinks, actionName: "Paste", undoManager: undoManager)
     }
 
-    func insert(_ clip: NodeClipboard, at point: GraphPoint, keepExternalLinks: Bool, actionName: String,
+    package func insert(_ clip: NodeClipboard, at point: GraphPoint, keepExternalLinks: Bool, actionName: String,
                 undoManager: UndoManager?) {
         let p = clip.pasted(into: editorGraph, definitions: graph.subgraphs ?? [:], at: point,
                             keepExternalLinks: keepExternalLinks)
@@ -217,7 +217,7 @@ extension AppModel {
     // MARK: adding a node from a dropped wire
 
     /// A wire released on empty canvas: the palette offers nodes that can take it (or feed it), and connects the pick.
-    struct PendingWire: Equatable {
+    package struct PendingWire: Equatable {
         /// The node and socket the wire hangs from.
         var node: String
         var socket: String
@@ -225,6 +225,10 @@ extension AppModel {
         /// True when it comes from an output (the new node's input connects), false from an input.
         var fromOutput: Bool
         var point: GraphPoint
+
+        package init(node: String, socket: String, type: SocketType, fromOutput: Bool, point: GraphPoint) {
+            self.node = node; self.socket = socket; self.type = type; self.fromOutput = fromOutput; self.point = point
+        }
     }
 
     /// The first socket of `schema` a pending wire can connect to.
@@ -237,7 +241,7 @@ extension AppModel {
     }
 
     /// Adds `type` where the wire was dropped and connects it, as one undo step.
-    func addNode(type: String, connecting wire: PendingWire, undoManager: UndoManager?) {
+    package func addNode(type: String, connecting wire: PendingWire, undoManager: UndoManager?) {
         guard let schema = registry.schema(type), let socket = Self.compatibleSocket(schema, for: wire) else { return }
         let start = graph
         let w = NodeLayout.width

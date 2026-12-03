@@ -5,20 +5,20 @@ import LLMClient
 
 /// The Studio agent's 3D object tools: the object agent's own tools (Object3DTools), named object_…, acting on the
 /// 3D object in front, and object_create. One per reply, so what a tool keeps between calls (the pin looked at) lasts the reply.
-@MainActor final class StudioObjectTools {
+@MainActor package final class StudioObjectTools {
     let app: AppModel
     let chat: ChatDocument
     /// The object agent's tools built for each open object, keyed by their original names.
     private var built: [UUID: [String: any AgentTool]] = [:]
 
-    init(app: AppModel, chat: ChatDocument) {
+    package init(app: AppModel, chat: ChatDocument) {
         self.app = app
         self.chat = chat
     }
 
     static func studioName(_ name: String) -> String { name.hasPrefix("object_") ? name : "object_" + name }
 
-    func tools(_ s: StudioSession) -> [any AgentTool] {
+    package func tools(_ s: StudioSession) -> [any AgentTool] {
         // Only for names, descriptions, parameters and previews; never run.
         let template = Object3DDocument(project: Object3DProject(name: "Template"),
                                         folder: FileManager.default.temporaryDirectory.appendingPathComponent("aistudio-object-template", isDirectory: true))

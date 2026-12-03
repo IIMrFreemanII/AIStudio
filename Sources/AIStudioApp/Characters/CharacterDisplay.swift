@@ -7,8 +7,8 @@ import SwiftUI
 
 /// How a character's reply shows in the transcript: a media tag is its photo, video or voice message once made,
 /// else a line about where it is.
-enum CharacterDisplay {
-    static func markdown(_ text: String) -> String {
+package enum CharacterDisplay {
+    package static func markdown(_ text: String) -> String {
         markdown(ChatTurn(role: .assistant, text: text))
     }
 
@@ -29,7 +29,7 @@ enum CharacterDisplay {
     }
 
     /// `phases`: what each media being made is doing (`ChatDocument.mediaPhase`), shown on its line.
-    static func markdown(_ turn: ChatTurn, phases: [UUID: String] = [:]) -> String {
+    package static func markdown(_ turn: ChatTurn, phases: [UUID: String] = [:]) -> String {
         var index = 0
         return MediaTags.segments(turn.text).map { seg -> String in
             switch seg {

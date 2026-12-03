@@ -14,7 +14,7 @@ extension ChatTranscript {
     }
 
     /// The list the agent last wrote (empty when it never did).
-    var todoList: [ToolContext.Todo] {
+    package var todoList: [ToolContext.Todo] {
         lastTodoCall.map { TodoWriteTool.list(json: $0.call.arguments) } ?? []
     }
 

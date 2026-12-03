@@ -8,13 +8,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// What kind of viewer a file gets.
-enum PreviewKind: Equatable {
+package enum PreviewKind: Equatable {
     case image, video, audio, model3d, pdf, markdown, text, other
 
     static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "avi", "mkv"]
 
     /// By the file's type; files of no known kind are read as text when they have no NUL bytes.
-    static func of(_ url: URL) -> PreviewKind {
+    package static func of(_ url: URL) -> PreviewKind {
         let ext = url.pathExtension.lowercased()
         if ["md", "markdown", "mdown"].contains(ext) { return .markdown }
         if videoExtensions.contains(ext) { return .video }

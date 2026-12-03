@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import AppKit
 import CharacterCore
 import Foundation

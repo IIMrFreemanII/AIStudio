@@ -4,7 +4,7 @@ import Foundation
 /// The project map (graphify) for coding chats: the code_graph tool, keeping the graph current, and installing it.
 extension AppModel {
     /// Coding chats get code_graph when the setting is on (the default) and graphify is installed.
-    var codeGraphEnabled: Bool {
+    package var codeGraphEnabled: Bool {
         (UserDefaults.standard.object(forKey: "codeGraph") as? Bool ?? true) && ProjectGraphs.findBinary() != nil
     }
 

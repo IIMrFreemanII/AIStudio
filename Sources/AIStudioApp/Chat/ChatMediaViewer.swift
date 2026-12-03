@@ -5,17 +5,22 @@ import MGDesign
 import SwiftUI
 
 /// Files shown full-window from a chat (a message's attachments, an image in a reply), and the one in front.
-struct ChatViewerItem: Equatable {
-    var urls: [URL]
-    var index: Int
+package struct ChatViewerItem: Equatable {
+    package var urls: [URL]
+    package var index: Int
     /// The names shown, by index (nil: the files' own).
-    var titles: [String]? = nil
+    package var titles: [String]? = nil
     /// Where the video at `index` starts, in seconds (an inline video opened full-window goes on from there).
     var startSeconds: Double? = nil
     /// Where each was made (the welcome page's recent generations): "Go to Source" opens it.
     var sources: [WelcomeRecents.Open]? = nil
 
-    var source: WelcomeRecents.Open? { sources.flatMap { $0.indices.contains(index) ? $0[index] : nil } }
+    package init(urls: [URL], index: Int, titles: [String]? = nil, startSeconds: Double? = nil,
+                 sources: [WelcomeRecents.Open]? = nil) {
+        self.urls = urls; self.index = index; self.titles = titles; self.startSeconds = startSeconds; self.sources = sources
+    }
+
+    package var source: WelcomeRecents.Open? { sources.flatMap { $0.indices.contains(index) ? $0[index] : nil } }
 }
 
 /// A chat's attachments and media over the window: the file's preview, ← → between a message's files, Space plays
@@ -341,19 +346,19 @@ struct ChatVideoCard: View {
 }
 
 /// A video's first frame, shape and length, read once per file and kept for the next card of it.
-enum VideoPoster {
-    struct Info {
-        var image: CGImage?
+package enum VideoPoster {
+    package struct Info {
+        package var image: CGImage?
         /// Width / height as shown (its rotation applied).
-        var aspect: CGFloat?
-        var seconds: Double?
+        package var aspect: CGFloat?
+        package var seconds: Double?
     }
 
     private final class Box { let info: Info; init(_ i: Info) { info = i } }
     private static let cache = NSCache<NSString, Box>()
 
     @MainActor
-    static func load(_ url: URL) async -> Info {
+    package static func load(_ url: URL) async -> Info {
         let key = url.absoluteString as NSString
         if let hit = cache.object(forKey: key) { return hit.info }
         let asset = AVURLAsset(url: url)
@@ -380,12 +385,14 @@ enum VideoPoster {
 }
 
 /// The video playing in the chat's full-window viewer, so Space can play and pause it (the player registers itself).
-final class ViewerPlayback {
-    weak var player: AVPlayer?
+package final class ViewerPlayback {
+    package weak var player: AVPlayer?
+
+    package init() {}
 
     /// Plays a paused video (from the start when it had ended) or pauses a playing one; false when there's none.
     @discardableResult
-    func toggle() -> Bool {
+    package func toggle() -> Bool {
         guard let p = player, p.currentItem != nil else { return false }
         if p.rate != 0 {
             p.pause()

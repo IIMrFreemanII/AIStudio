@@ -10,8 +10,8 @@ import Observation
 /// models) added from Civitai / Hugging Face links or files, where each is installed — this Mac, each GPU server —
 /// and the jobs that install or remove them. The Models window draws it; the LoRA nodes pick from it.
 @MainActor @Observable
-final class LinkLibrary {
-    enum State: Equatable {
+package final class LinkLibrary {
+    package enum State: Equatable {
         case unknown
         case checking
         case installed
@@ -26,7 +26,7 @@ final class LinkLibrary {
     /// Each GPU server's state per item: [item id: [server id: state]].
     private(set) var server: [String: [String: State]] = [:]
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored let models: () -> URL
+    @ObservationIgnored package let models: () -> URL
     @ObservationIgnored private var observer: NSObjectProtocol?
 
     init(models: @escaping () -> URL) {
@@ -37,18 +37,18 @@ final class LinkLibrary {
         }
     }
 
-    func reload() { items = Library.load(models: models()) }
+    package func reload() { items = Library.load(models: models()) }
 
-    func item(_ id: String) -> LibraryEntry? { items.first { $0.id == id } }
+    package func item(_ id: String) -> LibraryEntry? { items.first { $0.id == id } }
 
     /// Fine-tunes of a family (the cloud FLUX node's `model` menu).
-    func models(for family: String) -> [LibraryEntry] {
+    package func models(for family: String) -> [LibraryEntry] {
         items.filter { $0.kind == .model && $0.family == family }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
 
     /// LoRAs that fit a model family (nil family: all). Items of unknown family fit everything.
-    func loras(for family: String?) -> [LibraryEntry] {
+    package func loras(for family: String?) -> [LibraryEntry] {
         items.filter { $0.kind == .lora && (family == nil || $0.family == nil || Self.fits($0.family!, family!)) }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
@@ -68,7 +68,7 @@ final class LinkLibrary {
     /// Whole models from links install on this Mac too (converted by ModelImport, next to the base model).
     nonisolated static let macModelsReady = true
     /// The families a fine-tune can be installed for on this Mac, and the catalog folder of the base it reuses.
-    nonisolated static let macModelBases = ["flux.1": "flux-1-dev", "qwen-image-2.1": "qwen-turbo-mlx",
+    package nonisolated static let macModelBases = ["flux.1": "flux-1-dev", "qwen-image-2.1": "qwen-turbo-mlx",
                                             "wan-2.2-t2v": "wan-2.2-t2v", "wan-2.2-i2v": "wan-2.2-i2v"]
     /// The families a GPU server runs fine-tunes of (server/gpu variants.py).
     nonisolated static let serverModelFamilies: Set<String> = ["flux.1", "qwen-image", "sdxl", "anima", "chroma", "wan-2.2-t2v",
@@ -94,13 +94,13 @@ final class LinkLibrary {
         return "\(LoRASources.familyName(family)) fine-tunes come in a later update"
     }
 
-    func macState(_ item: LibraryEntry) -> State {
+    package func macState(_ item: LibraryEntry) -> State {
         if let s = macJobs[item.id] { return s }
         if item.kind == .model && !Self.macModelsReady { return .absent }
         return Library.localURL(item, models: models()) != nil ? .installed : .absent
     }
 
-    func serverState(_ item: LibraryEntry, _ serverID: String) -> State { server[item.id]?[serverID] ?? .unknown }
+    package func serverState(_ item: LibraryEntry, _ serverID: String) -> State { server[item.id]?[serverID] ?? .unknown }
 
     func thumbnail(_ item: LibraryEntry) -> URL? { item.thumbnail.map { models().appendingPathComponent($0) } }
 
@@ -110,7 +110,7 @@ final class LinkLibrary {
     /// isn't added twice (a second entry would install a second copy on a server): the existing entry is installed on
     /// the targets it's missing from, and its id returned.
     @discardableResult
-    func add(_ remote: LoRARemote, link: String, title: String, family: String?, mac: Bool, servers: [String]) -> String {
+    package func add(_ remote: LoRARemote, link: String, title: String, family: String?, mac: Bool, servers: [String]) -> String {
         if let existing = Library.duplicate(of: remote, in: items) {
             if mac, macState(existing) != .installed { installOnMac(existing.id) }
             for s in servers where serverState(existing, s) != .installed { installOnServer(existing.id, s) }
@@ -406,7 +406,7 @@ final class LinkLibrary {
     }
 
     /// Fine-tunes installed on this Mac: (folder, title), for the model menus.
-    func macModels() -> [(url: URL, title: String)] {
+    package func macModels() -> [(url: URL, title: String)] {
         items.filter { $0.kind == .model }.compactMap { item in
             Library.localURL(item, models: models()).map { ($0, item.title) }
         }
@@ -414,7 +414,7 @@ final class LinkLibrary {
 
     // MARK: removing, renaming
 
-    func removeFromMac(_ id: String) {
+    package func removeFromMac(_ id: String) {
         tasks["mac:\(id)"]?.cancel()
         guard let item = item(id), let url = Library.localURL(item, models: models()) else { return }
         if let other = Library.companionURL(item, models: models()) {
@@ -428,7 +428,7 @@ final class LinkLibrary {
 
     /// Deletes the server's copy. Tracked like an install (one job per item and server): Install can't start during
     /// it, and the server check doesn't overwrite "Removing".
-    func removeFromServer(_ id: String, _ serverID: String) {
+    package func removeFromServer(_ id: String, _ serverID: String) {
         let key = "srv:\(id):\(serverID)"
         guard tasks[key] == nil, let item = item(id), let endpoint = RemoteEndpoints.resolve(serverID) else { return }
         let client = GPUJobClient(baseURL: endpoint.baseURL, token: endpoint.token)
@@ -450,9 +450,9 @@ final class LinkLibrary {
 
     /// Takes it out of the library, and off this Mac (servers keep their copy until removed there, or pruned).
     /// Puts an entry in as it is, installing nothing (smoke tests).
-    func insert(_ item: LibraryEntry) { save(items.filter { $0.id != item.id } + [item]) }
+    package func insert(_ item: LibraryEntry) { save(items.filter { $0.id != item.id } + [item]) }
 
-    func remove(_ id: String) {
+    package func remove(_ id: String) {
         for (k, t) in tasks where k.hasSuffix(":\(id)") || k.contains(":\(id):") { t.cancel() }
         removeFromMac(id)
         if let thumb = item(id).flatMap(thumbnail) { try? FileManager.default.removeItem(at: thumb) }
