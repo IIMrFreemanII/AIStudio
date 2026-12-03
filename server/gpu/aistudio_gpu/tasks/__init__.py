@@ -266,6 +266,9 @@ def _seedvr2_params() -> dict[str, Param]:
         "color": Param("string", "lab", choices=("lab", "wavelet", "wavelet_adaptive", "hsv", "adain", "none")),
         # Video only: frames per DiT batch, snapped down to the nearest 4n+1 (1, 5, 9 … 81).
         "batch": Param("int", 21, min=1, max=81),
+        # The VAE's tile size in pixels (encode and decode, 128 px overlap); 0: no tiling. Bigger tiles are faster at
+        # 4K (fewer overlaps) and need more memory.
+        "tile": Param("int", 1024, min=0, max=4096),
     }
 
 

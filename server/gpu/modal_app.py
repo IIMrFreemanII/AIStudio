@@ -495,7 +495,8 @@ mv_adapter_image = (
 # torchvision 0.23 (the library's transforms), diffusers and peft (its layers use diffusers' RMSNorm and timestep
 # embedding), rotary_embedding_torch, omegaconf (the model configs), einops, safetensors, gguf (imported by its model
 # loader even for fp16 files) and OpenCV (its alpha upscaling); numpy stays under 2.3 for OpenCV. matplotlib is in its
-# requirements but nothing under `src` imports it. The last step imports what the worker does, so a missing piece fails
+# requirements but nothing under `src` imports it. peft pulls in transformers, pinned to 4.56 (peft 0.17 imports
+# `HybridCache`, which transformers 5 removed). The last step imports what the worker does, so a missing piece fails
 # the build rather than a GPU container.
 SEEDVR2_COMMIT = "4490bd1f482e026674543386bb2a4d176da245b9"
 SEEDVR2 = "/opt/seedvr2"
@@ -505,10 +506,11 @@ seedvr2_image = (
                   f"https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler && git fetch -q --depth 1 origin {SEEDVR2_COMMIT} "
                   "&& git checkout -q FETCH_HEAD")
     .uv_pip_install("torch==2.8.0", "torchvision==0.23.0", index_url="https://download.pytorch.org/whl/cu128")
-    .uv_pip_install("numpy==2.2.6", "diffusers==0.35.1", "peft==0.17.1", "safetensors==0.7.0", "einops==0.8.0",
+    .uv_pip_install("numpy==2.2.6", "diffusers==0.35.1", "peft==0.17.1", "transformers==4.56.2", "safetensors==0.7.0", "einops==0.8.0",
                     "omegaconf==2.3.0", "rotary_embedding_torch==0.8.9", "opencv-python-headless==4.12.0.88",
                     "gguf==0.17.1", "psutil", "tqdm", "pillow", "fastapi==0.162.2", "httpx==0.28.1", "imageio-ffmpeg")
-    .env({**env, "AISTUDIO_SEEDVR2_REPO": SEEDVR2, "PYTHONPATH": SEEDVR2})
+    .env({**env, "AISTUDIO_SEEDVR2_REPO": SEEDVR2, "PYTHONPATH": SEEDVR2,
+          "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
     .run_commands("python -c \"import torch, torchvision, diffusers, peft, einops, omegaconf, cv2, gguf, psutil, tqdm, "
                   "rotary_embedding_torch; "
                   "from src.core.generation_phases import encode_all_batches, upscale_all_batches, decode_all_batches, "
