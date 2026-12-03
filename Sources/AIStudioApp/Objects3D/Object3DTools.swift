@@ -5,6 +5,7 @@ import LLMClient
 import MLXDiffusionCore
 import MovieCore
 import Render3D
+import Retopo
 import RetopoIO
 
 /// The object agent's tools and instructions. Numbers (references, concepts, versions, pins) are 1-based, as the user
@@ -380,6 +381,7 @@ enum Object3DTools {
                            "normal_map": bool("Bake a normal map for the small details, default true."),
                            "symmetry": oneOf(["off", "auto", "x", "y", "z"], "Mirror plane: auto finds one; x left–right, y top–bottom, z front–back. Default off."),
                            "character_loops": bool("Find face and body loops (eyes, mouth, folds, neck, shoulders, elbows, knees) first and make quad edge loops follow them, for animation-ready topology on characters. Default false. The shown version's guide loops (drawn or from find_loops) are always used. The face then gets extra quads automatically."),
+                           "layout": oneOf(["even", "patches"], "even (default): robust, more poles. patches (beta): four-sided patches traced from the direction field, long clean edge loops and poles only where the shape needs them; falls back to even when the model can't be split, and the version's note says so."),
                            "adaptive": oneOf(["off", "some", "strong"], "Smaller quads where the surface curves and on thin parts, larger on flat areas; the total stays the same. Default off. Detail stamps the user painted on the shown version are always used."),
                        ], ["quads"]),
                        preview: { _ in ToolPreview(kind: .run, title: "Remeshing into quads") },
@@ -397,6 +399,13 @@ enum Object3DTools {
                                s.symmetry = choice
                            }
                            s.characterLoops = ToolArgs.flag(args.raw["character_loops"]) ?? false
+                           if let l = args.string("layout") {
+                               switch l {
+                               case "even": s.layout = .field
+                               case "patches": s.layout = .patches
+                               default: throw ToolError("layout must be even or patches.")
+                               }
+                           }
                            if let a = args.string("adaptive") {
                                switch a {
                                case "off": s.adaptive = 0

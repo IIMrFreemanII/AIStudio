@@ -74,7 +74,9 @@ public enum Resampler {
         let work = Remesher(mesh: m, L: L, sharpAngle: options.sharpAngle)
         work.size = sizes
         for _ in 0..<max(options.iterations, 0) {
-            for _ in 0..<8 { if work.splitRound() == 0 { break } }
+            // A flip after each split round: splitting long slivers (fans of thin triangles) without flips makes more
+            // long edges than it removes and the count can grow without end.
+            for _ in 0..<8 { if work.splitRound() == 0 { break }; _ = work.flipRound() }
             for _ in 0..<8 { if work.collapseRound() == 0 { break } }
             for _ in 0..<8 { if work.flipRound() == 0 { break } }
             work.relax(reference: options.project ? index : nil)

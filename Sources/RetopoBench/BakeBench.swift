@@ -5,6 +5,7 @@ import ImageIO
 import Render3D
 import Retopo
 import RetopoIO
+import simd
 import UniformTypeIdentifiers
 
 /// One baked result: the unwrap and bake reports (ours) or the server's stage times (modal), and the image scores.
@@ -183,6 +184,51 @@ public enum BakeBench {
         guard n > 0 else { return (0, 0) }
         let mse = sumSq / n
         return (sumAbs / n, mse > 0 ? 10 * log10(255 * 255 / mse) : 99)
+    }
+
+    /// One lit picture of every source model (GLB with its materials, OBJ plain) into report/gallery.png.
+    public static func gallery(dir: URL, only: Set<String>?) throws -> URL {
+        let device = try RenderDevice()
+        let renderer = try OffscreenRenderer(device: device)
+        var lit = RenderSettings(); lit.background = .color(SIMD4(1, 1, 1, 1))
+        var clay = lit; clay.viewMode = .clay
+        var cells = [(label: String, image: CGImage)]()
+        for model in BenchSource.models(in: dir) where only == nil || only!.contains(model.name) {
+            let asset: Model3DAsset
+            let textured = ["glb", "gltf"].contains(model.url.pathExtension.lowercased())
+            if ["glb", "gltf"].contains(model.url.pathExtension.lowercased()) {
+                guard let a = try? GLTFLoader.load(contentsOf: model.url) else { continue }
+                asset = a
+            } else {
+                guard let m = try? OBJ.read(model.url) else { continue }
+                // Smooth area-weighted vertex normals (the bench OBJs carry none).
+                let tm = TriMesh(m)
+                var pos = [SIMD3<Float>](), nrm = [SIMD3<Float>](repeating: .zero, count: tm.vertexCount)
+                pos.reserveCapacity(tm.vertexCount)
+                for v in 0..<tm.vertexCount { pos.append(tm.position(Int32(v))) }
+                var idx = [UInt32](); idx.reserveCapacity(tm.tris.count)
+                for t in 0..<(tm.tris.count / 3) where tm.tris[t * 3] >= 0 {
+                    let a = Int(tm.tris[t * 3]), b = Int(tm.tris[t * 3 + 1]), c = Int(tm.tris[t * 3 + 2])
+                    let n = cross(pos[b] - pos[a], pos[c] - pos[a])
+                    nrm[a] += n; nrm[b] += n; nrm[c] += n
+                    idx += [UInt32(a), UInt32(b), UInt32(c)]
+                }
+                for v in 0..<nrm.count { let l = length(nrm[v]); nrm[v] = l > 0 ? nrm[v] / l : SIMD3(0, 1, 0) }
+                var a = Model3DAsset(); a.appendPrimitive(positions: pos, normals: nrm, indices: idx)
+                asset = a
+            }
+            let gpu = try GPUModel(asset, device: device)
+            let view = OffscreenView(camera: Camera3D.framing(asset.bounds, azimuth: .pi / 4, elevation: 20 * .pi / 180),
+                                     width: viewSize, height: viewSize)
+            if let im = try renderer.render(gpu, views: [view], settings: textured ? lit : clay).first {
+                cells.append(("\(model.name) · \(asset.mesh.indices.count / 3) tris", im))
+            }
+        }
+        let report = dir.appendingPathComponent("report")
+        try FileManager.default.createDirectory(at: report, withIntermediateDirectories: true)
+        let url = report.appendingPathComponent("gallery.png")
+        try writeSheet(cells, to: url)
+        return url
     }
 
     static func writeSheet(_ cells: [(label: String, image: CGImage)], to url: URL) throws {

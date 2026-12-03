@@ -147,6 +147,7 @@ extension RetopoSettings {
         if !sharpEdges { q += " · soft edges" }
         if !guides.isEmpty { q += " · \(guides.count) guide loop\(guides.count == 1 ? "" : "s")" }
         if adaptive > 0 { q += " · adaptive" }
+        if layout == .patches { q += " · patch layout" }
         if !density.isEmpty { q += " · \(density.count) detail stamp\(density.count == 1 ? "" : "s")" }
         if characterLoops { q += " · face and body loops" }
         return q

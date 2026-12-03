@@ -381,8 +381,13 @@ extension AppModel {
         let info = (try? Model3D.load(glb: doc.url(stored.glb)))?.info
         var used = settings
         used.guides = result.guides
+        used.layout = result.remesh.layout
+        var note = used.summary(used: result.symmetry)
+        if settings.layout == .patches && result.remesh.layout != .patches {
+            note += " · patch layout not possible (\(result.remesh.patches?.failure ?? "unknown")), field layout used"
+        }
         var v = Object3DVersion(number: n, glb: stored.glb, usdz: stored.usdz, parent: doc.project.current,
-                                origin: .adjusted, note: used.summary(used: result.symmetry),
+                                origin: .adjusted, note: note,
                                 faces: info?.faces, vertices: info?.vertices, quads: info?.quads,
                                 textured: info?.textured, size: info?.size, costUSD: nil)
         v.guides = result.guides.isEmpty ? nil : result.guides

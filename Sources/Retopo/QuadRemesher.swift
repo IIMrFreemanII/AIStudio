@@ -7,6 +7,11 @@ public enum SymmetryAxis: String, Sendable, Codable, CaseIterable {
     public var index: Int { switch self { case .x: 0; case .y: 1; case .z: 2 } }
 }
 
+/// How the quads are laid out: `field` = Instant-Meshes-style extraction from the position field (robust, more
+/// poles); `patches` = QuadWild-style patch layout traced from the field's singularities (poles only there; falls back
+/// to `field` when the layout fails).
+public enum RemeshLayout: String, Sendable, Codable, CaseIterable { case field, patches }
+
 public struct RemeshOptions: Sendable, Equatable {
     public var targetFaces = 5000
     /// The dense working mesh gets edges of scale / fieldResolution (Instant Meshes wants mesh edges well under the
@@ -31,6 +36,16 @@ public struct RemeshOptions: Sendable, Equatable {
     public var guide = GuideOptions()
     /// Uneven quad sizes: adaptive to curvature, thin parts, painted detail. Default: even.
     public var density = DensityOptions()
+    public var layout = RemeshLayout.field
+    public var patch = LayoutOptions()
+    /// Patch layout: its own dense mesh with this many edges per quad edge (tracing needs a finer mesh than the
+    /// extraction), and a direction field solved on a Taubin-smoothed copy (this many passes) so small bumps don't
+    /// add singularities (QuadWild smooths its input too).
+    public var patchResolution: Float = 2
+    public var patchFieldSmoothing = 30
+    /// The patch layout's quality gate: mean / worst segment stretch (quad count ÷ length in quads, or its inverse).
+    public var patchMaxMeanStretch: Float = 1.5
+    public var patchMaxWorstStretch: Float = 4
     public var rebuild = RebuildOptions()
     public var field = FieldOptions()
     public var position = PositionOptions()
@@ -52,6 +67,8 @@ public struct RemeshReport: Sendable, Codable, Equatable {
     public var guideCoverage: Float = 0         // fraction of guide length with a quad edge along it (see GuideField.alignment)
     public var guideDistance: Float = 0         // mean distance from the guides to the nearest quad edge ÷ quad size
     public var density: DensityReport? = nil    // nil when the sizes were even
+    public var patches: PatchQuadsReport? = nil // the patch layout's report when it was tried
+    public var layout = RemeshLayout.field      // the layout actually used
     public var rebuild: RebuildReport?
     public var scale: Float = 0                 // lattice spacing (target quad edge), after calibration
     public var calibration: Float = 1           // scale change from the face-count calibration (1 = none)
@@ -214,6 +231,50 @@ public enum QuadRemesher {
             q = full
             return (q, pr, er)
         }
+        // patch layout: quads straight from four-sided patches; on failure the usual extraction below
+        if options.layout == .patches {
+            if plane != nil {
+                var pq = PatchQuadsReport(); pq.failure = "symmetry is on"
+                report.patches = pq
+            } else {
+                var ro4 = ro
+                ro4.targetEdgeLength = scale / max(options.patchResolution, 1)
+                let (dense4, _, sizes4raw) = Resampler.isotropicSized(work, reference: reference, options: ro4)
+                let sizes4: [Float]? = ro.sizes == nil ? nil : sizes4raw
+                var smoothed = dense4
+                Self.taubin(&smoothed, passes: options.patchFieldSmoothing)
+                let g4 = lines.map {
+                    FieldHierarchy.Guides(lines: $0, hardRadius: options.guide.hard * ro4.targetEdgeLength,
+                                          band: options.guide.band * scale, weight: options.guide.weight)
+                }
+                let h4 = FieldHierarchy.build(smoothed, options: options.field, guides: g4)
+                let (field4, _) = OrientationField.solve(h4, mesh: smoothed, options: options.field)
+                var lo = options.patch
+                if lo.quadSize <= 0 { lo.quadSize = scale }
+                let (pm, pq) = PatchQuads.remesh(dense4, normals: h4.levels[0].normals, field: field4, h: scale,
+                                                 targetFaces: options.targetFaces, sizes: sizes4, options: lo,
+                                                 maxMeanStretch: options.patchMaxMeanStretch,
+                                                 maxWorstStretch: options.patchMaxWorstStretch)
+                report.patches = pq
+                if var quads = pm, quads.faceCount > 0 {
+                    QuadExtract.smooth(&quads, rounds: options.subdivisionSmoothing)
+                    quads.positions = surface.closestPoints(quads.positions).points
+                    if let lines, options.guide.snap > 0 { _ = lines.snap(&quads.positions, tolerance: options.guide.snap * scale) }
+                    report.layout = .patches
+                    report.scale = scale
+                    var er = QuadExtractReport()
+                    er.vertices = quads.vertexCount; er.faces = quads.faceCount; er.quads = quads.faceCount
+                    report.extract = er
+                    if !guides.isEmpty {
+                        let a = GuideField.alignment(quads, guides: guides, scale: scale)
+                        report.guideCoverage = a.coverage; report.guideDistance = a.distance
+                    }
+                    report.seconds = Date().timeIntervalSince(t0)
+                    return (quads, report)
+                }
+            }
+        }
+
         var latticeScale = options.pureQuads ? scale * 2 : scale
         var (quads, pr, er) = build(latticeScale)
         // faces after the optional subdivision: one quad per polygon corner
@@ -250,6 +311,43 @@ public enum QuadRemesher {
         report.extract = er
         report.seconds = Date().timeIntervalSince(t0)
         return (quads, report)
+    }
+
+    /// Taubin smoothing (λ 0.5, μ −0.53, uniform weights) of a triangle mesh's positions; border vertices stay put.
+    static func taubin(_ m: inout TriMesh, passes: Int) {
+        let n = m.vertexCount
+        guard passes > 0, n > 0 else { return }
+        var keys = [UInt64]()
+        keys.reserveCapacity(m.tris.count * 2)
+        var border = [Bool](repeating: false, count: n)
+        for c in 0..<m.tris.count where m.tris[c] >= 0 {
+            let a = UInt64(UInt32(m.tris[Int(TriMesh.next(Int32(c)))])), b = UInt64(UInt32(m.tris[Int(TriMesh.prev(Int32(c)))]))
+            keys.append(a << 32 | b); keys.append(b << 32 | a)
+            if m.opposite[c] < 0 { border[Int(a)] = true; border[Int(b)] = true }
+        }
+        keys.sort()
+        var start = [Int32](repeating: 0, count: n + 1), adj = [Int32]()
+        adj.reserveCapacity(keys.count / 2)
+        var prev = UInt64.max
+        for k in keys where k != prev { prev = k; start[Int(k >> 32) + 1] += 1; adj.append(Int32(truncatingIfNeeded: k & 0xFFFF_FFFF)) }
+        for v in 0..<n { start[v + 1] += start[v] }
+        var next = m.positions
+        for pass in 0..<(2 * passes) {
+            let f: Float = pass % 2 == 0 ? 0.5 : -0.53
+            for v in 0..<n where !border[v] && start[v + 1] > start[v] {
+                var c = SIMD3<Float>()
+                for k in Int(start[v])..<Int(start[v + 1]) {
+                    let u = Int(adj[k])
+                    c += SIMD3(m.positions[u * 3], m.positions[u * 3 + 1], m.positions[u * 3 + 2])
+                }
+                c /= Float(start[v + 1] - start[v])
+                let p = SIMD3(m.positions[v * 3], m.positions[v * 3 + 1], m.positions[v * 3 + 2])
+                let q = p + f * (c - p)
+                next[v * 3] = q.x; next[v * 3 + 1] = q.y; next[v * 3 + 2] = q.z
+            }
+            swap(&m.positions, &next)
+            next = m.positions
+        }
     }
 
     /// Moves the dense half's open-border vertices within `tolerance` of the plane exactly onto it.

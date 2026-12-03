@@ -152,7 +152,7 @@ struct Object3DViewer: View {
                     .buttonStyle(.mg(.bordered))
                     .disabled(doc.isBusy)
                     .mgHelp("Remesh into clean quads on this Mac with the texture baked across: makes a new version")
-                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 520)) {
+                    .mgPopover(isPresented: $showQuads, size: CGSize(width: 300, height: 550)) {
                         if let v = current {
                             Object3DQuadsForm(doc: doc, version: v) { showQuads = false }.environment(model)
                         }
@@ -668,6 +668,12 @@ struct Object3DQuadsForm: View {
                 Spacer(minLength: 0)
             }
             .mgHelp("Smaller quads where the surface curves and on thin parts, larger on flat areas; the total stays the same")
+            HStack(spacing: 8) {
+                Text("Layout").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 64, alignment: .leading)
+                MGSegmentedPicker(selection: $settings.layout, options: [(RemeshLayout.field, "Even"), (.patches, "Patches (beta)")])
+                Spacer(minLength: 0)
+            }
+            .mgHelp("Patches: long clean edge loops and poles only where the shape needs them (beta; falls back to Even when the model can't be split into four-sided patches)")
             HStack(spacing: 8) {
                 Text("Detail").font(.mgCallout).foregroundStyle(MG.secondaryLabel).frame(width: 64, alignment: .leading)
                 let d = doc.project.density(of: version.number).count

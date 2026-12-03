@@ -75,7 +75,9 @@ struct QuadRemesherTests {
         #expect(abs(Double(s.faces) / 600 - 1) < 0.1)
     }
 
-    /// A slab thinner than half a quad: its rims leave slits one lattice cell wide, which the zipper closes.
+    /// A slab thinner than half a quad: its rims used to leave slits one lattice cell wide for the zipper to close
+    /// (68 open edges without it). Since the resampler flips after each split round the dense mesh is clean enough that
+    /// none form; the zipper itself is covered by QuadExtractTests.zipSlit.
     @Test func thinSlab() {
         var p = Fixture.triCube(24)
         for v in 0..<p.vertexCount { p.positions[v * 3 + 1] *= 0.03; p.positions[v * 3 + 2] *= 0.6 }
@@ -85,6 +87,6 @@ struct QuadRemesherTests {
         #expect(0.06 / r.scale < 0.7)
         #expect(s.quads == s.faces)
         #expect(s.boundaryEdges == 0)
-        #expect(off.boundaryEdges > 0)
+        #expect(off.boundaryEdges <= s.boundaryEdges + 8)
     }
 }
