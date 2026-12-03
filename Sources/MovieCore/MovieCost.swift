@@ -181,6 +181,14 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         "qwen-image-edit:fast": (8, 1.0, 60),
         "sdxl": (5, 1.0, 15),
         "sd35-large": (3, 1.0, 40),
+        // Quality modes of the tasks whose plain name is fast (Wan Lightning, LTX distilled, SD 3.5 Turbo) and
+        // chroma's Flash: guesses from steps × guidance passes until learned, except chroma's Flash measured
+        // ≈ 10 s on an L40S 2026-11-25.
+        "wan22-i2v:quality": (240, 32.3, 90),
+        "wan22-t2v:quality": (240, 32.3, 90),
+        "ltx23-video:quality": (300, 47, 60),
+        "sd35-large:quality": (40, 1.0, 40),
+        "chroma:fast": (10, 1.0, 30),
         "flux1-dev": (20, 1.0, 45),
         // Full Chroma1-HD (40 steps with guidance), as character photos run it, measured on Modal's L40S on 2026-11-25:
         // ≈ 50–57 s a job at 832×1216, a 26 s cold load. Flash (fast) took 10 s, so learned timings bring it down.
@@ -224,20 +232,35 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         "ace-step-xl": (25, 30, 90),
     ]
 
-    /// Tasks whose fast and full modes are timed apart, since Movie Studio runs either (its Fast switch): a fast
-    /// job's times are kept under `task:fast` (`timingTask`). Loading and the warm worker are the task's, shared.
-    public static let modeTimed: Set<String> = ["qwen-image", "qwen-image-edit"]
+    /// Which mode a task's plain timing name holds (its history so far); the other mode is timed apart under
+    /// `task:fast` or `task:quality` (`timingTask`). Loading and the warm worker are the task's, shared.
+    public enum PlainMode: Sendable { case fast, full }
 
-    /// Tasks whose Quality mode is timed apart under `task:quality`: the plain name keeps the fast mode's times
-    /// (MiniMax H3's history so far is all fast).
-    public static let qualityTimed: Set<String> = ["h3-video", "h3-references"]
+    public static let modes: [String: PlainMode] = [
+        "qwen-image": .full, "qwen-image-edit": .full, "chroma": .full,
+        "h3-video": .fast, "h3-references": .fast, "wan22-i2v": .fast, "wan22-t2v": .fast,
+        "ltx23-video": .fast, "sd35-large": .fast,
+    ]
 
-    /// The name a job's times are kept under: the task, `task:fast` for a fast job of a `modeTimed` task, or
-    /// `task:quality` for a non-fast job of a `qualityTimed` task.
+    /// Tasks whose plain name holds the full mode: their fast jobs are kept under `task:fast`.
+    public static var modeTimed: Set<String> { Set(modes.filter { $0.value == .full }.map(\.key)) }
+
+    /// Tasks whose plain name holds the fast mode: their Quality jobs are kept under `task:quality`.
+    public static var qualityTimed: Set<String> { Set(modes.filter { $0.value == .fast }.map(\.key)) }
+
+    /// The name a job's times are kept under: the task, `task:fast` for a fast job of a task whose plain name is
+    /// full, or `task:quality` for a non-fast job of a task whose plain name is fast.
     public static func timingTask(_ task: String, fast: Bool) -> String {
-        if !fast && qualityTimed.contains(task) { return task + ":quality" }
-        return fast && modeTimed.contains(task) ? task + ":fast" : task
+        switch modes[task] {
+        case .full where fast: return task + ":fast"
+        case .fast where !fast: return task + ":quality"
+        default: return task
+        }
     }
+
+    /// The mode a job ran in when its record has no `fast` setting: the mode its plain name holds (full for tasks
+    /// without modes).
+    public static func assumedFast(_ task: String) -> Bool { modes[task] == .fast }
 
     /// The server task a timing name is for (`qwen-image:fast` → `qwen-image`).
     public static func serverTask(_ timing: String) -> String {

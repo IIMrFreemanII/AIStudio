@@ -146,8 +146,9 @@ public struct Take: Codable, Identifiable, Sendable, Equatable {
     /// Where someone speaks in a clip with its own sound (MiniMax H3), found when it was made (`MovieSpeech`); nil
     /// when not looked for yet, empty when no voice was found.
     public var voice: [VoiceSpan]?
-    /// The mode an H3 clip was made in: true Fast (Turbo, 8 steps), false Quality (49 steps); nil for clips made
-    /// before this was recorded (treat as fast) and for other engines' clips.
+    /// The mode a Wan or H3 clip was made in: true Fast (H3 Turbo 8 steps, Wan Lightning 4 steps), false Quality (H3 49
+    /// steps, Wan 40 steps with guidance); nil for clips made before this was recorded (treat as fast) and for
+    /// other engines' clips.
     public var fast: Bool?
 
     public init(id: UUID = UUID(), file: String, poster: String? = nil, seed: Int? = nil, costUSD: Double? = nil,
@@ -793,7 +794,8 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
     /// seconds for Qwen-Image and ≈ 10× for Qwen-Image-Edit), which ignores the negative prompt, so text or extra
     /// people can slip onto sheets and people onto plates. Off (the default): the full modes (`MovieArt.fastMode`).
     public var fastPictures: Bool
-    /// H3 clips' mode: on = Fast (Turbo, 8 steps, for iterating), off = Quality (49 steps, about 6× the GPU time).
+    /// The clips' mode, for whichever engine makes them: on = Fast (H3 Turbo 8 steps, Wan Lightning 4 steps, for
+    /// iterating), off = Quality (H3 49 steps, about 6× the GPU time; Wan 40 steps with guidance, about 10×).
     public var fastClips: Bool
 
     public init(id: UUID = UUID(), title: String = "Untitled Movie", idea: String = "",

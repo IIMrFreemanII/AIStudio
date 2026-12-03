@@ -318,6 +318,10 @@ extension SmokeTest {
             for: doc.movie.shots[1])).path), "its voice track was written for the server")
         check(doc.movie.shots.allSatisfy { $0.selectedVideoTake?.poster.map { FileManager.default.fileExists(
             atPath: folder.appendingPathComponent($0).path) } ?? false }, "each clip has a poster")
+        // The new Wan takes record the clip mode they were made in (S2V lip-sync takes have no Fast / Quality mode).
+        check(doc.movie.shots.allSatisfy { shot in
+            shot.selectedVideoTake?.fast == (MovieClips.hasMode(shot, in: doc.movie) ? doc.movie.fastClips : nil)
+        }, "the Wan takes record fast == \(doc.movie.fastClips) (none for the S2V ones)")
         // The fake server: frame 0 is the start picture, the last frame the end picture.
         let end1 = try? await MovieComposer.frame(of: clipURLs[0], at: .last)
         let start2 = try? await MovieComposer.frame(of: clipURLs[1], at: .first)

@@ -194,12 +194,12 @@ public enum CharacterArt {
         + "as in <Picture 1>, while the hair, body, clothes, pose and background are as described here. "
 
     /// The graph: Load Image (face) → SDXL or Chroma (Cloud GPU) ← a chain of `loras` LoRA nodes → Preview Image.
-    /// Chroma runs in full (40 steps with guidance), not Flash: only guidance uses the negative prompt, which holds
-    /// AgeGuard's terms.
+    /// Chroma runs in full (40 steps with guidance) unless `fast` (Chroma1-Flash, 16 steps): only guidance uses the
+    /// negative prompt, which holds AgeGuard's terms. `fast` is Chroma's only; steps and guidance stay automatic.
     ///
     /// MiniMax H3 Image: Load Image (face) → its picture 1, ← the LoRA chain; no negative prompt (AgeGuard's age and
     /// youth-term checks still apply to the prompt) and no fine-tunes.
-    public static func template(_ family: ArtModel.Family = .sdxl, loras: Int) -> MovieTemplate {
+    public static func template(_ family: ArtModel.Family = .sdxl, loras: Int, fast: Bool = false) -> MovieTemplate {
         let n = min(max(loras, 0), maxLoRAs)
         if family == .minimax { return minimaxTemplate(loras: n) }
         var nodes = [GraphNode(id: "face", type: "LoadImage", inputs: ["path": .value(.string(""))],
@@ -217,8 +217,8 @@ public enum CharacterArt {
             gen["guidance"] = .value(.double(6))
             gen["sampler"] = .value(.string("dpmpp-2m-karras"))
         case .chroma:
-            gen["fast"] = .value(.bool(false))
-            gen["steps"] = .value(.int(0))  // automatic: 40 at guidance 3
+            gen["fast"] = .value(.bool(fast))
+            gen["steps"] = .value(.int(0))  // automatic: 40 at guidance 3, or 16 in Flash
             gen["guidance"] = .value(.double(0))
         case .minimax:
             break  // minimaxTemplate()

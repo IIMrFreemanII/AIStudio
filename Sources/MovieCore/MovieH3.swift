@@ -35,13 +35,9 @@ public enum MovieH3 {
     public static let nodeTypes: Set<String> = ["RemoteH3Video", "RemoteH3References"]
 
     /// The template with every H3 node's `fast` set: on, the Turbo LoRA (8 steps); off, Quality (the full model,
-    /// 49 steps). It applies to a movie's edited copy too; the templates' baked `fast: true` is only the default.
+    /// 49 steps). The same as `MovieClips.clipMode`, which also covers Wan's nodes.
     public static func clipMode(_ fast: Bool, _ template: MovieTemplate) -> MovieTemplate {
-        var t = template
-        for i in t.graph.nodes.indices where nodeTypes.contains(t.graph.nodes[i].type) {
-            t.graph.nodes[i].inputs["fast"] = .value(.bool(fast))
-        }
-        return t
+        MovieClips.clipMode(fast, template)
     }
 
     // MARK: lines

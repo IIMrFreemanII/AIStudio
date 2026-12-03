@@ -130,7 +130,7 @@ enum PromptTools {
                        parameters: obj(["model": models, "spec": .object(["type": .string("object")]),
                                         "prompt": str("A prompt written yourself instead of a spec."),
                                         "negative": str("With `prompt`: the negative."), "loras": loras,
-                                        "fast": .object(["type": .string("boolean"), "description": .string("Fast mode. For MiniMax H3 video drafts: true = Fast (Turbo, 8 steps) for iterating, false = Quality (49 steps, about 6× the cost) for a final render. Default true.")])],
+                                        "fast": .object(["type": .string("boolean"), "description": .string("Fast mode. Video drafts (Wan 2.2, LTX-2.3, MiniMax H3): true = Fast (Wan Lightning 4 steps, LTX distilled 8, H3 Turbo 8) for iterating, false = Quality (Wan 40 steps, about 10× the cost; LTX 30; H3 49, about 6×) for a final render. Default true. Image models with a fast mode (Chroma Flash, SD 3.5 Turbo, Qwen Lightning): the fast mode, which ignores the negative.")])],
                                        ["model"]),
                        preview: { a in ToolPreview(kind: .read, title: "Writing the prompt for \(a.string("model") ?? "a model")") },
                        run: { args in
@@ -442,7 +442,7 @@ enum PromptTools {
         let seconds = PromptPreview.videoSeconds(m, asked: (args.raw["seconds"] as? Double) ?? (args.raw["seconds"] as? Int).map(Double.init))
         let seed = PromptTools.seed(args.int("seed"))
         let variant = args.string("variant") ?? ""
-        // MiniMax H3 drafts: Fast unless the agent asks for Quality (the other video models have one mode).
+        // Video drafts (Wan, LTX, H3): Fast unless the agent asks for Quality.
         let fast = args.raw["fast"] == nil ? true : args.bool("fast")
         guard let template = PromptPreview.videoTemplate(m, start: start, loras: picked.count, fast: fast) else {
             throw ToolError("\(m.title) can't be drafted")

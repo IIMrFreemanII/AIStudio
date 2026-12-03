@@ -96,18 +96,24 @@ struct PromptPreviewPanel: View {
                     .mgTestAnchor("prompt-preview-fast")
             } else if PromptPreview.fastVideoModels.contains(draft.model) {
                 Toggle("Fast", isOn: $draft.fast).toggleStyle(.checkbox).fixedSize()
-                    .mgHelp("MiniMax H3's Fast mode (Turbo, 8 steps) for iterating. Off: Quality (49 steps, about 6× "
-                            + "the GPU time) for a final render")
+                    .mgHelp(draft.model == .minimaxVideo
+                            ? "MiniMax H3's Fast mode (Turbo, 8 steps) for iterating. Off: Quality (49 steps, about 6× "
+                              + "the GPU time) for a final render"
+                            : draft.model == .wan
+                            ? "Wan 2.2's Fast mode (Lightning, 4 steps) for iterating. Off: Quality (40 steps with "
+                              + "guidance, about 10× the GPU time) for a final render"
+                            : "LTX-2.3's Fast mode (distilled, 8 steps) for iterating. Off: Quality (30 steps with "
+                              + "guidance, several times the GPU time) for a final render")
                     .mgTestAnchor("prompt-preview-fast")
             }
             Button { draft.seed = Int.random(in: 0..<Int(Int32.max)) } label: { Image(systemName: "dice") }
                 .buttonStyle(.mg(.icon)).mgHelp("New seed (\(draft.seed))")
             Spacer(minLength: 0)
         }
-        // H3 video drafts start in Fast (for iterating); other models' Fast switch starts off.
+        // Wan, LTX and H3 video drafts start in Fast (for iterating); other models' Fast switch starts off.
         .onChange(of: draft.model) { old, new in
-            let h3 = PromptPreview.fastVideoModels
-            if h3.contains(new) { draft.fast = true } else if h3.contains(old) { draft.fast = false }
+            let video = PromptPreview.fastVideoModels
+            if video.contains(new) { draft.fast = true } else if video.contains(old) { draft.fast = false }
         }
         if PromptPreview.takesFineTune(draft.model), let family = libraryFamily {
             MGPicker(selection: fineTune, options: fineTuneOptions(family), maxWidth: 260)

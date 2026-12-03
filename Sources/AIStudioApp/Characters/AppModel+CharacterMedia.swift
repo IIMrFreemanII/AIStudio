@@ -67,6 +67,15 @@ extension AppModel {
                                        warm: { timings.isWarm(task: $0, idleSeconds: idle) })
     }
 
+    /// What given jobs would cost on `server` (a Quality redo's).
+    func mediaEstimate(jobs: [CharacterMedia.Job], server: String) -> Double? {
+        guard case .gpuOnline(let info)? = connections.status[server] else { return nil }
+        let timings = GPUTimings.load(gpuTimingsURL)
+        let idle = Double(info.idleSeconds ?? 120)
+        return CharacterMedia.estimate(jobs: jobs, timings: timings, price: { info.task($0)?.pricePerSecond },
+                                       warm: { timings.isWarm(task: $0, idleSeconds: idle) })
+    }
+
     // MARK: a reply's media
 
     /// Makes a `ChatMedia` for each tag of the turn's text and starts the ones that run at once (the rest wait for
@@ -189,6 +198,49 @@ extension AppModel {
         setMedia(doc, turnID, mediaID) { $0.status = .skipped }
     }
 
+    // MARK: Quality redo
+
+    /// Whether a finished photo or video that `c` sent can be made again in Quality: it was made in Fast (its recipe
+    /// says so), and its kind has two modes (a Chroma base-model photo, a Wan video). Media made before recipes
+    /// existed have none, so they can't.
+    func canRedoInQuality(_ m: ChatMedia, character c: Companion) -> Bool {
+        guard m.status == .done, let r = m.recipe, r.fast, let kind = CharacterCore.MediaKind(rawValue: m.kind) else { return false }
+        switch kind {
+        case .photo: return c.photosHaveModes && c.artModel.variant == nil
+        case .video: return true
+        default: return false
+        }
+    }
+
+    /// Makes the same photo or video again in Quality (same prompt, seed and, for a video, start picture) as a new
+    /// media item after the Fast one, which stays. It goes through the usual cost gate: a video always waits for the
+    /// user's OK, a photo only when it costs more than the automatic limit.
+    func redoInQuality(_ doc: ChatDocument, turnID: UUID, mediaID: UUID) {
+        guard !doc.isStreaming, let turn = doc.transcript.turn(turnID),
+              let old = turn.media?.first(where: { $0.id == mediaID }),
+              let c = turn.speaker.flatMap({ character($0) }) ?? characters(of: doc).first,
+              canRedoInQuality(old, character: c), var recipe = old.recipe,
+              let kind = CharacterCore.MediaKind(rawValue: old.kind), let server = photoServer(for: doc) else { return }
+        recipe.fast = false
+        let job = kind == .photo ? CharacterMedia.photoJob(c, fast: false) : CharacterMedia.clipJob(c, fast: false)
+        let estimate = mediaEstimate(jobs: [job], server: server)
+        let decision = CharacterCost.decide(kind, estimate: estimate, autoLimit: characterAutoMediaUSD, asked: true,
+                                            initiativeLeft: 0)
+        let media = ChatMedia(kind: old.kind, prompt: old.prompt, status: decision == .run ? .running : .waiting,
+                              estimateUSD: estimate, recipe: recipe)
+        var t = ChatTurn(role: .assistant, text: "<\(old.kind)>\(old.prompt)</\(old.kind)>", model: doc.transcript.modelID)
+        t.speaker = c.id
+        t.media = [media]
+        doc.transcript.append(t)
+        saveChat(doc)
+        guard media.status == .running else { return }
+        let newTurn = t.id
+        Task { @MainActor [weak self, weak doc] in
+            guard let self, let doc else { return }
+            await self.makeMedia(doc, turnID: newTurn, mediaID: media.id, character: c)
+        }
+    }
+
     private func setMedia(_ doc: ChatDocument, _ turnID: UUID, _ mediaID: UUID, _ change: (inout ChatMedia) -> Void) {
         guard doc.transcript.turn(turnID)?.media?.contains(where: { $0.id == mediaID }) == true else { return }
         doc.transcript.update(turnID) { t in
@@ -204,6 +256,7 @@ extension AppModel {
         guard let media = doc.transcript.turn(turnID)?.media?.first(where: { $0.id == mediaID }),
               let kind = CharacterCore.MediaKind(rawValue: media.kind) else { return }
         var cost: Double?
+        var recipe: ChatMedia.Recipe?
         // Each step's progress shows on the media's line while it's made (cold starts can take minutes).
         func phase(_ step: String) -> @MainActor (String) -> Void {
             { [weak doc] text in doc?.mediaPhase[mediaID] = step.isEmpty ? text : "\(step): \(text)" }
@@ -227,22 +280,36 @@ extension AppModel {
             switch kind {
             case .photo:
                 file = folder.appendingPathComponent("\(base).png")
-                charge(try await drawPhoto(c, prompt: CharacterArt.photoPrompt(c, request: media.prompt, scene: scene, context: artContext(c)),
-                                           server: server, to: file, title: "\(c.name)'s photo", progress: phase("")))
+                // A Quality redo carries the Fast photo's prompt and seed.
+                let fast = CharacterMedia.photoJob(c, fast: media.recipe?.fast).fast
+                let seed = media.recipe?.seed ?? Self.mediaSeed()
+                let prompt = media.recipe?.prompt
+                    ?? CharacterArt.photoPrompt(c, request: media.prompt, scene: scene, context: artContext(c))
+                charge(try await drawPhoto(c, prompt: prompt, server: server, to: file, title: "\(c.name)'s photo",
+                                           seed: seed, fast: fast, progress: phase("")))
+                recipe = .init(prompt: prompt, seed: seed, fast: fast)
             case .voice:
                 let (audio, spent) = try await speak(c, text: media.prompt, server: server, to: folder, base: base,
                                                      phase: phase)
                 charge(spent)
                 file = audio
             case .video:
-                let still = folder.appendingPathComponent("\(base)-start.png")
-                charge(try await drawPhoto(c, prompt: CharacterMedia.videoStillPrompt(c, request: media.prompt, scene: scene, context: artContext(c)),
-                                           server: server, to: still, title: "\(c.name)'s video (picture)",
-                                           progress: phase("picture")))
-                let render = CharacterMedia.videoRender(c, prompt: CharacterMedia.motionPrompt(c, request: media.prompt),
-                                                        start: still, seed: Self.mediaSeed(), server: server)
-                let (outputs, jobs) = try await runHeadlessGraph(template: CharacterMedia.videoTemplate(), render: render,
+                // A Quality redo reuses the Fast clip's start picture, prompt and seed.
+                let kept = media.recipe?.start.map { folder.appendingPathComponent($0) }
+                    .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+                let still = kept ?? folder.appendingPathComponent("\(base)-start.png")
+                if kept == nil {
+                    charge(try await drawPhoto(c, prompt: CharacterMedia.videoStillPrompt(c, request: media.prompt, scene: scene, context: artContext(c)),
+                                               server: server, to: still, title: "\(c.name)'s video (picture)",
+                                               progress: phase("picture")))
+                }
+                let fast = CharacterMedia.clipJob(c, fast: media.recipe?.fast).fast
+                let seed = media.recipe?.seed ?? Self.mediaSeed()
+                let prompt = media.recipe?.prompt ?? CharacterMedia.motionPrompt(c, request: media.prompt)
+                let render = CharacterMedia.videoRender(c, prompt: prompt, start: still, seed: seed, server: server)
+                let (outputs, jobs) = try await runHeadlessGraph(template: CharacterMedia.videoTemplate(fast: fast), render: render,
                                                                  title: "\(c.name)'s video", progress: phase("clip"))
+                recipe = .init(prompt: prompt, seed: seed, fast: fast, start: still.lastPathComponent)
                 let s = CharacterMedia.videoSize
                 charge(recordGPUJobs(jobs, work: MovieShots.work(width: s.width, height: s.height,
                                                                  frames: MovieShots.frames(for: CharacterMedia.videoSeconds))))
@@ -293,7 +360,8 @@ extension AppModel {
             m.album.append(AlbumItem(file: file.lastPathComponent, kind: kind, prompt: media.prompt, scene: scene?.title,
                                      chatID: doc.id))
             try? characterStore.saveMemory(m, for: c.id)
-            setMedia(doc, turnID, mediaID) { $0.status = .done; $0.file = file.lastPathComponent; $0.costUSD = cost; $0.error = nil }
+            setMedia(doc, turnID, mediaID) { $0.status = .done; $0.file = file.lastPathComponent; $0.costUSD = cost; $0.error = nil
+                $0.recipe = recipe ?? $0.recipe }
         } catch {
             let text = (error as? CustomStringConvertible)?.description ?? error.localizedDescription
             setMedia(doc, turnID, mediaID) { $0.status = .failed; $0.error = text; $0.costUSD = cost }
@@ -305,7 +373,8 @@ extension AppModel {
     /// Draws one picture of the character (with the chosen portrait's face, cropped to it unless `wholePortrait`;
     /// `face` instead, when given) into `file` (PNG); returns its cost.
     func drawPhoto(_ c: Companion, prompt: String, server: String, to file: URL, title: String, seed: Int? = nil,
-                   wholePortrait: Bool = false, extraNegative: String = "", face given: URL? = nil, keepHair: Bool = true,
+                   fast: Bool? = nil, wholePortrait: Bool = false, extraNegative: String = "", face given: URL? = nil,
+                   keepHair: Bool = true,
                    faceStrength: Double = CharacterArt.faceStrength,
                    size: (width: Int, height: Int) = CharacterArt.photoSize,
                    progress: @escaping @MainActor (String) -> Void) async throws -> Double? {
@@ -314,8 +383,11 @@ extension AppModel {
         let render = CharacterArt.render(c, prompt: prompt, seed: seed ?? Self.mediaSeed(), server: server, face: face,
                                          keepHair: keepHair, extraNegative: extraNegative, context: artContext(c),
                                          faceStrength: faceStrength, size: size)
-        let (outputs, jobs) = try await runHeadlessGraph(template: CharacterArt.template(c.artModel.family, loras: c.loras.count),
-                                                         render: render, title: title, progress: progress)
+        // Chroma's mode is set on the graph here, so it follows the character's switch (or the redo's).
+        let template = CharacterArt.template(c.artModel.family, loras: c.loras.count,
+                                             fast: fast ?? CharacterMedia.photoJob(c).fast)
+        let (outputs, jobs) = try await runHeadlessGraph(template: template, render: render, title: title,
+                                                         progress: progress)
         // The jobs cost money even if the picture then can't be saved.
         let cost = recordGPUJobs(jobs)
         guard let image = outputs.first(where: { $0.kind == .image })?.image else { throw MovieArtError.noImage }

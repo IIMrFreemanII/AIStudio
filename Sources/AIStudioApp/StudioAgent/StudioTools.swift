@@ -590,12 +590,28 @@ final class StudioSession {
         case "shots":
             return ("the shot list", .shots, "movie-write-shots", { app.requestShots(doc, scenes: scenes) }, { m().shots.count })
         case "cast", "sheets":
+            // Qwen's mode for the pictures: fast (Lightning) for iterating, quality for the full models.
+            let mode = a.string("mode")?.lowercased()
+            if let mode, mode != "fast", mode != "quality" { throw ToolError("mode: fast or quality") }
             return ("character sheets and plates of places", .cast, "movie-make-sheets",
-                    { app.requestSheets(doc, characters: chars) },
+                    {
+                        if let mode, doc.movie.fastPictures != (mode == "fast") {
+                            doc.movie.fastPictures = mode == "fast"
+                            app.saveMovie(doc)
+                        }
+                        app.requestSheets(doc, characters: chars)
+                    },
                     { m().characters.reduce(0) { $0 + $1.sheets.count } + m().locations.reduce(0) { $0 + $1.plates.count } })
         case "keyframes":
-            return ("keyframes", .keyframes, "movie-make-keyframes", { app.requestKeyframes(doc, shots: shots) },
-                    { m().shots.reduce(0) { $0 + $1.keyframes.count } })
+            let mode = a.string("mode")?.lowercased()
+            if let mode, mode != "fast", mode != "quality" { throw ToolError("mode: fast or quality") }
+            return ("keyframes", .keyframes, "movie-make-keyframes", {
+                if let mode, doc.movie.fastPictures != (mode == "fast") {
+                    doc.movie.fastPictures = mode == "fast"
+                    app.saveMovie(doc)
+                }
+                app.requestKeyframes(doc, shots: shots)
+            }, { m().shots.reduce(0) { $0 + $1.keyframes.count } })
         case "voices", "voice_samples":
             return ("voice samples", .voices, "movie-make-voices", { app.requestVoiceSamples(doc, characters: chars) },
                     { m().characters.reduce(0) { $0 + $1.voiceSamples.count } })
@@ -603,7 +619,8 @@ final class StudioSession {
             return ("spoken lines", .voices, "movie-speak-lines", { app.requestLines(doc, shots: shots) },
                     { m().shots.reduce(0) { $0 + $1.dialogue.reduce(0) { $0 + $1.takes.count } } })
         case "clips", "video":
-            // MiniMax H3's mode: fast for iterating, quality for the final render (kept in the movie, like the switch).
+            // The clips' mode (Wan 2.2 or MiniMax H3): fast for iterating, quality for the final render (kept in the
+            // movie, like the switch).
             let mode = a.string("mode")?.lowercased()
             if let mode, mode != "fast", mode != "quality" { throw ToolError("mode: fast or quality") }
             return ("clips", .video, "movie-make-clips", {
@@ -1055,11 +1072,14 @@ final class StudioSession {
         let h = try helper()
         let wf = app.active
         if let err = app.validationError(of: wf.graph) { throw ToolError("the workflow can't run: \(err)") }
-        // Timing names: a node's own fast setting picks the mode timed apart (H3 Quality, Qwen fast).
+        // Timing names: a node's own fast setting picks the mode timed apart (Quality, Qwen/Chroma fast). A node whose
+        // fast input is absent or linked runs the schema's default.
         let remote = wf.graph.nodes.compactMap { node -> String? in
             guard let task = RemoteNodes.taskID(forNodeType: node.type) else { return nil }
-            guard case .value(.bool(let fast))? = node.inputs["fast"] else { return task }
-            return GPUTimings.timingTask(task, fast: fast)
+            if case .value(.bool(let fast))? = node.inputs["fast"] { return GPUTimings.timingTask(task, fast: fast) }
+            guard let spec = app.registry.schema(node.type)?.inputs.first(where: { $0.name == "fast" }) else { return task }
+            if case .bool(let fast)? = spec.defaultValue { return GPUTimings.timingTask(task, fast: fast) }
+            return GPUTimings.timingTask(task, fast: GPUTimings.assumedFast(task))
         }
         try await studio.act(StudioStep(doing: "Running the workflow", done: "Ran the workflow", target: "generate-button"),
                              at: .workflow(wf.id), callID: id) {}

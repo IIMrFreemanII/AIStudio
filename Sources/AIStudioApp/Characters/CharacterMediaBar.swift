@@ -24,8 +24,48 @@ struct CharacterMediaBar: View {
         }
     }
 
+    /// The newest photos and videos made in Fast that can be made again in Quality (not already redone), at most 3.
+    private var redoable: [Item] {
+        let all = doc.transcript.turns.flatMap { $0.media ?? [] }
+        let redone = Set(all.compactMap { m in m.recipe.flatMap { $0.fast ? nil : "\($0.seed)|\($0.prompt)" } })
+        var out: [Item] = []
+        for t in doc.transcript.turns.reversed() where t.role == .assistant {
+            guard let who = t.speaker.flatMap({ model.character($0) }) else { continue }
+            for m in (t.media ?? []).reversed() where model.canRedoInQuality(m, character: who) {
+                guard let r = m.recipe, !redone.contains("\(r.seed)|\(r.prompt)") else { continue }
+                out.append(Item(turn: t.id, media: m, name: who.name))
+                if out.count == 3 { return out }
+            }
+        }
+        return out
+    }
+
     var body: some View {
         let waiting = items
+        let redo = redoable
+        VStack(spacing: 0) {
+            if !redo.isEmpty {
+                MGDivider()
+                ForEach(redo) { item in
+                    HStack(spacing: 8) {
+                        let kind = CharacterCore.MediaKind(rawValue: item.media.kind) ?? .photo
+                        let l = CharacterDisplay.label(kind)
+                        Text("\(l.icon) \(l.name) made in Fast")
+                            .font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Button("Quality") { model.redoInQuality(doc, turnID: item.turn, mediaID: item.id) }
+                            .buttonStyle(.mg(.bordered))
+                            .mgHelp(kind == .photo ? "Make this photo again with 40 steps and guidance (same prompt and seed)"
+                                    : "Make this clip again with 40 steps and guidance (same picture, prompt and seed): about 10× the GPU time")
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                }
+            }
+            waitingRows(waiting)
+        }
+    }
+
+    @ViewBuilder private func waitingRows(_ waiting: [Item]) -> some View {
         if !waiting.isEmpty {
             VStack(spacing: 0) {
                 MGDivider()
