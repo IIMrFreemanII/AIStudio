@@ -156,6 +156,8 @@ class FakeModelWorker:
             return _model3d(task, params, inputs, sink, out_dir)
         if task.id == "mv-adapter":
             return _mv_adapter(task, params, inputs, sink, out_dir)
+        if task.family == "seedvr2":
+            return _seedvr2(task, params, inputs, sink, out_dir)
         speech_seconds = None
         fps = TALKING_FPS.get(task.id, 16)
         if task.id in TALKING_FPS:  # as the real workers: the clip is as long as the audio, within its limit
@@ -332,3 +334,51 @@ def _mv_adapter(task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out
     return Output(path, "image", "image/png",
                   extra={"azimuths": azimuths, "viewSize": size, "steps": steps, "guidance": params["guidance"],
                          "sampleSeconds": 0.0, "fake": True})
+
+
+def _seedvr2(task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out_dir: Path) -> Output:
+    """SeedVR2's stand-in: the real worker's checks and size rule; a picture is resized with Lanczos, a clip with
+    ffmpeg's scale filter (every frame, the frame rate kept, the audio copied across). The real worker's ``extra``
+    keys, gpu "fake", plus ``fake``."""
+    import re
+    import subprocess
+
+    import imageio_ffmpeg
+    from PIL import Image, ImageOps
+
+    from .seedvr2 import IMAGE_MAX_LONG, VIDEO_MAX_LONG, check, probe_video, target_size
+
+    check(task, params, inputs)
+    which = "3b" if params["fast"] else "7b"
+    extra = {"gpu": "fake", "model": which, "fast": params["fast"], "target": params["target"],
+             "sampleSeconds": 0.0, "fake": True}
+    sink.status("Upscaling 1/1")
+    sink.check()
+    if task.id == "upscale-image":
+        with Image.open(inputs["image"]) as picture:
+            picture = ImageOps.exif_transpose(picture)
+            w, h = target_size(*picture.size, params["target"], IMAGE_MAX_LONG)
+            path = out_dir / "upscaled.png"
+            picture.convert("RGBA" if "A" in picture.getbands() else "RGB").resize((w, h), Image.Resampling.LANCZOS).save(path)
+        sink.progress(1, 1)
+        return Output(path, "image", "image/png", extra={**extra, "width": w, "height": h})
+    info = probe_video(inputs["video"])
+    w, h = target_size(info["width"], info["height"], params["target"], VIDEO_MAX_LONG)
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    path = out_dir / "upscaled.mp4"
+    for audio in (["-c:a", "copy"], ["-c:a", "aac", "-b:a", "192k"]):  # copy first, as the real worker
+        cmd = [ffmpeg, "-y", "-v", "error", "-i", str(inputs["video"]), "-map", "0:v:0", "-map", "0:a:0?",
+               "-vf", f"scale={w}:{h}:flags=lanczos", "-c:v", "libx264", "-crf", "20", "-preset", "veryfast",
+               "-pix_fmt", "yuv420p", *audio, "-movflags", "+faststart", str(path)]
+        done = subprocess.run(cmd, capture_output=True, text=True)
+        if done.returncode == 0:
+            break
+    else:
+        raise RuntimeError(f"ffmpeg could not scale the video: {done.stderr.strip()[-600:]}")
+    stats = subprocess.run([ffmpeg, "-v", "info", "-i", str(path), "-map", "0:v:0", "-c", "copy", "-f", "null", "-"],
+                           capture_output=True, text=True).stderr
+    frames = int(re.findall(r"frame=\s*(\d+)", stats)[-1])  # the packets of the result: one per frame
+    sink.progress(1, 1)
+    return Output(path, "video", "video/mp4",
+                  extra={**extra, "width": w, "height": h, "frames": frames, "fps": info["fps"],
+                         "seconds": round(frames / info["fps"], 3), "audio": info["audio"]})

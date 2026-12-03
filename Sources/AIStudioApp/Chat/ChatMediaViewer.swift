@@ -36,7 +36,8 @@ struct ChatMediaViewer: View {
                         FilePreview(url: url, title: item.titles.flatMap { $0.indices.contains(item.index) ? $0[item.index] : nil },
                                     onClose: { close() }, autoplay: true, videoStart: item.startSeconds)
                             .environment(\.viewerPlayback, playback)
-                        if item.source != nil || item.urls.count > 1 || action(for: url, item) != nil {
+                        if item.source != nil || item.urls.count > 1 || action(for: url, item) != nil
+                            || model.canUpscale(url) || model.upscaling[url] != nil {
                             MGDivider()
                             footer(item, url: url)
                         }
@@ -107,6 +108,7 @@ struct ChatMediaViewer: View {
             case nil:
                 EmptyView()
             }
+            upscaleControl(url, item)
             if let source = item.source {
                 Button {
                     close()
@@ -121,6 +123,29 @@ struct ChatMediaViewer: View {
         }
         .padding(.horizontal, MGSpace.md)
         .frame(height: 32)
+    }
+
+    /// Upscale to 4K (SeedVR2 on the cloud GPU) for a picture or clip 4K would make bigger: Fast or Quality, or the
+    /// job's status line while it runs.
+    @ViewBuilder
+    func upscaleControl(_ url: URL, _ item: ChatViewerItem) -> some View {
+        if let status = model.upscaling[url] {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(status).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
+            }
+            .mgTestAnchor("viewer-upscale-progress")
+        } else if model.canUpscale(url) {
+            Menu {
+                Button("Fast (SeedVR2 3B)") { model.upscale(url, fast: true, source: item.source) }
+                Button("Quality (SeedVR2 7B)") { model.upscale(url, fast: false, source: item.source) }
+            } label: {
+                Label("Upscale to 4K", systemImage: "arrow.up.left.and.arrow.down.right")
+            }
+            .menuStyle(.borderlessButton).fixedSize().controlSize(.small)
+            .mgHelp("Upscale this to 4K with SeedVR2 on the cloud GPU; a cost sheet asks first, and the result is saved in the outputs (upscaled folder)")
+            .mgTestAnchor("viewer-upscale")
+        }
     }
 
     static func sourceHelp(_ source: WelcomeRecents.Open) -> String {

@@ -492,6 +492,29 @@ enum PresetExport {
                         ], position: GraphPoint(x: 760, y: 120)),
                      ])
                  }),
+            Spec(id: "cloud-upscale-image", name: "SeedVR2 · Upscale Picture to 4K · Cloud GPU", category: .image,
+                 models: [], modelName: "SeedVR2 on a GPU server",
+                 summary: "SeedVR2 restores and upscales a picture to 4K (long edge 3840, up to 4096): Fast runs the 3B model, Quality the 7B. Connect your own picture to Load Image.",
+                 symbol: "arrow.up.left.and.arrow.down.right", needsServer: "gpu", build: { _ in
+                     cloudGraph(node: "RemoteUpscaleImage", literals: [:], startImage: true, imageInput: "image",
+                                output: "image", prefix: "upscaled", outputDirectory: out)
+                 }),
+            Spec(id: "cloud-upscale-video", name: "SeedVR2 · Upscale Video to 4K · Cloud GPU", category: .video,
+                 models: [], modelName: "SeedVR2 on a GPU server",
+                 summary: "SeedVR2 restores and upscales a clip (up to 30 s) to 4K, keeping its frame rate and sound: Fast runs the 3B model, Quality the 7B. Pick your clip in Load Video.",
+                 symbol: "arrow.up.left.and.arrow.down.right", needsServer: "gpu", build: { _ in
+                     Graph(nodes: [
+                        GraphNode(id: "clip", type: "LoadVideo", inputs: ["path": .value(.string(""))],
+                                  position: GraphPoint(x: 40, y: 60)),
+                        GraphNode(id: "cloud", type: "RemoteUpscaleVideo", inputs: [
+                            "video": .link(node: "clip", output: "video")], position: GraphPoint(x: 340, y: 60)),
+                        GraphNode(id: "save", type: "SaveVideo", inputs: [
+                            "video": .link(node: "cloud", output: "video"),
+                            "directory": .value(.string(out)),
+                            "filename_prefix": .value(.string("upscaled")),
+                        ], position: GraphPoint(x: 700, y: 120)),
+                     ])
+                 }),
         ]
 
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

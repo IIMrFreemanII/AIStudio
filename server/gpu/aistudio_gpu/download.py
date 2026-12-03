@@ -255,6 +255,12 @@ MODELS: dict[str, dict] = {
         ("madebyollin/sdxl-vae-fp16-fix", "207b116dae70ace3637169f1ddd2434b91b3a8cd", "vae-fp16",
          ["config.json", "diffusion_pytorch_model.safetensors"]),
     ]},
+    # SeedVR2 (ByteDance, Apache-2.0; the weights as the ComfyUI node's author re-hosts them): the one-step video
+    # restoration DiTs, 3B (Fast) and 7B (Quality), fp16, and the video VAE they share. ≈ 23.8 GB in all (6.78 + 16.48 +
+    # 0.50), from the listing at this revision, 2026-12-03. The worker passes this folder as the library's model_dir.
+    "seedvr2": {"repo": "numz/SeedVR2_comfyUI", "revision": "09ced71023636e9bc8cdf9cdecfb2625d1e691e8",
+                "allow": ["seedvr2_ema_3b_fp16.safetensors", "seedvr2_ema_7b_fp16.safetensors",
+                          "ema_vae_fp16.safetensors"]},
 }
 # What a task name expands to.
 GROUPS = {"wan22": ["wan22-t2v", "wan22-i2v", "wan22-lightning"], "wan22-s2v": ["wan22-s2v"],
@@ -269,7 +275,7 @@ GROUPS = {"wan22": ["wan22-t2v", "wan22-i2v", "wan22-lightning"], "wan22-s2v": [
           "sdxl-face": ["sdxl-face"], "sd": ["sd35-large", "sd35-large-turbo", "sdxl", "sdxl-face"],
           "chroma": ["chroma", "chroma-flash", "chroma-face"], "chroma-face": ["chroma-face"],
           "ltx23": ["ltx23", "ltx23-distilled"], "hunyuan3d": ["hunyuan3d-21", "hunyuan3d-2mv"],
-          "mv-adapter": ["mv-adapter"]}
+          "mv-adapter": ["mv-adapter"], "seedvr2": ["seedvr2"]}
 SA3_CONVERTER = ("https://raw.githubusercontent.com/huggingface/diffusers/v0.42.1/scripts/"
                  "convert_stable_audio_3_to_diffusers.py",
                  "ee782fa2dfacc637251d00add7cee93f6c3aafcbed6abf111ff209947d98267f")

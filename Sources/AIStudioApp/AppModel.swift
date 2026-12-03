@@ -349,6 +349,9 @@ final class AppModel {
     var viewerResult: NodeResult?
     /// A chat's attachment or media shown full-window (`ChatMediaViewer`).
     var chatViewer: ChatViewerItem?
+    /// An app-level cost sheet (the viewer's Upscale to 4K) and the status line of each file being upscaled.
+    var pendingCostGate: CostGate?
+    var upscaling: [URL: String] = [:]
     /// The Node Library asked the editor to add a node; Assets asked for a Load node for a file.
     var nodeAddRequest: NodeAddRequest?
     var assetAddRequest: URL?

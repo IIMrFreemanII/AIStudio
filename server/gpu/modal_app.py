@@ -22,6 +22,8 @@ Layout:
   image, L40S).
 - ``MVAdapter`` (MV-Adapter: consistent views of an object from one picture, SDXL with a multi-view adapter; the repo's
   pipeline code in its own image, L40S).
+- ``SeedVR2`` (SeedVR2 upscaling of pictures and clips to 4K, the 3B and 7B DiTs resident together; the ComfyUI node's
+  library at a pinned commit in its own image, H100, H200 when none is free).
 - ``Music`` (ACE-Step 1.5 XL), ``Sound`` (Stable Audio 3), ``Speech`` (Qwen3-TTS) and ``Breeze`` (Breeze TTS 2,
   non-commercial), on L40S: the same, for audio.
   ACE-Step and Qwen3-TTS pin their own torch and transformers versions, so each has its own container image.
@@ -33,7 +35,7 @@ Layout:
   up to ``AISTUDIO_UPLOADS_GB`` (default 50; least recently used go first). Workers copy inputs straight from it.
 
 Environment variables at deploy time: ``AISTUDIO_IDLE``, ``AISTUDIO_GPU_WAN`` (default H100),
-``AISTUDIO_GPU_FLUX`` (default L40S), ``AISTUDIO_GPU_AVATAR`` (LongCat Avatar and InfiniteTalk, default H100), ``AISTUDIO_GPU_HUNYUAN3D`` (Hunyuan3D 2.1 picture to 3D, default L40S, fallback ``AISTUDIO_GPU_HUNYUAN3D_FALLBACK``, default H100), ``AISTUDIO_GPU_MV_ADAPTER`` (MV-Adapter, default L40S), ``AISTUDIO_GPU_H3`` (MiniMax H3,
+``AISTUDIO_GPU_FLUX`` (default L40S), ``AISTUDIO_GPU_AVATAR`` (LongCat Avatar and InfiniteTalk, default H100), ``AISTUDIO_GPU_HUNYUAN3D`` (Hunyuan3D 2.1 picture to 3D, default L40S, fallback ``AISTUDIO_GPU_HUNYUAN3D_FALLBACK``, default H100), ``AISTUDIO_GPU_MV_ADAPTER`` (MV-Adapter, default L40S), ``AISTUDIO_GPU_SEEDVR2`` (SeedVR2 upscaling, default H100, fallback ``AISTUDIO_GPU_SEEDVR2_FALLBACK``, default H200), ``AISTUDIO_GPU_H3`` (MiniMax H3,
 default B200) and ``AISTUDIO_GPU_H3_FALLBACK`` (the GPUs to take when none is free, comma-separated, default none: a smaller card swaps the models), ``AISTUDIO_GPU_H3_IMAGE`` (MiniMax H3 Image, default B200, fallback ``AISTUDIO_GPU_H3_IMAGE_FALLBACK``), ``AISTUDIO_GPU_LTX`` (LTX-2.3 with its distilled transformer resident, default B200) and ``AISTUDIO_GPU_LTX_FALLBACK`` (default none), ``AISTUDIO_GPU_QWEN`` (Qwen-Image and Qwen-Image-Edit, default H100; on a 48 GB
 L40S their weights are stored in fp8), ``AISTUDIO_GPU_SD`` (SDXL, default L40S), ``AISTUDIO_GPU_SD35`` (SD 3.5 Large with Turbo resident beside it, default H100), ``AISTUDIO_GPU_ANIMA`` (Anima, default L40S), ``AISTUDIO_GPU_CHROMA`` (Chroma1-HD with Flash resident beside it, default H100), ``AISTUDIO_GPU_AUDIO`` (default L40S),
 ``AISTUDIO_UPLOADS_GB`` (default 50), ``AISTUDIO_LLM_IDLE`` (default 180),
@@ -52,7 +54,7 @@ from pathlib import Path
 import modal
 
 import aistudio_gpu  # noqa: F401  (maps MLXCOMFY_* variables from before the rename to their AISTUDIO_* names)
-from aistudio_gpu.tasks import ANIMATE2_FALLBACKS, ANIMATE_REPLACE_FALLBACKS, CONTAINERS, H3_FALLBACKS, H3_IMAGE_FALLBACKS, HUNYUAN3D_FALLBACKS, LTX_FALLBACKS, MIN_CPU  # noqa: E402
+from aistudio_gpu.tasks import ANIMATE2_FALLBACKS, ANIMATE_REPLACE_FALLBACKS, CONTAINERS, H3_FALLBACKS, H3_IMAGE_FALLBACKS, HUNYUAN3D_FALLBACKS, LTX_FALLBACKS, MIN_CPU, SEEDVR2_FALLBACKS  # noqa: E402
 
 IDLE = int(os.environ.get("AISTUDIO_IDLE", "120"))
 # GPU containers per media model: up to this many of one model's jobs run at once, each on its own GPU (the app sends
@@ -90,6 +92,10 @@ GPU_HUNYUAN3D = os.environ.get("AISTUDIO_GPU_HUNYUAN3D", "L40S")
 GPU_HUNYUAN3D_FALLBACK = os.environ.get("AISTUDIO_GPU_HUNYUAN3D_FALLBACK", "H100")
 HUNYUAN3D_GPUS = [GPU_HUNYUAN3D, *HUNYUAN3D_FALLBACKS]
 GPU_MV_ADAPTER = os.environ.get("AISTUDIO_GPU_MV_ADAPTER", "L40S")
+# SeedVR2: an H200 when no H100 is free (the same weights, more room).
+GPU_SEEDVR2 = os.environ.get("AISTUDIO_GPU_SEEDVR2", "H100")
+GPU_SEEDVR2_FALLBACK = os.environ.get("AISTUDIO_GPU_SEEDVR2_FALLBACK", "H200")
+SEEDVR2_GPUS = [GPU_SEEDVR2, *SEEDVR2_FALLBACKS]
 MODELS = Path("/models")
 UPLOADS = Path("/uploads")
 UPLOADS_GB = float(os.environ.get("AISTUDIO_UPLOADS_GB", "50"))
@@ -152,7 +158,7 @@ TORCH_DEPS = ["torch==2.15.0", "diffusers==0.42.1", "transformers==5.22.2", "acc
               "sentencepiece", "ftfy", "safetensors", "huggingface_hub"]
 # Also inside the containers, so the module defines the same things there as here.
 env = {"AISTUDIO_GPU_WAN": GPU_WAN, "AISTUDIO_GPU_FLUX": GPU_FLUX, "AISTUDIO_GPU_AUDIO": GPU_AUDIO,
-       "AISTUDIO_GPU_QWEN": GPU_QWEN, "AISTUDIO_GPU_SD": GPU_SD, "AISTUDIO_GPU_SD35": GPU_SD35, "AISTUDIO_GPU_ANIMA": GPU_ANIMA, "AISTUDIO_GPU_CHROMA": GPU_CHROMA, "AISTUDIO_GPU_AVATAR": GPU_AVATAR, "AISTUDIO_GPU_HUNYUAN3D": GPU_HUNYUAN3D, "AISTUDIO_GPU_HUNYUAN3D_FALLBACK": GPU_HUNYUAN3D_FALLBACK, "AISTUDIO_GPU_MV_ADAPTER": GPU_MV_ADAPTER, "AISTUDIO_GPU_H3": GPU_H3, "AISTUDIO_GPU_H3_FALLBACK": GPU_H3_FALLBACK,
+       "AISTUDIO_GPU_QWEN": GPU_QWEN, "AISTUDIO_GPU_SD": GPU_SD, "AISTUDIO_GPU_SD35": GPU_SD35, "AISTUDIO_GPU_ANIMA": GPU_ANIMA, "AISTUDIO_GPU_CHROMA": GPU_CHROMA, "AISTUDIO_GPU_AVATAR": GPU_AVATAR, "AISTUDIO_GPU_HUNYUAN3D": GPU_HUNYUAN3D, "AISTUDIO_GPU_HUNYUAN3D_FALLBACK": GPU_HUNYUAN3D_FALLBACK, "AISTUDIO_GPU_MV_ADAPTER": GPU_MV_ADAPTER, "AISTUDIO_GPU_SEEDVR2": GPU_SEEDVR2, "AISTUDIO_GPU_SEEDVR2_FALLBACK": GPU_SEEDVR2_FALLBACK, "AISTUDIO_GPU_H3": GPU_H3, "AISTUDIO_GPU_H3_FALLBACK": GPU_H3_FALLBACK,
        "AISTUDIO_GPU_LTX": GPU_LTX, "AISTUDIO_GPU_LTX_FALLBACK": GPU_LTX_FALLBACK,
        "AISTUDIO_GPU_H3_IMAGE": GPU_H3_IMAGE, "AISTUDIO_GPU_H3_IMAGE_FALLBACK": GPU_H3_IMAGE_FALLBACK,
        "AISTUDIO_GPU_ANIMATE2": GPU_ANIMATE2, "AISTUDIO_GPU_ANIMATE2_FALLBACK": GPU_ANIMATE2_FALLBACK,
@@ -480,6 +486,38 @@ mv_adapter_image = (
                   "from mvadapter.pipelines.pipeline_mvadapter_i2mv_sdxl import MVAdapterI2MVSDXLPipeline; "
                   "from mvadapter.schedulers.scheduling_shift_snr import ShiftSNRScheduler; "
                   "print('mvadapter ok', diffusers.__version__, transformers.__version__)\"")
+    .add_local_python_source("aistudio_gpu"))
+
+# SeedVR2 (upscaling pictures and clips): the ComfyUI node's repo at its last code commit (v2.5.24; the commits after it
+# only touch the docs), whose standalone `src` package the worker imports with the repo on PYTHONPATH. The repo's
+# top-level `__init__.py` (the ComfyUI node registration) is never imported, so ComfyUI's own modules aren't needed.
+# Versions are the ones of the repo's era on CUDA 12.8 wheels (its requirements.txt leaves them open): torch 2.8 with
+# torchvision 0.23 (the library's transforms), diffusers and peft (its layers use diffusers' RMSNorm and timestep
+# embedding), rotary_embedding_torch, omegaconf (the model configs), einops, safetensors, gguf (imported by its model
+# loader even for fp16 files) and OpenCV (its alpha upscaling); numpy stays under 2.3 for OpenCV. matplotlib is in its
+# requirements but nothing under `src` imports it. The last step imports what the worker does, so a missing piece fails
+# the build rather than a GPU container.
+SEEDVR2_COMMIT = "4490bd1f482e026674543386bb2a4d176da245b9"
+SEEDVR2 = "/opt/seedvr2"
+seedvr2_image = (
+    modal.Image.debian_slim(python_version="3.11").apt_install("git", "ffmpeg")
+    .run_commands(f"git init -q {SEEDVR2} && cd {SEEDVR2} && git remote add origin "
+                  f"https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler && git fetch -q --depth 1 origin {SEEDVR2_COMMIT} "
+                  "&& git checkout -q FETCH_HEAD")
+    .uv_pip_install("torch==2.8.0", "torchvision==0.23.0", index_url="https://download.pytorch.org/whl/cu128")
+    .uv_pip_install("numpy==2.2.6", "diffusers==0.35.1", "peft==0.17.1", "safetensors==0.7.0", "einops==0.8.0",
+                    "omegaconf==2.3.0", "rotary_embedding_torch==0.8.9", "opencv-python-headless==4.12.0.88",
+                    "gguf==0.17.1", "psutil", "tqdm", "pillow", "fastapi==0.162.2", "httpx==0.28.1", "imageio-ffmpeg")
+    .env({**env, "AISTUDIO_SEEDVR2_REPO": SEEDVR2, "PYTHONPATH": SEEDVR2})
+    .run_commands("python -c \"import torch, torchvision, diffusers, peft, einops, omegaconf, cv2, gguf, psutil, tqdm, "
+                  "rotary_embedding_torch; "
+                  "from src.core.generation_phases import encode_all_batches, upscale_all_batches, decode_all_batches, "
+                  "postprocess_all_batches; "
+                  "from src.core.generation_utils import compute_generation_info, load_text_embeddings, prepare_runner, "
+                  "script_directory, setup_generation_context; "
+                  "from src.optimization.memory_manager import clear_memory; "
+                  "from src.utils.debug import Debug; "
+                  "print('seedvr2 ok', torch.__version__, diffusers.__version__)\"")
     .add_local_python_source("aistudio_gpu"))
 
 
@@ -1122,6 +1160,28 @@ class MVAdapter:
         from aistudio_gpu.modal_runner import WorkerState
 
         self.state = WorkerState("mv-adapter", MODELS)
+
+    @modal.method()
+    def run(self, job_id: str, task: str, params: dict, inputs: dict) -> dict:
+        from aistudio_gpu.modal_runner import run_job
+
+        return run_job(self.state, events, cancels, job_id, task, params, inputs, uploads=(uploads, UPLOADS),
+                       models=(volume, MODELS))
+
+
+# SeedVR2 (upscaling a picture or a clip, both tasks): the 3B and 7B DiTs and the VAE resident on an 80 GB card (an H200
+# when no H100 is free); four CPUs for ffmpeg's encode and decode of clips.
+@_gpu_class(image=seedvr2_image, gpu=SEEDVR2_GPUS if len(SEEDVR2_GPUS) > 1 else GPU_SEEDVR2, **_container("seedvr2"))
+class SeedVR2:
+    @modal.enter(snap=True)
+    def imports(self):
+        _repo_imports()
+
+    @modal.enter(snap=False)
+    def load(self):
+        from aistudio_gpu.modal_runner import WorkerState
+
+        self.state = WorkerState("seedvr2", MODELS)
 
     @modal.method()
     def run(self, job_id: str, task: str, params: dict, inputs: dict) -> dict:
@@ -1915,6 +1975,7 @@ def api():
                           "h3-video": H3Video, "h3-references": H3References, "ltx23": LTX23,
                           "h3-image": H3Image, "wan-animate2": WanAnimate2,
                           "wan-animate-replace": WanAnimateReplace, "hunyuan3d": Hunyuan3D, "mv-adapter": MVAdapter,
+                          "seedvr2": SeedVR2,
                           "mesh-ops": MeshOps}, events, cancels, volume, MODELS, uploads_volume=uploads,
                          parallel_jobs=GPU_CONTAINERS)
     # Uploads live on a Volume (kept across sessions, pruned past the cap); committed as each one completes, so the

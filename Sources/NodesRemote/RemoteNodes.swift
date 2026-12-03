@@ -16,7 +16,7 @@ public enum RemoteNodes {
         RemoteQwenImageEditNode.self, RemoteSD35Node.self, RemoteSDXLNode.self, RemoteAnimaNode.self, RemoteChromaNode.self,
         RemoteTextToMusicNode.self, RemoteTextToSoundNode.self, RemoteTextToSpeechNode.self, RemoteBreezeSpeechNode.self, RemoteH3VideoNode.self, RemoteH3ReferencesNode.self, RemoteLTX23Node.self,
         RemoteH3ImageNode.self, RemoteHunyuan3DNode.self, RemoteMeshOpsNode.self,
-        RemoteMVAdapterNode.self,
+        RemoteMVAdapterNode.self, RemoteUpscaleImageNode.self, RemoteUpscaleVideoNode.self,
     ]
 
     /// Nodes that only prepare inputs for the job nodes above (no server, no job of their own).
@@ -39,6 +39,7 @@ public enum RemoteNodes {
         "RemoteLTX23": "ltx23-video",
         "RemoteH3Image": "h3-image", "RemoteHunyuan3D": "hunyuan3d",
         "RemoteMeshOps": "mesh-ops", "RemoteMVAdapter": "mv-adapter",
+        "RemoteUpscaleImage": "upscale-image", "RemoteUpscaleVideo": "upscale-video",
     ]
 
     public static func taskID(forNodeType type: String) -> String? { taskIDs[type] }
@@ -1390,6 +1391,78 @@ public struct RemoteMVAdapterNode: NodeImplementation {
         return (0..<(image.width / size)).compactMap {
             image.cropping(to: CGRect(x: $0 * size, y: 0, width: size, height: size))
         }
+    }
+}
+
+/// The output size of a SeedVR2 upscale (the same rule as the server): scale 2, 4, or 3840 / long edge for "4k",
+/// the long edge clamped, both sides rounded to even numbers; nil when the result is not bigger than the input.
+public enum Upscale {
+    public static let imageMaxLong = 4096
+    public static let videoMaxLong = 3840
+    public static let targets = ["2x", "4x", "4k"]
+    public static let colors = ["lab", "wavelet", "wavelet_adaptive", "hsv", "adain", "none"]
+
+    public static func targetSize(width: Int, height: Int, target: String, maxLong: Int) -> (width: Int, height: Int)? {
+        guard width > 0, height > 0 else { return nil }
+        let long = Double(max(width, height))
+        var scale: Double
+        switch target {
+        case "2x": scale = 2
+        case "4x": scale = 4
+        default: scale = 3840 / long  // "4k"
+        }
+        if long * scale > Double(maxLong) { scale = Double(maxLong) / long }
+        func even(_ v: Double) -> Int { max(2, Int((v / 2).rounded()) * 2) }
+        let w = even(Double(width) * scale), h = even(Double(height) * scale)
+        guard w * h > width * height, w >= width, h >= height else { return nil }
+        return (w, h)
+    }
+}
+
+private func upscaleInputs() -> [InputSpec] {
+    [
+        RemoteNodes.serverInput,
+        InputSpec("target", .string, default: .string("4k"), widget: .choice(Upscale.targets)),
+        InputSpec("fast", .bool, default: .bool(true), widget: .toggle),
+        InputSpec("color", .string, default: .string("lab"), widget: .choice(Upscale.colors)),
+        InputSpec("seed", .int, default: .int(42), widget: .seed),
+    ]
+}
+
+private func upscaleParams(_ inputs: NodeInputs) throws -> [String: Any] {
+    ["seed": try inputs.int("seed"), "fast": try inputs.bool("fast"), "target": try inputs.string("target"),
+     "color": try inputs.string("color")]
+}
+
+/// SeedVR2 picture upscaler (3B Fast / 7B Quality): the picture at 2×, 4× or 4K (long edge 3840), up to 4096.
+public struct RemoteUpscaleImageNode: NodeImplementation {
+    public static let schema = NodeSchema(
+        type: "RemoteUpscaleImage", displayName: "SeedVR2 Upscale Picture (Cloud GPU)", category: "remote",
+        inputs: [InputSpec("image", .image)] + upscaleInputs(),
+        outputs: [OutputSpec("image", .image)])
+    public init() {}
+
+    public func execute(_ inputs: NodeInputs, context: ExecutionContext) async throws -> [String: Value] {
+        let (url, _) = try await runRemoteJob(task: "upscale-image", params: try upscaleParams(inputs),
+                                              images: ["image": try inputs.object("image")], inputs: inputs,
+                                              context: context)
+        return ["image": .object(try loadImage(url))]
+    }
+}
+
+/// SeedVR2 video upscaler: the clip (up to 30 s) at 2×, 4× or 4K (long edge 3840); keeps its fps and sound.
+public struct RemoteUpscaleVideoNode: NodeImplementation {
+    public static let schema = NodeSchema(
+        type: "RemoteUpscaleVideo", displayName: "SeedVR2 Upscale Video (Cloud GPU)", category: "remote",
+        inputs: [InputSpec("video", .video)] + upscaleInputs(),
+        outputs: [OutputSpec("video", .video)])
+    public init() {}
+
+    public func execute(_ inputs: NodeInputs, context: ExecutionContext) async throws -> [String: Value] {
+        let (url, _) = try await runRemoteJob(task: "upscale-video", params: try upscaleParams(inputs),
+                                              videos: ["video": try inputs.object("video")], inputs: inputs,
+                                              context: context)
+        return ["video": .object(try await loadVideo(url))]
     }
 }
 
