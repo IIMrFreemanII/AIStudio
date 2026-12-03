@@ -25,7 +25,16 @@ final class StudioOverlayWindow: NSPanel {
         collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
         let host = NSHostingView(rootView: StudioOverlayView(controller: controller).mgRoot())
         host.sizingOptions = []
-        contentView = host
+        // Not the content view itself: a hosting view that is a window's content view resizes the window to its
+        // content in animated transactions (`NSHostingView.updateAnimatedWindowSize`), even with no sizing options.
+        // The actors fly inside `withAnimation`, so the overlay kept snapping to a caption's or ring's size (60×736,
+        // 211×36…), and the constraint passes that followed tripped AppKit's "more Update Constraints passes than
+        // views" exception (`--smoke-studio-agent` crashed). A plain container keeps the window at `cover`'s frame.
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        contentView = container
     }
 
     override var canBecomeKey: Bool { false }
