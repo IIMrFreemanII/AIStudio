@@ -8,7 +8,7 @@ import simd
 /// Where a manual retopology starts from.
 package enum RetopoStart { case current, autoRemesh, empty }
 
-extension AppModel {
+extension Objects3DModel {
     /// Opens a cage for hand editing (the caller has set `doc.retopoMode`). Loads the cage and the sculpt's surface off
     /// the main thread; errors go to `doc.error` by the caller (this throws them).
     package func enterRetopo(_ doc: Object3DDocument, _ start: RetopoStart) async throws {

@@ -115,11 +115,3 @@ package struct MovieJob {
     mutating func endLane(_ lane: Int) { lanes[lane] = nil }
 }
 
-/// A cost confirmation on screen: the estimate, and what to run when the user approves.
-package struct CostGate: Identifiable {
-    package let id = UUID()
-    package var estimate: CostEstimate
-    package var run: @MainActor () -> Void
-    /// Told the chosen plan's `parallel` before `run`, when the estimate offers plans.
-    var choose: @MainActor (Int) -> Void = { _ in }
-}

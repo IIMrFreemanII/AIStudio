@@ -7,6 +7,7 @@ import MLXDiffusionCore
 import MovieCore
 import NodesStandard
 import SwiftUI
+import Viewer3D
 
 /// The welcome page: in front when nothing else is open (and from Window › Welcome or the rail's house button).
 /// An idea box for the Studio Agent, a start button per kind of work, and what was used lately.
@@ -143,7 +144,7 @@ struct WelcomeView: View {
             }
             .buttonStyle(.plain)
             .mgTestAnchor("welcome-start:movie")
-            Button { model.newObject3D() } label: {
+            Button { model.objects3D.newObject3D() } label: {
                 WelcomeCard(icon: "cube", title: "3D Object",
                             detail: "One object from a picture or a GLB: versions, pins and game-ready exports.")
             }
@@ -516,7 +517,7 @@ extension AppModel {
         switch open {
         case .chat(let id): openChat(id)
         case .movie(let id): openMovie(id)
-        case .object3d(let id): openObject3D(id)
+        case .object3d(let id): objects3D.openObject3D(id)
         case .workflowFile(let url): _ = self.open(url)
         case .workflowOutput(let url, let name): openWorkflowOutput(url, name: name)
         }

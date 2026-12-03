@@ -6,6 +6,8 @@ import MGDesign
 import MLXDiffusionCore
 import SwiftUI
 import UniformTypeIdentifiers
+import Objects3D
+import Viewer3D
 
 /// The panels the icon rail switches between.
 package enum SidebarPanel: String, CaseIterable, Identifiable {
@@ -152,22 +154,6 @@ struct SidebarPanelView: View {
     }
 }
 
-struct PanelHeader<Trailing: View>: View {
-    let title: String
-    @ViewBuilder var trailing: Trailing
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(title).font(.mgHeadline)
-            Spacer()
-            trailing
-        }
-        .buttonStyle(.mg(.icon))
-        .padding(.leading, 16)
-        .padding(.trailing, 10)
-        .frame(height: 40)
-    }
-}
 
 // MARK: - workflows
 

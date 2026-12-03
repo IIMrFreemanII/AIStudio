@@ -94,7 +94,7 @@ struct ChatMediaViewer: View {
             case .make3D:
                 Button {
                     close()
-                    model.makeObject3D(fromPicture: url, title: title)
+                    model.objects3D.makeObject3D(fromPicture: url, title: title)
                 } label: {
                     Label("Make 3D", systemImage: "cube")
                 }
@@ -104,7 +104,7 @@ struct ChatMediaViewer: View {
             case .openAsObject:
                 Button {
                     close()
-                    model.openModelAsObject3D(url, title: title)
+                    model.objects3D.openModelAsObject3D(url, title: title)
                 } label: {
                     Label("Open as 3D Object", systemImage: "cube.transparent")
                 }

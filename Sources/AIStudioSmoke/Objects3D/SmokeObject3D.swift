@@ -13,6 +13,8 @@ import ImageIO
 import ModelIO
 import SwiftUI
 import simd
+import Objects3D
+import Viewer3D
 
 extension SmokeTest {
     /// With AISTUDIO_SMOKE_SNAPSHOTS=<folder>: the main window in dark and light as `<name>-dark.png` / `-light.png`
@@ -347,14 +349,14 @@ extension SmokeTest {
         guard case .gpuOnline? = model.connections.status[conn.id] else { say("server not reachable"); return false }
         try? FileManager.default.removeItem(at: model.gpuTimingsURL)
         let defaults = UserDefaults.standard
-        let savedAsk = defaults.object(forKey: AppModel.objectAskOverKey)
-        defaults.set(1.0, forKey: AppModel.objectAskOverKey)
+        let savedAsk = defaults.object(forKey: Objects3DModel.objectAskOverKey)
+        defaults.set(1.0, forKey: Objects3DModel.objectAskOverKey)
         let fm = FileManager.default
         let scratch = fm.temporaryDirectory.appendingPathComponent("smoke-object3d-\(UUID().uuidString)")
         try? fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer {
-            if let savedAsk { defaults.set(savedAsk, forKey: AppModel.objectAskOverKey) }
-            else { defaults.removeObject(forKey: AppModel.objectAskOverKey) }
+            if let savedAsk { defaults.set(savedAsk, forKey: Objects3DModel.objectAskOverKey) }
+            else { defaults.removeObject(forKey: Objects3DModel.objectAskOverKey) }
             try? fm.removeItem(at: scratch)
         }
 
@@ -376,18 +378,18 @@ extension SmokeTest {
         func snapshots() async { await object3DSnapshots(name: "object3d") }
 
         // 2. A new object in front.
-        let doc = model.newObject3D()
+        let doc = model.objects3D.newObject3D()
         await settle()
         check(model.frontItem == .object3d(doc.id), "the new object is in front")
         check(onScreen("object3d-view") && onScreen("object3d-empty") && onScreen("object3d-chat"),
               "the workspace shows its empty state and the agent chat")
         check(onScreen("object3d-panel") && onScreen("object3d-ask-over"), "the panel and the Ask over menu are there")
-        check(model.objectSummaries.contains { $0.id == doc.id } || { model.reloadObjects(); return model.objectSummaries.contains { $0.id == doc.id } }(),
+        check(model.objectSummaries.contains { $0.id == doc.id } || { model.objects3D.reloadObjects(); return model.objectSummaries.contains { $0.id == doc.id } }(),
               "the 3D Objects list has it")
 
         // 3. Pictures.
-        model.addConcept(png("concept.png", red: 0.8), to: doc)
-        model.addReferences([png("ref.png", red: 0.2)], to: doc)
+        model.objects3D.addConcept(png("concept.png", red: 0.8), to: doc)
+        model.objects3D.addReferences([png("ref.png", red: 0.2)], to: doc)
         await settle()
         check(doc.project.concepts.count == 1 && doc.project.chosenConcept == doc.project.concepts.first?.id,
               "one concept, chosen")
@@ -396,7 +398,7 @@ extension SmokeTest {
               "the concept, the reference and Make 3D are on the panel")
 
         // 4. Make.
-        model.makeModel(doc, settings: Object3DMakeSettings())
+        model.objects3D.makeModel(doc, settings: Object3DMakeSettings())
         await waitForJob(doc)
         await settle(1000)
         let v1 = doc.project.version(1)
@@ -414,7 +416,7 @@ extension SmokeTest {
         var a = Object3DAdjust()
         a.size = 1.2
         a.pivot = "bottom"
-        model.adjust(doc, a)
+        model.objects3D.adjust(doc, a)
         await waitForJob(doc)
         let v2 = doc.project.version(2)
         check(doc.error == nil && doc.project.versions.count == 2 && doc.project.current == 2 && v2?.parent == 1
@@ -423,21 +425,21 @@ extension SmokeTest {
               "v2 is 120 cm high: \(v2?.size ?? []) · \(v2?.note ?? "")")
 
         // 6. Linear history: back to v1, adjust again.
-        model.showVersion(1, in: doc)
+        model.objects3D.showVersion(1, in: doc)
         var g = Object3DAdjust()
         g.pivot = "ground"
-        model.adjust(doc, g)
+        model.objects3D.adjust(doc, g)
         await waitForJob(doc)
         let v3 = doc.project.version(3)
         check(doc.error == nil && doc.project.versions.count == 3 && v3?.parent == 1 && doc.project.version(2) != nil,
               "v3 continues from v1 and v2 stays\(doc.error.map { ": \($0)" } ?? "")")
 
         // 7. Pins.
-        let pinID = model.addPin(position: [0, 0.5, 0], normal: [0, 1, 0], to: doc)
+        let pinID = model.objects3D.addPin(position: [0, 0.5, 0], normal: [0, 1, 0], to: doc)
         check(pinID != nil, "a pin was added")
         if let pinID {
-            model.updatePin(pinID, note: "handle melted", resolved: nil, in: doc)
-            model.updatePin(pinID, note: nil, resolved: true, in: doc)
+            model.objects3D.updatePin(pinID, note: "handle melted", resolved: nil, in: doc)
+            model.objects3D.updatePin(pinID, note: nil, resolved: true, in: doc)
         }
         await settle()
         let reloaded = try? model.objectStore.load(doc.id)
@@ -501,7 +503,7 @@ extension SmokeTest {
         do {
             check(onScreen("object3d-views"), "the Views section is on the panel")
             do {
-                let made = try await model.makeViewsNow(doc, method: .qwen, sides: [.left, .back, .right])
+                let made = try await model.objects3D.makeViewsNow(doc, method: .qwen, sides: [.left, .back, .right])
                 let qwenFiles = doc.project.views.map(\.file)
                 check(made?.count == 3 && doc.project.views.count == 3 && doc.project.views.allSatisfy { $0.method == .qwen },
                       "three Qwen views were made")
@@ -509,34 +511,34 @@ extension SmokeTest {
                       "their files are under views/ on disk")
                 check(doc.project.views.map(\.side) == [.left, .back, .right], "the views are left, back, right")
 
-                model.setMultiView(true, in: doc)
-                let vm = try await model.makeModelNow(doc, settings: Object3DMakeSettings())
+                model.objects3D.setMultiView(true, in: doc)
+                let vm = try await model.objects3D.makeModelNow(doc, settings: Object3DMakeSettings())
                 check(vm?.pictureViews == ["front", "left", "back", "right"],
                       "the multi-view model has pictureViews: \(vm?.pictureViews.map { "\($0)" } ?? "nil")")
                 check(vm?.note.contains("with 3 views") == true, "its note says with 3 views: \(vm?.note ?? "nil")")
 
-                _ = try await model.makeViewsNow(doc, method: .mvAdapter, sides: [.left, .back, .right])
+                _ = try await model.objects3D.makeViewsNow(doc, method: .mvAdapter, sides: [.left, .back, .right])
                 check(doc.project.views.count == 3 && doc.project.views.allSatisfy { $0.method == .mvAdapter },
                       "three multi-view-model views replaced them")
                 check(qwenFiles.allSatisfy { !fm.fileExists(atPath: doc.url($0).path) }, "the old Qwen files were deleted")
                 await settle()
                 await object3DSnapshots(name: "object3d-views")
 
-                model.useConceptAsFront(doc)
+                model.objects3D.useConceptAsFront(doc)
                 check(doc.project.view(.front)?.method == .concept, "the concept is the front view")
                 let conceptFile = doc.project.concept?.file
-                model.removeView(.front, from: doc)
+                model.objects3D.removeView(.front, from: doc)
                 check(conceptFile.map { fm.fileExists(atPath: doc.url($0).path) } == true,
                       "removing the concept view keeps the concept's file")
 
                 let backFile = doc.project.view(.back)?.file
-                model.removeView(.back, from: doc)
+                model.objects3D.removeView(.back, from: doc)
                 check(backFile.map { !fm.fileExists(atPath: doc.url($0).path) } == true && doc.project.sideViews.count == 2,
                       "removing the back view deletes its file, two side views left")
             } catch {
                 check(false, "the views step ran: \(error)")
             }
-            model.setMultiView(false, in: doc)
+            model.objects3D.setMultiView(false, in: doc)
         }
 
         // 8. Import a GLB without its USDZ.
@@ -546,7 +548,7 @@ extension SmokeTest {
         if let v2 {
             let target = loose.appendingPathComponent("chair.glb")
             try? fm.copyItem(at: doc.glbURL(v2), to: target)
-            model.importModel(target, into: doc)
+            model.objects3D.importModel(target, into: doc)
             await waitForJob(doc)
         }
         let v4 = doc.project.version(importNumber)
@@ -600,9 +602,9 @@ extension SmokeTest {
                             SIMD3(c.x + h.x, c.y + h.y, b.max.z), SIMD3(c.x - h.x, c.y + h.y, b.max.z)]
                 let number = shown.number
                 let t0 = ContinuousClock.now
-                model.addGuide(loop, closed: true, to: doc)
-                model.addGuide(Array(loop.prefix(2)), closed: false, to: doc)
-                model.addGuide([loop[0]], closed: false, to: doc)   // too short: ignored
+                model.objects3D.addGuide(loop, closed: true, to: doc)
+                model.objects3D.addGuide(Array(loop.prefix(2)), closed: false, to: doc)
+                model.objects3D.addGuide([loop[0]], closed: false, to: doc)   // too short: ignored
                 say("[perf] two guides added: \(Int((ContinuousClock.now - t0) / .milliseconds(1))) ms")
                 guideCount = doc.project.guides(of: number).count
                 check(guideCount == 2, "two guides stored on the shown version: \(guideCount)")
@@ -619,9 +621,9 @@ extension SmokeTest {
                 check(bare.isEmpty && with.count > 8, "guides add marker dots: \(bare.count) -> \(with.count)")
                 check(drafted.count > loop.count && drafted.contains { $0.scale > 0.5 }, "the draft adds dots and bigger point markers")
                 // A guide that is removed, then put back.
-                model.removeGuide(at: 1, from: doc)
+                model.objects3D.removeGuide(at: 1, from: doc)
                 check(doc.project.guides(of: number).count == 1, "removeGuide drops one curve")
-                model.addGuide(Array(loop.prefix(2)), closed: false, to: doc)
+                model.objects3D.addGuide(Array(loop.prefix(2)), closed: false, to: doc)
                 doc.guideMode = true
                 doc.pinMode = true
                 check(!doc.guideMode && doc.pinMode, "pin mode turns guide mode off")
@@ -630,7 +632,7 @@ extension SmokeTest {
                 check(!doc.pinMode && doc.guideMode, "guide mode turns pin mode off")
                 doc.guideMode = false
                 check(doc.guideDraft.isEmpty, "leaving guide mode clears the draft")
-                let found = try? await model.findLoops(doc)
+                let found = try? await model.objects3D.findLoops(doc)
                 check(found != nil && doc.project.guides(of: number).labels.contains(""),
                       "findLoops keeps the drawn guides (\(found?.guides.count ?? -1) found)")
             }
@@ -642,9 +644,9 @@ extension SmokeTest {
                 let number = shown.number
                 let c = b.center
                 let t0 = ContinuousClock.now
-                model.addDetail(at: SIMD3(c.x, c.y, b.max.z), radius: 0.08 * b.radius, factor: 4, to: doc)
-                model.addDetail(at: SIMD3(c.x, b.max.y, c.z), radius: 0.08 * b.radius, factor: 0.25, to: doc)
-                model.addDetail(at: SIMD3(c.x, c.y, b.max.z), radius: 0, factor: 4, to: doc)   // zero radius: ignored
+                model.objects3D.addDetail(at: SIMD3(c.x, c.y, b.max.z), radius: 0.08 * b.radius, factor: 4, to: doc)
+                model.objects3D.addDetail(at: SIMD3(c.x, b.max.y, c.z), radius: 0.08 * b.radius, factor: 0.25, to: doc)
+                model.objects3D.addDetail(at: SIMD3(c.x, c.y, b.max.z), radius: 0, factor: 4, to: doc)   // zero radius: ignored
                 say("[perf] two detail stamps added: \(Int((ContinuousClock.now - t0) / .milliseconds(1))) ms")
                 stampCount = doc.project.density(of: number).count
                 check(stampCount == 2, "two detail stamps stored on the shown version: \(stampCount)")
@@ -657,9 +659,9 @@ extension SmokeTest {
                 let us = (ContinuousClock.now - t1) / .microseconds(1)
                 say("[perf] detail markers: \(with.count) in \(us) us")
                 check(bare.isEmpty && with.count == 2 * 21, "detail stamps add 21 markers each: \(bare.count) -> \(with.count)")
-                model.undoDetail(doc)
+                model.objects3D.undoDetail(doc)
                 check(doc.project.density(of: number).count == 1, "undoDetail removes the last stamp")
-                model.addDetail(at: SIMD3(c.x, b.max.y, c.z), radius: 0.08 * b.radius, factor: 0.25, to: doc)
+                model.objects3D.addDetail(at: SIMD3(c.x, b.max.y, c.z), radius: 0.08 * b.radius, factor: 0.25, to: doc)
                 // Mode exclusivity.
                 doc.pinMode = false; doc.guideMode = false
                 doc.detailMode = true
@@ -676,7 +678,7 @@ extension SmokeTest {
             let t = ContinuousClock.now
             var quadSettings = RetopoSettings(targetQuads: 600, textureSize: 512)
             quadSettings.adaptive = 0.4
-            let vq = try? await model.remeshNow(doc, quadSettings)
+            let vq = try? await model.objects3D.remeshNow(doc, quadSettings)
             let ms = Int((ContinuousClock.now - t) / .milliseconds(1))
             say("[perf] quad remesh job: \(ms) ms")
             check(vq != nil && doc.project.versions.count == before + 1, "the quad remesh made a new version")
@@ -684,13 +686,13 @@ extension SmokeTest {
                 check((vq.guides?.count ?? 0) >= guideCount && guideCount > 0,
                       "the remeshed version carries the guides: \(vq.guides?.count ?? 0)")
                 check(vq.note.contains("guide loop"), "its note mentions the guide loops: \(vq.note)")
-                model.clearGuides(doc)
+                model.objects3D.clearGuides(doc)
                 check(doc.project.guides(of: vq.number).isEmpty && doc.project.version(vq.number)?.guides == nil,
                       "clearGuides removes them all")
                 check((vq.density?.count ?? 0) == stampCount && stampCount > 0,
                       "the remeshed version keeps the detail stamps: \(vq.density?.count ?? 0)")
                 check(vq.note.contains("detail stamp") && vq.note.contains("adaptive"), "its note mentions adaptive and stamps: \(vq.note)")
-                model.clearDetail(doc)
+                model.objects3D.clearDetail(doc)
                 check(doc.project.density(of: vq.number).isEmpty && doc.project.version(vq.number)?.density == nil,
                       "clearDetail removes them all")
                 check((450...800).contains(vq.quads ?? 0), "it has about 600 quads: \(vq.quads ?? -1)")
@@ -719,7 +721,7 @@ extension SmokeTest {
             if let vq {
                 doc.retopoMode = true
                 let tEnter = ContinuousClock.now
-                do { try await model.enterRetopo(doc, .current) } catch { check(false, "enterRetopo ran: \(error.localizedDescription)") }
+                do { try await model.objects3D.enterRetopo(doc, .current) } catch { check(false, "enterRetopo ran: \(error.localizedDescription)") }
                 say("[perf] enterRetopo: \(Int((ContinuousClock.now - tEnter) / .milliseconds(1))) ms")
                 check(doc.retopo != nil, "the retopology opened a cage")
                 if var st = doc.retopo {
@@ -819,7 +821,7 @@ extension SmokeTest {
                 let tSave = ContinuousClock.now
                 let versions = doc.project.versions.count
                 do {
-                    let saved = try await model.saveRetopo(doc)
+                    let saved = try await model.objects3D.saveRetopo(doc)
                     say("[perf] saveRetopo: \(Int((ContinuousClock.now - tSave) / .milliseconds(1))) ms")
                     check(doc.project.versions.count == versions + 1, "saving made a new version")
                     check(saved.note.hasPrefix("Manual retopo"), "its note: \(saved.note)")
@@ -831,7 +833,7 @@ extension SmokeTest {
 
                 // 9c. Quad Draw on an empty cage.
                 doc.retopoMode = true
-                do { try await model.enterRetopoStarting(doc, .empty) } catch { check(false, "enterRetopo(.empty) ran: \(error.localizedDescription)") }
+                do { try await model.objects3D.enterRetopoStarting(doc, .empty) } catch { check(false, "enterRetopo(.empty) ran: \(error.localizedDescription)") }
                 check(doc.retopo?.session.cage.faceCount == 0 && doc.retopo?.tool == .draw, "starting empty opens an empty cage with the Draw tool")
                 // The current version is now the saved manual retopo (quads): starting empty still snaps to the sculpt.
                 check(doc.retopo?.sculpt == vq.parent, "starting empty on a quad version uses the sculpt: \(doc.retopo?.sculpt ?? -1) vs \(vq.parent ?? -1)")
@@ -886,7 +888,7 @@ extension SmokeTest {
                 let drawVersions = doc.project.versions.count
                 let tDrawSave = ContinuousClock.now
                 do {
-                    let saved = try await model.saveRetopo(doc)
+                    let saved = try await model.objects3D.saveRetopo(doc)
                     say("[perf] saveRetopo (drawn): \(Int((ContinuousClock.now - tDrawSave) / .milliseconds(1))) ms")
                     check(doc.project.versions.count == drawVersions + 1 && (saved.quads ?? 0) >= 1, "the drawn cage saved with \(saved.quads ?? -1) quad(s)")
                 } catch { check(false, "saveRetopo (drawn) ran: \(error.localizedDescription)") }
@@ -894,7 +896,7 @@ extension SmokeTest {
 
                 // 9d. Stroke tools (contours, fill, strip, bridge) on a fresh empty cage.
                 doc.retopoMode = true
-                do { try await model.enterRetopoStarting(doc, .empty) } catch { check(false, "enterRetopo(.empty) for strokes ran: \(error.localizedDescription)") }
+                do { try await model.objects3D.enterRetopoStarting(doc, .empty) } catch { check(false, "enterRetopo(.empty) for strokes ran: \(error.localizedDescription)") }
                 if var st = doc.retopo {
                     let t9d = ContinuousClock.now
                     let r = st.radius, c = st.center
@@ -968,7 +970,7 @@ extension SmokeTest {
                 }
                 let strokeVersions = doc.project.versions.count
                 do {
-                    let saved = try await model.saveRetopo(doc)
+                    let saved = try await model.objects3D.saveRetopo(doc)
                     check(doc.project.versions.count == strokeVersions + 1 && (saved.quads ?? 0) >= 16,
                           "the tube cage saved with \(saved.quads ?? -1) quads")
                 } catch { check(false, "saveRetopo (strokes) ran: \(error.localizedDescription)") }
@@ -977,15 +979,15 @@ extension SmokeTest {
         }
 
         // 10. Nothing to model from.
-        let empty = model.newObject3D()
-        model.makeModel(empty, settings: Object3DMakeSettings())
+        let empty = model.objects3D.newObject3D()
+        model.objects3D.makeModel(empty, settings: Object3DMakeSettings())
         check(empty.error?.lowercased().contains("add a picture") == true, "an empty object says to add a picture first")
 
         // 11. Close and delete.
         let ids = [doc.id, empty.id]
-        for id in ids { model.closeObject3D(id) }
+        for id in ids { model.objects3D.closeObject3D(id) }
         check(!model.objects.contains { ids.contains($0.id) }, "both objects are closed")
-        for id in ids { model.deleteObject3D(id) }
+        for id in ids { model.objects3D.deleteObject3D(id) }
         check(!model.objectSummaries.contains { ids.contains($0.id) }, "both are gone from the list")
 
         say(ok ? "all ok" : "FAILED")

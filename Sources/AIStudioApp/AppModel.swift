@@ -11,6 +11,7 @@ import AIStudioLibrary
 import NodesRemote
 import NodesStandard
 import Observation
+import Objects3D
 
 package enum NodeRunState: Equatable {
     case pending
@@ -133,10 +134,15 @@ package final class AppModel {
             noteFront()
         }
     }
+    /// The 3D objects feature (its own library); this model is its host (AppModel+Objects3DHost).
+    package let objects3D = Objects3DModel()
     /// Open 3D objects (loaded, in the Window menu's list).
-    package var objects: [Object3DDocument] = []
+    package var objects: [Object3DDocument] {
+        get { objects3D.objects }
+        set { objects3D.objects = newValue }
+    }
     /// The 3D object in front (nil: a chat, movie or the active workflow is).
-    var activeObjectID: UUID? {
+    package var activeObjectID: UUID? {
         didSet {
             if activeObjectID != nil, activeChatID != nil { activeChatID = nil }
             if activeObjectID != nil, activeMovieID != nil { activeMovieID = nil }
@@ -146,7 +152,10 @@ package final class AppModel {
     }
     var activeObject: Object3DDocument? { objects.first { $0.id == activeObjectID } }
     /// Saved 3D objects, newest first (3D Objects panel).
-    package var objectSummaries: [Object3DSummary] = []
+    package var objectSummaries: [Object3DSummary] {
+        get { objects3D.objectSummaries }
+        set { objects3D.objectSummaries = newValue }
+    }
     /// The welcome page is in front (over the active workflow, which stays open behind it).
     package var welcomeInFront = false {
         didSet {
@@ -414,13 +423,14 @@ package final class AppModel {
             }
             if defaults.object(forKey: "memoryBudget") != nil { memoryBudget = defaults.double(forKey: "memoryBudget") }
         }
+        objects3D.host = self
         reloadPresets()
         reloadAssets()
         installPromptEngineHook()
         if restoreSession ?? (persistSettings && !Self.isAutomatedRun) { restoreTabs() }
         restoreOpenChats()
         restoreOpenMovies()
-        restoreOpenObjects()
+        objects3D.restoreOpenObjects()
         // Nothing came back (no chats or movies, only a blank workflow): the welcome page instead of that blank graph.
         if persistSettings && !Self.isAutomatedRun { showWelcomeIfNothingOpen() }
         if persistSettings { startSessionAutosave() }

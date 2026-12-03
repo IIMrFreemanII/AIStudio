@@ -3,14 +3,15 @@ import Foundation
 import ImageIO
 import Render3D
 import UniformTypeIdentifiers
+import Viewer3D
 
 /// Stills for the object agent: a chosen camera, view and background, written as PNG or EXR, plus the text that
 /// describes a view or a camera back to the agent. Blocking functions: call them off the main actor.
-enum Object3DPresent {
-    enum Background: String, CaseIterable, Sendable {
+package enum Object3DPresent {
+    package enum Background: String, CaseIterable, Sendable {
         case transparent, white, dark
         /// nil for transparent.
-        var color: CGColor? {
+        package var color: CGColor? {
             switch self {
             case .transparent: return nil
             case .white: return CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
@@ -19,22 +20,22 @@ enum Object3DPresent {
         }
     }
 
-    enum StillCamera: Sendable {
+    package enum StillCamera: Sendable {
         case shot(CameraShot)
         case camera(Camera3D)
     }
 
-    struct Still {
-        let file: URL
-        let width: Int
-        let height: Int
+    package struct Still {
+        package let file: URL
+        package let width: Int
+        package let height: Int
         /// What the agent looks at (a PNG's own picture, or a small render for an EXR).
-        let preview: CGImage
-        let seconds: Double
+        package let preview: CGImage
+        package let seconds: Double
     }
 
     /// Renders one still of `glb` and writes it to `dest` (PNG, or EXR with the linear scene colour).
-    static func still(glb: URL, camera: StillCamera, width: Int, height: Int, mode: Model3DViewMode,
+    package static func still(glb: URL, camera: StillCamera, width: Int, height: Int, mode: Model3DViewMode,
                       lighting: Model3DLighting, format: Model3DStill.Format, background: Background,
                       to dest: URL) throws -> Still {
         let start = Date()
@@ -105,7 +106,7 @@ enum Object3DPresent {
 
     /// "<base> 1.<ext>", the first number not taken by any file called "<base> <n>.…" in `folder` (so a PNG and an EXR of
     /// the same series never share a number).
-    static func nextFile(in folder: URL, base: String, ext: String) -> URL {
+    package static func nextFile(in folder: URL, base: String, ext: String) -> URL {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         var n = 1
         while names.contains(where: { $0.hasPrefix("\(base) \(n).") }) { n += 1 }
@@ -114,10 +115,10 @@ enum Object3DPresent {
 
     private static let aspects: [String: Float] = ["1:1": 1, "4:3": 4.0 / 3, "3:2": 1.5, "16:9": 16.0 / 9,
                                                    "3:4": 3.0 / 4, "2:3": 2.0 / 3, "9:16": 9.0 / 16]
-    static let aspectNames = ["1:1", "4:3", "3:2", "16:9", "3:4", "2:3", "9:16"]
+    package static let aspectNames = ["1:1", "4:3", "3:2", "16:9", "3:4", "2:3", "9:16"]
 
     /// Width and height for a picture whose long side is `long`; nil for an aspect that isn't one of the seven.
-    static func aspectSize(long: Int, aspect: String) -> (Int, Int)? {
+    package static func aspectSize(long: Int, aspect: String) -> (Int, Int)? {
         guard let a = aspects[aspect] else { return nil }
         let s = Model3DStill.size(long: long, aspect: a)
         return (s.width, s.height)
@@ -126,7 +127,7 @@ enum Object3DPresent {
     // MARK: text
 
     /// "textured · Studio environment · Studio lights · ground shadow on · ray tracing on · effects: bloom, vignette".
-    static func viewText(_ mode: Model3DViewMode, _ l: Model3DLighting) -> String {
+    package static func viewText(_ mode: Model3DViewMode, _ l: Model3DLighting) -> String {
         let supported = RenderDevice.shared?.supportsRayTracing == true
         var effects = [String]()
         if l.depthOfField { effects.append("depth of field") }
@@ -139,7 +140,7 @@ enum Object3DPresent {
     }
 
     /// "45° around, 15° up, zoom 1.0".
-    static func cameraText(_ s: CameraShot) -> String {
+    package static func cameraText(_ s: CameraShot) -> String {
         "\(Int(s.azimuth.rounded()))° around, \(Int(s.elevation.rounded()))° up, zoom \(String(format: "%.1f", s.zoom))"
     }
 }

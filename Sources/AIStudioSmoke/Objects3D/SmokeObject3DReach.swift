@@ -6,6 +6,7 @@ import Foundation
 import LLMClient
 import MGDesign
 import NodesRemote
+import Objects3D
 
 extension SmokeTest {
     /// `--smoke-object3d-reach <gpu server url>`: where 3D objects reach beyond their workspace, against the local fake GPU
@@ -38,16 +39,16 @@ extension SmokeTest {
         guard case .gpuOnline? = model.connections.status[conn.id] else { say("server not reachable"); return false }
         try? FileManager.default.removeItem(at: model.gpuTimingsURL)
         let defaults = UserDefaults.standard
-        let savedAsk = defaults.object(forKey: AppModel.objectAskOverKey)
-        defaults.set(1.0, forKey: AppModel.objectAskOverKey)
+        let savedAsk = defaults.object(forKey: Objects3DModel.objectAskOverKey)
+        defaults.set(1.0, forKey: Objects3DModel.objectAskOverKey)
         let fm = FileManager.default
         let scratch = fm.temporaryDirectory.appendingPathComponent("smoke-object3d-reach-\(UUID().uuidString)")
         try? fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         var objectIDs: [UUID] = []
         var chatIDs: [UUID] = []
         defer {
-            if let savedAsk { defaults.set(savedAsk, forKey: AppModel.objectAskOverKey) }
-            else { defaults.removeObject(forKey: AppModel.objectAskOverKey) }
+            if let savedAsk { defaults.set(savedAsk, forKey: Objects3DModel.objectAskOverKey) }
+            else { defaults.removeObject(forKey: Objects3DModel.objectAskOverKey) }
             try? fm.removeItem(at: scratch)
         }
 
@@ -152,7 +153,7 @@ extension SmokeTest {
         check(((try? session.state()) ?? "").contains("The 3D object:"), "studio_state carries The 3D object:")
 
         // 3. Front switching.
-        let crate = model.newObject3D(name: "Smoke Crate", brief: nil)
+        let crate = model.objects3D.newObject3D(name: "Smoke Crate", brief: nil)
         objectIDs.append(crate.id)
         check(model.frontItem == .object3d(crate.id), "Smoke Crate is in front")
         do {
@@ -204,7 +205,7 @@ extension SmokeTest {
         check(onScreen("viewer-make-3d") && !onScreen("viewer-open-3d-object"), "a picture's viewer has Make 3D, not Open as 3D Object")
         await object3DSnapshots(name: "reach-viewer")
         model.chatViewer = nil
-        let fromPicture = model.makeObject3D(fromPicture: picture, title: "Smoke Picture")
+        let fromPicture = model.objects3D.makeObject3D(fromPicture: picture, title: "Smoke Picture")
         objectIDs.append(fromPicture.id)
         await settle()
         check(model.frontItem == .object3d(fromPicture.id) && fromPicture.project.name == "Smoke Picture"
@@ -222,7 +223,7 @@ extension SmokeTest {
         await settle(800)
         check(!onScreen("viewer-open-3d-object") && onScreen("viewer-go-to-source"), "a GLB made by an object has Go to Source, not Open as 3D Object")
         model.chatViewer = nil
-        let imported = model.openModelAsObject3D(attachGLB, title: "Smoke Import")
+        let imported = model.objects3D.openModelAsObject3D(attachGLB, title: "Smoke Import")
         objectIDs.append(imported.id)
         await waitForJob(imported)
         check(imported.project.name == "Smoke Import" && imported.project.version(1)?.origin == .imported && imported.error == nil
@@ -242,7 +243,7 @@ extension SmokeTest {
         await object3DSnapshots(name: "reach-welcome")
 
         // 8. Cleanup.
-        for id in objectIDs { model.closeObject3D(id); model.deleteObject3D(id) }
+        for id in objectIDs { model.objects3D.closeObject3D(id); model.objects3D.deleteObject3D(id) }
         for id in chatIDs { model.closeChat(id); model.deleteChat(id) }
         check(!model.objects.contains { objectIDs.contains($0.id) } && !model.chats.contains { chatIDs.contains($0.id) },
               "the objects and chats are deleted")

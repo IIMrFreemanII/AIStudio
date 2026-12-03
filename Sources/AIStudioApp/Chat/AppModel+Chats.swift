@@ -102,7 +102,7 @@ extension AppModel {
         // A 3D object's agent chat opens with its object.
         if let object = objects.first(where: { $0.chat?.id == id })?.id
             ?? (chatSummaries.first(where: { $0.id == id })?.object3D == true ? chatStore.load(id)?.object3D : nil) {
-            openObject3D(object)
+            objects3D.openObject3D(object)
             return
         }
         // The docked prompt chat shows beside its workflow.

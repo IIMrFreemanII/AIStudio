@@ -30,7 +30,7 @@ extension SmokeTest {
         let args = CommandLine.arguments
         for (i, a) in args.enumerated() where a == "--then" && i + 1 < args.count { messages.append(args[i + 1]) }
 
-        let doc = model.newObject3D(name: argument("--object-name") ?? "Real run", brief: nil)
+        let doc = model.objects3D.newObject3D(name: argument("--object-name") ?? "Real run", brief: nil)
         guard let chat = doc.chat else { say("the object has no agent chat"); return false }
         model.setModel(key, for: chat)
         say("object \(doc.id.uuidString.prefix(8)) at \(doc.folder.path), LLM \(id)")
@@ -142,7 +142,7 @@ extension SmokeTest {
             try? lines.joined(separator: "\n\n").write(to: out.appendingPathComponent("transcript.txt"), atomically: true, encoding: .utf8)
             say("outputs in \(out.path)")
         }
-        model.saveObject3D(doc)
+        model.objects3D.saveObject3D(doc)
         if let c = doc.chat { model.saveChat(c) }
         return doc.error == nil && !p.versions.isEmpty
     }

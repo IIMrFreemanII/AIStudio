@@ -426,7 +426,7 @@ package final class StudioController {
         case .workflow(let id):
             if model.activeTabID != id || !model.workflowInFront { model.activate(id) }
         case .object3d(let id):
-            if model.frontItem != .object3d(id) { model.openObject3D(id) }
+            if model.frontItem != .object3d(id) { model.objects3D.openObject3D(id) }
         }
         await settle(target)
     }

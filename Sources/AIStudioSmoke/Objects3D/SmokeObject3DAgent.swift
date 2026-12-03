@@ -9,6 +9,7 @@ import LLMClient
 import NodesRemote
 import Render3D
 import UniformTypeIdentifiers
+import Objects3D
 
 extension SmokeTest {
     /// `--smoke-object3d-agent <gpu server url>`: the 3D object's agent chat against the fake GPU server
@@ -49,14 +50,14 @@ extension SmokeTest {
         let script = ScriptedObjectChat()
         model.object3DChatClient = script
         let defaults = UserDefaults.standard
-        let savedAsk = defaults.object(forKey: AppModel.objectAskOverKey)
-        defaults.set(1.0, forKey: AppModel.objectAskOverKey)
+        let savedAsk = defaults.object(forKey: Objects3DModel.objectAskOverKey)
+        defaults.set(1.0, forKey: Objects3DModel.objectAskOverKey)
         let scratch = fm.temporaryDirectory.appendingPathComponent("smoke-object3d-agent-\(UUID().uuidString)")
         try? fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer {
             model.object3DChatClient = nil
-            if let savedAsk { defaults.set(savedAsk, forKey: AppModel.objectAskOverKey) }
-            else { defaults.removeObject(forKey: AppModel.objectAskOverKey) }
+            if let savedAsk { defaults.set(savedAsk, forKey: Objects3DModel.objectAskOverKey) }
+            else { defaults.removeObject(forKey: Objects3DModel.objectAskOverKey) }
             try? fm.removeItem(at: scratch)
         }
 
@@ -76,8 +77,8 @@ extension SmokeTest {
         }
 
         // 1. A new object with a reference and its agent chat.
-        let doc = model.newObject3D()
-        model.addReferences([png("ref.png")], to: doc)
+        let doc = model.objects3D.newObject3D()
+        model.objects3D.addReferences([png("ref.png")], to: doc)
         guard let chat = doc.chat else { check(false, "the object has an agent chat"); return false }
         let chatID = chat.id
         model.setModel(key, for: chat)
@@ -143,8 +144,8 @@ extension SmokeTest {
         }
 
         // 3. A pin: look, change the concept, retexture, resolve.
-        let pinID = model.addPin(position: [0, 0.6, 0], normal: [0, 1, 0], to: doc)
-        if let pinID { model.updatePin(pinID, note: "lid hinge melted", resolved: nil, in: doc) }
+        let pinID = model.objects3D.addPin(position: [0, 0.6, 0], normal: [0, 1, 0], to: doc)
+        if let pinID { model.objects3D.updatePin(pinID, note: "lid hinge melted", resolved: nil, in: doc) }
         await send("fix the pin")
         let p3 = doc.project
         let v3 = p3.version(3)
@@ -222,18 +223,18 @@ extension SmokeTest {
         check(chat.transcript.turns.last?.text == "Views done.", "the reply ends with the agent's words")
 
         // 4. A declined cost sheet.
-        defaults.set(0.0, forKey: AppModel.objectAskOverKey)
+        defaults.set(0.0, forKey: Objects3DModel.objectAskOverKey)
         await send("make it again", decline: true)
         check(doc.project.versions.count == versionsBefore + 1 && doc.pendingGate == nil && doc.job == nil, "declined: no new version, nothing running")
         check(toolTurns(chat, "make_model").last?.text.contains("declined") == true, "the agent hears the user declined")
         check(chat.transcript.turns.last?.text == "Declined.", "the reply ends with the agent's words")
-        defaults.set(1.0, forKey: AppModel.objectAskOverKey)
+        defaults.set(1.0, forKey: Objects3DModel.objectAskOverKey)
 
         // 5. Close and reopen: the chat comes back; it is not a Sessions chat.
         let turns = chat.transcript.turns.count
-        model.closeObject3D(doc.id)
+        model.objects3D.closeObject3D(doc.id)
         check(!model.helperChats.contains { $0.id == chatID } && model.chatStore.load(chatID) != nil, "closed: the chat is saved and let go")
-        model.openObject3D(doc.id)
+        model.objects3D.openObject3D(doc.id)
         let again = model.objects.first { $0.id == doc.id }
         check(again?.chat?.id == chatID && again?.chat?.transcript.turns.count == turns && turns > 0
               && again?.chat?.transcript.object3D == doc.id, "reopened: the same chat with its \(turns) turns")
@@ -263,7 +264,7 @@ extension SmokeTest {
         check(!model.inLongToolWait(chat), "a finished reply isn't a tool wait")
 
         // 7. Delete: the chat goes with it.
-        model.deleteObject3D(doc.id)
+        model.objects3D.deleteObject3D(doc.id)
         check(model.chatStore.load(chatID) == nil && !model.helperChats.contains { $0.id == chatID }, "deleted: its chat file is gone")
 
         say(ok ? "all ok" : "FAILED")

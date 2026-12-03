@@ -4,17 +4,18 @@ import MGDesign
 import SwiftUI
 
 /// The sidebar's 3D Objects panel: every saved object, newest change first; open ones are marked.
-struct Objects3DPanel: View {
-    @Environment(AppModel.self) private var model
+package struct Objects3DPanel: View {
+    @Environment(Objects3DModel.self) private var model
     @State private var confirmDelete: Object3DSummary?
+    package init() {}
 
-    var body: some View {
+    package var body: some View {
         VStack(spacing: 0) {
             PanelHeader(title: "3D Objects") {
                 Button { model.newObject3D() } label: { Image(systemName: "plus") }
                     .mgHelp("New 3D object")
                     .mgTestAnchor("objects-new")
-                Button { NSWorkspace.shared.open(model.library.objects) } label: { Image(systemName: "arrow.up.forward.app") }
+                Button { NSWorkspace.shared.open(model.host.library.objects) } label: { Image(systemName: "arrow.up.forward.app") }
                     .mgHelp("Open the 3D objects folder in Finder")
             }
             ScrollView {

@@ -8,6 +8,7 @@ import GraphRuntime
 import LLMClient
 import UIControl
 import Observation
+import MovieCore
 
 /// An open chat tab: the saved transcript plus what only exists while it's open (the draft, the reply streaming in).
 /// A coding chat's right-hand panel.

@@ -366,7 +366,7 @@ extension AppModel {
         guard persistSettings else { return }
         saveOpenChats()
         saveMovies()
-        saveObjects3D()
+        objects3D.saveObjects3D()
         let store = sessionStore
         for doc in tabs where doc.lastDraft != doc.graph {
             do { try store.writeDraft(doc.graph, id: doc.id); doc.lastDraft = doc.graph } catch {}

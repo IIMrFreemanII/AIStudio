@@ -3,6 +3,7 @@ import ImageIO
 import MGDesign
 import MLXDiffusionCore
 import SwiftUI
+import Viewer3D
 
 /// Pending, running and finished jobs, each labelled with its workflow.
 struct QueuePanel: View {

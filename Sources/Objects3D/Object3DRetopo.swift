@@ -5,12 +5,13 @@ import Render3D
 import Retopo
 import SwiftUI
 import simd
+import Viewer3D
 
 /// The tool the pointer drives in retopology mode.
 package enum RetopoTool: String, CaseIterable { case draw, strokes, select, relax, loopCut }
 
 /// The kind of stroke the Strokes tool makes.
-enum RetopoStroke: String, CaseIterable { case strip, contour, fill, bridge }
+package enum RetopoStroke: String, CaseIterable { case strip, contour, fill, bridge }
 
 /// An open manual retopology: the cage session, what it snaps to, and the cached overlay. Plain data; the overlay is
 /// rebuilt by `refresh()` after every change, never in a view body.
@@ -267,13 +268,13 @@ extension Object3DDocument {
         if refresh { retopo!.refresh() }
     }
 
-    func retopoSetMode(_ mode: CageSelectMode) {
+    package func retopoSetMode(_ mode: CageSelectMode) {
         editRetopo { $0.session.mode = mode; $0.session.clearSelection() }
     }
-    func retopoToggleXray() { editRetopo { $0.xray.toggle() } }
-    func retopoDelete() { editRetopo { $0.session.deleteSelection() } }
-    func retopoMerge() { editRetopo { $0.session.mergeSelection(surface: $0.surface) } }
-    func retopoSetTool(_ tool: RetopoTool) {
+    package func retopoToggleXray() { editRetopo { $0.xray.toggle() } }
+    package func retopoDelete() { editRetopo { $0.session.deleteSelection() } }
+    package func retopoMerge() { editRetopo { $0.session.mergeSelection(surface: $0.surface) } }
+    package func retopoSetTool(_ tool: RetopoTool) {
         // Leaving the Draw tool drops half-built points; the overlay depends on the tool.
         editRetopo {
             if $0.tool == .draw && tool != .draw { $0.session.drawCancel() }
@@ -281,12 +282,12 @@ extension Object3DDocument {
             $0.tool = tool
         }
     }
-    func retopoSetStroke(_ s: RetopoStroke) {
+    package func retopoSetStroke(_ s: RetopoStroke) {
         editRetopo { if $0.stroke == .contour && s != .contour { $0.session.endContours() }; $0.stroke = s }
     }
-    func retopoEndContours() { editRetopo { $0.session.endContours() } }
+    package func retopoEndContours() { editRetopo { $0.session.endContours() } }
     /// Bridges the two selected border loops (or spans).
-    func retopoBridge() {
+    package func retopoBridge() {
         var text: String?
         editRetopo { st in
             guard let r = st.session.bridgeSelection(segments: st.bridgeSegments, surface: st.surface) else {
@@ -297,9 +298,9 @@ extension Object3DDocument {
         }
         if let text { retopoNotice(text) }
     }
-    func retopoDrawCancel() { editRetopo { $0.session.drawCancel(); $0.drawMessage = nil } }
+    package func retopoDrawCancel() { editRetopo { $0.session.drawCancel(); $0.drawMessage = nil } }
     /// Makes a face from the picks; a rejected one (it would overlap the cage) says so for a few seconds.
-    func retopoMakeFace() {
+    package func retopoMakeFace() {
         var rejected = false
         editRetopo { st in
             if st.session.drawCommit(normal: nil) == nil { rejected = true } else { st.drawMessage = nil }
@@ -314,7 +315,7 @@ extension Object3DDocument {
             if self?.retopo?.drawMessage == text { self?.retopo?.drawMessage = nil }
         }
     }
-    func retopoSetSymmetry(_ axis: SymmetryAxis?) {
+    package func retopoSetSymmetry(_ axis: SymmetryAxis?) {
         editRetopo { st in
             let tol = 0.005 * st.radius
             if let axis {
@@ -324,15 +325,15 @@ extension Object3DDocument {
             }
         }
     }
-    func retopoBeginSlide() { editRetopo(refresh: false) { $0.session.beginSlide() } }
-    func retopoSlide(_ amount: Float) { editRetopo { $0.session.slide(amount, surface: $0.surface) } }
-    func retopoEndSlide() { editRetopo { $0.session.endSlide() } }
-    func retopoDissolveLoop() { editRetopo { $0.session.dissolveLoop() } }
-    func retopoUndo() { editRetopo { $0.session.undo() } }
-    func retopoRedo() { editRetopo { $0.session.redo() } }
+    package func retopoBeginSlide() { editRetopo(refresh: false) { $0.session.beginSlide() } }
+    package func retopoSlide(_ amount: Float) { editRetopo { $0.session.slide(amount, surface: $0.surface) } }
+    package func retopoEndSlide() { editRetopo { $0.session.endSlide() } }
+    package func retopoDissolveLoop() { editRetopo { $0.session.dissolveLoop() } }
+    package func retopoUndo() { editRetopo { $0.session.undo() } }
+    package func retopoRedo() { editRetopo { $0.session.redo() } }
 
     /// Merge needs two or more selected vertices in vertices mode.
-    var retopoCanMerge: Bool {
+    package var retopoCanMerge: Bool {
         guard let r = retopo, r.session.mode == .vertices else { return false }
         return r.selectedCount >= 2
     }
@@ -350,7 +351,7 @@ extension Object3DDocument {
     }
 
     /// The edit gestures of the viewer in retopology mode.
-    func retopoHooks() -> Model3DEditHooks {
+    package func retopoHooks() -> Model3DEditHooks {
         Model3DEditHooks(
             press: { [unowned self] point, mods in retopoPress(point, mods) },
             drag: { [unowned self] point in retopoDrag(point) },
@@ -781,14 +782,14 @@ extension Object3DDocument {
 // MARK: bar
 
 /// The bar over the bottom of the viewer in retopology mode.
-struct Object3DRetopoBar: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: Object3DDocument
-    @Binding var confirmDiscard: Bool
+package struct Object3DRetopoBar: View {
+    @Environment(Objects3DModel.self) private var model
+    @Bindable package var doc: Object3DDocument
+    @Binding package var confirmDiscard: Bool
     @State private var slideValue: Float = 0
     @State private var sliding = false
 
-    var body: some View {
+    package var body: some View {
         // One row when it fits, else status and modes over the actions (a narrow viewer, e.g. Compare): buttons keep
         // their natural width instead of shrinking to empty boxes.
         Group {
@@ -1077,7 +1078,7 @@ struct Object3DRetopoBar: View {
     }
 }
 
-extension AppModel {
+extension Objects3DModel {
     /// `enterRetopo`, then the Draw tool when the cage starts empty (drawing is all there is to do).
     package func enterRetopoStarting(_ doc: Object3DDocument, _ how: RetopoStart) async throws {
         try await enterRetopo(doc, how)

@@ -5,6 +5,7 @@ import MLXDiffusionCore
 import NodesStandard
 import SwiftUI
 import UniformTypeIdentifiers
+import Viewer3D
 
 /// Plays a video or audio result in the canvas.
 struct MediaCanvas: View {
