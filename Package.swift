@@ -227,7 +227,7 @@ let package = Package(
         .target(
             name: "Kokoro",
             dependencies: [
-                "MLXDiffusionCore", "KokoroG2P",
+                "MLXDiffusionCore",
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "MLXNN", package: "mlx-swift"),
             ]
@@ -480,7 +480,7 @@ let package = Package(
         ),
         .testTarget(
             name: "WanTests",
-            dependencies: ["Wan", "WanTransformer", "T5Text", "MLXDiffusionCore", .product(name: "MLX", package: "mlx-swift")]
+            dependencies: ["Wan", "WanTransformer", .product(name: "MLX", package: "mlx-swift")]
         ),
         .testTarget(
             name: "FluxTests",
@@ -510,7 +510,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CharacterCoreTests",
-            dependencies: ["CharacterCore", "LLMClient", "Agent"]
+            dependencies: ["CharacterCore", "LLMClient", "Agent", "GraphRuntime", "MovieCore"]
         ),
         .testTarget(
             name: "UIControlTests",
@@ -527,7 +527,7 @@ let package = Package(
         .testTarget(
             name: "AIStudioServerTests",
             dependencies: [
-                "AIStudioServer", "AIStudioProtocol", "GraphRuntime", "NodesStandard",
+                "AIStudioServer", "AIStudioProtocol", "GraphRuntime",
                 .product(name: "Hummingbird", package: "hummingbird"),
                 .product(name: "HummingbirdTesting", package: "hummingbird"),
                 .product(name: "NIOCore", package: "swift-nio"),
@@ -560,7 +560,7 @@ let package = Package(
         .executableTarget(
             name: "retopo-bench",
             dependencies: [
-                "RetopoBench",
+                "RetopoBench", "Retopo",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
