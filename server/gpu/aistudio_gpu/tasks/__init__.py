@@ -44,6 +44,10 @@ CONTAINERS: dict[str, tuple[int, int, float]] = {
     # MV-Adapter: loads SDXL's fp16 files as fp32 on the CPU and clones the UNet's attention weights for the adapter
     # before moving to the GPU, so the peak is ≈ 25 GB of host RAM.
     "mv-adapter": (16384, 65536, MIN_CPU),
+    # SeedVR2: a chunk of upscaled frames waits in host RAM (the library's output buffer, bf16, kept under ≈ 6 GB at
+    # 4K) while its colour correction runs, ffmpeg's libx264 encodes the result on the CPUs, and the 3B and 7B DiTs'
+    # files pass through the page cache on their way to the GPU.
+    "seedvr2": (32768, 131072, 4),
     # mesh-ops: a CPU-only container (no GPU): pymeshlab reducing a textured mesh, trimesh reading and welding it.
     "mesh-ops": (4096, 16384, 2),
 }
@@ -232,6 +236,11 @@ GPU_HUNYUAN3D_FALLBACK = os.environ.get("AISTUDIO_GPU_HUNYUAN3D_FALLBACK", "H100
 HUNYUAN3D_FALLBACKS = tuple(g for g in (x.strip() for x in GPU_HUNYUAN3D_FALLBACK.split(",")) if g and g != GPU_HUNYUAN3D)
 # MV-Adapter (SDXL with the multi-view adapter, fp16, ≈ 8 GB resident): an L40S is plenty.
 GPU_MV_ADAPTER = os.environ.get("AISTUDIO_GPU_MV_ADAPTER", "L40S")
+# SeedVR2 upscaling (3B and 7B DiTs plus the VAE resident, ≈ 24 GB of weights, and 4K batches need tens of GB more for
+# activations): an 80 GB H100, an H200 when no H100 is free (the same weights, more room).
+GPU_SEEDVR2 = os.environ.get("AISTUDIO_GPU_SEEDVR2", "H100")
+GPU_SEEDVR2_FALLBACK = os.environ.get("AISTUDIO_GPU_SEEDVR2_FALLBACK", "H200")
+SEEDVR2_FALLBACKS = tuple(g for g in (x.strip() for x in GPU_SEEDVR2_FALLBACK.split(",")) if g and g != GPU_SEEDVR2)
 
 # ACE-Step's planner and DiT: keys as "C major" … "B minor", time signatures as beats per bar, ISO 639-1 languages
 # (the same lists as the app's local Text to Music node; "auto" lets the planner choose).
@@ -245,6 +254,19 @@ SPEECH_VOICES = ("Ryan", "Aiden", "Vivian", "Serena", "Uncle_Fu", "Dylan", "Eric
 SPEECH_LANGUAGES = ("Auto", "English", "Chinese", "Japanese", "Korean", "German", "French", "Russian", "Portuguese",
                     "Spanish", "Italian")
 SEED = Param("int", 0, min=0, max=2**32 - 1)
+
+
+def _seedvr2_params() -> dict[str, Param]:
+    """The two SeedVR2 tasks (picture, clip) share their parameters."""
+    return {
+        "seed": SEED,
+        "fast": Param("bool", True),  # True: the 3B DiT (Fast); False: the 7B DiT (Quality)
+        "target": Param("string", "4k", choices=("2x", "4x", "4k")),  # 2×/4× the size, or 3840 on the long edge
+        # The library's color_correction: how the result's colours are pulled back to the input's.
+        "color": Param("string", "lab", choices=("lab", "wavelet", "wavelet_adaptive", "hsv", "adain", "none")),
+        # Video only: frames per DiT batch, snapped down to the nearest 4n+1 (1, 5, 9 … 81).
+        "batch": Param("int", 21, min=1, max=81),
+    }
 
 
 def _h3_params() -> dict[str, Param]:
@@ -562,6 +584,16 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "azimuths": Param("string", "0,90,180,270"),
         "size": Param("string", "768", choices=("768",)),  # each view's side: MV-Adapter SDXL is trained at 768
     }, inputs=("image",), models=("mv-adapter", "sdxl")),
+    # SeedVR2 (ByteDance, Apache-2.0; tasks/seedvr2.py, the ComfyUI node's standalone code at a pinned commit): one-step
+    # diffusion upscaling of a picture or a clip. `target`: 2× or 4× the size, or 3840 on the long edge ("4k"), the
+    # result capped at 4096 (picture) / 3840 (clip) on the long edge, even sides, and an error when the input is already
+    # that big. `fast`: the 3B DiT, else the 7B ("Quality"); both stay resident on an 80 GB card with the VAE. A picture
+    # comes back as upscaled.png (transparency kept); a clip (at most 30 s) as an H.264 MP4 at its own frame rate with
+    # its sound copied across, processed in chunks of `batch`-frame batches that overlap by 4 frames.
+    TaskSpec("upscale-image", "SeedVR2 upscale a picture (2×, 4× or 4K)", "image", "seedvr2", GPU_SEEDVR2,
+             _seedvr2_params(), inputs=("image",), models=("seedvr2",), fallback_gpus=SEEDVR2_FALLBACKS),
+    TaskSpec("upscale-video", "SeedVR2 upscale a video clip (2×, 4× or 4K)", "video", "seedvr2", GPU_SEEDVR2,
+             _seedvr2_params(), inputs=("video",), models=("seedvr2",), fallback_gpus=SEEDVR2_FALLBACKS),
     # Mesh tools (tasks/mesh_ops.py): a GLB in, the same kind of "model3d" bundle out (without input.png) after
     # rotating, resizing, moving the pivot and reducing the faces (the texture kept; a quad GLB's quads, normal map and
     # tangents survive a transform-only run). CPU only, its own container.
@@ -728,6 +760,9 @@ def make_worker(family: str) -> Worker:
     if family == "mv-adapter":
         from .mv_adapter import MVAdapterWorker
         return MVAdapterWorker()
+    if family == "seedvr2":
+        from .seedvr2 import SeedVR2Worker
+        return SeedVR2Worker()
     raise KeyError(family)
 
 

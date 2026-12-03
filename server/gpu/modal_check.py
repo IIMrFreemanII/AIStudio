@@ -21,6 +21,8 @@ measured times and the cost. For checking a deployment and measuring cold and wa
     python server/gpu/modal_check.py breeze-tts --set text="(sigh) Hello." --set instruction="a calm older man"
     python server/gpu/modal_check.py hunyuan3d --image chair.png [--set texture=false] [--input mesh=old.glb]
     python server/gpu/modal_check.py mv-adapter --input image=chair.png [--set azimuths=0,90,180,270 --set steps=50]
+    python server/gpu/modal_check.py upscale-image --input image=photo.png [--set target=4k --set fast=false]
+    python server/gpu/modal_check.py upscale-video --input video=clip.mp4 [--set target=2x --set batch=21]
     python server/gpu/modal_check.py mesh-ops --input mesh=model.glb --set faces=2000 --set size=1.2 --set pivot=bottom
 
 ``--prompt`` fills the task's text (prompt, tags or text); ``--set name=value`` any other parameter (``@file`` reads
@@ -53,7 +55,8 @@ CLASSES = {"wan22-t2v": "WanT2V", "wan22-i2v": "WanI2V", "wan22-s2v": "WanS2V", 
            "ltx23-video": "LTX23", "h3-image": "H3Image", "wan-animate2": "WanAnimate2",
            "wan-animate-replace": "WanAnimateReplace", "train-sdxl-lora": "SDXLTrain",
            "train-h3-image-lora": "H3ImageTrain", "hunyuan3d": "Hunyuan3D",
-           "mesh-ops": "MeshOps", "mv-adapter": "MVAdapter"}
+           "mesh-ops": "MeshOps", "mv-adapter": "MVAdapter", "upscale-image": "SeedVR2",
+           "upscale-video": "SeedVR2"}
 
 
 def main() -> int:

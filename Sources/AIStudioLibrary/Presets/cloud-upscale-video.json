@@ -1,0 +1,59 @@
+{
+  "category" : "video",
+  "graph" : {
+    "nodes" : [
+      {
+        "id" : "clip",
+        "inputs" : {
+          "path" : ""
+        },
+        "position" : {
+          "x" : 40,
+          "y" : 60
+        },
+        "type" : "LoadVideo"
+      },
+      {
+        "id" : "cloud",
+        "inputs" : {
+          "video" : {
+            "node" : "clip",
+            "output" : "video"
+          }
+        },
+        "position" : {
+          "x" : 340,
+          "y" : 60
+        },
+        "type" : "RemoteUpscaleVideo"
+      },
+      {
+        "id" : "save",
+        "inputs" : {
+          "directory" : "{output}",
+          "filename_prefix" : "upscaled",
+          "video" : {
+            "node" : "cloud",
+            "output" : "video"
+          }
+        },
+        "position" : {
+          "x" : 700,
+          "y" : 120
+        },
+        "type" : "SaveVideo"
+      }
+    ],
+    "version" : 1
+  },
+  "id" : "cloud-upscale-video",
+  "modelName" : "SeedVR2 on a GPU server",
+  "models" : [
+
+  ],
+  "name" : "SeedVR2 · Upscale Video to 4K · Cloud GPU",
+  "needsServer" : "gpu",
+  "order" : 440,
+  "summary" : "SeedVR2 restores and upscales a clip (up to 30 s) to 4K, keeping its frame rate and sound: Fast runs the 3B model, Quality the 7B. Pick your clip in Load Video.",
+  "symbol" : "arrow.up.left.and.arrow.down.right"
+}

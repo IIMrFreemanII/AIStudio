@@ -156,6 +156,7 @@ struct ContentView: View {
         }
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }
         .mgSheet("plot", isPresented: $showPlot) { PlotSheet() }
+        .mgSheet("upscale-cost-gate", item: $model.pendingCostGate) { gate in CostGateSheet(gate: gate) }
         .mgSheet("preset-gallery", isPresented: $model.showPresetGallery) { PresetGallery() }
         .mgSheet("character-gallery", isPresented: $model.showCharacterGallery) { CharacterGallery() }
         .mgSheet("character-editor", item: $model.editingCharacter) { e in CharacterEditor(edit: e) }

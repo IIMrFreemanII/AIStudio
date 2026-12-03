@@ -228,6 +228,12 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         "mesh-ops": (3, 1.0, 15),
         // MV-Adapter, measured on Modal on 2026-12-02: 4 views in 19 s on an L40S, a 30 s cold load.
         "mv-adapter": (20, 1.0, 35),
+        // SeedVR2 upscaler: guesses (2026-12-03) until measured. Pictures: output megapixels (3840×2194 ≈ 8.3); a
+        // video's work is output megapixels × frames (3840×2194 × 124 frames ≈ 1045). Quality is the 7B model.
+        "upscale-image": (10, 8.3, 60),
+        "upscale-image:quality": (25, 8.3, 60),
+        "upscale-video": (240, 1045, 60),
+        "upscale-video:quality": (600, 1045, 60),
         "stable-audio-3": (4, 5, 40),
         "ace-step-xl": (25, 30, 90),
     ]
@@ -239,7 +245,7 @@ public struct GPUTimings: Codable, Sendable, Equatable {
     public static let modes: [String: PlainMode] = [
         "qwen-image": .full, "qwen-image-edit": .full, "chroma": .full,
         "h3-video": .fast, "h3-references": .fast, "wan22-i2v": .fast, "wan22-t2v": .fast,
-        "ltx23-video": .fast, "sd35-large": .fast,
+        "ltx23-video": .fast, "sd35-large": .fast, "upscale-image": .fast, "upscale-video": .fast,
     ]
 
     /// Tasks whose plain name holds the full mode: their fast jobs are kept under `task:fast`.

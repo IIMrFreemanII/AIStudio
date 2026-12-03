@@ -193,6 +193,51 @@ extension SmokeTest {
         model.connections.save(conn, token: "smoke")
         await model.connections.test(conn.id)
         guard case .gpuOnline? = model.connections.status[conn.id] else { say("server not reachable"); return false }
+
+        // 5b. The viewer's Upscale to 4K (SeedVR2 on the fake GPU server: a plain resize): a picture and a clip.
+        let savedOutputs = model.outputDirectory
+        model.outputDirectory = scratch.appendingPathComponent("outputs").path
+        cleanup.append { model.outputDirectory = savedOutputs }
+        let upPNG = scratch.appendingPathComponent("up-small.png"), upMP4 = scratch.appendingPathComponent("up-small.mp4")
+        do {
+            let ctx = CGContext(data: nil, width: 512, height: 288, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 512, height: 288))
+            try ImageArray.savePNG(ctx.makeImage()!, to: upPNG)
+            try await MediaIO.writeVideo(MediaOps.testPattern(width: 320, height: 180, frames: 24, fps: 12), to: upMP4)
+        } catch { check(false, "upscale: test files written: \(error)") }
+        func pixelSize(_ url: URL) -> (Int, Int)? {
+            if url.pathExtension == "png" {
+                guard let s = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any] else { return nil }
+                return ((p[kCGImagePropertyPixelWidth] as? Int) ?? 0, (p[kCGImagePropertyPixelHeight] as? Int) ?? 0)
+            }
+            return AppModel.upscaleInfo(url).map { ($0.width, $0.height) }
+        }
+        for (url, label, expect) in [(upPNG, "picture", "up-small-4k.png"), (upMP4, "clip", "up-small-4k.mp4")] {
+            check(model.canUpscale(url), "upscale: a 4K upscale would make the \(label) bigger")
+            let estimate = await model.upscaleEstimate(url, fast: true)
+            check(estimate.lines.count == 1 && !estimate.lines[0].label.isEmpty && estimate.lines[0].usd >= 0
+                  && estimate.lines[0].label.contains("Upscale to 4K · Fast (SeedVR2 3B)"),
+                  "upscale: the \(label)'s estimate is one line: \(estimate.lines.map(\.label)) $\(estimate.lines.first?.usd ?? -1)")
+            model.pendingCostGate = nil
+            model.upscale(url, fast: true, source: nil)
+            for _ in 0..<100 where model.pendingCostGate == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            check(model.pendingCostGate != nil, "upscale: the \(label) asks with a cost sheet first")
+            let gate = model.pendingCostGate
+            model.pendingCostGate = nil  // what Run does: close the sheet, then run
+            gate?.run()
+            for _ in 0..<1200 where model.upscaling[url] != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            let result = URL(fileURLWithPath: model.outputDirectory).appendingPathComponent("upscaled/\(expect)")
+            check(fm.fileExists(atPath: result.path), "upscale: the \(label) is saved to outputs/upscaled/\(expect) (\(model.lastError ?? "no error"))")
+            let size = pixelSize(result)
+            check(size?.0 == 3840 && size?.1 == 2160, "upscale: the \(label) result is 3840×2160: \(String(describing: size))")
+            check(model.chatViewer?.urls == [result] && model.upscaling[url] == nil, "upscale: the viewer shows the result")
+            model.chatViewer = nil
+        }
+        model.upscaling = [:]
+
         await model.llm.refresh(conn.id)
         var mid = model.llm.listings[conn.id]?.models.first { $0.repo == "fake/tiny" || $0.id == "fake/tiny" }?.id
         if mid == nil, let client = model.llm.client(conn.id),
