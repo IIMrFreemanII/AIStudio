@@ -228,12 +228,14 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         "mesh-ops": (3, 1.0, 15),
         // MV-Adapter, measured on Modal on 2026-12-02: 4 views in 19 s on an L40S, a 30 s cold load.
         "mv-adapter": (20, 1.0, 35),
-        // SeedVR2 upscaler: guesses (2026-12-03) until measured. Pictures: output megapixels (3840×2194 ≈ 8.3); a
-        // video's work is output megapixels × frames (3840×2194 × 124 frames ≈ 1045). Quality is the 7B model.
-        "upscale-image": (10, 8.3, 60),
-        "upscale-image:quality": (25, 8.3, 60),
-        "upscale-video": (240, 1045, 60),
-        "upscale-video:quality": (600, 1045, 60),
+        // SeedVR2 upscaler, measured on Modal on 2026-12-03 (H100). Pictures: output megapixels (3840×2194 ≈ 8.4),
+        // 6–8 s Fast (3B), 8.3 s Quality (7B). A video's work is output megapixels × frames: a 5 s 1344×768 H3 clip to
+        // 3840×2194 (≈ 1045) took 378 s Fast; Quality is ≈ 8 % slower (the tiled VAE at 4K is ¾ of the time, the DiT
+        // the rest). Both DiTs load together in 20–30 s.
+        "upscale-image": (8, 8.4, 30),
+        "upscale-image:quality": (9, 8.4, 30),
+        "upscale-video": (378, 1045, 30),
+        "upscale-video:quality": (410, 1045, 30),
         "stable-audio-3": (4, 5, 40),
         "ace-step-xl": (25, 30, 90),
     ]

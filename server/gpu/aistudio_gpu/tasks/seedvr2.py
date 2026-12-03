@@ -355,7 +355,7 @@ class SeedVR2Worker:
         status(None)
 
     def _process(self, which: str, frames, *, resolution: int, max_resolution: int, batch: int, seed: int, color: str,
-                 progress=None, interrupt=None):
+                 tile: int = TILE, progress=None, interrupt=None):
         """``inference_cli._process_frames_core`` with an explicit configuration: ``frames`` [T, H, W, C] float16 in
         0…1 on the GPU → [T', H', W', C] bf16 in 0…1 on the CPU, the shorter side ``resolution`` (the long one at most
         ``max_resolution``), in batches of ``batch`` frames overlapping by ``overlap_for(batch)``."""
@@ -379,8 +379,10 @@ class SeedVR2Worker:
             dit_cache=True, vae_cache=True, dit_id=f"seedvr2_{which}", vae_id=f"seedvr2_vae_{which}",
             block_swap_config={"blocks_to_swap": 0, "swap_io_components": False,
                                "offload_device": ctx["dit_offload_device"]},
-            encode_tiled=True, encode_tile_size=(TILE, TILE), encode_tile_overlap=(TILE_OVERLAP, TILE_OVERLAP),
-            decode_tiled=True, decode_tile_size=(TILE, TILE), decode_tile_overlap=(TILE_OVERLAP, TILE_OVERLAP),
+            encode_tiled=tile > 0, encode_tile_size=(tile or TILE, tile or TILE),
+            encode_tile_overlap=(TILE_OVERLAP, TILE_OVERLAP),
+            decode_tiled=tile > 0, decode_tile_size=(tile or TILE, tile or TILE),
+            decode_tile_overlap=(TILE_OVERLAP, TILE_OVERLAP),
             tile_debug="false", attention_mode="sdpa", torch_compile_args_dit=None, torch_compile_args_vae=None)
         ctx["cache_context"] = cache_context
         slot["runner"] = runner
@@ -402,7 +404,12 @@ class SeedVR2Worker:
                                               batch_size=batch)
             result = ctx.pop("final_video")
         finally:
-            ctx["interrupt_fn"] = None
+            # This run's latents and frames go now, also after a failure: an out-of-memory error used to leave them on
+            # the GPU until the next job, which then ran out of memory too.
+            for c in {id(ctx): ctx, id(slot["ctx"]): slot["ctx"]}.values():
+                for key in [k for k in c if k not in KEEP]:
+                    del c[key]
+            del frames
             lib.clear_memory(debug=debug, deep=True, force=True)
         if result.dtype in (torch.bfloat16, torch.float16):
             return result
@@ -447,7 +454,7 @@ class SeedVR2Worker:
         sink.check()
         t0 = time.monotonic()
         result = self._process(which, frames, resolution=min(w, h), max_resolution=max(w, h), batch=1,
-                               seed=int(params["seed"]), color=params["color"], progress=_Progress(sink),
+                               seed=int(params["seed"]), color=params["color"], tile=int(params.get("tile", TILE)), progress=_Progress(sink),
                                interrupt=sink.check)
         seconds = time.monotonic() - t0
         del frames
@@ -493,7 +500,7 @@ class SeedVR2Worker:
                 frames = torch.from_numpy(raw).to(DEVICE).half().div_(255)
                 t0 = time.monotonic()
                 result = self._process(which, frames, resolution=min(w, h), max_resolution=max(w, h), batch=batch,
-                                       seed=int(params["seed"]), color=params["color"], progress=progress,
+                                       seed=int(params["seed"]), color=params["color"], tile=int(params.get("tile", TILE)), progress=progress,
                                        interrupt=sink.check)
                 sample_seconds += time.monotonic() - t0
                 if len(result) != len(raw):  # padding is trimmed and overlaps blended: one frame out per frame in

@@ -197,10 +197,11 @@ def test_task_specs():
         assert spec.inputs == inputs and spec.optional_inputs == () and spec.models == ("seedvr2",)
         assert spec.fallback_gpus == SEEDVR2_FALLBACKS == ("H200",)
         assert spec.price_per_second > 0 and spec.price_on("H200") > spec.price_per_second
-        assert spec.normalize({}) == {"seed": 0, "fast": True, "target": "4k", "color": "lab", "batch": 21}
+        assert spec.normalize({}) == {"seed": 0, "fast": True, "target": "4k", "color": "lab", "batch": 21,
+                                     "tile": 1024}
         assert spec.normalize({"target": "2X", "fast": "false", "color": "wavelet_adaptive", "batch": 81}) == \
-            {"seed": 0, "fast": False, "target": "2x", "color": "wavelet_adaptive", "batch": 81}
-        for bad in ({"target": "8k"}, {"color": "ycbcr"}, {"batch": 0}, {"batch": 82}, {"seed": -1}, {"steps": 4}):
+            {"seed": 0, "fast": False, "target": "2x", "color": "wavelet_adaptive", "batch": 81, "tile": 1024}
+        for bad in ({"target": "8k"}, {"color": "ycbcr"}, {"batch": 0}, {"batch": 82}, {"tile": -1}, {"tile": 4097}, {"seed": -1}, {"steps": 4}):
             with pytest.raises(ValueError):
                 spec.normalize(bad)
         info = spec.describe(True)
