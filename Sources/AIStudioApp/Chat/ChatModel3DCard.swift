@@ -1,3 +1,4 @@
+import MGDesign
 import SwiftUI
 
 /// A 3D model made in a chat (a version from the object tools, a GLB in a reply): its rendered picture with a "3D"

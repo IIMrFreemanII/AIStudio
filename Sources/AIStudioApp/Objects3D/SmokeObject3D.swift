@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import AppKit
 import Foundation
+import MGDesign
 import MLXDiffusionCore
 import NodesRemote
 import Render3D

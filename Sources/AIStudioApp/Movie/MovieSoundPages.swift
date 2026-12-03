@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import MGDesign
 import MLXDiffusionCore
 import MovieCore
 import SwiftUI

@@ -1,5 +1,6 @@
 import Agent
 import AppKit
+import MGDesign
 import SwiftUI
 
 /// A see-through window over the whole display the main window is on, where the Studio agent's actors fly: their

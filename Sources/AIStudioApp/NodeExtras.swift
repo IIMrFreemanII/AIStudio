@@ -1,5 +1,6 @@
 import AppKit
 import GraphRuntime
+import MGDesign
 import MLXDiffusionCore
 import MovieCore
 import NodesRemote

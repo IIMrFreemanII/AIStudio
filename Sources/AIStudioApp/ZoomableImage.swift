@@ -1,4 +1,5 @@
 import AppKit
+import MGDesign
 import SwiftUI
 
 /// Zoom and pan of an image shown fitted in a box. `zoom` 1 is fitted; `fit` is the fitted size's points per image

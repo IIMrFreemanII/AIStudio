@@ -1,5 +1,6 @@
 import AppKit
 import CodeEditing
+import MGDesign
 import SwiftUI
 
 /// The code editor's text view: TextKit 1 (storage → layout manager → container → this view), plain text, a current-line

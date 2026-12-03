@@ -1,3 +1,4 @@
+import MGDesign
 import UniformTypeIdentifiers
 import AppKit
 import GraphRuntime

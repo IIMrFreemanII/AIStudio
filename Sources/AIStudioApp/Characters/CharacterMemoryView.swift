@@ -1,4 +1,5 @@
 import CharacterCore
+import MGDesign
 import SwiftUI
 
 /// What a character remembers about the user: relationship, facts and the story so far. Everything can be corrected.

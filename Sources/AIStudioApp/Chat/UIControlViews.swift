@@ -1,5 +1,6 @@
 import AppKit
 import Agent
+import MGDesign
 import SwiftUI
 import UIControl
 

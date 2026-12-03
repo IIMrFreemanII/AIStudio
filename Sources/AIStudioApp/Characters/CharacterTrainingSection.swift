@@ -1,4 +1,5 @@
 import CharacterCore
+import MGDesign
 import MovieCore
 import NodesStandard
 import SwiftUI

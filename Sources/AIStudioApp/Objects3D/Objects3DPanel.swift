@@ -1,5 +1,6 @@
 import AIStudioLibrary
 import AppKit
+import MGDesign
 import SwiftUI
 
 /// The sidebar's 3D Objects panel: every saved object, newest change first; open ones are marked.

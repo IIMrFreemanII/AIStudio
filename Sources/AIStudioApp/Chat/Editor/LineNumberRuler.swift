@@ -1,5 +1,6 @@
 import AppKit
 import CodeEditing
+import MGDesign
 
 /// The line-number gutter: a vertical ruler on the text view's scroll view. Wrapped lines are numbered once, at their
 /// first fragment. Line starts are cached and recomputed when the text changes.

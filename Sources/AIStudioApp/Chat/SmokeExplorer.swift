@@ -4,6 +4,7 @@ import Agent
 import CodeEditing
 import Foundation
 import LLMClient
+import MGDesign
 import SwiftUI
 
 extension SmokeTest {

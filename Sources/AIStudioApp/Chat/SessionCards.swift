@@ -1,5 +1,6 @@
 import Agent
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// A session's report in the chat that started it: what it did, and a button to open it.

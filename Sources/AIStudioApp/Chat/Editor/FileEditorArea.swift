@@ -1,4 +1,5 @@
 import AppKit
+import MGDesign
 import SwiftUI
 
 /// The open files: a strip of tabs (with Widen and Expand), and the active file below it. In the Files pane under the

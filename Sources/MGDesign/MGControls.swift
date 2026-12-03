@@ -6,7 +6,7 @@ import SwiftUI
 
 // MARK: buttons
 
-enum MGButtonKind {
+package enum MGButtonKind {
     /// An accent label (and a hover fill).
     case borderless
     /// A label, nothing else.
@@ -20,18 +20,18 @@ enum MGButtonKind {
 }
 
 /// Buttons: 22 tall (18 mini, 20 small, 28 large), radius 6, fills and accent from the tokens; disabled dims to 0.4.
-struct MGButtonStyle: ButtonStyle {
-    var kind: MGButtonKind = .bordered
-    var destructive = false
+package struct MGButtonStyle: ButtonStyle {
+    package var kind: MGButtonKind = .bordered
+    package var destructive = false
 
-    func makeBody(configuration: Configuration) -> some View {
+    package func makeBody(configuration: Configuration) -> some View {
         MGButtonBody(configuration: configuration, kind: kind,
                      destructive: destructive || configuration.role == .destructive)
     }
 }
 
 extension ButtonStyle where Self == MGButtonStyle {
-    static func mg(_ kind: MGButtonKind, destructive: Bool = false) -> MGButtonStyle {
+    package static func mg(_ kind: MGButtonKind, destructive: Bool = false) -> MGButtonStyle {
         MGButtonStyle(kind: kind, destructive: destructive)
     }
 }
@@ -100,20 +100,27 @@ private struct MGButtonBody: View {
 // MARK: text fields
 
 /// A field on the control background with a 0.5 pt border; focused, a 3.5 pt focus ring.
-struct MGTextFieldStyle: TextFieldStyle {
-    func _body(configuration: TextField<Self._Label>) -> some View {
+package struct MGTextFieldStyle: TextFieldStyle {
+
+    package init() {}
+    package func _body(configuration: TextField<Self._Label>) -> some View {
         MGFieldChrome { configuration.textFieldStyle(.plain) }
     }
 }
 
 /// The chrome of a field (also for search fields and other controls that need it).
-struct MGFieldChrome<Content: View>: View {
-    var icon: String? = nil
-    @ViewBuilder var content: Content
+package struct MGFieldChrome<Content: View>: View {
+    package var icon: String? = nil
+    @ViewBuilder package var content: Content
     @FocusState private var focused: Bool
     @Environment(\.isEnabled) private var enabled
 
-    var body: some View {
+    package init(icon: String? = nil, @ViewBuilder content: () -> Content) {
+        self.icon = icon
+        self.content = content()
+    }
+
+    package var body: some View {
         HStack(spacing: 5) {
             if let icon { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(MG.secondaryLabel) }
             content.focused($focused)
@@ -138,11 +145,16 @@ struct MGFieldChrome<Content: View>: View {
 }
 
 /// A search field: the field chrome with a magnifier and a clear button.
-struct MGSearchField: View {
-    let prompt: String
-    @Binding var text: String
+package struct MGSearchField: View {
+    package let prompt: String
+    @Binding package var text: String
 
-    var body: some View {
+    package init(prompt: String, text: Binding<String>) {
+        self.prompt = prompt
+        _text = text
+    }
+
+    package var body: some View {
         MGFieldChrome(icon: "magnifyingglass") {
             HStack(spacing: 4) {
                 TextField(prompt, text: $text).textFieldStyle(.plain)
@@ -161,8 +173,8 @@ struct MGSearchField: View {
 // MARK: toggles
 
 /// A switch: the accent track when on, the fill when off, a white knob with a control shadow. The label goes before it.
-struct MGSwitchStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
+package struct MGSwitchStyle: ToggleStyle {
+    package func makeBody(configuration: Configuration) -> some View {
         MGSwitch(configuration: configuration)
     }
 }
@@ -200,8 +212,10 @@ private struct MGSwitch: View {
 }
 
 /// A checkbox in the design system's colours (for compact places such as node cards).
-struct MGCheckboxStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
+package struct MGCheckboxStyle: ToggleStyle {
+
+    package init() {}
+    package func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: MGRadius.xs, style: .continuous)
                 .fill(configuration.isOn ? MG.accent : MG.controlBackground)
@@ -223,8 +237,8 @@ struct MGCheckboxStyle: ToggleStyle {
 // MARK: labeled content
 
 /// Label on the leading side in the label colour, value trailing in the secondary label colour.
-struct MGLabeledContentStyle: LabeledContentStyle {
-    func makeBody(configuration: Configuration) -> some View {
+package struct MGLabeledContentStyle: LabeledContentStyle {
+    package func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             configuration.label.foregroundStyle(MG.label)
             Spacer(minLength: 8)
@@ -236,11 +250,16 @@ struct MGLabeledContentStyle: LabeledContentStyle {
 // MARK: segmented picker
 
 /// A segmented control: a fill track with the selected segment raised.
-struct MGSegmentedPicker<Value: Hashable>: View {
-    @Binding var selection: Value
-    let options: [(value: Value, title: String)]
+package struct MGSegmentedPicker<Value: Hashable>: View {
+    @Binding package var selection: Value
+    package let options: [(value: Value, title: String)]
 
-    var body: some View {
+    package init(selection: Binding<Value>, options: [(value: Value, title: String)]) {
+        _selection = selection
+        self.options = options
+    }
+
+    package var body: some View {
         HStack(spacing: 2) {
             ForEach(options.indices, id: \.self) { i in
                 let selected = options[i].value == selection
@@ -271,14 +290,14 @@ struct MGSegmentedPicker<Value: Hashable>: View {
 
 /// A list row: 24 tall (38 with a subtitle), the highlight inset 8 and the content 8 inside it. Hover uses `hover`;
 /// selected uses `selection` (or the accent when prominent).
-struct MGRow: ViewModifier {
-    var selected = false
-    var prominent = false
-    var height: CGFloat = 24
-    var indent: CGFloat = 0
+package struct MGRow: ViewModifier {
+    package var selected = false
+    package var prominent = false
+    package var height: CGFloat = 24
+    package var indent: CGFloat = 0
     @State private var hover = false
 
-    func body(content: Content) -> some View {
+    package func body(content: Content) -> some View {
         content
             .padding(.leading, 8 + indent)
             .padding(.trailing, 8)
@@ -297,15 +316,17 @@ struct MGRow: ViewModifier {
 }
 
 extension View {
-    func mgRow(selected: Bool = false, prominent: Bool = false, height: CGFloat = 24, indent: CGFloat = 0) -> some View {
+    package func mgRow(selected: Bool = false, prominent: Bool = false, height: CGFloat = 24, indent: CGFloat = 0) -> some View {
         modifier(MGRow(selected: selected, prominent: prominent, height: height, indent: indent))
     }
 }
 
 /// A small section title over a list (callout, secondary label).
-struct MGListHeader: View {
-    let title: String
-    var body: some View {
+package struct MGListHeader: View {
+    package let title: String
+
+    package init(title: String) { self.title = title }
+    package var body: some View {
         Text(title)
             .font(.mgCallout)
             .foregroundStyle(MG.secondaryLabel)
@@ -317,13 +338,16 @@ struct MGListHeader: View {
 }
 
 /// A coloured tile with a letter or glyph, as the design system's KindBadge.
-struct MGKindBadge: View {
-    let color: Color
-    var letter: String? = nil
-    var symbol: String? = nil
-    var size: CGFloat = 16
+package struct MGKindBadge: View {
+    package let color: Color
+    package var letter: String? = nil
+    package var symbol: String? = nil
+    package var size: CGFloat = 16
+    package init(color: Color, letter: String? = nil, symbol: String? = nil, size: CGFloat = 16) {
+        self.color = color; self.letter = letter; self.symbol = symbol; self.size = size
+    }
 
-    var body: some View {
+    package var body: some View {
         RoundedRectangle(cornerRadius: MGRadius.xs + 1, style: .continuous)
             .fill(color)
             .overlay {
@@ -342,7 +366,7 @@ struct MGKindBadge: View {
 
 extension View {
     /// A List drawn as the design system's list: no system background, selection or separators (rows use `mgRow`).
-    func mgList() -> some View {
+    package func mgList() -> some View {
         listStyle(.plain)
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 24)
@@ -350,7 +374,7 @@ extension View {
     }
 
     /// A row inside an `mgList()`: no system chrome or insets.
-    func mgListRow() -> some View {
+    package func mgListRow() -> some View {
         listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
@@ -358,11 +382,13 @@ extension View {
 }
 
 /// A multi-line text editor in field chrome.
-struct MGTextEditor: View {
-    @Binding var text: String
+package struct MGTextEditor: View {
+    @Binding package var text: String
     @FocusState private var focused: Bool
 
-    var body: some View {
+    package init(text: Binding<String>) { _text = text }
+
+    package var body: some View {
         TextEditor(text: $text)
             .font(.mgBody)
             .scrollContentBackground(.hidden)
@@ -381,15 +407,21 @@ struct MGTextEditor: View {
 }
 
 /// An empty state: a glyph, a headline and a line of secondary text, centred.
-struct MGEmptyState: View {
-    let symbol: String
-    let title: String
-    var message: String? = nil
+package struct MGEmptyState: View {
+    package let symbol: String
+    package let title: String
+    package var message: String? = nil
     /// The way out of the empty state ("New Terminal"), right under its message rather than somewhere else in the pane.
-    var action: (title: String, run: () -> Void)? = nil
-    var actionAnchor: String? = nil
+    package var action: (title: String, run: () -> Void)? = nil
+    package var actionAnchor: String? = nil
 
-    var body: some View {
+    package init(symbol: String, title: String, message: String? = nil, action: (title: String, run: () -> Void)? = nil,
+                 actionAnchor: String? = nil) {
+        self.symbol = symbol; self.title = title; self.message = message
+        self.action = action; self.actionAnchor = actionAnchor
+    }
+
+    package var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 34, weight: .light)).foregroundStyle(MG.tertiaryLabel)
             Text(title).font(.mgTitle3)
@@ -412,37 +444,37 @@ struct MGEmptyState: View {
 // MARK: slider, stepper, progress
 
 /// The design system's Slider: a 4 pt track, the accent up to an 18 pt knob. Arrow keys step it.
-struct MGSlider<V: BinaryFloatingPoint>: View where V.Stride: BinaryFloatingPoint {
-    @Binding var value: V
-    let range: ClosedRange<V>
-    var step: V? = nil
+package struct MGSlider<V: BinaryFloatingPoint>: View where V.Stride: BinaryFloatingPoint {
+    @Binding package var value: V
+    package let range: ClosedRange<V>
+    package var step: V? = nil
     @Environment(\.isEnabled) private var enabled
     @State private var dragging = false
 
-    init(value: Binding<V>, in range: ClosedRange<V>, step: V? = nil) {
+    package init(value: Binding<V>, in range: ClosedRange<V>, step: V? = nil) {
         _value = value
         self.range = range
         self.step = step
     }
 
-    var fraction: CGFloat {
+    package var fraction: CGFloat {
         let span = range.upperBound - range.lowerBound
         return span > 0 ? CGFloat((value - range.lowerBound) / span) : 0
     }
 
-    func set(_ f: CGFloat) {
+    package func set(_ f: CGFloat) {
         let f = min(max(f, 0), 1)
         var v = range.lowerBound + V(f) * (range.upperBound - range.lowerBound)
         if let step, step > 0 { v = (v / step).rounded() * step }
         value = min(max(v, range.lowerBound), range.upperBound)
     }
 
-    func nudge(_ dir: V) {
+    package func nudge(_ dir: V) {
         let s = step ?? (range.upperBound - range.lowerBound) / 20
         value = min(max(value + dir * s, range.lowerBound), range.upperBound)
     }
 
-    var body: some View {
+    package var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let x = fraction * max(w - 18, 0)
@@ -482,19 +514,19 @@ struct MGSlider<V: BinaryFloatingPoint>: View where V.Stride: BinaryFloatingPoin
 }
 
 /// The design system's Stepper: − and + keys on the fill; a key at the end of the range dims to 0.3.
-struct MGStepper: View {
-    @Binding var value: Int
-    let range: ClosedRange<Int>
-    var step = 1
+package struct MGStepper: View {
+    @Binding package var value: Int
+    package let range: ClosedRange<Int>
+    package var step = 1
     @Environment(\.isEnabled) private var enabled
 
-    init(value: Binding<Int>, in range: ClosedRange<Int>, step: Int = 1) {
+    package init(value: Binding<Int>, in range: ClosedRange<Int>, step: Int = 1) {
         _value = value
         self.range = range
         self.step = step
     }
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 1) {
             key("minus", enabled: value > range.lowerBound, corners: .leading) {
                 value = max(range.lowerBound, value - step)
@@ -513,7 +545,7 @@ struct MGStepper: View {
         }
     }
 
-    func key(_ symbol: String, enabled on: Bool, corners: HorizontalEdge, action: @escaping () -> Void) -> some View {
+    package func key(_ symbol: String, enabled on: Bool, corners: HorizontalEdge, action: @escaping () -> Void) -> some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: corners == .leading ? 5 : 0,
                                            bottomLeadingRadius: corners == .leading ? 5 : 0,
                                            bottomTrailingRadius: corners == .trailing ? 5 : 0,
@@ -531,14 +563,18 @@ struct MGStepper: View {
 }
 
 /// The design system's ProgressView: a 6 pt capsule filled with the accent; without a value, a segment slides along it.
-struct MGProgress: View {
-    var value: Double? = nil
-    var total: Double = 1
-    var tint: Color = MG.accent
-    var height: CGFloat = 6
+package struct MGProgress: View {
+    package var value: Double? = nil
+    package var total: Double = 1
+    package var tint: Color = MG.accent
+    package var height: CGFloat = 6
     @State private var phase = false
 
-    var body: some View {
+    package init(value: Double? = nil, total: Double = 1, tint: Color = MG.accent, height: CGFloat = 6) {
+        self.value = value; self.total = total; self.tint = tint; self.height = height
+    }
+
+    package var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             ZStack(alignment: .leading) {
@@ -565,12 +601,14 @@ struct MGProgress: View {
 }
 
 /// A spinner: a three-quarter accent arc turning (mini 10, small 14, regular 20).
-struct MGSpinner: View {
-    var tint: Color = MG.accent
+package struct MGSpinner: View {
+    package var tint: Color = MG.accent
     @Environment(\.controlSize) private var size
     @State private var spin = false
 
-    var diameter: CGFloat {
+    package init(tint: Color = MG.accent) { self.tint = tint }
+
+    package var diameter: CGFloat {
         switch size {
         case .mini: return 10
         case .small: return 14
@@ -579,7 +617,7 @@ struct MGSpinner: View {
         }
     }
 
-    var body: some View {
+    package var body: some View {
         Circle()
             .trim(from: 0, to: 0.75)
             .stroke(tint, style: StrokeStyle(lineWidth: max(1.5, diameter / 8), lineCap: .round))

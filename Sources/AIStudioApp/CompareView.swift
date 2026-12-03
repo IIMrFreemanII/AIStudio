@@ -1,4 +1,5 @@
 import CoreImage
+import MGDesign
 import SwiftUI
 
 /// Two images against each other: a draggable split, side by side, or their difference.

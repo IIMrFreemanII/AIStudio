@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import AppKit
 import ImageIO
+import MGDesign
 import MovieCore
 import SwiftUI
 

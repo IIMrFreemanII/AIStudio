@@ -1,4 +1,5 @@
 import AppKit
+import MGDesign
 import MovieCore
 import SwiftUI
 

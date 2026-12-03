@@ -1,5 +1,6 @@
 import AppKit
 import LLMClient
+import MGDesign
 import QuartzCore
 import SwiftUI
 

@@ -1,6 +1,7 @@
 import AppKit
 import GraphRuntime
 import AIStudioLibrary
+import MGDesign
 import SwiftUI
 
 /// `--smoke-chrome` (no model needed; a throwaway library): the design-system chrome driven with real events posted

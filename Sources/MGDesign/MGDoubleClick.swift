@@ -7,7 +7,7 @@ extension View {
     /// tap beside a single tap never fired), so an AppKit overlay watches hit-testing for a mouse-down whose click
     /// count is 2 and acts on it there, without taking the event (taking it, as `MGContextCatcherView` does for
     /// right-clicks, made the hosting view drop it).
-    @ViewBuilder func mgClick(single: @escaping () -> Void, double: (() -> Void)?) -> some View {
+    @ViewBuilder package func mgClick(single: @escaping () -> Void, double: (() -> Void)?) -> some View {
         let tapped = onTapGesture(perform: single)
         if let double { tapped.overlay(MGDoubleClickWatcher(action: double)) } else { tapped }
     }
@@ -25,13 +25,13 @@ private struct MGDoubleClickWatcher: NSViewRepresentable {
     func updateNSView(_ view: MGDoubleClickView, context: Context) { view.action = action }
 }
 
-final class MGDoubleClickView: NSView {
-    var action: (() -> Void)?
+package final class MGDoubleClickView: NSView {
+    package var action: (() -> Void)?
     /// When the last event acted on happened: AppKit hit-tests one event several times. (Its time, not its event
     /// number, which is 0 for posted events.)
     private var handled: TimeInterval?
 
-    override func hitTest(_ point: NSPoint) -> NSView? {
+    package override func hitTest(_ point: NSPoint) -> NSView? {
         if let e = NSApp.currentEvent, e.type == .leftMouseDown, e.clickCount == 2, e.timestamp != handled,
            !e.modifierFlags.contains(.control), frame.contains(point) {  // `point` is in the superview's coordinates
             handled = e.timestamp

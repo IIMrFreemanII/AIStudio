@@ -2,6 +2,7 @@ import AppKit
 import GraphRuntime
 import ImageIO
 import AIStudioLibrary
+import MGDesign
 import MLXDiffusionCore
 import SwiftUI
 import UniformTypeIdentifiers

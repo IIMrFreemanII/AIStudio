@@ -1,5 +1,6 @@
 import AppKit
 import CodeEditing
+import MGDesign
 
 /// Syntax token → design-system colour. (Strikethrough also gets a line; see `SyntaxStyler`.)
 enum SyntaxTheme {

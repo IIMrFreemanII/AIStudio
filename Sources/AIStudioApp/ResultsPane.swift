@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import MGDesign
 import SwiftUI
 
 /// Under the graph: the active tab's live preview while it runs, else its latest (or chosen) result, with players

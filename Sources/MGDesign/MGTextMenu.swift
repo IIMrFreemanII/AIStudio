@@ -5,10 +5,10 @@ import SwiftUI
 // ⌃-click) on text focuses it, keeps the selection (or puts the caret at the click) and opens Undo … Select All.
 
 @MainActor
-enum MGTextMenu {
+package enum MGTextMenu {
     private static var monitor: Any?
 
-    static func install() {
+    package static func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { e in
             MainActor.assumeIsolated { handle(e) ? nil : e }
@@ -16,7 +16,7 @@ enum MGTextMenu {
     }
 
     /// The text view (or field) under a click, ignoring context-menu catchers above it.
-    static func textTarget(at e: NSEvent) -> NSView? {
+    package static func textTarget(at e: NSEvent) -> NSView? {
         guard let w = e.window, !(w is MGFloatingPanel), let frame = w.contentView?.superview else { return nil }
         MGContextCatcherView.suspended = true
         defer { MGContextCatcherView.suspended = false }
@@ -30,7 +30,7 @@ enum MGTextMenu {
     }
 
     /// Opens the menu for a context click on text; false when the click isn't one.
-    static func handle(_ e: NSEvent) -> Bool {
+    package static func handle(_ e: NSEvent) -> Bool {
         guard MGContextCatcherView.isContextClick(e), !MGFloating.shared.isMenuOpen,
               let target = textTarget(at: e), let w = e.window else { return false }
         let tv: NSTextView
@@ -64,7 +64,7 @@ enum MGTextMenu {
         return true
     }
 
-    static func items(for tv: NSTextView) -> [MGMenuItem] {
+    package static func items(for tv: NSTextView) -> [MGMenuItem] {
         let sel = tv.selectedRange().length > 0
         let editable = tv.isEditable
         let undo = tv.undoManager
@@ -92,25 +92,25 @@ enum MGTextMenu {
 
 /// A text view that replies with its selection itself (a project file's editor: the quote names the file and lines),
 /// and adds its own items to the edit menu.
-@MainActor protocol MGTextReplying: AnyObject {
+@MainActor package protocol MGTextReplying: AnyObject {
     var canReply: Bool { get }
     var mgExtraItems: [MGMenuItem] { get }
     func mgReplyWithSelection(_ sender: Any?)
 }
 
 /// Replies to a passage of a chat: text views and code blocks post it, the chat on screen puts it in its quote bar.
-enum ChatQuoting {
-    static let notification = Notification.Name("AIStudio.chatQuote")
+package enum ChatQuoting {
+    package static let notification = Notification.Name("AIStudio.chatQuote")
     /// A chat is on screen (its view counts itself in and out), so "Reply with Selection" is offered.
-    @MainActor static var visibleChats = 0
-    @MainActor static var active: Bool { visibleChats > 0 }
+    @MainActor package static var visibleChats = 0
+    @MainActor package static var active: Bool { visibleChats > 0 }
 
-    @MainActor static func post(_ text: String) {
+    @MainActor package static func post(_ text: String) {
         NotificationCenter.default.post(name: notification, object: text)
     }
 
     /// ⌘L: replies with the selection of the focused text: a file's lines from the editor, or a passage of the chat.
-    @MainActor static func replyToFocusedSelection() {
+    @MainActor package static func replyToFocusedSelection() {
         guard let tv = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
         if let r = tv as? MGTextReplying, r.canReply {
             r.mgReplyWithSelection(nil)

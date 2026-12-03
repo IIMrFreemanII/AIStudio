@@ -1,5 +1,6 @@
 import Agent
 import AppKit
+import MGDesign
 import SwiftTerm
 
 /// One terminal of a coding chat: your login shell on a pseudo-terminal, in the chat's project folder (its worktree

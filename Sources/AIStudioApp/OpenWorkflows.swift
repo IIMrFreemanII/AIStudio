@@ -1,4 +1,5 @@
 import AppKit
+import MGDesign
 import SwiftUI
 
 /// The open workflows, at the top of the Workflows panel: click to bring one in front, × (or ⌘W) to close,

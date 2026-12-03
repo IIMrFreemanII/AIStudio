@@ -1,3 +1,4 @@
+import MGDesign
 import SwiftUI
 
 /// The graph helper docked next to the graph: the active tab's helper chat, with a compact header.

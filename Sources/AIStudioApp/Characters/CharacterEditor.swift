@@ -1,4 +1,5 @@
 import CharacterCore
+import MGDesign
 import SwiftUI
 
 /// What the editor sheet edits: a copy of a character, new (unsaved) or existing.

@@ -1,4 +1,5 @@
 import CharacterCore
+import MGDesign
 import SwiftUI
 
 /// File › New Character Chat…: the user's characters, and the built-in templates to start from.

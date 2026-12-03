@@ -2,6 +2,7 @@ import AIStudioLibrary
 import AppKit
 import AVFoundation
 import ImageIO
+import MGDesign
 import QuickLookThumbnailing
 import Render3D
 import SwiftUI

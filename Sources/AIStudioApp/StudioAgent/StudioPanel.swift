@@ -1,6 +1,7 @@
 import Agent
 import AppKit
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// The Studio agent's floating panel: over AIStudio (and only while it's active), movable and resizable anywhere,

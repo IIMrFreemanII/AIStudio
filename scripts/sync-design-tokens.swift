@@ -1,7 +1,7 @@
 #!/usr/bin/env swift
-// Generates Sources/AIStudioApp/Design/MGTokens.swift from the MetalGraphics Frosted Glass design system's tokens.
+// Generates Sources/MGDesign/MGTokens.swift from the MetalGraphics Frosted Glass design system's tokens.
 //
-//   swift scripts/sync-design-tokens.swift [design/metalgraphics/tokens.json] [Sources/AIStudioApp/Design/MGTokens.swift]
+//   swift scripts/sync-design-tokens.swift [design/metalgraphics/tokens.json] [Sources/MGDesign/MGTokens.swift]
 //
 // To re-sync: copy the design system's `project/tokens.json` over design/metalgraphics/tokens.json, run this, rebuild.
 // Colours become dynamic NSColors (light and dark), text styles, spacing, radii, shadows and glass parameters Swift
@@ -11,7 +11,7 @@ import Foundation
 
 let args = CommandLine.arguments
 let input = URL(fileURLWithPath: args.count > 1 ? args[1] : "design/metalgraphics/tokens.json")
-let output = URL(fileURLWithPath: args.count > 2 ? args[2] : "Sources/AIStudioApp/Design/MGTokens.swift")
+let output = URL(fileURLWithPath: args.count > 2 ? args[2] : "Sources/MGDesign/MGTokens.swift")
 
 guard let root = try JSONSerialization.jsonObject(with: Data(contentsOf: input)) as? [String: Any] else {
     fatalError("\(input.path) isn't a JSON object")
@@ -81,7 +81,7 @@ for t in tokens {
         let id = camel(name, dropping: editor ? "mg-editor-" : "mg-syntax-")
         guard let light = resolve(t["value"]!, theme: "light") else { continue }
         let dark = resolve(t["value"]!, theme: "dark") ?? light
-        let line = "    static let \(id) = MGColor.dynamic(\"\(name)\", light: \(literal(light)), dark: \(literal(dark)))"
+        let line = "    package static let \(id) = MGColor.dynamic(\"\(name)\", light: \(literal(light)), dark: \(literal(dark)))"
         if editor { editorLines.append(line) } else { syntaxLines.append(line) }
         continue
     }
@@ -90,13 +90,13 @@ for t in tokens {
     guard let light = resolve(t["value"]!, theme: "light") else { continue }
     let dark = resolve(t["value"]!, theme: "dark") ?? light
     let usage = (t["usage"] as? String).map { "    /// \($0)\n" } ?? ""
-    nsLines.append("\(usage)    static let \(id) = MGColor.dynamic(\"\(name)\", light: \(literal(light)), dark: \(literal(dark)))")
-    colorLines.append("\(usage)    static let \(id) = Color(nsColor: MGColor.\(id))")
+    nsLines.append("\(usage)    package static let \(id) = MGColor.dynamic(\"\(name)\", light: \(literal(light)), dark: \(literal(dark)))")
+    colorLines.append("\(usage)    package static let \(id) = Color(nsColor: MGColor.\(id))")
 }
 out += """
 /// The design system's colours as dynamic AppKit colours (light and dark values).
-enum MGColor {
-    static func dynamic(_ name: String, light: (Double, Double, Double, Double), dark: (Double, Double, Double, Double)) -> NSColor {
+package enum MGColor {
+    package static func dynamic(_ name: String, light: (Double, Double, Double, Double), dark: (Double, Double, Double, Double)) -> NSColor {
         NSColor(name: NSColor.Name(name)) { appearance in
             let c = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
             return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
@@ -107,17 +107,17 @@ enum MGColor {
 }
 
 /// The design system's colours for SwiftUI: `MG.label`, `MG.accent`, `MG.hueFolder`…
-enum MG {
+package enum MG {
 \(colorLines.joined(separator: "\n"))
 }
 
 /// The code editor's colours (background, caret, selection, gutter…).
-enum MGEditorColor {
+package enum MGEditorColor {
 \(editorLines.joined(separator: "\n"))
 }
 
 /// Syntax highlighting colours, one per `SyntaxToken` (keyword, string, comment…).
-enum MGSyntaxColor {
+package enum MGSyntaxColor {
 \(syntaxLines.joined(separator: "\n"))
 }
 
@@ -132,12 +132,12 @@ for g in type["groups"] as! [[String: Any]] {
         let id = camel(s["name"] as! String, dropping: "mg-font-")
         let weight = Int(px(s["fontWeight"] ?? 400))
         let usage = (s["usage"] as? String).map { "    /// \($0)\n" } ?? ""
-        styleLines.append("\(usage)    static let \(id) = MGTextStyle(size: \(px(s["fontSize"]!)), weight: \(weight))")
+        styleLines.append("\(usage)    package static let \(id) = MGTextStyle(size: \(px(s["fontSize"]!)), weight: \(weight))")
     }
 }
 out += """
 /// The design system's text styles (JetBrains Mono): `MGType.body.font`, `MGType.headline.nsFont`…
-enum MGType {
+package enum MGType {
 \(styleLines.joined(separator: "\n"))
 }
 
@@ -149,9 +149,9 @@ func lengths(_ family: String, prefix: String, type: String) -> String {
     guard let f = root[family] as? [String: Any], let ts = f["tokens"] as? [[String: Any]] else { return "" }
     let lines = ts.map { t -> String in
         let usage = (t["usage"] as? String).map { "    /// \($0)\n" } ?? ""
-        return "\(usage)    static let \(camel(t["name"] as! String, dropping: prefix)): CGFloat = \(px(t["value"]!))"
+        return "\(usage)    package static let \(camel(t["name"] as! String, dropping: prefix)): CGFloat = \(px(t["value"]!))"
     }
-    return "enum \(type) {\n\(lines.joined(separator: "\n"))\n}\n\n"
+    return "package enum \(type) {\n\(lines.joined(separator: "\n"))\n}\n\n"
 }
 out += "/// Spacing steps.\n" + lengths("spacing", prefix: "mg-space-", type: "MGSpace")
 out += "/// Corner radii.\n" + lengths("radius", prefix: "mg-radius-", type: "MGRadius")
@@ -167,16 +167,16 @@ if let f = root["shadow"] as? [String: Any], let ts = f["tokens"] as? [[String: 
         let light = parts((v?["light"] as? String) ?? (t["value"] as? String) ?? "0 0 0 0 #00000000")
         let dark = parts((v?["dark"] as? String) ?? (v?["light"] as? String) ?? "0 0 0 0 #00000000")
         let id = camel(t["name"] as! String, dropping: "mg-shadow-")
-        return "    static let \(id) = MGShadowSpec(x: \(light.0), y: \(light.1), blur: \(light.2), "
+        return "    package static let \(id) = MGShadowSpec(x: \(light.0), y: \(light.1), blur: \(light.2), "
             + "color: Color(nsColor: MGColor.dynamic(\"\(t["name"] as! String)\", light: \(literal(light.3)), dark: \(literal(dark.3)))))"
     }
-    out += "/// Shadows: only for what floats (knobs, popovers, sheets, floating panels).\nenum MGShadow {\n\(lines.joined(separator: "\n"))\n}\n\n"
+    out += "/// Shadows: only for what floats (knobs, popovers, sheets, floating panels).\npackage enum MGShadow {\n\(lines.joined(separator: "\n"))\n}\n\n"
 }
 
 // MARK: glass blur and saturation per role
 if let f = root["glass"] as? [String: Any], let ts = f["tokens"] as? [[String: Any]] {
-    let lines = ts.map { "    static let \(camel($0["name"] as! String, dropping: "mg-glass-")): CGFloat = \(px($0["value"]!))" }
-    out += "/// Glass: backdrop blur radius and saturation per role.\nenum MGGlassMetrics {\n\(lines.joined(separator: "\n"))\n}\n"
+    let lines = ts.map { "    package static let \(camel($0["name"] as! String, dropping: "mg-glass-")): CGFloat = \(px($0["value"]!))" }
+    out += "/// Glass: backdrop blur radius and saturation per role.\npackage enum MGGlassMetrics {\n\(lines.joined(separator: "\n"))\n}\n"
 }
 
 try out.write(to: output, atomically: true, encoding: .utf8)

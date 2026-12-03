@@ -1,5 +1,6 @@
 import Agent
 import AppKit
+import MGDesign
 import SwiftUI
 
 // MARK: shared

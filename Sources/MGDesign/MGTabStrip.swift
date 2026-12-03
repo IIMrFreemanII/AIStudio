@@ -2,23 +2,23 @@ import SwiftUI
 
 /// One tab of a strip of tabs (terminals, open files): a leading view, a title, and × to close (shown on hover and on
 /// the selected tab; a dirty tab shows a dot in its place until hovered).
-struct MGTab<Leading: View>: View {
-    let title: String
-    let selected: Bool
-    var italic = false
-    var strikethrough = false
-    var dirty = false
-    var help: String?
-    var closeHelp = "Close this tab"
-    var closeLabel = "Close Tab"
-    var anchor: String?
-    var doubleClick: (() -> Void)?
-    let leading: Leading
-    let select: () -> Void
-    let close: () -> Void
+package struct MGTab<Leading: View>: View {
+    package let title: String
+    package let selected: Bool
+    package var italic = false
+    package var strikethrough = false
+    package var dirty = false
+    package var help: String?
+    package var closeHelp = "Close this tab"
+    package var closeLabel = "Close Tab"
+    package var anchor: String?
+    package var doubleClick: (() -> Void)?
+    package let leading: Leading
+    package let select: () -> Void
+    package let close: () -> Void
     @State private var hover = false
 
-    init(title: String, selected: Bool, italic: Bool = false, strikethrough: Bool = false, dirty: Bool = false,
+    package init(title: String, selected: Bool, italic: Bool = false, strikethrough: Bool = false, dirty: Bool = false,
          help: String? = nil, closeHelp: String = "Close this tab", closeLabel: String = "Close Tab", anchor: String? = nil,
          doubleClick: (() -> Void)? = nil, @ViewBuilder leading: () -> Leading,
          select: @escaping () -> Void, close: @escaping () -> Void) {
@@ -37,7 +37,7 @@ struct MGTab<Leading: View>: View {
         self.close = close
     }
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 5) {
             leading
             Text(title).font(.mgFootnote.weight(selected ? .semibold : .regular))

@@ -2,6 +2,7 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
+import MGDesign
 
 /// The Studio agent's fallback: clicking and typing in AIStudio's main window like a person, for steps no other tool
 /// covers. It works inside the app (its own accessibility tree, a picture of its own window, events posted to itself),

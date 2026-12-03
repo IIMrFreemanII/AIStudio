@@ -1,5 +1,6 @@
 import AppKit
 import CharacterCore
+import MGDesign
 import MovieCore
 import NodesRemote
 import SwiftUI

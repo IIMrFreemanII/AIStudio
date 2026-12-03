@@ -1,5 +1,6 @@
 import AppKit
 import GraphRuntime
+import MGDesign
 import MLXDiffusionCore
 import NodesRemote
 import NodesStandard

@@ -1,4 +1,5 @@
 import GraphRuntime
+import MGDesign
 import SwiftUI
 
 /// Sets up an XY plot: up to two inputs of the current graph and the values each takes.

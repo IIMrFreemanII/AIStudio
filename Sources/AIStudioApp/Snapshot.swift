@@ -4,6 +4,7 @@ import CharacterCore
 import GraphRuntime
 import LLMClient
 import ImageIO
+import MGDesign
 import MLX
 import AIStudioLibrary
 import MLXDiffusionCore

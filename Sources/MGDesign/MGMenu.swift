@@ -7,48 +7,48 @@ import SwiftUI
 
 // MARK: - items
 
-struct MGMenuItem {
-    enum Kind {
+package struct MGMenuItem {
+    package enum Kind {
         case action(@MainActor () -> Void)
         case submenu([MGMenuItem])
         case separator
         case header
     }
 
-    var kind: Kind
-    var title = ""
-    var icon: String? = nil
-    var shortcut: KeyboardShortcut? = nil
-    var checked = false
-    var enabled = true
-    var destructive = false
+    package var kind: Kind
+    package var title = ""
+    package var icon: String? = nil
+    package var shortcut: KeyboardShortcut? = nil
+    package var checked = false
+    package var enabled = true
+    package var destructive = false
 
-    static func button(_ title: String, icon: String? = nil, shortcut: KeyboardShortcut? = nil, checked: Bool = false,
+    package static func button(_ title: String, icon: String? = nil, shortcut: KeyboardShortcut? = nil, checked: Bool = false,
                        enabled: Bool = true, destructive: Bool = false,
                        action: @escaping @MainActor () -> Void) -> MGMenuItem {
         MGMenuItem(kind: .action(action), title: title, icon: icon, shortcut: shortcut, checked: checked,
                    enabled: enabled, destructive: destructive)
     }
 
-    static func menu(_ title: String, icon: String? = nil, enabled: Bool = true,
+    package static func menu(_ title: String, icon: String? = nil, enabled: Bool = true,
                      @MGMenuBuilder _ items: () -> [MGMenuItem]) -> MGMenuItem {
         let sub = items()
         return MGMenuItem(kind: .submenu(sub), title: title, icon: icon, enabled: enabled && !sub.isEmpty)
     }
 
-    static var divider: MGMenuItem { MGMenuItem(kind: .separator) }
-    static func header(_ title: String) -> MGMenuItem { MGMenuItem(kind: .header, title: title) }
+    package static var divider: MGMenuItem { MGMenuItem(kind: .separator) }
+    package static func header(_ title: String) -> MGMenuItem { MGMenuItem(kind: .header, title: title) }
 
-    var isSeparator: Bool { if case .separator = kind { return true } else { return false } }
-    var isHeader: Bool { if case .header = kind { return true } else { return false } }
-    var submenu: [MGMenuItem]? { if case .submenu(let s) = kind { return s } else { return nil } }
+    package var isSeparator: Bool { if case .separator = kind { return true } else { return false } }
+    package var isHeader: Bool { if case .header = kind { return true } else { return false } }
+    package var submenu: [MGMenuItem]? { if case .submenu(let s) = kind { return s } else { return nil } }
     /// Whether the keyboard and the pointer can land on it.
-    var isSelectable: Bool { enabled && !isSeparator && !isHeader }
+    package var isSelectable: Bool { enabled && !isSeparator && !isHeader }
 
     /// The shortcut as the menu shows it (⌃⌥⇧⌘ and the key).
-    var shortcutText: String? { shortcut.map(Self.text(for:)) }
+    package var shortcutText: String? { shortcut.map(Self.text(for:)) }
 
-    static func text(for s: KeyboardShortcut) -> String {
+    package static func text(for s: KeyboardShortcut) -> String {
         var t = ""
         if s.modifiers.contains(.control) { t += "⌃" }
         if s.modifiers.contains(.option) { t += "⌥" }
@@ -71,7 +71,7 @@ struct MGMenuItem {
     }
 
     /// Without separators at either end or two in a row.
-    static func tidy(_ items: [MGMenuItem]) -> [MGMenuItem] {
+    package static func tidy(_ items: [MGMenuItem]) -> [MGMenuItem] {
         var out: [MGMenuItem] = []
         for item in items {
             if item.isSeparator, out.isEmpty || out.last!.isSeparator { continue }
@@ -83,24 +83,24 @@ struct MGMenuItem {
 }
 
 @resultBuilder
-enum MGMenuBuilder {
-    static func buildExpression(_ item: MGMenuItem) -> [MGMenuItem] { [item] }
-    static func buildExpression(_ items: [MGMenuItem]) -> [MGMenuItem] { items }
-    static func buildBlock(_ parts: [MGMenuItem]...) -> [MGMenuItem] { parts.flatMap { $0 } }
-    static func buildOptional(_ part: [MGMenuItem]?) -> [MGMenuItem] { part ?? [] }
-    static func buildEither(first part: [MGMenuItem]) -> [MGMenuItem] { part }
-    static func buildEither(second part: [MGMenuItem]) -> [MGMenuItem] { part }
-    static func buildArray(_ parts: [[MGMenuItem]]) -> [MGMenuItem] { parts.flatMap { $0 } }
+package enum MGMenuBuilder {
+    package static func buildExpression(_ item: MGMenuItem) -> [MGMenuItem] { [item] }
+    package static func buildExpression(_ items: [MGMenuItem]) -> [MGMenuItem] { items }
+    package static func buildBlock(_ parts: [MGMenuItem]...) -> [MGMenuItem] { parts.flatMap { $0 } }
+    package static func buildOptional(_ part: [MGMenuItem]?) -> [MGMenuItem] { part ?? [] }
+    package static func buildEither(first part: [MGMenuItem]) -> [MGMenuItem] { part }
+    package static func buildEither(second part: [MGMenuItem]) -> [MGMenuItem] { part }
+    package static func buildArray(_ parts: [[MGMenuItem]]) -> [MGMenuItem] { parts.flatMap { $0 } }
 }
 
 /// The items as the system's menu items, for the menu bar.
-struct MGNativeMenuItems: View {
-    let items: [MGMenuItem]
+package struct MGNativeMenuItems: View {
+    package let items: [MGMenuItem]
 
-    init(_ items: [MGMenuItem]) { self.items = items }
-    init(@MGMenuBuilder _ items: () -> [MGMenuItem]) { self.items = items() }
+    package init(_ items: [MGMenuItem]) { self.items = items }
+    package init(@MGMenuBuilder _ items: () -> [MGMenuItem]) { self.items = items() }
 
-    var body: some View {
+    package var body: some View {
         let tidy = MGMenuItem.tidy(items)
         ForEach(tidy.indices, id: \.self) { i in
             let item = tidy[i]
@@ -129,19 +129,19 @@ struct MGNativeMenuItems: View {
 // MARK: - metrics
 
 /// The design system's menu metrics: 5 padding, 22 rows, an 18-wide check column, 10.5 for a separator.
-enum MGMenuMetrics {
-    static let padding: CGFloat = 5
-    static let row: CGFloat = 22
-    static let separator: CGFloat = 10.5
-    static let check: CGFloat = 18
-    static let icon: CGFloat = 22
-    static let search: CGFloat = 28
-    static let minWidth: CGFloat = 160
-    static let maxWidth: CGFloat = 440
+package enum MGMenuMetrics {
+    package static let padding: CGFloat = 5
+    package static let row: CGFloat = 22
+    package static let separator: CGFloat = 10.5
+    package static let check: CGFloat = 18
+    package static let icon: CGFloat = 22
+    package static let search: CGFloat = 28
+    package static let minWidth: CGFloat = 160
+    package static let maxWidth: CGFloat = 440
 
-    static func height(_ item: MGMenuItem) -> CGFloat { item.isSeparator ? separator : row }
+    package static func height(_ item: MGMenuItem) -> CGFloat { item.isSeparator ? separator : row }
 
-    @MainActor static func textWidth(_ s: String) -> CGFloat {
+    @MainActor package static func textWidth(_ s: String) -> CGFloat {
         ceil((s as NSString).size(withAttributes: [.font: MGType.body.nsFont]).width)
     }
 }
@@ -150,35 +150,35 @@ enum MGMenuMetrics {
 
 /// One menu of an open chain (the root, or a submenu), with its highlight and, for long pop-ups, a search query.
 @MainActor @Observable
-final class MGMenuLevel {
-    let items: [MGMenuItem]
-    let searchable: Bool
-    var query = ""
+package final class MGMenuLevel {
+    package let items: [MGMenuItem]
+    package let searchable: Bool
+    package var query = ""
     /// Index into `visible`.
-    var highlighted: Int?
+    package var highlighted: Int?
     /// True when the keyboard moved the highlight (so the list scrolls to it).
-    var keyboardMoved = false
-    var minWidth: CGFloat = 0
-    @ObservationIgnored var frame: CGRect = .zero
-    @ObservationIgnored let panel = MGFloatingPanel()
+    package var keyboardMoved = false
+    package var minWidth: CGFloat = 0
+    @ObservationIgnored package var frame: CGRect = .zero
+    @ObservationIgnored package let panel = MGFloatingPanel()
     /// The index (in `visible`) of the item whose submenu is open.
-    var openSubmenu: Int?
+    package var openSubmenu: Int?
 
-    init(items: [MGMenuItem], searchable: Bool = false) {
+    package init(items: [MGMenuItem], searchable: Bool = false) {
         self.items = MGMenuItem.tidy(items)
         self.searchable = searchable
     }
 
-    var visible: [MGMenuItem] {
+    package var visible: [MGMenuItem] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard searchable, !q.isEmpty else { return items }
         return items.filter { !$0.isSeparator && !$0.isHeader && $0.title.localizedCaseInsensitiveContains(q) }
     }
 
-    var hasIcons: Bool { items.contains { $0.icon != nil } }
+    package var hasIcons: Bool { items.contains { $0.icon != nil } }
 
     /// The menu's size: its widest row, and all its rows up to `maxHeight` (it scrolls past that).
-    func size(maxHeight: CGFloat) -> CGSize {
+    package func size(maxHeight: CGFloat) -> CGSize {
         let icons = hasIcons
         var widest: CGFloat = 0
         for item in items where !item.isSeparator {
@@ -194,7 +194,7 @@ final class MGMenuLevel {
     }
 
     /// Row `index` (of `visible`) on screen, as laid out before any scrolling.
-    func rowFrame(_ index: Int) -> CGRect {
+    package func rowFrame(_ index: Int) -> CGRect {
         let rows = visible
         var top = MGMenuMetrics.padding + (searchable ? MGMenuMetrics.search : 0)
         for i in 0..<min(index, rows.count) { top += MGMenuMetrics.height(rows[i]) }
@@ -206,27 +206,27 @@ final class MGMenuLevel {
 
 /// An open menu chain and its keyboard and pointer handling.
 @MainActor
-final class MGMenuSession {
-    let root: MGMenuLevel
-    private(set) var levels: [MGMenuLevel] = []
-    weak var window: NSWindow?
-    var onClose: (() -> Void)?
+package final class MGMenuSession {
+    package let root: MGMenuLevel
+    package private(set) var levels: [MGMenuLevel] = []
+    package weak var window: NSWindow?
+    package var onClose: (() -> Void)?
     private var typed = ""
     private var typedAt = Date.distantPast
     private var timer: Timer?
 
-    init(items: [MGMenuItem], window: NSWindow?, searchable: Bool = false) {
+    package init(items: [MGMenuItem], window: NSWindow?, searchable: Bool = false) {
         root = MGMenuLevel(items: items, searchable: searchable)
         self.window = window
     }
 
-    func present(_ level: MGMenuLevel, at frame: CGRect) {
+    package func present(_ level: MGMenuLevel, at frame: CGRect) {
         level.frame = frame
         level.panel.show(MGMenuView(level: level, session: self), surface: frame, parent: window)
         levels.append(level)
     }
 
-    func closeAll() {
+    package func closeAll() {
         timer?.invalidate()
         for level in levels { level.panel.hide() }
         levels.removeAll()
@@ -241,7 +241,7 @@ final class MGMenuSession {
 
     // MARK: pointer
 
-    func hover(_ level: MGMenuLevel, _ index: Int?) {
+    package func hover(_ level: MGMenuLevel, _ index: Int?) {
         timer?.invalidate()
         guard let index else { return }
         level.keyboardMoved = false
@@ -257,7 +257,7 @@ final class MGMenuSession {
         }
     }
 
-    func activate(_ level: MGMenuLevel, _ index: Int) {
+    package func activate(_ level: MGMenuLevel, _ index: Int) {
         let item = level.visible[index]
         guard item.isSelectable else { return }
         switch item.kind {
@@ -290,7 +290,7 @@ final class MGMenuSession {
 
     // MARK: keyboard
 
-    func key(_ e: NSEvent) {
+    package func key(_ e: NSEvent) {
         guard let level = levels.last else { return }
         let selectable = level.visible.map(\.isSelectable)
         func move(_ step: Int) {
@@ -340,11 +340,12 @@ final class MGMenuSession {
 // MARK: - drawing
 
 /// Menu glass with the rows: the hovered row takes the selection colour at radius 5, with an 18-wide check column.
-struct MGMenuView: View {
-    let level: MGMenuLevel
-    let session: MGMenuSession
+package struct MGMenuView: View {
+    package let level: MGMenuLevel
+    package let session: MGMenuSession
+    package init(level: MGMenuLevel, session: MGMenuSession) { self.level = level; self.session = session }
 
-    var body: some View {
+    package var body: some View {
         let rows = level.visible
         let icons = level.hasIcons
         VStack(spacing: 0) {
@@ -443,32 +444,32 @@ private struct MGMenuRow: View {
 
 /// Catches right-clicks (and ⌃-clicks) over a view and opens a design-system menu. Every other event goes through
 /// to the SwiftUI view underneath, because `hitTest` only claims the point for a right-click.
-final class MGContextCatcherView: NSView {
-    var items: ((CGPoint) -> [MGMenuItem])?
+package final class MGContextCatcherView: NSView {
+    package var items: ((CGPoint) -> [MGMenuItem])?
     /// While set, catchers let every click through (to find what's under them).
-    @MainActor static var suspended = false
+    @MainActor package static var suspended = false
 
-    override var isFlipped: Bool { true }
+    package override var isFlipped: Bool { true }
 
-    static func isContextClick(_ e: NSEvent?) -> Bool {
+    package static func isContextClick(_ e: NSEvent?) -> Bool {
         guard let e else { return false }
         return e.type == .rightMouseDown || (e.type == .leftMouseDown && e.modifierFlags.contains(.control))
     }
 
     /// Off while the view is disabled (under an alert or sheet).
-    var enabled = true
+    package var enabled = true
 
-    override func hitTest(_ point: NSPoint) -> NSView? {
+    package override func hitTest(_ point: NSPoint) -> NSView? {
         enabled && !Self.suspended && Self.isContextClick(NSApp.currentEvent) ? super.hitTest(point) : nil
     }
 
-    override func rightMouseDown(with e: NSEvent) { open(e) }
-    override func mouseDown(with e: NSEvent) {
+    package override func rightMouseDown(with e: NSEvent) { open(e) }
+    package override func mouseDown(with e: NSEvent) {
         if e.modifierFlags.contains(.control) { open(e) } else { super.mouseDown(with: e) }
     }
-    override func menu(for event: NSEvent) -> NSMenu? { nil }
+    package override func menu(for event: NSEvent) -> NSMenu? { nil }
 
-    func open(_ e: NSEvent) {
+    package func open(_ e: NSEvent) {
         guard let items, let window else { return }
         let local = convert(e.locationInWindow, from: nil)
         let list = items(local)
@@ -492,12 +493,12 @@ private struct MGContextCatcher: NSViewRepresentable {
 
 extension View {
     /// A design-system context menu; the items are built when the menu opens.
-    func mgContextMenu(@MGMenuBuilder _ items: @escaping () -> [MGMenuItem]) -> some View {
+    package func mgContextMenu(@MGMenuBuilder _ items: @escaping () -> [MGMenuItem]) -> some View {
         overlay(MGContextCatcher(items: { _ in items() }))
     }
 
     /// A context menu that depends on where the click was (in this view's coordinates, y down).
-    func mgContextMenu(at items: @escaping (CGPoint) -> [MGMenuItem]) -> some View {
+    package func mgContextMenu(at items: @escaping (CGPoint) -> [MGMenuItem]) -> some View {
         overlay(MGContextCatcher(items: items))
     }
 }
@@ -541,16 +542,16 @@ private struct MGPopUpLabel: View {
 
 /// A pop-up picker: the current option on a pop-up button, the options in a design-system menu under it (with a
 /// search field when there are many).
-struct MGPicker<Value: Hashable>: View {
-    @Binding var selection: Value
-    let options: [(value: Value, title: String)]
-    var placeholder = "Choose…"
-    var maxWidth: CGFloat? = nil
+package struct MGPicker<Value: Hashable>: View {
+    @Binding package var selection: Value
+    package let options: [(value: Value, title: String)]
+    package var placeholder = "Choose…"
+    package var maxWidth: CGFloat? = nil
     @State private var anchor = MGScreenAnchor()
     @State private var open = false
     @Environment(\.isEnabled) private var enabled
 
-    init(selection: Binding<Value>, options: [(value: Value, title: String)], placeholder: String = "Choose…",
+    package init(selection: Binding<Value>, options: [(value: Value, title: String)], placeholder: String = "Choose…",
          maxWidth: CGFloat? = nil) {
         _selection = selection
         self.options = options
@@ -558,9 +559,9 @@ struct MGPicker<Value: Hashable>: View {
         self.maxWidth = maxWidth
     }
 
-    var title: String { options.first { $0.value == selection }?.title ?? placeholder }
+    package var title: String { options.first { $0.value == selection }?.title ?? placeholder }
 
-    var body: some View {
+    package var body: some View {
         MGPopUpLabel(title: title, pressed: open)
             .frame(maxWidth: maxWidth, alignment: .leading)
             .fixedSize(horizontal: maxWidth == nil, vertical: true)
@@ -572,7 +573,7 @@ struct MGPicker<Value: Hashable>: View {
             .accessibilityAction { show() }
     }
 
-    func show() {
+    package func show() {
         guard let frame = anchor.screenFrame else { return }
         let binding = $selection
         let items = options.map { o in
@@ -586,20 +587,20 @@ struct MGPicker<Value: Hashable>: View {
 }
 
 /// A button that opens a design-system menu under itself.
-struct MGMenuButton<Label: View>: View {
-    let items: () -> [MGMenuItem]
-    @ViewBuilder var label: Label
-    var kind: MGButtonKind = .bordered
+package struct MGMenuButton<Label: View>: View {
+    package let items: () -> [MGMenuItem]
+    @ViewBuilder package var label: Label
+    package var kind: MGButtonKind = .bordered
     @State private var anchor = MGScreenAnchor()
 
-    init(kind: MGButtonKind = .bordered, @MGMenuBuilder items: @escaping () -> [MGMenuItem],
+    package init(kind: MGButtonKind = .bordered, @MGMenuBuilder items: @escaping () -> [MGMenuItem],
          @ViewBuilder label: () -> Label) {
         self.kind = kind
         self.items = items
         self.label = label()
     }
 
-    var body: some View {
+    package var body: some View {
         Button {
             guard let frame = anchor.screenFrame else { return }
             MGFloating.shared.openMenu(items(), below: frame, in: anchor.window)
@@ -613,7 +614,7 @@ struct MGMenuButton<Label: View>: View {
 
 extension MGMenuButton where Label == AnyView {
     /// A titled menu button with a down chevron.
-    init(_ title: String, kind: MGButtonKind = .bordered, @MGMenuBuilder items: @escaping () -> [MGMenuItem]) {
+    package init(_ title: String, kind: MGButtonKind = .bordered, @MGMenuBuilder items: @escaping () -> [MGMenuItem]) {
         self.init(kind: kind, items: items) {
             AnyView(HStack(spacing: 5) {
                 Text(title)

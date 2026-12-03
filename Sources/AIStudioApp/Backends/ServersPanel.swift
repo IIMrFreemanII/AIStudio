@@ -1,5 +1,6 @@
 import AppKit
 import AIStudioProtocol
+import MGDesign
 import NodesRemote
 import SwiftUI
 

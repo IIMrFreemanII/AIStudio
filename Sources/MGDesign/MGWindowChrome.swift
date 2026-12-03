@@ -4,9 +4,9 @@ import SwiftUI
 // The design system's Window: the system's traffic lights in the leading 78 pt and the app's own bar beside them,
 // either "unified" (52 tall, the toolbar in the title row) or "title" (32 tall, the title centred).
 
-enum MGWindowBar {
+package enum MGWindowBar {
     case unified, title
-    var height: CGFloat { self == .unified ? 52 : 32 }
+    package var height: CGFloat { self == .unified ? 52 : 32 }
 }
 
 /// Configures the hosting window once it exists: no system title, a transparent title bar the content runs under, and
@@ -103,14 +103,20 @@ private struct MGWindowDragArea: NSViewRepresentable {
 }
 
 /// The window's own bar on the bar tint with a hairline under it. `leading` sits after the traffic lights.
-struct MGTitleBar<Leading: View, Trailing: View>: View {
-    let bar: MGWindowBar
-    var title: String
-    var subtitle: String? = nil
-    @ViewBuilder var leading: Leading
-    @ViewBuilder var trailing: Trailing
+package struct MGTitleBar<Leading: View, Trailing: View>: View {
+    package let bar: MGWindowBar
+    package var title: String
+    package var subtitle: String? = nil
+    @ViewBuilder package var leading: Leading
+    @ViewBuilder package var trailing: Trailing
 
-    var body: some View {
+    package init(bar: MGWindowBar, title: String, subtitle: String? = nil, @ViewBuilder leading: () -> Leading,
+                 @ViewBuilder trailing: () -> Trailing) {
+        self.bar = bar; self.title = title; self.subtitle = subtitle
+        self.leading = leading(); self.trailing = trailing()
+    }
+
+    package var body: some View {
         ZStack {
             MGWindowDragArea()
             if bar == .title {
@@ -143,14 +149,14 @@ struct MGTitleBar<Leading: View, Trailing: View>: View {
 
 extension MGTitleBar where Leading == EmptyView, Trailing == EmptyView {
     /// A plain title bar (Settings, Models).
-    init(title: String) {
+    package init(title: String) {
         self.init(bar: .title, title: title, leading: { EmptyView() }, trailing: { EmptyView() })
     }
 }
 
 extension View {
     /// Puts the design system's title bar over this window's content (the content no longer sits under the lights).
-    func mgWindow(_ title: String) -> some View {
+    package func mgWindow(_ title: String) -> some View {
         VStack(spacing: 0) {
             MGTitleBar(title: title)
             self.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -164,14 +170,17 @@ extension View {
 /// The cursor is a pointer style (the system tracks it), not NSCursor push/pop on hover: a missed hover exit (the panel
 /// closing under the pointer, a quick move) left the arrows stuck or popped the wrong cursor, and views underneath
 /// with their own cursor (text, web pages) took it back. While dragging, the arrows stay even off the strip.
-struct MGResizeHandle: View {
-    @Binding var width: Double
-    let range: ClosedRange<Double>
+package struct MGResizeHandle: View {
+    @Binding package var width: Double
+    package let range: ClosedRange<Double>
     /// The column is on the trailing side, so dragging left makes it wider.
-    var trailingColumn = true
+    package var trailingColumn = true
+    package init(width: Binding<Double>, range: ClosedRange<Double>, trailingColumn: Bool = true) {
+        _width = width; self.range = range; self.trailingColumn = trailingColumn
+    }
     @State private var start: Double?
 
-    var body: some View {
+    package var body: some View {
         Color.clear
             .frame(width: 6)
             .contentShape(Rectangle())
@@ -189,12 +198,13 @@ struct MGResizeHandle: View {
 
 /// A horizontal divider that resizes the pane above it (a list over a preview): a hairline with a 7 pt grab area. Its
 /// cursor works as `MGResizeHandle`'s.
-struct MGRowResizeHandle: View {
-    @Binding var height: Double
-    let range: ClosedRange<Double>
+package struct MGRowResizeHandle: View {
+    @Binding package var height: Double
+    package let range: ClosedRange<Double>
+    package init(height: Binding<Double>, range: ClosedRange<Double>) { _height = height; self.range = range }
     @State private var start: Double?
 
-    var body: some View {
+    package var body: some View {
         Rectangle().fill(MG.separator).frame(height: 1)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 3)

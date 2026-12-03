@@ -1,4 +1,5 @@
 import LLMClient
+import MGDesign
 import SwiftUI
 
 /// A finished run's folded work: "✓ Worked 2 min 14 s · 12 actions" over what it did. A click opens the timeline

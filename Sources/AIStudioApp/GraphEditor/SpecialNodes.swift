@@ -1,5 +1,6 @@
 import AppKit
 import GraphRuntime
+import MGDesign
 import SwiftUI
 
 /// A Reroute: a small pill coloured by the type flowing through it. Drag the middle to move it, the left dot to

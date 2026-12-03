@@ -1,4 +1,5 @@
 import AVFoundation
+import MGDesign
 import Speech
 import SwiftUI
 

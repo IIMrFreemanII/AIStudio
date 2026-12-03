@@ -1,5 +1,6 @@
 import AppKit
 import CodeEditing
+import MGDesign
 import Observation
 
 /// A file open in the code editor: its text view, its state against the disk, autosave and a watcher that reconciles

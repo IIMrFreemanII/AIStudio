@@ -1,5 +1,6 @@
 import AIStudioLibrary
 import AppKit
+import MGDesign
 import Render3D
 import Retopo
 import SwiftUI
