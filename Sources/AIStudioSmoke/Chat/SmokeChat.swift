@@ -458,6 +458,29 @@ extension SmokeTest {
         }
         check(doc, "after the reply")
 
+        // The mode switched while a card waits: the reply takes it on the fly (the write goes ahead, no card).
+        try? FileManager.default.removeItem(at: repo.appendingPathComponent("hello.txt"))
+        doc.mode = .ask
+        doc.draft = "create hello.txt and show it"
+        model.chatsModel.send(doc)
+        var waited = Date()
+        while doc.permission == nil, doc.isStreaming, Date().timeIntervalSince(waited) < 30 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        if doc.permission?.call.name != "write_file" { say("live mode: no write card (\(doc.permission?.call.name ?? "none"))"); ok = false }
+        doc.mode = .bypass
+        if doc.permission != nil { say("live mode: the card stayed after switching to bypass"); ok = false }
+        waited = Date()
+        var laterCards: [String] = []
+        while doc.isStreaming, Date().timeIntervalSince(waited) < 60 {
+            if let r = doc.permission { laterCards.append(r.call.name); doc.answer(.deny) }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let liveWritten = try? String(contentsOf: repo.appendingPathComponent("hello.txt"), encoding: .utf8)
+        if liveWritten != "hi from the agent\n" { say("live mode: hello.txt is \(liveWritten ?? "missing")"); ok = false }
+        if !laterCards.isEmpty { say("live mode: asked again for \(laterCards)"); ok = false }
+        say("live mode switch: \(liveWritten != nil && laterCards.isEmpty ? "the waiting write went ahead" : "failed")")
+
         // The ui tools: ui_apps only lists apps (effect .read), so it needs no permission card or macOS permission.
         let before = doc.transcript.turns.count
         let uiReply = await send("test the ui")

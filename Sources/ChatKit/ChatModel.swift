@@ -96,6 +96,8 @@ package final class ChatDocument: Identifiable {
     /// A tool call waiting for the user's answer, and the question's answer channel.
     package var permission: PermissionRequest?
     @ObservationIgnored package var permissionAnswer: CheckedContinuation<PermissionAnswer, Never>?
+    /// The running agent reply's shared state, where mode and effort changes reach it (nil: no reply running).
+    @ObservationIgnored package var agentContext: ToolContext?
     /// Live output of running commands, by call id.
     package var toolOutputs: [String: String] = [:]
     /// Auto mode's verdicts on this reply's calls (call id → allowed, why), for the shield on their rows.
@@ -271,7 +273,25 @@ package final class ChatDocument: Identifiable {
     package var projectURL: URL? { transcript.projectPath.map { URL(fileURLWithPath: $0) } }
     package var mode: PermissionMode {
         get { transcript.permissionMode.flatMap(PermissionMode.init(rawValue:)) ?? .ask }
-        set { transcript.permissionMode = newValue.rawValue }
+        set {
+            transcript.permissionMode = newValue.rawValue
+            // A reply running: its next calls go by the new mode, and a call waiting on its card is decided again.
+            guard let ctx = agentContext, ctx.mode != newValue else { return }
+            ctx.userChangedMode(newValue)
+            if let r = permission {
+                let d = PermissionEngine.decide(effect: r.effect, inProject: r.inProject, command: r.preview.command,
+                                                domain: r.preview.domain, app: r.preview.app, mode: newValue, rules: rules)
+                if d != .ask { answer(.recheck) }
+            }
+        }
+    }
+    /// The thinking effort; a running reply takes it from its next request on.
+    package var reasoningEffort: String? {
+        get { transcript.reasoningEffort }
+        set {
+            transcript.reasoningEffort = newValue
+            agentContext?.reasoningEffort = newValue
+        }
     }
     package var rules: AllowRules {
         AllowRules(edits: transcript.allowEdits ?? false, commandPrefixes: transcript.allowCommands ?? [],

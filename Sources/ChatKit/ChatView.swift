@@ -1193,7 +1193,7 @@ enum EffortLevels {
         MGMenuItem.header("Thinking effort")
         for value in [nil] + levels.map({ Optional($0) }) {
             MGMenuItem.button(label(value), checked: doc.transcript.reasoningEffort == value) {
-                doc.transcript.reasoningEffort = value
+                doc.reasoningEffort = value
             }
         }
         if let cur = doc.transcript.reasoningEffort, !levels.contains(cur) {
