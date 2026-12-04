@@ -485,8 +485,7 @@ let package = Package(
         // video messages replies ask for. Above ChatKit and Characters (both sit under the prompt tools and chats).
         .target(
             name: "CharacterChats",
-            dependencies: ["ChatKit", "Characters", "CharacterCore", "MGDesign", "StudioUI", "MovieCore", "Agent", "LLMClient",
-                           "AIStudioLibrary", "NodesRemote", "NodesStandard"]
+            dependencies: ["ChatKit", "Characters", "CharacterCore", "MGDesign", "MovieCore", "Agent", "LLMClient", "NodesRemote"]
         ),
         // A 3D object's agent chat: its tools, its reply, and the object workspace (chat | 3D view | panel). Above
         // Objects3D and ChatKit, so Objects3D doesn't rebuild when ChatKit's interface changes.
@@ -521,9 +520,6 @@ let package = Package(
                 "MovieCore",
                 "CharacterCore",
                 "CodeEditing",
-                "Render3D",
-                "Retopo",
-                "RetopoIO",
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
