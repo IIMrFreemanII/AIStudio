@@ -264,6 +264,15 @@ final class Session: @unchecked Sendable {
         }
     }
 
+    /// Our prompts name tools by their short names (run_command), but the CLI offers them as `mcp__aistudio__<name>`:
+    /// without this note Claude's first call often went to the short name and came back "No such tool available".
+    static func toolNamesNote(_ names: [String]) -> String? {
+        guard let first = names.first(where: { $0 == "run_command" }) ?? names.first else { return nil }
+        let p = StreamDecoder.toolPrefix
+        return "Tool names: these instructions call tools by short names (\(names.prefix(4).joined(separator: ", ")), …). "
+            + "In this session each one is named \(p)<short name>, e.g. \(p)\(first): always call tools by that full name."
+    }
+
     // MARK: the process
 
     /// Starts (or restarts, resuming the same CLI session) the process.
@@ -274,7 +283,8 @@ final class Session: @unchecked Sendable {
         let prompts = launch.configDir.appendingPathComponent("prompts", isDirectory: true)
         try fm.createDirectory(at: prompts, withIntermediateDirectories: true)
         let promptFile = prompts.appendingPathComponent("\(key).txt")
-        let text = system.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "You are a helpful assistant." : system
+        var text = system.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "You are a helpful assistant." : system
+        if let note = Self.toolNamesNote(tools.map(\.name)) { text += "\n\n" + note }
         try text.write(to: promptFile, atomically: true, encoding: .utf8)
 
         var mcp: String?

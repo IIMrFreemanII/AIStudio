@@ -69,22 +69,6 @@ enum Capture {
                                            frame: UIRect(x: frame.origin.x, y: frame.origin.y, width: frame.width, height: frame.height)))
     }
 
-    /// An image as a JPEG (quality 0.8) `data:` URL, scaled down so its long side is at most `maxSide` pixels.
-    static func jpegDataURL(_ image: CGImage, maxSide: Int) -> String? {
-        let k = min(1, Double(maxSide) / Double(max(image.width, image.height, 1)))
-        let w = max(1, Int((Double(image.width) * k).rounded())), h = max(1, Int((Double(image.height) * k).rounded()))
-        // Redraw opaque: JPEG has no alpha.
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        else { return nil }
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let flat = ctx.makeImage() else { return nil }
-        let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, flat, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        return "data:image/jpeg;base64," + (data as Data).base64EncodedString()
-    }
+    /// An image as a JPEG `data:` URL, scaled down so its long side is at most `maxSide` pixels.
+    static func jpegDataURL(_ image: CGImage, maxSide: Int) -> String? { ImageFiles.jpegDataURL(image, maxSide: maxSide) }
 }

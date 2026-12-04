@@ -1,5 +1,8 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import Agent
 @testable import LLMClient
 
@@ -166,6 +169,34 @@ struct ToolTests {
         let page = try await ReadFileTool().run(ToolArgs(["path": "Sources/a.txt", "offset": 2, "limit": 1]), ctx)
         #expect(page.text.hasPrefix("     2\tline two") && page.text.contains("more lines; use offset 3"))
         await #expect(throws: ToolError.self) { _ = try await ReadFileTool().run(ToolArgs(["path": "nope.txt"]), ctx) }
+    }
+
+    @Test func readShowsImagesAsPictures() async throws {
+        let root = try tempProject()
+        // A 3000×1000 PNG: comes back as a JPEG scaled to the read size, with its real size in the text.
+        let ctx2 = try #require(CGContext(data: nil, width: 3000, height: 1000, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx2.setFillColor(red: 1, green: 0.5, blue: 0, alpha: 1)
+        ctx2.fill(CGRect(x: 0, y: 0, width: 3000, height: 1000))
+        let png = root.appendingPathComponent("frame.png")
+        let dest = try #require(CGImageDestinationCreateWithURL(png as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, try #require(ctx2.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(dest))
+
+        let out = try await ReadFileTool().run(ToolArgs(["path": "frame.png"]), ToolContext(root: root))
+        #expect(out.text == "frame.png: PNG image, 3000×1000 pixels.")
+        let url = try #require(out.images.first)
+        #expect(out.images.count == 1 && url.hasPrefix("data:image/jpeg;base64,"))
+        let jpeg = try #require(Data(base64Encoded: String(url.dropFirst("data:image/jpeg;base64,".count))))
+        let src = try #require(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        let back = try #require(CGImageSourceCreateImageAtIndex(src, 0, nil))
+        #expect(back.width == ImageFiles.readMaxSide && back.height == 523)
+
+        // Not really an image: a clear error, not text garbage.
+        try Data("not a png".utf8).write(to: root.appendingPathComponent("broken.png"))
+        await #expect(throws: ToolError.self) {
+            _ = try await ReadFileTool().run(ToolArgs(["path": "broken.png"]), ToolContext(root: root))
+        }
     }
 
     @Test func editNeedsAFreshReadAndAUniqueMatch() async throws {
