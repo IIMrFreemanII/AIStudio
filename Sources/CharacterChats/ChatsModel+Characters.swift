@@ -2,11 +2,12 @@ import Agent
 import CharacterCore
 import Foundation
 import LLMClient
+import NodesRemote
 import Characters
 import ChatKit
 
 /// Character chats: the saved characters, and what makes a chat with them reply as one.
-extension AppModel {
+extension ChatsModel {
     /// `Character` would collide with Swift's own.
     package typealias Companion = CharacterCore.Character
 
@@ -16,8 +17,8 @@ extension AppModel {
     /// character that has a greeting, started by it.
     @discardableResult
     package func newCharacterChat(_ ids: [UUID], model key: LLMKey? = nil) -> ChatDocument {
-        let doc = chatsModel.newChat(model: key)
-        let people = ids.compactMap { charactersModel.character($0) }
+        let doc = newChat(model: key)
+        let people = ids.compactMap { host.charactersModel.character($0) }
         doc.transcript.characterIDs = ids
         doc.transcript.sceneID = Scenario.defaultID
         doc.transcript.title = ListFormatter.localizedString(byJoining: people.map(\.name))
@@ -39,24 +40,24 @@ extension AppModel {
             consider(doc.id, doc.transcript.updated)
         }
         for s in chatSummaries where s.character && !s.archived && !chats.contains(where: { $0.id == s.id }) {
-            if chatsModel.chatStore.load(s.id)?.characterIDs == [id] { consider(s.id, s.updated) }
+            if chatStore.load(s.id)?.characterIDs == [id] { consider(s.id, s.updated) }
         }
-        if let best { chatsModel.openChat(best.id) } else { newCharacterChat([id]) }
+        if let best { openChat(best.id) } else { newCharacterChat([id]) }
     }
 
     /// The chat's characters in `characterIDs` order (deleted ones are skipped).
     package func characters(of doc: ChatDocument) -> [Companion] {
-        (doc.transcript.characterIDs ?? []).compactMap { charactersModel.character($0) }
+        (doc.transcript.characterIDs ?? []).compactMap { host.charactersModel.character($0) }
     }
 
     package func scene(of doc: ChatDocument) -> Scenario? {
         guard let id = doc.transcript.sceneID else { return nil }
-        return characterStore.scenarios().first { $0.id == id }
+        return host.charactersModel.characterStore.scenarios().first { $0.id == id }
     }
 
     package func setScene(_ id: String?, for doc: ChatDocument) {
         doc.transcript.sceneID = id
-        chatsModel.saveChat(doc)
+        saveChat(doc)
     }
 
     // MARK: replying
@@ -65,7 +66,7 @@ extension AppModel {
     /// turn, `GroupTurns`), one after another. Each is the agent loop with no tools and that character's prompt as the
     /// whole system message, then their media and memory pass. `speakers` overrides who answers (a retry, a check-in);
     /// `nudge` goes to the model after the history (`CheckIn`).
-    func characterReply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void,
+    package func characterReply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void,
                         speakers: [UUID]? = nil, nudge: String? = nil) {
         let people = characters(of: doc)
         let queue = (speakers ?? GroupTurns.speakers(for: lastUserText(doc), cast: people, lastFirst: lastFirstSpeaker(doc)))
@@ -79,11 +80,11 @@ extension AppModel {
         let rest = Array(queue.dropFirst())
         let others = people.filter { $0.id != c.id }
         let names = Dictionary(people.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let store = characterStore
+        let store = host.charactersModel.characterStore
         let scene = scene(of: doc)
         let kinds = mediaKinds(c, server: photoServer(for: doc))
         let adult = CharactersModel.adultOptions
-        var setup = AgentSetup(tools: [], root: library.root) {
+        var setup = AgentSetup(tools: [], root: host.library.root) {
             let memory = store.memory(c.id)
             return CharacterPrompt.system(c, memory: memory, scene: scene, others: others, media: kinds,
                                           initiativeLeft: CharacterCost.initiativeLeft(c, memory: memory), adult: adult)
@@ -118,7 +119,7 @@ extension AppModel {
                 self.characterReply(doc, key: key, client: client, add: { doc.transcript.append($0) }, speakers: rest)
             }
         }
-        chatsModel.runAgent(doc, key: key, client: client, setup: setup, add: add)
+        runAgent(doc, key: key, client: client, setup: setup, add: add)
     }
 
     /// The text of the user's latest message on the shown branch.
@@ -137,7 +138,7 @@ extension AppModel {
     /// Album › Use This Look Again: a scene with the photo's place, time and mood and what they wore in it, set on
     /// your chat with them (the one in front when it's theirs, else your newest one with them, else a new one).
     package func reuseAlbumLook(_ item: AlbumItem, characterID: UUID) {
-        let store = characterStore
+        let store = host.charactersModel.characterStore
         let all = store.scenarios()
         let base = all.first { $0.title == item.scene }
         let scene = Scenario.like(item, base: base, date: item.date.formatted(date: .abbreviated, time: .omitted))
@@ -147,15 +148,15 @@ extension AppModel {
         if activeChat?.transcript.characterIDs?.contains(characterID) != true { chat(withCharacter: characterID) }
         guard let doc = activeChat, doc.transcript.characterIDs?.contains(characterID) == true else { return }
         setScene(scene.id, for: doc)
-        memoryCharacter = nil
+        host.charactersModel.memoryCharacter = nil
     }
 
     // MARK: writing first
 
     /// A character chat came into view (opened, back in front, or the app came back): it may text first. Automated
     /// runs call `characterCheckInIfDue` themselves.
-    func characterChatShown(_ doc: ChatDocument) {
-        guard doc.isCharacter, !Self.isAutomatedRun else { return }
+    package func characterChatShown(_ doc: ChatDocument) {
+        guard doc.isCharacter, !ServerConnection.isAutomatedRun else { return }
         characterCheckInIfDue(doc)
     }
 
@@ -168,7 +169,7 @@ extension AppModel {
               let last = doc.transcript.turns.last(where: { $0.role == .user || $0.role == .assistant }) else { return }
         let when = last.ended ?? last.date
         guard CheckIn.due(hours: c.checkInHours, last: when, lastIsUser: last.role == .user, now: now) else { return }
-        chatsModel.lastChatModel = key
+        lastChatModel = key
         characterReply(doc, key: key, client: client, add: { doc.transcript.append($0) }, speakers: [c.id],
                        nudge: CheckIn.nudge(name: c.name, away: now.timeIntervalSince(when)))
     }
@@ -180,7 +181,7 @@ extension AppModel {
     func memoryPassIfDue(_ doc: ChatDocument, character c: Companion, key: LLMKey, client: LLMServerClient) {
         // A failed or stopped reply isn't a turn of the conversation.
         guard doc.transcript.turns.last?.error == nil else { return }
-        let store = characterStore
+        let store = host.charactersModel.characterStore
         var memory = store.memory(c.id)
         memory.turnsSinceUpdate += 1
         try? store.saveMemory(memory, for: c.id)
@@ -189,7 +190,7 @@ extension AppModel {
         let recent = doc.transcript.turns
             .filter { ($0.role == .user || $0.role == .assistant) && $0.summary != true && $0.error == nil }
             .suffix(12)
-            .map { t in (speaker: t.role == .user ? "User" : t.speaker.flatMap { self.charactersModel.character($0)?.name } ?? c.name, text: t.text) }
+            .map { t in (speaker: t.role == .user ? "User" : t.speaker.flatMap { self.host.charactersModel.character($0)?.name } ?? c.name, text: t.text) }
         let chatID = doc.id
         let snapshot = memory
         Task { @MainActor in
@@ -208,14 +209,14 @@ extension AppModel {
     }
 }
 
-extension AppModel {
+extension ChatsModel {
     /// The chat model writes `c`'s details (story, personality, likes, texting style, first message, a look detail and,
     /// when `newName`, a name) from its picks, on the default chat model. Returns them and the cost.
     package func writeCharacterDetails(_ c: Companion, newName: Bool, model chosen: LLMKey? = nil,
                                progress: @escaping @MainActor (String) -> Void = { _ in }) async throws
         -> (details: CharacterDetails, cost: Double)
     {
-        guard let key = chosen ?? defaultChatModel, let client = llm.client(key.serverID) else {
+        guard let key = chosen ?? host.defaultChatModel, let client = llm.client(key.serverID) else {
             throw CharacterDetailsError.noModel
         }
         return try await CharacterWriter.run(client: client.chat, model: key.modelID, character: c, newName: newName,
@@ -226,7 +227,7 @@ extension AppModel {
     }
 }
 
-enum CharacterDetailsError: Error, CustomStringConvertible {
+package enum CharacterDetailsError: Error, CustomStringConvertible {
     case noModel
     package var description: String { "Install a chat model on your GPU server first (Models › Chat)." }
 }
