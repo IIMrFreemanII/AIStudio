@@ -27,23 +27,23 @@ package struct SparkleShape: Shape {
 
 /// The agents' colours. Workers (Mint, Ember, Plum) are teal, coral and violet; the architect is iridescent (violet,
 /// magenta and teal). They live here, not in the generated MGTokens.swift, which a design-system sync would overwrite.
-enum StudioColors {
-    static let worker1 = Color(nsColor: MGColor.dynamic("studio-worker-1", light: (0.114, 0.620, 0.459, 1), dark: (0.176, 0.741, 0.565, 1)))
-    static let worker2 = Color(nsColor: MGColor.dynamic("studio-worker-2", light: (0.847, 0.353, 0.188, 1), dark: (0.910, 0.455, 0.290, 1)))
-    static let worker3 = Color(nsColor: MGColor.dynamic("studio-worker-3", light: (0.498, 0.467, 0.867, 1), dark: (0.604, 0.576, 0.918, 1)))
+package enum StudioColors {
+    package static let worker1 = Color(nsColor: MGColor.dynamic("studio-worker-1", light: (0.114, 0.620, 0.459, 1), dark: (0.176, 0.741, 0.565, 1)))
+    package static let worker2 = Color(nsColor: MGColor.dynamic("studio-worker-2", light: (0.847, 0.353, 0.188, 1), dark: (0.910, 0.455, 0.290, 1)))
+    package static let worker3 = Color(nsColor: MGColor.dynamic("studio-worker-3", light: (0.498, 0.467, 0.867, 1), dark: (0.604, 0.576, 0.918, 1)))
 
     // The orbs are dark glass in both modes, so their own colours are fixed.
-    static let glass = Color(red: 0.071, green: 0.063, blue: 0.098)
-    static let eye = Color(red: 0.93, green: 0.92, blue: 0.98)
-    static let spark = Color(red: 0.66, green: 0.74, blue: 1.0)
-    static let violet = Color(red: 0.50, green: 0.47, blue: 0.87)
-    static let magenta = Color(red: 0.83, green: 0.33, blue: 0.53)
-    static let teal = Color(red: 0.36, green: 0.79, blue: 0.65)
+    package static let glass = Color(red: 0.071, green: 0.063, blue: 0.098)
+    package static let eye = Color(red: 0.93, green: 0.92, blue: 0.98)
+    package static let spark = Color(red: 0.66, green: 0.74, blue: 1.0)
+    package static let violet = Color(red: 0.50, green: 0.47, blue: 0.87)
+    package static let magenta = Color(red: 0.83, green: 0.33, blue: 0.53)
+    package static let teal = Color(red: 0.36, green: 0.79, blue: 0.65)
 }
 
 extension StudioActor {
     /// Its colour in labels, rings and rows.
-    var color: Color {
+    package var color: Color {
         switch number {
         case 0: return MG.accent
         case 1: return StudioColors.worker1
@@ -53,13 +53,13 @@ extension StudioActor {
     }
 
     /// The glow inside the glass (low and right).
-    var orbTint: Color { Color(red: orbTintRGB.0, green: orbTintRGB.1, blue: orbTintRGB.2) }
+    package var orbTint: Color { Color(red: orbTintRGB.0, green: orbTintRGB.1, blue: orbTintRGB.2) }
 
     /// The frosted rim: a light tint of its colour (lavender for the architect).
-    var orbRim: Color { Color(red: orbRimRGB.0, green: orbRimRGB.1, blue: orbRimRGB.2) }
+    package var orbRim: Color { Color(red: orbRimRGB.0, green: orbRimRGB.1, blue: orbRimRGB.2) }
 
     /// `orbTint` as red, green and blue (the 3D orb's shader takes the numbers).
-    var orbTintRGB: (Double, Double, Double) {
+    package var orbTintRGB: (Double, Double, Double) {
         switch number {
         case 0: return (0.83, 0.33, 0.53)
         case 1: return (0.11, 0.62, 0.46)
@@ -69,7 +69,7 @@ extension StudioActor {
     }
 
     /// `orbRim` as red, green and blue.
-    var orbRimRGB: (Double, Double, Double) {
+    package var orbRimRGB: (Double, Double, Double) {
         switch number {
         case 1: return (0.62, 0.88, 0.80)
         case 2: return (0.96, 0.77, 0.70)
@@ -407,10 +407,10 @@ package struct StudioOrb: View {
 }
 
 /// The 3D orb's shader (`StudioOrb.metal`, compiled into the module's resource bundle).
-enum StudioOrbShader {
-    static let library = ShaderLibrary.bundle(.module)
+package enum StudioOrbShader {
+    package static let library = ShaderLibrary.bundle(.module)
     /// The compiled library is there (the flat orb is drawn otherwise).
-    static let available = Bundle.module.url(forResource: "default", withExtension: "metallib") != nil
+    package static let available = Bundle.module.url(forResource: "default", withExtension: "metallib") != nil
 }
 
 /// The 3D sphere: dark glass, the glow inside it, the rim, the highlight and the eyes on its surface. Animatable in its
@@ -495,15 +495,15 @@ private struct WaitingRing: View {
 }
 
 /// A trail echo: the 3D glass with no eyes, its glow and rim in the trail colour (`StudioEchoesView`).
-struct StudioEchoSphere: View {
-    let size: CGFloat
+package struct StudioEchoSphere: View {
+    package let size: CGFloat
     /// The trail colour: the glow inside and, lightened, the rim.
-    let color: (Double, Double, Double)
-    var glass = StudioOrbGlass.standard
+    package let color: (Double, Double, Double)
+    package var glass = StudioOrbGlass.standard
 
     @Environment(\.displayScale) private var displayScale
 
-    var body: some View {
+    package var body: some View {
         let c = color, g = glass
         let rim = (c.0 * 0.6 + 0.4, c.1 * 0.6 + 0.4, c.2 * 0.6 + 0.4)
         Rectangle().fill(.white)

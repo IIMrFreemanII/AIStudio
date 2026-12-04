@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import Agent
 import AppKit
 import CharacterCore
@@ -11,49 +12,49 @@ import NodesRemote
 extension AppModel {
     /// Opens the panel on the Studio agent chat used last (or `id`, a Studio agent session from Sessions), else a new one.
     package func openStudioAgent(_ id: UUID? = nil) {
-        studio.model = self
-        if let id, studio.chat?.id != id, let t = chatStore.load(id), t.studioAgent == true {
-            if let old = studio.chat {
+        studioAgent.model = self
+        if let id, studioAgent.chat?.id != id, let t = chatStore.load(id), t.studioAgent == true {
+            if let old = studioAgent.chat {
                 if old.isStreaming { stopReply(old) }
                 saveChat(old)
             }
             var t = t
             t.stopRunningTools()
-            studio.chat = ChatDocument(transcript: t)
+            studioAgent.chat = ChatDocument(transcript: t)
         }
-        if studio.chat == nil {
+        if studioAgent.chat == nil {
             if let s = UserDefaults.standard.string(forKey: "studioAgentChat"), let uuid = UUID(uuidString: s), !Self.isAutomatedRun,
                var t = chatStore.load(uuid), t.studioAgent == true {
                 t.stopRunningTools()
-                studio.chat = ChatDocument(transcript: t)
+                studioAgent.chat = ChatDocument(transcript: t)
             } else {
-                studio.chat = newStudioChat()
+                studioAgent.chat = newStudioChat()
             }
         }
         rememberStudioChat()
-        studio.installMonitor()
-        studio.panel.show(self)
-        studio.panelShown = true
+        studioAgent.installMonitor()
+        studioAgent.panel.show(self)
+        studioAgent.panelShown = true
     }
 
-    func toggleStudioAgent() {
-        if studio.panelShown, studio.panel.isVisible { closeStudioAgent() } else { openStudioAgent() }
+    package func toggleStudioAgent() {
+        if studioAgent.panelShown, studioAgent.panel.isVisible { closeStudioAgent() } else { openStudioAgent() }
     }
 
     package func closeStudioAgent() {
-        studio.panel.close()
+        studioAgent.panel.close()
     }
 
     /// The panel's New button: this conversation is saved (it stays in Sessions) and a new one starts.
-    func newStudioConversation() {
-        if let old = studio.chat {
+    package func newStudioConversation() {
+        if let old = studioAgent.chat {
             if old.isStreaming { return }
             saveChat(old)
         }
-        studio.reverts = [:]
-        studio.revisits = [:]
-        studio.reverted = []
-        studio.chat = newStudioChat()
+        studioAgent.reverts = [:]
+        studioAgent.revisits = [:]
+        studioAgent.reverted = []
+        studioAgent.chat = newStudioChat()
         rememberStudioChat()
     }
 
@@ -67,14 +68,14 @@ extension AppModel {
     }
 
     private func rememberStudioChat() {
-        guard persistSettings, !Self.isAutomatedRun, let id = studio.chat?.id else { return }
+        guard persistSettings, !Self.isAutomatedRun, let id = studioAgent.chat?.id else { return }
         UserDefaults.standard.set(id.uuidString, forKey: "studioAgentChat")
     }
 
     // MARK: the reply
 
-    func studioReply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void) {
-        studio.model = self
+    package func studioReply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void) {
+        studioAgent.model = self
         let vision = llm.model(key)?.vision == true
         let session = StudioSession(app: self, vision: vision)
         // Workers: the same model and GPU with less thinking ("low", or "off" for on/off thinking).
@@ -94,45 +95,15 @@ extension AppModel {
         setup.saveImages = true
         setup.finished = { [weak self, weak doc] in
             session.finish()
-            self?.studio.replyEnded()
+            self?.studioAgent.replyEnded()
             if let doc { self?.saveChat(doc) }
         }
-        studio.gate.reset()
+        studioAgent.gate.reset()
         runAgent(doc, key: key, client: client, setup: setup, add: add)
     }
 
     // MARK: workflow runs on the cloud GPU
 
-    /// The cost sheet for a workflow whose Cloud GPU nodes run `tasks`: a rough figure from the server's prices and the
-    /// times these tasks took before.
-    package func workflowRunEstimate(tasks: [String], workflow: String) async -> CostEstimate {
-        var lines: [CostEstimate.Line] = []
-        var notes: [String] = []
-        let server = connections.gpuServers.first
-        if let server { await connections.test(server.id) }
-        let info: GPUServerInfo? = server.flatMap {
-            if case .gpuOnline(let i)? = connections.status[$0.id] { return i }
-            return nil
-        }
-        let timings = GPUTimings.load(gpuTimingsURL)
-        let idle = Double(info?.idleSeconds ?? 120)
-        var counts: [String: Int] = [:]
-        for t in tasks { counts[t, default: 0] += 1 }
-        // `tasks` are timing names (`h3-video:quality`…): the server task's price, warm state and loading.
-        for (timing, count) in counts.sorted(by: { $0.key < $1.key }) {
-            let task = GPUTimings.serverTask(timing)
-            let t = info?.task(task)
-            let price = t?.pricePerSecond ?? t.flatMap { MovieCost.price(gpu: $0.gpu) } ?? 0
-            let warm = timings.isWarm(task: task, idleSeconds: idle)
-            let seconds = Double(count) * timings.seconds(task: timing, megapixels: 1) + (warm ? 0 : timings.loadSeconds(task: task)) + idle
-            let label = (t?.title ?? task) + (timing.hasSuffix(":quality") ? " (Quality)" : "")
-            lines.append(CostEstimate.Line(label: label, count: count, gpu: t?.gpu ?? "GPU", seconds: seconds, usd: seconds * price))
-        }
-        notes.append("A rough figure: the job time is what this model took before (or a first guess), plus loading it when "
-                     + "it's cold and the \(Int(idle)) s the GPU stays up after the last job. Billing is per GPU second.")
-        if info == nil { notes.append("The GPU server didn't answer, so its prices aren't known.") }
-        return CostEstimate(title: "Run “\(workflow)” on the cloud GPU", lines: lines, notes: notes)
-    }
 }
 
 /// The Studio agent's tools and its system prompt.

@@ -9,7 +9,7 @@ import SwiftUI
 
 /// One run: status, checklist, the tries with their verdicts, and the result. Shown by the Studio panel's prompt
 /// card (an actor's record).
-struct PromptEngineRunView: View {
+package struct PromptEngineRunView: View {
     @Environment(AppModel.self) private var app
     let running: Bool
     let error: String?
@@ -18,7 +18,13 @@ struct PromptEngineRunView: View {
     var onUse: ((EngineTry) -> Void)?
     @Binding var copied: Bool
 
-    var body: some View {
+    package init(running: Bool, error: String?, record: PromptEngineRecord, useTitle: String,
+                 onUse: ((EngineTry) -> Void)?, copied: Binding<Bool>) {
+        self.running = running; self.error = error; self.record = record; self.useTitle = useTitle
+        self.onUse = onUse; self._copied = copied
+    }
+
+    package var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 if running { ProgressView().controlSize(.small) }
@@ -99,7 +105,7 @@ struct PromptEngineTryCard: View {
     @State private var image: CGImage?
     @State private var showPrompt = false
 
-    var body: some View {
+    package var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Group {
                 if let image {

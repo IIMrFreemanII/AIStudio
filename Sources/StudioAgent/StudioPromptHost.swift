@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import Agent
 import CharacterCore
 import Foundation
@@ -65,7 +66,7 @@ package struct StudioPromptRun: Identifiable {
 
 extension StudioController {
     /// Puts a record on the card. The first record of a new reply replaces the last reply's.
-    func addPromptRecord(_ r: PromptEngineRecord, actor: StudioActor, reply: ObjectIdentifier) {
+    package func addPromptRecord(_ r: PromptEngineRecord, actor: StudioActor, reply: ObjectIdentifier) {
         if promptReply != reply {
             promptRuns = []
             promptReply = reply

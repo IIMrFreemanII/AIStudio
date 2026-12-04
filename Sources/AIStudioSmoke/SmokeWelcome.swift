@@ -8,6 +8,7 @@ import MGDesign
 import MLXDiffusionCore
 import MovieCore
 import NodesStandard
+import StudioAgent
 
 extension SmokeTest {
     /// `--smoke-welcome <url>`: the welcome page. When it shows (launch with nothing open, closing the last chat, movie
@@ -51,8 +52,8 @@ extension SmokeTest {
               "at launch with nothing open, the welcome page is in front")
         check(onScreen("welcome-page") && onScreen("welcome-ask") && onScreen("welcome-start:workflow"),
               "the page shows its idea box and start buttons")
-        model.studio.model = model  // set when its panel opens
-        check(model.studio.containerTarget(.none) == "welcome-page" && model.studio.currentPlace() == .none,
+        model.studioAgent.model = model  // set when its panel opens
+        check(model.studioAgent.containerTarget(.none) == "welcome-page" && model.studioAgent.currentPlace() == .none,
               "the Studio Agent sees the welcome page in front")
         model.activate(model.active.id)
         let blank = model.active
@@ -260,8 +261,8 @@ extension SmokeTest {
         let idea = "Make a picture of a red fox in the snow"
         model.askStudioAgent(idea)
         try? await Task.sleep(for: .milliseconds(300))
-        let studioChat = model.studio.chat
-        check(model.studio.panel.isVisible && studioChat?.transcript.turns.contains { $0.role == .user && $0.text == idea } == true,
+        let studioChat = model.studioAgent.chat
+        check(model.studioAgent.panel.isVisible && studioChat?.transcript.turns.contains { $0.role == .user && $0.text == idea } == true,
               "the idea box opens the Studio Agent and sends the idea")
         if let studioChat {
             model.stopReply(studioChat)

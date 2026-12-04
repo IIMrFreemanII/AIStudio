@@ -1,6 +1,8 @@
+import AIStudioAppCore
 import Agent
 import AppKit
 import MGDesign
+import StudioUI
 import SwiftUI
 
 /// A see-through window over the whole display the main window is on, where the Studio agent's actors fly: their
@@ -52,10 +54,10 @@ package final class StudioOverlayWindow: NSPanel {
 
 /// Every actor on screen: its ring, its icon (flying, drifting or resting) with its label and caption, and the
 /// sparkle the architect sends to a new worker. Drawn on a timeline while anything moves.
-struct StudioOverlayView: View {
-    let controller: StudioController
+package struct StudioOverlayView: View {
+    package let controller: StudioController
 
-    var body: some View {
+    package var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { tl in
             let now = tl.date
             ZStack(alignment: .topLeading) {
@@ -101,7 +103,7 @@ struct StudioOverlayView: View {
     }
 
     /// The handoff sparkle's flight (the overlay draws it for half a second).
-    static func handoffFlight(_ h: (from: CGPoint, to: CGPoint, at: Date)) -> StudioFlight {
+    package static func handoffFlight(_ h: (from: CGPoint, to: CGPoint, at: Date)) -> StudioFlight {
         StudioFlight(from: h.from, to: h.to, bend: 0.25, duration: 0.5)
     }
 
@@ -132,22 +134,22 @@ struct StudioOverlayView: View {
 }
 
 /// An actor's pointer: its icon, a label in its colour ("Worker 2"), and the caption chip saying what it's doing.
-struct StudioPointer: View {
-    let cursor: StudioCursor
-    let motions: StudioMotions
-    var pace: StudioPace = .watchable
-    var paused = false
+package struct StudioPointer: View {
+    package let cursor: StudioCursor
+    package let motions: StudioMotions
+    package var pace: StudioPace = .watchable
+    package var paused = false
     /// Flying or wandering (particles trail it).
-    var moving = false
+    package var moving = false
     /// How fast it flies (points per second): the orb tilts into it.
-    var velocity: CGVector = .zero
+    package var velocity: CGVector = .zero
 
-    var controllerState: StudioActorState {
+    package var controllerState: StudioActorState {
         if paused, cursor.state != .idle { return .paused }
         return cursor.waiting != nil ? .waiting : cursor.state
     }
 
-    var body: some View {
+    package var body: some View {
         HStack(alignment: .top, spacing: 6) {
             StudioOrb(actor: cursor.actor, state: controllerState, size: cursor.actor.isArchitect ? 36 : 32, pace: pace,
                       talking: cursor.isTalking, moving: moving, gaze: cursor.gaze, moment: cursor.moment, popIn: cursor.popIn,

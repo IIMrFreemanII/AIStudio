@@ -1,6 +1,8 @@
+import AIStudioAppCore
 import Agent
 import MGDesign
 import MovieCore
+import StudioUI
 import SwiftUI
 
 /// The prompt tools' work in the latest reply that used them, under the plan: one line per actor (status, tries,

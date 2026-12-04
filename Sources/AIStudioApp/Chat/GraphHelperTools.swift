@@ -11,13 +11,13 @@ import NodesStandard
 /// The graph helper's side of a reply: which workflow it works on, the graph before the reply (one undo step at the
 /// end), and what it changed. Its tools call into it on the main actor.
 @MainActor
-final class GraphHelperSession {
+package final class GraphHelperSession {
     weak var app: AppModel?
     weak var workflow: WorkflowDocument?
     let start: Graph
     private(set) var changes: [String] = []
 
-    init(app: AppModel, workflow: WorkflowDocument) {
+    package init(app: AppModel, workflow: WorkflowDocument) {
         self.app = app
         self.workflow = workflow
         start = workflow.graph
@@ -33,7 +33,7 @@ final class GraphHelperSession {
     func types(_ app: AppModel) -> GraphOps.Schemas { { app.registry.schema($0) } }
 
     /// Ends the reply: the edits become one undo step on the workflow ("Graph Helper").
-    func commit() -> (before: Graph, after: Graph, changes: [String])? {
+    package func commit() -> (before: Graph, after: Graph, changes: [String])? {
         guard !changes.isEmpty, let app, let workflow, workflow.graph != start else { return nil }
         app.commitLiveEdit(from: start, in: workflow, actionName: GraphHelper.undoName, undoManager: workflow.undoManager)
         return (start, workflow.graph, changes)
@@ -41,7 +41,7 @@ final class GraphHelperSession {
 
     // MARK: tools
 
-    func getGraph() throws -> String {
+    package func getGraph() throws -> String {
         let (app, doc) = try doc()
         var out = "Workflow “\(doc.name)” (runs on \(app.backendName(doc.backendID))):\n"
         out += GraphOps.describe(doc.graph, schemas: types(app))
@@ -49,7 +49,7 @@ final class GraphHelperSession {
         return out
     }
 
-    func edit(_ ops: [GraphOps.Op]) throws -> String {
+    package func edit(_ ops: [GraphOps.Op]) throws -> String {
         let (app, doc) = try doc()
         let r: GraphOps.Result
         do {
@@ -75,7 +75,7 @@ final class GraphHelperSession {
         return out
     }
 
-    func setPrompt(_ text: String, node: String?) throws -> String {
+    package func setPrompt(_ text: String, node: String?) throws -> String {
         let (_, doc) = try doc()
         let candidates = doc.graph.nodes.filter { AppModel.promptFields[$0.type] != nil }
         let target: GraphNode
@@ -97,7 +97,7 @@ final class GraphHelperSession {
     }
 
     /// Queues the workflow once and waits for it; returns how it went and what it made.
-    func run() async throws -> String {
+    package func run() async throws -> String {
         let (app, doc) = try doc()
         if let err = app.validationError(of: doc.graph) { throw ToolError("the workflow can't run: \(err)") }
         guard let id = app.enqueue(doc: doc, count: 1, quiet: true).first else { throw ToolError("it couldn't be queued") }
@@ -128,7 +128,7 @@ final class GraphHelperSession {
         }
     }
 
-    func lastOutputs(count: Int, node: String?) throws -> ToolOutput {
+    package func lastOutputs(count: Int, node: String?) throws -> ToolOutput {
         let (_, doc) = try doc()
         let shown = doc.outputs.filter { node == nil || $0.node == node }.suffix(max(1, min(count, 4)))
         guard !shown.isEmpty else { return ToolOutput("No outputs yet: queue_run first.") }
@@ -145,7 +145,7 @@ final class GraphHelperSession {
         return ToolOutput("The latest outputs, oldest first:\n" + lines.joined(separator: "\n"), images: images)
     }
 
-    func errors() throws -> String {
+    package func errors() throws -> String {
         let (app, doc) = try doc()
         var out: [String] = []
         if let v = app.validationError(of: doc.graph) { out.append("Validation: \(v)") }
@@ -158,7 +158,7 @@ final class GraphHelperSession {
         return out.isEmpty ? "No errors: the workflow is valid and its last run (if any) didn't fail." : out.joined(separator: "\n")
     }
 
-    func models() throws -> String {
+    package func models() throws -> String {
         let (app, _) = try doc()
         var out: [String] = []
         if let store = app.store {
@@ -286,7 +286,7 @@ package enum GraphHelper {
         }
     }
 
-    static func params(_ props: [String: (String, String)], required: [String] = []) -> LLMClient.JSONValue {
+    package static func params(_ props: [String: (String, String)], required: [String] = []) -> LLMClient.JSONValue {
         var p: [String: LLMClient.JSONValue] = [:]
         for (k, (type, desc)) in props { p[k] = .object(["type": .string(type), "description": .string(desc)]) }
         return .object(["type": .string("object"), "properties": .object(p), "required": .array(required.map { .string($0) })])

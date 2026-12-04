@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import Agent
 import Foundation
 import LLMClient
@@ -11,7 +12,7 @@ package struct StudioWorkerStep: Identifiable, Equatable {
 
 extension StudioController {
     /// A worker's step started or ended.
-    func workerStep(task: String, id: String, title: String? = nil, status: String) {
+    package func workerStep(task: String, id: String, title: String? = nil, status: String) {
         var list = workerSteps[task] ?? []
         if let i = list.firstIndex(where: { $0.id == id }) {
             list[i].status = status
@@ -105,7 +106,7 @@ package final class StudioWorkers {
     // MARK: delegating
 
     /// Runs one approved task on a worker (or again with `feedback`), and returns its report.
-    func delegate(task id: String, feedback: String?, callID: String) async throws -> String {
+    package func delegate(task id: String, feedback: String?, callID: String) async throws -> String {
         guard studio.plan != nil else { throw ToolError("there's no approved plan: make one with studio_plan first") }
         // A free worker (several delegate calls may arrive at once).
         while studio.plan?.hasFreeWorker == false { try await Task.sleep(for: .milliseconds(200)) }
@@ -197,14 +198,14 @@ package final class StudioWorkers {
     }
 
     /// The report's last line says the worker couldn't do its task (not that what it reviewed has problems).
-    static func couldntFinish(_ report: String) -> Bool {
+    package static func couldntFinish(_ report: String) -> Bool {
         let last = report.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }?.lowercased() ?? ""
         return last.contains("result:") && (last.contains("couldn't finish") || last.contains("could not finish"))
     }
 
     /// Several tasks at once (one delegate call with `tasks`): each on its own worker, side by side; their reports in
     /// the order asked.
-    func delegate(tasks ids: [String], callID: String) async throws -> String {
+    package func delegate(tasks ids: [String], callID: String) async throws -> String {
         if ids.count == 1 { return try await delegate(task: ids[0], feedback: nil, callID: callID) }
         var reports = [String](repeating: "", count: ids.count)
         try await withThrowingTaskGroup(of: (Int, String).self) { g in
@@ -224,7 +225,7 @@ package final class StudioWorkers {
         return reports.joined(separator: "\n\n———\n\n")
     }
 
-    static func workerPrompt(_ actor: StudioActor, task: StudioPlan.Task, app: AppModel?, vision: Bool) -> String {
+    package static func workerPrompt(_ actor: StudioActor, task: StudioPlan.Task, app: AppModel?, vision: Bool) -> String {
         let state = app.flatMap { try? StudioSession(app: $0, vision: vision).state() } ?? ""
         return """
         You are \(actor.label), one of the Studio agent's three workers (Mint, Ember and Plum) in AIStudio, a Mac app for making images, video, sound \

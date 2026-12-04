@@ -167,7 +167,7 @@ package final class AppModel {
             noteFront()
         }
     }
-    var activeObject: Object3DDocument? { objects.first { $0.id == activeObjectID } }
+    package var activeObject: Object3DDocument? { objects.first { $0.id == activeObjectID } }
     /// Saved 3D objects, newest first (3D Objects panel).
     package var objectSummaries: [Object3DSummary] {
         get { objects3D.objectSummaries }
@@ -191,8 +191,11 @@ package final class AppModel {
     package var workflowInFront: Bool { activeChat == nil && activeMovie == nil && activeObject == nil && !welcomeInFront }
     /// The graph helpers of workflow tabs, while open (docked, not tabs).
     package var helperChats: [ChatDocument] = []
-    /// The Studio agent: its floating panel, the focus it shows in this window, and its gate.
-    @ObservationIgnored package let studio = StudioController()
+    /// The Studio agent (its own library above the app; `main.swift` sets the factory): its floating panel, the focus
+    /// it shows in this window, and its gate.
+    @ObservationIgnored package private(set) lazy var studio: any StudioAgentPort = Self.makeStudioAgent?(self) ?? NoStudioAgent()
+    /// Makes the Studio agent for a model (set once at launch, before the first model).
+    package nonisolated(unsafe) static var makeStudioAgent: (@MainActor (AppModel) -> any StudioAgentPort)?
     /// The cost sheet of a workflow run the Studio agent started on the cloud GPU (Run or Cancel is the user's).
     package var studioRunGate: CostGate?
     /// The prompt engine's cost sheet before a draft (`PromptEngineSession.approve`).
@@ -211,7 +214,7 @@ package final class AppModel {
     /// A scripted model for the Prompt Engine node's runs (the fake-server smoke test).
     @ObservationIgnored package var promptEngineNodeClient: (any ChatStreaming)?
     /// The smoke test's scripted model for the Studio agent's workers (nil: the chat's own client).
-    @ObservationIgnored var studioWorkerClient: (any ChatStreaming)?
+    @ObservationIgnored package var studioWorkerClient: (any ChatStreaming)?
     /// The graph helper panel next to the graph.
     package var showHelper = UserDefaults.standard.bool(forKey: "showHelper") {
         didSet {
@@ -342,7 +345,7 @@ package final class AppModel {
     @ObservationIgnored var promptCache: [URL: String] = [:]
 
     @ObservationIgnored package let engine = Engine()
-    @ObservationIgnored let registry = RemoteNodes.makeRegistry()
+    @ObservationIgnored package let registry = RemoteNodes.makeRegistry()
     @ObservationIgnored lazy var localBackend = LocalBackend(engine: engine)
     /// Runs movies' renders (sheets, keyframes) one at a time, outside the workflow queue.
     @ObservationIgnored lazy var movieRenderer = MovieRenderer()
@@ -446,6 +449,7 @@ package final class AppModel {
         objects3D.host = self
         charactersModel.host = self
         moviesModel.host = self
+        _ = studio  // made with the model, as before (not on a view's first read)
         reloadPresets()
         reloadAssets()
         installPromptEngineHook()

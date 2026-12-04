@@ -15,7 +15,7 @@ package enum SidebarPanel: String, CaseIterable, Identifiable {
     case workflows, movies, objects, chats, presets, assets, queue, nodes, servers
     package var id: String { rawValue }
 
-    var title: String {
+    package var title: String {
         switch self {
         case .workflows: return "Workflows"
         case .movies: return "Movies"

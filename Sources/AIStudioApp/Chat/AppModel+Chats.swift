@@ -91,7 +91,7 @@ extension AppModel {
     package func openChat(_ id: UUID) {
         // The Studio agent's sessions open in its floating panel.
         if studio.chat?.id == id || chatSummaries.first(where: { $0.id == id })?.studio == true {
-            openStudioAgent(id)
+            studio.open(chatID: id)
             return
         }
         if let doc = chats.first(where: { $0.id == id }) {
@@ -384,7 +384,7 @@ extension AppModel {
             return
         }
         if doc.isStudio {
-            studioReply(doc, key: key, client: client, add: add)
+            studio.reply(doc, key: key, client: client, add: add)
             return
         }
         if doc.isObject3D {
@@ -549,7 +549,7 @@ extension AppModel {
 
     /// Runs the agent for a coding chat or a graph helper: each model message becomes an assistant turn, each tool call
     /// a tool turn (its card), questions go to the chat's permission card.
-    func runAgent(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, setup: AgentSetup,
+    package func runAgent(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, setup: AgentSetup,
                   add: @escaping (ChatTurn) -> Void) {
         let vision = llm.model(key)?.vision == true
         let sent = doc.transcript  // the branch as it is now, before the reply's turns
@@ -956,11 +956,11 @@ extension AppModel {
 }
 
 /// What an agent chat runs with: its tools, the folder they work in, its system prompt, and what to do after a reply.
-struct AgentSetup {
+package struct AgentSetup {
     var tools: [any AgentTool]
     var root: URL
     var system: @MainActor () async -> String
-    var finished: @MainActor () -> Void = {}
+    package var finished: @MainActor () -> Void = {}
     /// A scripted model in place of the server's (smoke tests).
     var chatOverride: (any ChatStreaming)?
     /// After each tool call (its call id), while the reply runs.
@@ -972,7 +972,7 @@ struct AgentSetup {
     /// The `ui_*` tools are in `tools`: the run gives them a driver.
     var uiTools = false
     /// Tool results' images are saved with the chat (their step rows show them).
-    var saveImages = false
+    package var saveImages = false
     /// A character chat: no chat tools, `system` is the whole prompt, replies are written by `speaker`.
     var character = false
     var speaker: UUID?
@@ -986,7 +986,7 @@ struct AgentSetup {
     /// A note for the model after the history, not kept in the chat (a character writing first).
     var nudge: String?
 
-    init(tools: [any AgentTool], root: URL, system: @escaping @MainActor () async -> String) {
+    package init(tools: [any AgentTool], root: URL, system: @escaping @MainActor () async -> String) {
         self.tools = tools
         self.root = root
         self.system = system

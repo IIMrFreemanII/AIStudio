@@ -19,7 +19,7 @@ package final class PromptEngineRecord {
     package var gpuUSD = 0.0
     package var llmUSD = 0.0
     /// The model of the last `write_prompt` and the last `draft` (Studio's `set_prompt` checks them against its node).
-    var lastWritten: PromptModel?
+    package var lastWritten: PromptModel?
     var lastDrafted: PromptModel?
 
     package init() {}

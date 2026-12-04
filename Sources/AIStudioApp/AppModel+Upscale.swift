@@ -19,7 +19,7 @@ package struct UpscaleMediaInfo {
 extension AppModel {
     static let upscaleImageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "webp"]
     /// The server refuses longer clips.
-    static let upscaleMaxSeconds = 30.5
+    package static let upscaleMaxSeconds = 30.5
 
     private static let upscaleInfoCache = NSCache<NSURL, Box<UpscaleMediaInfo>>()
     private final class Box<T> { let value: T; init(_ v: T) { value = v } }
@@ -53,7 +53,7 @@ extension AppModel {
 
     /// The size `url` is upscaled to (`target`: "2x", "4x" or "4k"), nil when it isn't an image or clip, or that
     /// wouldn't make it bigger (or a clip is too long).
-    static func upscaleOutputSize(_ url: URL, target: String = "4k") -> (width: Int, height: Int)? {
+    package static func upscaleOutputSize(_ url: URL, target: String = "4k") -> (width: Int, height: Int)? {
         guard let info = upscaleInfo(url), info.width > 0, info.height > 0 else { return nil }
         if info.isVideo, info.seconds > upscaleMaxSeconds { return nil }
         return Upscale.targetSize(width: info.width, height: info.height, target: target,
@@ -161,7 +161,7 @@ extension AppModel {
     /// Upscales a picture or clip with no UI (the viewer's button and the Studio agent go through it; the caller has
     /// shown the cost sheet): the result is saved in `outputs/upscaled/` and the history reloaded. `costUSD` is what
     /// the server billed, when it said.
-    func upscaleNow(_ url: URL, fast: Bool, target: String = "4k",
+    package func upscaleNow(_ url: URL, fast: Bool, target: String = "4k",
                     progress: @escaping @MainActor (String) -> Void = { _ in }) async throws -> (url: URL, costUSD: Double?) {
         let result = try await upscaleRun(url, fast: fast, target: target, to: nil, progress: progress)
         reloadHistory()

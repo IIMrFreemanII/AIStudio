@@ -4,6 +4,8 @@ import AppKit
 import CharacterCore
 import Foundation
 import MGDesign
+import StudioAgent
+import StudioUI
 import SwiftUI
 import GraphRuntime
 import LLMClient
@@ -72,7 +74,7 @@ extension SmokeTest {
         // The panel.
         model.openStudioAgent()
         await settle(0.8)
-        let studio = model.studio
+        let studio = model.studioAgent
         check(studio.panel.isVisible && studio.chat?.isStudio == true, "⌥⌘A's panel is up with a Studio agent chat")
         check(studio.chat?.mode == .acceptEdits, "it has no mode menu: deletes ask, the rest is free")
         check(studio.mainWindow != nil, "it finds the main window")

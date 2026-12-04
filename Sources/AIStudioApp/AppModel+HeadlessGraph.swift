@@ -63,3 +63,36 @@ extension AppModel {
         return cost
     }
 }
+
+extension AppModel {
+    /// The cost sheet for a workflow whose Cloud GPU nodes run `tasks`: a rough figure from the server's prices and the
+    /// times these tasks took before.
+    package func workflowRunEstimate(tasks: [String], workflow: String) async -> CostEstimate {
+        var lines: [CostEstimate.Line] = []
+        var notes: [String] = []
+        let server = connections.gpuServers.first
+        if let server { await connections.test(server.id) }
+        let info: GPUServerInfo? = server.flatMap {
+            if case .gpuOnline(let i)? = connections.status[$0.id] { return i }
+            return nil
+        }
+        let timings = GPUTimings.load(gpuTimingsURL)
+        let idle = Double(info?.idleSeconds ?? 120)
+        var counts: [String: Int] = [:]
+        for t in tasks { counts[t, default: 0] += 1 }
+        // `tasks` are timing names (`h3-video:quality`…): the server task's price, warm state and loading.
+        for (timing, count) in counts.sorted(by: { $0.key < $1.key }) {
+            let task = GPUTimings.serverTask(timing)
+            let t = info?.task(task)
+            let price = t?.pricePerSecond ?? t.flatMap { MovieCost.price(gpu: $0.gpu) } ?? 0
+            let warm = timings.isWarm(task: task, idleSeconds: idle)
+            let seconds = Double(count) * timings.seconds(task: timing, megapixels: 1) + (warm ? 0 : timings.loadSeconds(task: task)) + idle
+            let label = (t?.title ?? task) + (timing.hasSuffix(":quality") ? " (Quality)" : "")
+            lines.append(CostEstimate.Line(label: label, count: count, gpu: t?.gpu ?? "GPU", seconds: seconds, usd: seconds * price))
+        }
+        notes.append("A rough figure: the job time is what this model took before (or a first guess), plus loading it when "
+                     + "it's cold and the \(Int(idle)) s the GPU stays up after the last job. Billing is per GPU second.")
+        if info == nil { notes.append("The GPU server didn't answer, so its prices aren't known.") }
+        return CostEstimate(title: "Run “\(workflow)” on the cloud GPU", lines: lines, notes: notes)
+    }
+}

@@ -7,6 +7,7 @@ import LLMClient
 import MGDesign
 import NodesRemote
 import Objects3D
+import StudioAgent
 
 extension SmokeTest {
     /// `--smoke-object3d-reach <gpu server url>`: where 3D objects reach beyond their workspace, against the local fake GPU
@@ -70,7 +71,7 @@ extension SmokeTest {
         // The Studio agent's tools, called as the model would.
         model.openStudioAgent()
         await settle(800)
-        model.studio.pace = .fast
+        model.studioAgent.pace = .fast
         let session = StudioSession(app: model, vision: true)
         let chat = model.newChat()
         chatIDs.append(chat.id)

@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import Agent
 import AppKit
 import Foundation
@@ -8,13 +9,13 @@ import MGDesign
 /// covers. It works inside the app (its own accessibility tree, a picture of its own window, events posted to itself),
 /// so it needs no macOS permission, and it never reaches the agent's panel.
 @MainActor
-enum StudioFallback {
+package enum StudioFallback {
     /// The elements of the last `app_look`, by id, with their frames on screen.
-    static var elements: [String: CGRect] = [:]
+    package static var elements: [String: CGRect] = [:]
     /// The last picture's scale (image pixels per window point) and window, for `x`/`y` targets.
-    static var shot: (scale: CGFloat, height: CGFloat)?
+    package static var shot: (scale: CGFloat, height: CGFloat)?
 
-    static func tools(_ s: StudioSession) -> [any AgentTool] {
+    package static func tools(_ s: StudioSession) -> [any AgentTool] {
         let target: [String: (String, String)] = [
             "element": ("string", "A control's name from app_look (sidebar-tab:assets)"),
             "x": ("number", "Or a point in app_look's picture: pixels from the left"),
@@ -54,14 +55,14 @@ enum StudioFallback {
         ]
     }
 
-    static func window(_ s: StudioSession) throws -> NSWindow {
+    package static func window(_ s: StudioSession) throws -> NSWindow {
         guard let w = s.studio.mainWindow else { throw ToolError("AIStudio's main window isn't open") }
         return w
     }
 
     // MARK: looking
 
-    static func look(_ s: StudioSession, query: String?) async throws -> ToolOutput {
+    package static func look(_ s: StudioSession, query: String?) async throws -> ToolOutput {
         let w = try window(s)
         // The window's named controls (the ones the pointer goes to), top to bottom. (Walking the accessibility tree
         // from inside the app stalled on SwiftUI's elements.)
@@ -94,12 +95,12 @@ enum StudioFallback {
         return ToolOutput(head + (lines.isEmpty ? "(none matched)" : lines.joined(separator: "\n")), images: s.vision ? images : [])
     }
 
-    static func num(_ a: ToolArgs, _ key: String) -> Double? {
+    package static func num(_ a: ToolArgs, _ key: String) -> Double? {
         (a.raw[key] as? Double) ?? (a.raw[key] as? Int).map(Double.init) ?? (a.raw[key] as? String).flatMap(Double.init)
     }
 
     /// A target's frame on screen: an element from the last look, or a point of its picture.
-    static func target(_ s: StudioSession, _ a: ToolArgs) throws -> CGRect {
+    package static func target(_ s: StudioSession, _ a: ToolArgs) throws -> CGRect {
         let w = try window(s)
         if let id = a.string("element"), !id.isEmpty {
             guard let f = elements[id] ?? MGTestAnchors.frame(id) else { throw ToolError("no control named \(id) on screen: app_look lists them") }
@@ -115,7 +116,7 @@ enum StudioFallback {
 
     // MARK: input
 
-    static func post(_ type: NSEvent.EventType, _ screen: CGPoint, in w: NSWindow, clicks: Int = 1) {
+    package static func post(_ type: NSEvent.EventType, _ screen: CGPoint, in w: NSWindow, clicks: Int = 1) {
         let p = w.convertPoint(fromScreen: screen)
         if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                       windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1) {
@@ -123,7 +124,7 @@ enum StudioFallback {
         }
     }
 
-    static func keyEvent(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags, in w: NSWindow) {
+    package static func keyEvent(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags, in w: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                         windowNumber: w.windowNumber, context: nil, characters: chars,
@@ -133,7 +134,7 @@ enum StudioFallback {
         }
     }
 
-    static func click(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
+    package static func click(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
         let w = try window(s)
         let rect = try target(s, a)
         let count = max(1, min(a.int("count") ?? 1, 2))
@@ -152,7 +153,7 @@ enum StudioFallback {
         return "Clicked. app_look shows what changed."
     }
 
-    static func type(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
+    package static func type(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
         let w = try window(s)
         let text = try a.required("text")
         let rect = a.string("element") != nil || num(a, "x") != nil ? try target(s, a) : nil
@@ -176,13 +177,13 @@ enum StudioFallback {
         return "Typed \(text.count) characters."
     }
 
-    static let keyCodes: [String: (UInt16, String)] = [
+    package static let keyCodes: [String: (UInt16, String)] = [
         "return": (36, "\r"), "enter": (36, "\r"), "tab": (48, "\t"), "escape": (53, "\u{1b}"), "esc": (53, "\u{1b}"),
         "delete": (51, "\u{7f}"), "backspace": (51, "\u{7f}"), "space": (49, " "),
         "up": (126, "\u{F700}"), "down": (125, "\u{F701}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"),
     ]
 
-    static func key(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
+    package static func key(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
         let w = try window(s)
         let keys = try a.required("keys").lowercased()
         let times = max(1, min(a.int("repeat") ?? 1, 20))
@@ -213,7 +214,7 @@ enum StudioFallback {
         return "Pressed \(keys)\(times > 1 ? " \(times) times" : "")."
     }
 
-    static func scroll(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
+    package static func scroll(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
         let w = try window(s)
         let dy = a.int("dy") ?? 3
         let rect = a.string("element") != nil || num(a, "x") != nil ? try target(s, a) : nil

@@ -10,7 +10,7 @@ extension AppModel {
     // MARK: launch
 
     /// Smoke tests, snapshots and preset export run against a throwaway library and never restore or save tabs.
-    nonisolated static var isAutomatedRun: Bool {
+    package nonisolated static var isAutomatedRun: Bool {
         CommandLine.arguments.contains { $0.hasPrefix("--smoke") || $0.hasPrefix("--perf") || $0 == "--snapshot" || $0 == "--export-presets" }
     }
 

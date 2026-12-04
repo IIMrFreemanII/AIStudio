@@ -16,31 +16,19 @@ package struct StudioEchoGroup {
 extension StudioActor {
     /// The colour of its echoes at `band` (0 front, 1 back): a worker's own tone (fixed, as the orbs are dark glass in
     /// both modes); the architect shifts violet → magenta → teal.
-    func trailColor(band: Double) -> Color {
+    package func trailColor(band: Double) -> Color {
         let c = trailRGB(band: band)
         return Color(red: c.0, green: c.1, blue: c.2)
     }
 
     /// `trailColor` as red, green and blue (the 3D echoes' shader takes the numbers).
-    func trailRGB(band: Double) -> (Double, Double, Double) {
+    package func trailRGB(band: Double) -> (Double, Double, Double) {
         switch number {
         case 0: return band < 1.0 / 3 ? (0.50, 0.47, 0.87) : band < 2.0 / 3 ? (0.83, 0.33, 0.53) : (0.36, 0.79, 0.65)
         case 1: return (0.176, 0.741, 0.565)
         case 2: return (0.910, 0.455, 0.290)
         default: return (0.604, 0.576, 0.918)
         }
-    }
-}
-
-extension StudioCursor {
-    /// Its echoes at `now` (the orb's drift after landing pulls them along).
-    func echoes(at now: Date, drift: Bool) -> [StudioEcho] {
-        guard isTrailing(at: now), let last = trail.last else { return [] }
-        var offset = CGVector.zero
-        if !isFlying(at: now), let p = displayed(at: now, drift: drift) {
-            offset = CGVector(dx: p.x - last.flight.to.x, dy: p.y - last.flight.to.y)
-        }
-        return StudioTrail.echoes(trail, now: now.timeIntervalSinceReferenceDate, offset: offset)
     }
 }
 

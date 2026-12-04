@@ -1,7 +1,9 @@
+import AIStudioAppCore
 import Agent
 import AppKit
 import LLMClient
 import MGDesign
+import StudioUI
 import SwiftUI
 
 /// The Studio agent's floating panel: over AIStudio (and only while it's active), movable and resizable anywhere,
@@ -89,11 +91,11 @@ package final class StudioPanelWindow: NSPanel, NSWindowDelegate {
 }
 
 /// The panel: the model and pace on top, the step list, then the pause or Next bar and the message field.
-struct StudioPanelView: View {
+package struct StudioPanelView: View {
     @Environment(AppModel.self) private var model
 
-    var body: some View {
-        let studio = model.studio
+    package var body: some View {
+        let studio = model.studioAgent
         Group {
             if let chat = studio.chat {
                 if studio.folded {
@@ -143,7 +145,7 @@ struct StudioPanelView: View {
 
 extension StudioPanelView {
     /// What the chosen model can't do here: call tools (then it can only talk) or see images (then you check results).
-    func modelNote(_ chat: ChatDocument) -> String? {
+    package func modelNote(_ chat: ChatDocument) -> String? {
         guard let key = chat.modelKey, let m = model.llm.model(key) else { return nil }
         if m.toolParser == nil { return "This model can't call tools, so it can only talk: choose one that can." }
         if m.vision != true { return "This model can't see images: it will ask you to check what it makes." }
@@ -152,12 +154,12 @@ extension StudioPanelView {
 }
 
 /// "Studio Agent", the pace menu, and New, Fold and Close.
-struct StudioPanelHeader: View {
+package struct StudioPanelHeader: View {
     @Environment(AppModel.self) private var model
-    let studio: StudioController
-    let chat: ChatDocument
+    package let studio: StudioController
+    package let chat: ChatDocument
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 6) {
             let architect = studio.cursor(.architect)
             Color.clear.frame(width: 36, height: 22)
@@ -200,10 +202,10 @@ struct StudioPanelHeader: View {
 }
 
 /// What the agent can do, with a few things to ask for.
-struct StudioEmptyState: View {
-    let chat: ChatDocument
+package struct StudioEmptyState: View {
+    package let chat: ChatDocument
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Spacer()
             StudioOrb(actor: .architect, size: 44)
@@ -228,12 +230,12 @@ struct StudioEmptyState: View {
 }
 
 /// Above the message field: paused (you used the window), Step pace's Next, or waiting for your Run.
-struct StudioGateBar: View {
+package struct StudioGateBar: View {
     @Environment(AppModel.self) private var model
-    let studio: StudioController
-    let chat: ChatDocument
+    package let studio: StudioController
+    package let chat: ChatDocument
 
-    var body: some View {
+    package var body: some View {
         Group {
             if let waiting = studio.waitingOnUser {
                 bar("hourglass", MG.warning, waiting) { EmptyView() }
@@ -260,7 +262,7 @@ struct StudioGateBar: View {
         .animation(.easeOut(duration: 0.15), value: studio.gate.state)
     }
 
-    func bar<B: View>(_ icon: String, _ tint: Color, _ text: String, @ViewBuilder buttons: () -> B) -> some View {
+    package func bar<B: View>(_ icon: String, _ tint: Color, _ text: String, @ViewBuilder buttons: () -> B) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon).foregroundStyle(tint)
             Text(text).font(.mgFootnote).foregroundStyle(MG.label).lineLimit(2)
@@ -274,12 +276,12 @@ struct StudioGateBar: View {
 }
 
 /// The folded panel: what the agent is doing, Unfold, and Stop.
-struct StudioPill: View {
+package struct StudioPill: View {
     @Environment(AppModel.self) private var model
-    let studio: StudioController
-    let chat: ChatDocument
+    package let studio: StudioController
+    package let chat: ChatDocument
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 8) {
             MGStateDot(kind: chat.isStreaming ? (studio.gate.state == .running ? .busy : .idle) : .ready)
             Text(line).font(.mgFootnote).foregroundStyle(MG.label).lineLimit(1)
@@ -300,7 +302,7 @@ struct StudioPill: View {
         .frame(maxHeight: .infinity)
     }
 
-    var line: String {
+    package var line: String {
         if let w = studio.waitingOnUser { return w }
         switch studio.gate.state {
         case .pausedByUser: return "Paused"
@@ -314,16 +316,16 @@ struct StudioPill: View {
 
 /// One step in the panel's list: what the agent did (a ✓, spinner or ✗ and its title). A click goes back to where it
 /// happened; free text edits can be put back; it opens to the details and the images the agent looked at.
-struct StudioStepRow: View {
+package struct StudioStepRow: View {
     @Environment(AppModel.self) private var model
-    let doc: ChatDocument
-    let call: ToolCall
-    let result: ChatTurn?
+    package let doc: ChatDocument
+    package let call: ToolCall
+    package let result: ChatTurn?
     @State private var open = false
     @State private var hovering = false
 
-    var body: some View {
-        let studio = model.studio
+    package var body: some View {
+        let studio = model.studioAgent
         let status = doc.toolStatus(result)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
@@ -368,11 +370,11 @@ struct StudioStepRow: View {
         .onHover { hovering = $0 }
     }
 
-    @ViewBuilder func icon(_ status: String) -> some View {
+    @ViewBuilder package func icon(_ status: String) -> some View {
         switch status {
         case "running":
             if doc.permission?.call.id == call.id { Image(systemName: "questionmark.circle.fill").foregroundStyle(MG.warning) }
-            else if model.studio.waitingOnUser != nil { Image(systemName: "hourglass").foregroundStyle(MG.warning) }
+            else if model.studioAgent.waitingOnUser != nil { Image(systemName: "hourglass").foregroundStyle(MG.warning) }
             else { MGSpinner().controlSize(.mini) }
         case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(MG.success)
         case "denied": Image(systemName: "minus.circle").foregroundStyle(MG.secondaryLabel)
