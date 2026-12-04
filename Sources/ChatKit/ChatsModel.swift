@@ -2,12 +2,14 @@ import AIStudioLibrary
 import Agent
 import Foundation
 import GraphRuntime
+import CharacterCore
 import Characters
 import MGDesign
 import MovieCore
 import LLMClient
 import NodesRemote
 import Observation
+import PromptStudio
 import SwiftUI
 
 /// Chats: the loaded and saved chats, the send loop and the agent runs, the chat models on the GPU servers, and the
@@ -26,6 +28,10 @@ package final class ChatsModel {
     /// The Add a Model from a Link sheet (language models on a GPU server), and an installed model's settings sheet.
     package var llmAddRequest: LLMAddRequest?
     package var llmSettingsRequest: LLMSettingsRequest?
+    /// The harness answers prompt chats' cost cards itself (true: Run, false: Cancel); nil: the user does.
+    package var promptChatAutoRun: Bool?
+    /// A scripted model for prompt chats' replies (the fake-server smoke test).
+    @ObservationIgnored package var promptChatClient: (any ChatStreaming)?
 
     /// Set by the app right after it makes this model (the app owns it, so the reference is weak).
     @ObservationIgnored package weak var host: (any ChatsHost)!
@@ -106,13 +112,21 @@ package protocol ChatsHost: AnyObject {
     func openRecent(_ open: WelcomeRecents.Open)
 
     // MARK: The features chats reach: characters, prompt chats, 4K upscaling, 3D objects, the graph helper.
-    /// A character or prompt chat's own items in the chat header (an empty view for other chats).
+    /// A character chat's own items in the chat header (an empty view for other chats).
     func featureHeaderItems(_ doc: ChatDocument) -> AnyView
+    /// A character chat's bar above the composer (an empty view for other chats).
+    func featureComposerBar(_ doc: ChatDocument) -> AnyView
+    /// A chat came in front (character chats mark their messages seen).
+    func chatShown(_ doc: ChatDocument)
     var charactersModel: CharactersModel { get }
     var showCharacterGallery: Bool { get set }
     func motionCharacter(_ doc: ChatDocument) -> CharactersModel.Companion?
     func requestMotion(_ doc: ChatDocument, clip: String, character c: CharactersModel.Companion)
-    @discardableResult func newPromptChat(idea: String?, characterID: UUID?, fixedModel: PromptModel?, aspect: PromptPreview.Aspect?) -> ChatDocument
+    /// The prompt tools prompt chats use (and through them the Models library's LoRAs and fine-tunes).
+    var promptsModel: PromptsModel { get }
+    /// A docked prompt chat's node: whether a try can go into it now, and writing one into it.
+    func canUseEngineTry(in doc: ChatDocument) -> Bool
+    func useEngineTry(_ t: EngineTry, in target: PromptBuilderTarget)
     func canUpscale(_ url: URL) -> Bool
     var upscaling: [URL: String] { get set }
     func upscale(_ url: URL, fast: Bool, source: WelcomeRecents.Open?)
@@ -124,8 +138,3 @@ package protocol ChatsHost: AnyObject {
     func undoHelperEdit(_ chat: ChatDocument)
 }
 
-extension ChatsHost {
-    @discardableResult func newPromptChat() -> ChatDocument {
-        newPromptChat(idea: nil, characterID: nil, fixedModel: nil, aspect: nil)
-    }
-}

@@ -20,7 +20,7 @@ package final class LinkLibrary {
         case failed(String)
     }
 
-    private(set) var items: [LibraryEntry] = []
+    package private(set) var items: [LibraryEntry] = []
     /// This Mac's state per item, while something's happening (otherwise read from the item's `localFile`).
     private(set) var macJobs: [String: State] = [:]
     /// Each GPU server's state per item: [item id: [server id: state]].

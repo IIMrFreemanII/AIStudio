@@ -474,8 +474,9 @@ let package = Package(
         // feature answers gets its reply from a handler the app registers.
         .target(
             name: "ChatKit",
-            dependencies: ["MGDesign", "StudioUI", "Viewer3D", "Characters", "PromptStudio", "MovieCore", "Agent", "LLMClient",
-                           "AIStudioLibrary", "AIStudioProtocol", "GraphRuntime", "NodesRemote", "UIControl", "CodeEditing",
+            dependencies: ["MGDesign", "StudioUI", "Viewer3D", "Characters", "CharacterCore", "PromptStudio", "MovieCore", "Agent",
+                           "LLMClient", "AIStudioLibrary", "AIStudioProtocol", "GraphRuntime", "NodesRemote", "NodesStandard",
+                           "UIControl", "CodeEditing",
                            .product(name: "SwiftTerm", package: "SwiftTerm")],
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
                              .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI")]

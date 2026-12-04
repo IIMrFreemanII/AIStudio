@@ -8,31 +8,30 @@ import PromptStudio
 import SwiftUI
 import Characters
 import StudioUI
-import ChatKit
 
 /// A prompt chat's items in the chat header: the character its drafts draw, the model every draft must use, the
 /// fine-tune and LoRAs pinned to every draft, and the drafts' shape ("Agent picks" leaves each to the agent).
 package struct PromptHeaderItems: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
-    @AppStorage(AppModel.promptAskOverKey) private var askOver = AppModel.promptAskOverDefault
+    @AppStorage(ChatsModel.promptAskOverKey) private var askOver = ChatsModel.promptAskOverDefault
 
-    static func askTitle(_ usd: Double) -> String {
+    package static func askTitle(_ usd: Double) -> String {
         usd <= 0 ? "Always ask" : "Ask over \(CostEstimate.format(usd))"
     }
 
     package var body: some View {
-        let characters = model.promptsModel.savedCharacters()
+        let characters = model.host.promptsModel.savedCharacters()
         let character = doc.transcript.promptCharacterID.flatMap { id in characters.first { $0.id == id } }
         MGMenuButton(kind: .bordered) {
-            MGMenuItem.button("No Character", checked: character == nil) { doc.transcript.promptCharacterID = nil; model.chatsModel.saveChat(doc) }
+            MGMenuItem.button("No Character", checked: character == nil) { doc.transcript.promptCharacterID = nil; model.saveChat(doc) }
             if !characters.isEmpty { MGMenuItem.divider }
             for c in characters {
-                MGMenuItem.button(c.name, checked: c.id == character?.id) { doc.transcript.promptCharacterID = c.id; model.chatsModel.saveChat(doc) }
+                MGMenuItem.button(c.name, checked: c.id == character?.id) { doc.transcript.promptCharacterID = c.id; model.saveChat(doc) }
             }
         } label: {
             HStack(spacing: 6) {
-                if let character { CharacterAvatar(character, model: model.charactersModel, size: 18) }
+                if let character { CharacterAvatar(character, model: model.host.charactersModel, size: 18) }
                 else { Image(systemName: "person.crop.circle").foregroundStyle(MG.secondaryLabel) }
                 Text(character?.name ?? "No character").lineLimit(1)
                 chevron
@@ -64,9 +63,9 @@ package struct PromptHeaderItems: View {
         loraMenu(fixed)
         let aspect = doc.promptAspect
         MGMenuButton(kind: .bordered) {
-            MGMenuItem.button("Agent Picks", checked: aspect == nil) { doc.transcript.promptAspect = nil; model.chatsModel.saveChat(doc) }
+            MGMenuItem.button("Agent Picks", checked: aspect == nil) { doc.transcript.promptAspect = nil; model.saveChat(doc) }
             for a in PromptPreview.Aspect.allCases {
-                MGMenuItem.button(a.title, checked: a == aspect) { doc.transcript.promptAspect = a.rawValue; model.chatsModel.saveChat(doc) }
+                MGMenuItem.button(a.title, checked: a == aspect) { doc.transcript.promptAspect = a.rawValue; model.saveChat(doc) }
             }
         } label: {
             HStack(spacing: 6) {
@@ -77,7 +76,7 @@ package struct PromptHeaderItems: View {
         }
         .mgHelp("The shape of every draft")
         MGMenuButton(kind: .bordered) {
-            for usd in AppModel.promptAskOverChoices {
+            for usd in ChatsModel.promptAskOverChoices {
                 MGMenuItem.button(Self.askTitle(usd), checked: usd == askOver) { askOver = usd }
             }
         } label: {
@@ -102,14 +101,14 @@ package struct PromptHeaderItems: View {
 
     private func setModel(_ m: PromptModel?) {
         doc.transcript.promptModel = m?.rawValue
-        model.chatsModel.saveChat(doc)
+        model.saveChat(doc)
     }
 
     /// The fine-tune pinned to every draft on the model it runs on: the library's fine-tunes for the fixed picture
     /// model (all of them, by family, when the agent picks or a video model is fixed: its first frames are pictures).
     @ViewBuilder
     private func fineTuneMenu(_ fixed: PromptModel?) -> some View {
-        let lib = model.store?.library
+        let lib = model.host.promptsModel.loraLibrary
         let pinned = doc.transcript.promptFineTune
         let all = (lib?.items ?? []).filter { !PromptTools.fineTuneModels($0).isEmpty }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
@@ -145,7 +144,7 @@ package struct PromptHeaderItems: View {
 
     private func setFineTune(_ id: String?) {
         doc.transcript.promptFineTune = id
-        model.chatsModel.saveChat(doc)
+        model.saveChat(doc)
     }
 
     static let loraStrengths: [Double] = [0.4, 0.6, 0.8, 1.0, 1.2]
@@ -154,7 +153,7 @@ package struct PromptHeaderItems: View {
     /// agent picks), up to `PromptPreview.maxLoRAs`, each with its strength.
     @ViewBuilder
     private func loraMenu(_ fixed: PromptModel?) -> some View {
-        let lib = model.store?.library
+        let lib = model.host.promptsModel.loraLibrary
         let pins = doc.transcript.promptLoRAs ?? []
         let family = fixed.flatMap { PromptBuilderDraft.loraFamily($0) }
         let offered = fixed == nil ? lib?.loras(for: nil) ?? [] : family.map { lib?.loras(for: $0) ?? [] } ?? []
@@ -184,7 +183,7 @@ package struct PromptHeaderItems: View {
                 MGMenuItem.header(f.isEmpty ? "Any model" : LoRASources.familyName(f))
                 for e in groups[f] ?? [] {
                     let on = pins.contains { $0.id == e.id }
-                    MGMenuItem.button(family.map { LinkLibrary.loraTitle(e, for: $0) } ?? e.title, checked: on, enabled: on || !full) {
+                    MGMenuItem.button(family.flatMap { f in lib?.loraTitle(e, for: f) } ?? e.title, checked: on, enabled: on || !full) {
                         setLoRAs(on ? pins.filter { $0.id != e.id } : pins + [PromptLoRAPin(id: e.id)])
                     }
                 }
@@ -205,7 +204,7 @@ package struct PromptHeaderItems: View {
 
     private func setLoRAs(_ pins: [PromptLoRAPin]) {
         doc.transcript.promptLoRAs = pins.isEmpty ? nil : Array(pins.prefix(PromptPreview.maxLoRAs))
-        model.chatsModel.saveChat(doc)
+        model.saveChat(doc)
     }
 
     private func setStrength(_ id: String, _ v: Double) {
@@ -216,12 +215,12 @@ package struct PromptHeaderItems: View {
 /// A prompt chat's record at the top of the chat: folded, what's happening, the number of tries and the drafts'
 /// spend; open, the checklist and every try with its verdict and actions.
 package struct PromptChatBar: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     @State private var open = PromptChatBar.openForSnapshot
     @State private var copied: Int?
     /// Snapshots render the bar open.
-    nonisolated(unsafe) static var openForSnapshot = false
+    package nonisolated(unsafe) static var openForSnapshot = false
 
     package var body: some View {
         let s = doc.promptShown
@@ -276,8 +275,8 @@ package struct PromptChatBar: View {
 
     private func actions(_ t: EngineTry) -> [PromptTryAction] {
         var out: [PromptTryAction] = []
-        if let target = doc.promptTarget, model.canUseEngineTry(in: doc), t.model == target.model {
-            out.append(PromptTryAction(title: "Use in Node") { model.useEngineTry(t, in: target) })
+        if let target = doc.promptTarget, model.host.canUseEngineTry(in: doc), t.model == target.model {
+            out.append(PromptTryAction(title: "Use in Node") { model.host.useEngineTry(t, in: target) })
         }
         out += [
             PromptTryAction(title: copied == t.n ? "Copied" : "Copy Prompt") {
@@ -285,10 +284,10 @@ package struct PromptChatBar: View {
                 NSPasteboard.general.setString(t.prompt, forType: .string)
                 copied = t.n
             },
-            PromptTryAction(title: "Open as Workflow") { model.promptsModel.openEngineTry(t) },
+            PromptTryAction(title: "Open as Workflow") { model.host.promptsModel.openEngineTry(t) },
         ]
         if !t.model.isVideo {
-            out.append(PromptTryAction(title: "Animate", disabled: doc.isStreaming) { model.chatsModel.sendText(doc, "Animate try \(t.n)") })
+            out.append(PromptTryAction(title: "Animate", disabled: doc.isStreaming) { model.sendText(doc, "Animate try \(t.n)") })
         }
         return out
     }
@@ -314,28 +313,3 @@ package struct CostGateCard: View {
     }
 }
 
-/// A prompt chat docked beside the graph for one node (Engine Chat… in its inspector or builder sheet): its
-/// model is the node's, and each try's Use in Node writes it into the node.
-struct PromptDockPanel: View {
-    @Environment(AppModel.self) private var model
-    let doc: ChatDocument
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "wand.and.stars").foregroundStyle(MG.accent)
-                Text(doc.title).font(.mgHeadline).lineLimit(1)
-                Spacer()
-                Button { model.closePromptDock() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.mg(.icon))
-                    .mgHelp("Close the engine chat (it stays in Prompt chats)")
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 34)
-            MGDivider()
-            ChatView(doc: doc, compact: true).id(doc.id)
-        }
-        .background(MG.windowBackground)
-        .mgTestAnchor("prompt-dock")
-    }
-}
