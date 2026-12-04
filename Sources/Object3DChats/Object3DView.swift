@@ -6,8 +6,8 @@ import StudioUI
 import ChatKit
 
 /// The 3D object workspace: chat | 3D view | object panel.
-struct Object3DView: View {
-    @Environment(AppModel.self) private var model
+package struct Object3DView: View {
+    @Environment(Objects3DModel.self) private var objects
     @Bindable var doc: Object3DDocument
     @State private var chatHidden = false
     @State private var renaming = false
@@ -16,7 +16,9 @@ struct Object3DView: View {
     @State private var editingPin: UUID?
     @AppStorage(Objects3DModel.objectAskOverKey) private var askOver = Objects3DModel.objectAskOverDefault
 
-    var body: some View {
+    package init(doc: Object3DDocument) { self.doc = doc }
+
+    package var body: some View {
         HStack(spacing: 0) {
             if !chatHidden, let chat = doc.chat {
                 VStack(spacing: 0) {
@@ -63,7 +65,7 @@ struct Object3DView: View {
                 TextField("Name", text: $draftName)
                     .textFieldStyle(MGTextFieldStyle())
                     .frame(maxWidth: 260)
-                    .onSubmit { model.objects3D.renameObject3D(doc, to: draftName); renaming = false }
+                    .onSubmit { objects.renameObject3D(doc, to: draftName); renaming = false }
                     .onExitCommand { renaming = false }
             } else {
                 Text(doc.project.name).font(.mgHeadline).lineLimit(1)
@@ -73,7 +75,7 @@ struct Object3DView: View {
             }
             Spacer()
             MGMenuButton(kind: .bordered) {
-                for usd in AppModel.promptAskOverChoices {
+                for usd in ChatsModel.promptAskOverChoices {
                     MGMenuItem.button(PromptHeaderItems.askTitle(usd), checked: usd == askOver) { askOver = usd }
                 }
             } label: {
@@ -97,7 +99,7 @@ struct Object3DView: View {
                 Text(job.detail).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
             }
             Spacer()
-            Button("Stop") { model.objects3D.stopObjectJob(doc) }.buttonStyle(.mg(.bordered))
+            Button("Stop") { objects.stopObjectJob(doc) }.buttonStyle(.mg(.bordered))
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(MG.accent.opacity(0.08))

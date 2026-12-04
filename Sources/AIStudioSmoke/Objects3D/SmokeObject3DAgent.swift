@@ -1,3 +1,4 @@
+import Object3DChats
 import AIStudioAppCore
 import AIStudioLibrary
 import Agent
@@ -49,14 +50,14 @@ extension SmokeTest {
         let key = LLMKey(serverID: conn.id, modelID: mid)
         model.chatsModel.lastChatModel = key
         let script = ScriptedObjectChat()
-        model.object3DChatClient = script
+        model.chatsModel.object3DChatClient = script
         let defaults = UserDefaults.standard
         let savedAsk = defaults.object(forKey: Objects3DModel.objectAskOverKey)
         defaults.set(1.0, forKey: Objects3DModel.objectAskOverKey)
         let scratch = fm.temporaryDirectory.appendingPathComponent("smoke-object3d-agent-\(UUID().uuidString)")
         try? fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer {
-            model.object3DChatClient = nil
+            model.chatsModel.object3DChatClient = nil
             if let savedAsk { defaults.set(savedAsk, forKey: Objects3DModel.objectAskOverKey) }
             else { defaults.removeObject(forKey: Objects3DModel.objectAskOverKey) }
             try? fm.removeItem(at: scratch)

@@ -8,6 +8,7 @@ import MovieCore
 import NodesRemote
 import PromptStudio
 import ChatKit
+import Object3DChats
 
 /// The Studio agent: its chat in the floating panel, its reply (the studio tools and their prompt), and the cost sheet
 /// for workflow runs it starts on the cloud GPU.

@@ -32,6 +32,8 @@ package final class ChatsModel {
     package var promptChatAutoRun: Bool?
     /// A scripted model for prompt chats' replies (the fake-server smoke test).
     @ObservationIgnored package var promptChatClient: (any ChatStreaming)?
+    /// A scripted model for 3D objects' agent chats (the fake-server smoke test).
+    @ObservationIgnored package var object3DChatClient: (any ChatStreaming)?
 
     /// Set by the app right after it makes this model (the app owns it, so the reference is weak).
     @ObservationIgnored package weak var host: (any ChatsHost)!
