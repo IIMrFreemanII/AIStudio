@@ -241,8 +241,11 @@ vllm_base = (modal.Image.from_registry(CUDA_BASE, add_python="3.12").entrypoint(
              .run_commands("python -m pip install --no-deps --no-build-isolation /opt/aistudio_vllm_plugin"))
 vllm_image = vllm_base.add_local_python_source("aistudio_gpu")
 # vLLM's Qwen4 image as published, with the same cache folders on the Volume. AIStudio's loader plugin isn't in it (fast
-# start and GPU snapshots are refused for these models: store.patch).
-vllm_qwen4_image = (modal.Image.from_registry(QWEN4_VLLM_IMAGE).entrypoint([])
+# start and GPU snapshots are refused for these models: store.patch). Modal can't tell the image's Python version,
+# so it brings its own (/usr/local/bin/python3) for the container code; the vllm command keeps the image's
+# (/usr/bin/python3, its shebang), where vLLM is installed.
+vllm_qwen4_image = (modal.Image.from_registry(QWEN4_VLLM_IMAGE, add_python="3.12").entrypoint([])
+                    .uv_pip_install("httpx==0.28.1")
                     .env({**env, "VLLM_CACHE_ROOT": f"{LLM_ROOT}/llm/.cache/vllm-qwen4",
                           "TORCHINDUCTOR_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/inductor-qwen4",
                           "TRITON_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/triton-qwen4",

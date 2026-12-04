@@ -6,6 +6,9 @@ tensors are all in the checkpoint.
     python server/gpu/modal_edit_llm.py qwen4-35b-a3b-fp8 --id qwen4-35b-a3b-uncensored-fp8 \\
         --name "Qwen4 35B A3B Uncensored (FP8)" --compare-layer 20
 
+``--compare-layer`` reads the publisher's own edited tensors of that layer over HTTP (its 0.5 GB expert tensor took
+about 20 minutes on 2026-12-04) and reports how close the copy is to them, inside the edit's directions.
+
 The default edit is OpenUncensored's for Qwen4-35B-A3B (their repo's ``edit.safetensors``, pinned by revision and
 SHA-256); ``--repo/--revision/--file/--sha256`` name another.
 """

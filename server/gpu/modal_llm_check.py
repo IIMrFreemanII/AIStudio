@@ -38,6 +38,9 @@ def manifest(mid: str) -> dict:
 def worker(m: dict):
     n = int(m.get("count") or 1)
     gpu = m["gpu"] if n == 1 else f"{m['gpu']}:{n}"
+    mt = str(m.get("modelType") or (m.get("facts") or {}).get("model_type") or "").lower()
+    if mt.startswith("qwen4_moe"):  # vLLM's own Qwen4 image (profiles.VLLM_IMAGES)
+        return modal.Cls.from_name(APP, "LLMQwen4").with_options(gpu=gpu)(model=m["id"])
     if m.get("snapshot") and n == 1:
         return modal.Cls.from_name(APP, "LLMSnap").with_options(gpu=gpu)(model=m["id"], rev=str(m.get("updated") or ""))
     return modal.Cls.from_name(APP, "LLM").with_options(gpu=gpu)(model=m["id"])
