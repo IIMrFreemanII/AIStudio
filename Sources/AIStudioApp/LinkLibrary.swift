@@ -60,10 +60,7 @@ package final class LinkLibrary {
     }
 
     /// MiniMax H3 (video) LoRAs fit H3 Image too: the server drops their audio-branch layers.
-    nonisolated static func fits(_ item: String, _ target: String) -> Bool {
-        item == target || (item.hasPrefix("wan-2.2") && target.hasPrefix("wan-2.2"))
-            || (item == "minimax-h3" && target == "minimax-h3-image")
-    }
+    nonisolated static func fits(_ item: String, _ target: String) -> Bool { LibraryEntry.fits(item, target) }
 
     /// Whole models from links install on this Mac too (converted by ModelImport, next to the base model).
     nonisolated static let macModelsReady = true

@@ -3,6 +3,7 @@ import Foundation
 import GraphRuntime
 import MovieCore
 import NodesRemote
+import NodesStandard
 import Characters
 
 /// What the Prompt Builder has picked: the model to write for, the subject (a person, with the character creator's
@@ -11,14 +12,14 @@ import Characters
 package struct PromptBuilderDraft: Codable, Equatable {
     package var model: PromptModel = .sdxl
     /// Free text: the whole subject, or for a person what they are ("a lighthouse keeper").
-    var subject = ""
-    var isPerson = true
+    package var subject = ""
+    package var isPerson = true
     package var gender = "woman"
     package var age = 28
     /// The character creator's look picks (category id → option ids).
     package var traits: [String: [String]] = [:]
     package var action = ""
-    var place = ""
+    package var place = ""
     var text = ""
     var avoid = ""
     /// For MiniMax: <Picture 1> is the person's face.
@@ -46,7 +47,7 @@ package struct PromptBuilderDraft: Codable, Equatable {
     /// (`PromptPreview.fastVideoModels`): Fast on, Quality off.
     var fast = false
 
-    static let storageKey = "promptBuilder.draft"
+    package static let storageKey = "promptBuilder.draft"
 
     package init() {}
 
@@ -209,7 +210,7 @@ package struct PromptBuilderDraft: Codable, Equatable {
     /// node's own family is used (`PromptBuilderTarget.loraFamily`).
     package static func loraFamily(_ model: PromptModel) -> String? {
         switch model {
-        case .wan: "wan-2.2-t2v"  // LinkLibrary.fits counts every Wan 2.2 LoRA
+        case .wan: "wan-2.2-t2v"  // LibraryEntry.fits counts every Wan 2.2 LoRA
         case .ltx23: "ltx-2.3"
         case .minimaxVideo: "minimax-h3"
         default: PromptPreview.nodeType(model).flatMap { RemoteNodes.libraryFamilies[$0] }
@@ -217,11 +218,11 @@ package struct PromptBuilderDraft: Codable, Equatable {
     }
 
     /// Drops the LoRAs that don't fit `family` (the model changed); nil family: all of them.
-    @MainActor package mutating func keepLoRAs(fitting family: String?, library: LinkLibrary?) {
+    @MainActor package mutating func keepLoRAs(fitting family: String?, library: (any CharacterLoRALibrary)?) {
         guard let family else { loras = []; return }
         loras.removeAll { l in
             guard let f = library?.item(l.id)?.family else { return false }  // unknown family: fits everything
-            return !LinkLibrary.fits(f, family)
+            return !LibraryEntry.fits(f, family)
         }
     }
 
@@ -247,11 +248,11 @@ package struct PromptBuilderDraft: Codable, Equatable {
 /// The node the Prompt Builder sheet writes into.
 package struct PromptBuilderTarget: Identifiable, Equatable {
     package let id: String  // node id
-    let model: PromptModel
+    package let model: PromptModel
     /// The node has a negative prompt input.
-    let takesNegative: Bool
+    package let takesNegative: Bool
     /// The library family of the node's LoRAs (nil: it takes none).
-    var loraFamily: String? = nil
+    package var loraFamily: String? = nil
 
     package init(id: String, model: PromptModel, takesNegative: Bool, loraFamily: String? = nil) {
         self.id = id; self.model = model; self.takesNegative = takesNegative; self.loraFamily = loraFamily
@@ -263,7 +264,7 @@ extension PromptBuilderDraft {
     /// LoRA already in that chain isn't added twice (Use in Node pressed again), and the chain stays within the
     /// node's limit (`RemoteNodes.maxFluxLoRAs`). Returns how many were added.
     @discardableResult
-    static func wireLoRAs(_ loras: [PromptBuilderLoRA], into id: String, graph g: inout Graph) -> Int {
+    package static func wireLoRAs(_ loras: [PromptBuilderLoRA], into id: String, graph g: inout Graph) -> Int {
         guard let t = g.nodes.firstIndex(where: { $0.id == id }) else { return 0 }
         // The LoRAs already wired: follow the chain upstream.
         var wired: [String] = []
@@ -296,7 +297,7 @@ extension PromptBuilderDraft {
 /// One LoRA the Prompt Builder uses: a Models library id, its strength, and its trigger words (copied when picked).
 package struct PromptBuilderLoRA: Codable, Equatable, Hashable {
     package var id: String
-    var strength = 0.8
+    package var strength = 0.8
     var triggerWords: [String] = []
 
     package init(id: String, strength: Double = 0.8, triggerWords: [String] = []) {

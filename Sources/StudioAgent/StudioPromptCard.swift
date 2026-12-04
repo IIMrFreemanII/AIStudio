@@ -2,6 +2,7 @@ import AIStudioAppCore
 import Agent
 import MGDesign
 import MovieCore
+import PromptStudio
 import StudioUI
 import SwiftUI
 

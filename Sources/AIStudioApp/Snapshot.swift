@@ -11,6 +11,7 @@ import MLXDiffusionCore
 import NodesRemote
 import NodesStandard
 import MovieCore
+import PromptStudio
 import SwiftUI
 import Characters
 import StudioUI
@@ -318,7 +319,7 @@ enum Snapshot {
         t2.file = dummy("2", hue: 0.12, cropped: false)
         for (i, finished) in [false, true].enumerated() {
             let key = LLMKey(serverID: "snapshot", modelID: "qwen3.8-27b-abliterated")
-            let s = PromptEngineSession(app: m, idea: "a woman standing in a sunlit kitchen", llm: key)
+            let s = PromptEngineSession(app: m.promptsModel, idea: "a woman standing in a sunlit kitchen", llm: key)
             let r = s.record
             r.checklist = ["one woman", "adult, clearly 18 or older", "standing", "whole body in frame, head to toe",
                            "kitchen with cabinets", "sunlight in the room"]
@@ -384,13 +385,13 @@ enum Snapshot {
             NSColor(hue: hue, saturation: 0.6, brightness: 0.55, alpha: 1).setFill()
             NSBezierPath(ovalIn: NSRect(x: 64, y: 120, width: 80, height: 110)).fill()
             img.unlockFocus()
-            try? FileManager.default.createDirectory(at: m.promptPreviewFolder, withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(at: m.promptsModel.promptPreviewFolder, withIntermediateDirectories: true)
             if let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try? png.write(to: m.promptPreviewURL(shot))
+                try? png.write(to: m.promptsModel.promptPreviewURL(shot))
             }
             shots.insert(shot, at: 0)
         }
-        try? m.savePromptPreviews(shots)
+        try? m.promptsModel.savePromptPreviews(shots)
         var p = d
         p.model = .sdxl
         await render(PromptBuilderView(draft: .constant(p)).mgWindow("Prompt Builder").environment(m),

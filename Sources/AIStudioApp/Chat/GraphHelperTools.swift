@@ -7,6 +7,7 @@ import ImageIO
 import LLMClient
 import MLXDiffusionCore
 import NodesStandard
+import PromptStudio
 
 /// The graph helper's side of a reply: which workflow it works on, the graph before the reply (one undo step at the
 /// end), and what it changed. Its tools call into it on the main actor.
@@ -320,52 +321,7 @@ package enum GraphHelper {
         """
     }
 
-    /// A JPEG `data:` URL at most 768 px on the long side, for the model to look at.
-    package static func dataURL(_ image: CGImage, maxSide: Int = 768) -> String? {
-        let scale = min(1, Double(maxSide) / Double(max(image.width, image.height)))
-        let w = max(1, Int(Double(image.width) * scale)), h = max(1, Int(Double(image.height) * scale))
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-        else { return nil }
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let small = ctx.makeImage() else { return nil }
-        let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, small, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        return "data:image/jpeg;base64," + (data as Data).base64EncodedString()
-    }
+    /// A JPEG `data:` URL at most `maxSide` px on the long side, for the model to look at.
+    package static func dataURL(_ image: CGImage, maxSide: Int = 768) -> String? { MediaFrames.dataURL(image, maxSide: maxSide) }
 }
 
-/// A tool made of closures (the graph helper's tools all call into its session).
-struct HelperTool: AgentTool {
-    let name: String
-    let effect: ToolEffect
-    let description: String
-    let parameters: LLMClient.JSONValue
-    let makePreview: @Sendable (ToolArgs) -> ToolPreview
-    let body: @Sendable (ToolArgs, ToolContext) async throws -> ToolOutput
-
-    init(name: String, effect: ToolEffect, description: String, parameters: LLMClient.JSONValue,
-         preview: @escaping @Sendable (ToolArgs) -> ToolPreview,
-         run: @escaping @Sendable (ToolArgs) async throws -> ToolOutput) {
-        self.init(name: name, effect: effect, description: description, parameters: parameters, preview: preview,
-                  runIn: { args, _ in try await run(args) })
-    }
-
-    /// A tool that needs the run's context (whether the model sees, the video uploader).
-    init(name: String, effect: ToolEffect, description: String, parameters: LLMClient.JSONValue,
-         preview: @escaping @Sendable (ToolArgs) -> ToolPreview,
-         runIn: @escaping @Sendable (ToolArgs, ToolContext) async throws -> ToolOutput) {
-        self.name = name
-        self.effect = effect
-        self.description = description
-        self.parameters = parameters
-        makePreview = preview
-        body = runIn
-    }
-
-    func preview(_ args: ToolArgs, _ ctx: ToolContext) throws -> ToolPreview { makePreview(args) }
-    func run(_ args: ToolArgs, _ ctx: ToolContext) async throws -> ToolOutput { try await body(args, ctx) }
-}

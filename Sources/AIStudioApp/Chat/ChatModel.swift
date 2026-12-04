@@ -6,6 +6,7 @@ import CodeEditing
 import Foundation
 import GraphRuntime
 import LLMClient
+import PromptStudio
 import UIControl
 import Observation
 import MovieCore
@@ -445,12 +446,6 @@ package struct ChatStore {
 }
 
 /// A model on a GPU server.
-package struct LLMKey: Hashable, Codable {
-    package var serverID: String
-    package var modelID: String
-    package init(serverID: String, modelID: String) { self.serverID = serverID; self.modelID = modelID }
-}
-
 /// A model action the user started that the server hasn't finished.
 package enum LLMAction: Equatable {
     case starting, stopping, cancelling, removing

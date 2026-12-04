@@ -4,6 +4,7 @@ import Foundation
 import LLMClient
 import MLXDiffusionCore
 import MovieCore
+import PromptStudio
 import Render3D
 import Retopo
 import RetopoIO

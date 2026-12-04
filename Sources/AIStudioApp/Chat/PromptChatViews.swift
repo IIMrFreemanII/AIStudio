@@ -4,6 +4,7 @@ import LLMClient
 import MGDesign
 import MovieCore
 import NodesStandard
+import PromptStudio
 import SwiftUI
 import Characters
 import StudioUI
@@ -20,7 +21,7 @@ struct PromptHeaderItems: View {
     }
 
     var body: some View {
-        let characters = model.savedCharacters()
+        let characters = model.promptsModel.savedCharacters()
         let character = doc.transcript.promptCharacterID.flatMap { id in characters.first { $0.id == id } }
         MGMenuButton(kind: .bordered) {
             MGMenuItem.button("No Character", checked: character == nil) { doc.transcript.promptCharacterID = nil; model.saveChat(doc) }
@@ -283,7 +284,7 @@ struct PromptChatBar: View {
                 NSPasteboard.general.setString(t.prompt, forType: .string)
                 copied = t.n
             },
-            PromptTryAction(title: "Open as Workflow") { model.openEngineTry(t) },
+            PromptTryAction(title: "Open as Workflow") { model.promptsModel.openEngineTry(t) },
         ]
         if !t.model.isVideo {
             out.append(PromptTryAction(title: "Animate", disabled: doc.isStreaming) { model.sendText(doc, "Animate try \(t.n)") })

@@ -1,5 +1,6 @@
 import Agent
 import CharacterCore
+import Characters
 import Foundation
 import LLMClient
 import MovieCore
@@ -20,13 +21,13 @@ package final class PromptEngineRecord {
     package var llmUSD = 0.0
     /// The model of the last `write_prompt` and the last `draft` (Studio's `set_prompt` checks them against its node).
     package var lastWritten: PromptModel?
-    var lastDrafted: PromptModel?
+    package var lastDrafted: PromptModel?
 
     package init() {}
 
     package func verdict(_ n: Int) -> EngineVerdict? { verdicts.last { $0.attempt == n } }
 
-    func finish(best n: Int?, notes: String) {
+    package func finish(best n: Int?, notes: String) {
         let best = n.flatMap { k in tries.first { $0.n == k } } ?? tries.last
         result = EngineResult(best: best, notes: notes, checklist: checklist, tries: tries, verdicts: verdicts,
                               gpuUSD: gpuUSD, llmUSD: llmUSD)
@@ -37,7 +38,7 @@ package final class PromptEngineRecord {
 /// the cost sheet (each host shows it its own way and says whether the user pressed Run).
 @MainActor
 package protocol PromptToolHost: AnyObject {
-    var app: AppModel? { get }
+    var app: PromptsModel? { get }
     var record: PromptEngineRecord { get }
     /// The model every draft must use (a node's target), nil: the agent picks.
     var fixedModel: PromptModel? { get }
@@ -231,7 +232,7 @@ package enum PromptTools {
     @MainActor
     package static func draftLoRAs(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel)
         -> (loras: [(id: String, strength: Double)], pinned: [String], skipped: [String]) {
-        let lib = host.app?.store?.library
+        let lib = host.app?.loraLibrary
         let own = loraArgs(args)
         var out: [(id: String, strength: Double)] = []
         var pinned: [String] = []
@@ -239,7 +240,7 @@ package enum PromptTools {
         let family = PromptBuilderDraft.loraFamily(m)
         for p in host.pinnedLoRAs {
             guard let item = lib?.item(p.id) else { skipped.append("\(p.id) (not in the library any more)"); continue }
-            guard let family, item.family.map({ LinkLibrary.fits($0, family) }) ?? true else {
+            guard let family, item.family.map({ LibraryEntry.fits($0, family) }) ?? true else {
                 skipped.append("\(item.title) (not a \(m.title) LoRA)")
                 continue
             }
@@ -272,7 +273,7 @@ package enum PromptTools {
     }
 
     /// The picture models a fine-tune runs on (the first, for the agent's instructions).
-    static func fineTuneModels(_ e: LibraryEntry) -> [PromptModel] { PromptModel.allCases.filter { fineTuneFits(e, $0) } }
+    package static func fineTuneModels(_ e: LibraryEntry) -> [PromptModel] { PromptModel.allCases.filter { fineTuneFits(e, $0) } }
 
     /// The fine-tune a picture draft on `m` uses: the host's pinned one when it runs on `m` (over the agent's), else
     /// the agent's own; and what the result says about the pin.
@@ -280,7 +281,7 @@ package enum PromptTools {
     package static func draftVariant(_ host: PromptToolHost, _ args: ToolArgs, model m: PromptModel) -> (variant: String, note: String) {
         let own = args.string("variant") ?? ""
         guard let id = host.pinnedFineTune else { return (own, "") }
-        guard let e = host.app?.store?.library.item(id) else { return (own, " The chat's pinned fine-tune \(id) isn't in the library any more.") }
+        guard let e = host.app?.loraLibrary?.item(id) else { return (own, " The chat's pinned fine-tune \(id) isn't in the library any more.") }
         guard fineTuneFits(e, m) else {
             let on = fineTuneModels(e).map(\.rawValue).joined(separator: ", ")
             return (own, " The chat's pinned fine-tune \(e.title) runs on \(on.isEmpty ? "no draft model" : on), not \(m.rawValue): left out.")
@@ -300,7 +301,7 @@ package enum PromptTools {
     @MainActor
     static func triggerWords(_ host: PromptToolHost, _ loras: [(id: String, strength: Double)]) -> [String] {
         var words: [String] = []
-        for l in loras { for w in host.app?.store?.library.item(l.id)?.triggerWords ?? [] where !words.contains(w) { words.append(w) } }
+        for l in loras { for w in host.app?.loraLibrary?.item(l.id)?.triggerWords ?? [] where !words.contains(w) { words.append(w) } }
         return words
     }
 
@@ -329,12 +330,12 @@ package enum PromptTools {
     @MainActor
     static func modelList(_ host: PromptToolHost, video: Bool) throws -> String {
         guard let app = host.app else { throw ToolError("the app isn't available") }
-        guard let server = app.connections.gpuServers.first?.id,
-              case .gpuOnline(let info)? = app.connections.status[server] else {
+        guard let server = app.gpuServerIDs.first,
+              let info = app.gpuInfo(server) else {
             throw ToolError("the GPU server isn't online")
         }
         let timings = GPUTimings.load(app.gpuTimingsURL)
-        let lib = app.store?.library
+        let lib = app.loraLibrary
         var out: [String] = []
         let candidates = PromptModel.allCases.filter { $0.isVideo == video && (host.fixedModel == nil || host.fixedModel == $0) }
         for m in candidates {
@@ -372,7 +373,7 @@ package enum PromptTools {
             if !saved.isEmpty {
                 out.append("\nSaved characters (pass `character` to draft to draw one with their face, LoRAs and fine-tune):")
                 for c in saved {
-                    let models = AppModel.characterModels(c.artModel.family).map(\.rawValue).sorted().joined(separator: ", ")
+                    let models = PromptsModel.characterModels(c.artModel.family).map(\.rawValue).sorted().joined(separator: ", ")
                     out.append("- \(c.name): draws on \(models)" + (c.loras.isEmpty ? "" : "; \(c.loras.count) own LoRAs"))
                 }
             }
@@ -391,7 +392,7 @@ package enum PromptTools {
 
     /// The saved character a draft names (nil: none named), checked against the draft's model.
     @MainActor
-    static func character(_ app: AppModel, _ name: String?, model m: PromptModel) throws -> AppModel.Companion? {
+    static func character(_ app: PromptsModel, _ name: String?, model m: PromptModel) throws -> CharactersModel.Companion? {
         guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
         let saved = app.savedCharacters()
         guard let c = saved.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
@@ -399,7 +400,7 @@ package enum PromptTools {
             throw ToolError("there's no saved character called \(name)"
                             + (names.isEmpty ? " (none are saved)" : "; saved: \(names.joined(separator: ", "))"))
         }
-        let fits = AppModel.characterModels(c.artModel.family)
+        let fits = PromptsModel.characterModels(c.artModel.family)
         guard fits.contains(m) else {
             throw ToolError("\(c.name) draws on \(fits.map(\.rawValue).sorted().joined(separator: ", ")): draft on one of those")
         }
@@ -426,7 +427,7 @@ package enum PromptTools {
         let prompt = withPinnedTriggers(asked, host, pinned: chosen.loras)
         let written = WrittenPrompt(prompt: prompt, negative: m.takesNegative
                                     ? PromptEngine.guardedNegative(args.string("negative") ?? "", model: m) : "")
-        guard let server = app.connections.gpuServers.first?.id else { throw ToolError("no GPU server") }
+        guard let server = app.gpuServerIDs.first else { throw ToolError("no GPU server") }
         let record = host.record
         var startTry: EngineTry?
         if let k = args.int("start"), k > 0 {
@@ -439,7 +440,7 @@ package enum PromptTools {
         let start = startTry != nil
         guard let task = PromptPreview.videoTask(m, start: start) else { throw ToolError("\(m.title) isn't a video model") }
         let picked = chosen.loras
-        for l in picked where app.store?.library.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
+        for l in picked where app.loraLibrary?.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
         let aspect = host.aspect ?? args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? startTry?.aspect ?? .landscape
         let seconds = PromptPreview.videoSeconds(m, asked: (args.raw["seconds"] as? Double) ?? (args.raw["seconds"] as? Int).map(Double.init))
         let seed = PromptTools.seed(args.int("seed"))
@@ -454,8 +455,8 @@ package enum PromptTools {
         values.merge(PromptPreview.loraValues(picked)) { $1 }
 
         // The cost sheet: the learned timings for this size and length, plus the load when the model isn't up.
-        await app.connections.test(server)
-        guard case .gpuOnline(let info)? = app.connections.status[server] else { throw ToolError("the GPU server isn't online") }
+        await app.testServer(server)
+        guard let info = app.gpuInfo(server) else { throw ToolError("the GPU server isn't online") }
         guard let t = info.task(task), t.installed else { throw ToolError("\(m.title) (\(task)) isn't installed on the GPU server") }
         let price = t.pricePerSecond ?? MovieCost.price(gpu: t.gpu) ?? 0
         let timings = GPUTimings.load(app.gpuTimingsURL)
@@ -485,14 +486,14 @@ package enum PromptTools {
         let (outputs, jobs) = try await app.runHeadlessGraph(template: template, render: MovieArt.Render(values: values, unusedPictures: []),
                                                              title: "Prompt engine try \(n)", progress: { record.status = "Try \(n): \($0)" })
         let cost = app.recordGPUJobs(jobs, work: work)
-        guard let made = outputs.first(where: { $0.kind == .video })?.url else { throw ToolError("the job made no clip") }
+        guard let made = outputs.files.first(where: { $0.kind == "video" })?.url else { throw ToolError("the job made no clip") }
         try FileManager.default.createDirectory(at: app.promptPreviewFolder, withIntermediateDirectories: true)
         let url = app.promptPreviewFolder.appendingPathComponent("prompt-clip-\(UUID().uuidString.prefix(8).lowercased())."
                                                                   + (made.pathExtension.isEmpty ? "mp4" : made.pathExtension))
         try FileManager.default.copyItem(at: made, to: url)
         record.tries.append(EngineTry(n: n, model: m, prompt: written.prompt, negative: written.negative,
                                       loras: picked.map { l in EngineLoRA(id: l.id, strength: l.strength,
-                                                                          triggerWords: app.store?.library.item(l.id)?.triggerWords ?? []) },
+                                                                          triggerWords: app.loraLibrary?.item(l.id)?.triggerWords ?? []) },
                                       seed: seed, aspect: aspect, fast: fast, variant: variant, file: url.path, costUSD: cost,
                                       seconds: Date().timeIntervalSince(started), start: startTry?.file))
         record.lastDrafted = m
@@ -511,7 +512,7 @@ package enum PromptTools {
             text += " The clip follows as a video: watch it whole and check the motion (does what the prompt asks actually "
                 + "happen, smoothly?), the people staying the same, and anything broken."
         } else {
-            frames = await MediaFrames.video(url, at: MediaFrames.judgeFractions).compactMap { GraphHelper.dataURL($0, maxSide: 1024) }
+            frames = await MediaFrames.video(url, at: MediaFrames.judgeFractions).compactMap { MediaFrames.dataURL($0, maxSide: 1024) }
             guard !frames.isEmpty else {
                 return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its frames couldn't be read.", isError: true)
             }
@@ -543,29 +544,29 @@ package enum PromptTools {
         let chosen = draftLoRAs(host, args, model: m)
         let prompt = withPinnedTriggers(asked, host, pinned: chosen.loras)
         let written = WrittenPrompt(prompt: prompt, negative: PromptEngine.guardedNegative(args.string("negative") ?? "", model: m))
-        guard let server = app.connections.gpuServers.first?.id else { throw ToolError("no GPU server") }
+        guard let server = app.gpuServerIDs.first else { throw ToolError("no GPU server") }
 
         var d = PromptBuilderDraft()
         d.model = m
         d.isPerson = false
         d.characterID = try host.characterID ?? character(app, args.string("character"), model: m)?.id
         d.loras = chosen.loras.map {
-            PromptBuilderLoRA(id: $0.id, strength: $0.strength, triggerWords: app.store?.library.item($0.id)?.triggerWords ?? [])
+            PromptBuilderLoRA(id: $0.id, strength: $0.strength, triggerWords: app.loraLibrary?.item($0.id)?.triggerWords ?? [])
         }
         let tune = draftVariant(host, args, model: m)
         d.variant = tune.variant
         d.aspect = host.aspect ?? args.string("aspect").flatMap(PromptPreview.Aspect.init(rawValue:)) ?? .portrait
         d.seed = PromptTools.seed(args.int("seed"))
         d.fast = args.bool("fast")
-        for l in d.loras where app.store?.library.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
+        for l in d.loras where app.loraLibrary?.item(l.id) == nil { throw ToolError("there's no library LoRA \(l.id)") }
 
         let record = host.record
         let n = (record.tries.map(\.n).max() ?? 0) + 1
-        await app.connections.test(server)
+        await app.testServer(server)
         let price = app.promptPreviewEstimate(d, written: written)
         let task = app.previewTask(d) ?? m.rawValue
         var gpu = "GPU"
-        if case .gpuOnline(let info)? = app.connections.status[server] { gpu = info.task(task)?.gpu ?? gpu }
+        if let info = app.gpuInfo(server) { gpu = info.task(task)?.gpu ?? gpu }
         var notes = ["The prompt engine's try \(n). Billing is per GPU second; the GPU stays up a little after the job."]
         if record.llmUSD > 0 { notes.append("The engine's language model has used \(CostEstimate.format(record.llmUSD)) so far.") }
         if price == nil { notes.append("The price isn't known: the server didn't give one for \(task).") }
@@ -597,7 +598,7 @@ package enum PromptTools {
         record.lastDrafted = m
         record.gpuUSD += shot.costUSD ?? 0
         record.status = "Try \(n): looking"
-        guard let image = MediaFrames.image(url), let data = GraphHelper.dataURL(image, maxSide: 1024) else {
+        guard let image = MediaFrames.image(url), let data = MediaFrames.dataURL(image, maxSide: 1024) else {
             return ToolOutput("Try \(n) is made (\(url.lastPathComponent)) but its picture couldn't be read.", isError: true)
         }
         let checklist = record.checklist.isEmpty ? "" : "\nCheck it against the checklist:\n" + record.checklist.map { "- \($0)" }.joined(separator: "\n")

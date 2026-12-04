@@ -11,17 +11,24 @@ import Characters
 /// composition and (video) camera moves and sound. The right side shows the prompt and negative as that model reads
 /// best, live, and a preview draws it (PromptPreviewPanel). `onUse` (from a node) writes them into the node; the window
 /// copies them.
-struct PromptBuilderView: View {
-    @Environment(AppModel.self) private var app
-    @Binding var draft: PromptBuilderDraft
+package struct PromptBuilderView: View {
+    @Environment(PromptsModel.self) private var app
+    @Binding package var draft: PromptBuilderDraft
     /// The model is fixed by the node it writes into.
-    var lockedModel: Bool = false
+    package var lockedModel: Bool = false
     /// In a node's sheet: the library family of the node's LoRAs (nil: it takes none).
-    var nodeLoRAFamily: String? = nil
-    var useTitle = "Use in Node"
-    var onUse: ((WrittenPrompt) -> Void)? = nil
+    package var nodeLoRAFamily: String? = nil
+    package var useTitle = "Use in Node"
+    package var onUse: ((WrittenPrompt) -> Void)? = nil
     /// The window's Refine in Chat: the prompt goes to a new prompt chat.
-    var onRefine: ((WrittenPrompt) -> Void)? = nil
+    package var onRefine: ((WrittenPrompt) -> Void)? = nil
+
+    package init(draft: Binding<PromptBuilderDraft>, lockedModel: Bool = false, nodeLoRAFamily: String? = nil,
+                 useTitle: String = "Use in Node", onUse: ((WrittenPrompt) -> Void)? = nil,
+                 onRefine: ((WrittenPrompt) -> Void)? = nil) {
+        _draft = draft; self.lockedModel = lockedModel; self.nodeLoRAFamily = nodeLoRAFamily; self.useTitle = useTitle
+        self.onUse = onUse; self.onRefine = onRefine
+    }
 
     @State private var copied: String?
     @AppStorage(CharactersModel.adultOptionsKey) private var adult = false
@@ -30,7 +37,7 @@ struct PromptBuilderView: View {
 
     private var written: WrittenPrompt? { draft.written }
 
-    var body: some View {
+    package var body: some View {
         HStack(alignment: .top, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -108,9 +115,9 @@ struct PromptBuilderView: View {
 
     private var lookChips: some View {
         VStack(alignment: .leading, spacing: 6) {
-            let person = Binding<AppModel.Companion>(
+            let person = Binding<CharactersModel.Companion>(
                 get: {
-                    var c = AppModel.Companion(name: "Prompt", age: draft.age, gender: draft.gender, look: "")
+                    var c = CharactersModel.Companion(name: "Prompt", age: draft.age, gender: draft.gender, look: "")
                     c.traits = draft.traits
                     return c
                 },
@@ -162,7 +169,7 @@ struct PromptBuilderView: View {
 
     // MARK: LoRAs
 
-    private var library: LinkLibrary? { app.store?.library }
+    private var library: (any CharacterLoRALibrary)? { app.loraLibrary }
     private var loraFamily: String? { lockedModel ? nodeLoRAFamily : PromptBuilderDraft.loraFamily(draft.model) }
     private var availableLoRAs: [LibraryEntry] { loraFamily.map { library?.loras(for: $0) ?? [] } ?? [] }
     private var loraFamilyName: String { LoRASources.familyName(loraFamily) }
@@ -197,7 +204,7 @@ struct PromptBuilderView: View {
     }
 
     private func loraOptions(current: String) -> [(value: String, title: String)] {
-        var o = availableLoRAs.map { (value: $0.id, title: LinkLibrary.loraTitle($0, for: loraFamily ?? "")) }
+        var o = availableLoRAs.map { (value: $0.id, title: library?.loraTitle($0, for: loraFamily ?? "") ?? $0.title) }
         if !o.contains(where: { $0.value == current }) { o.append((current, "Missing: \(current)")) }
         return o
     }
@@ -310,7 +317,7 @@ struct PromptBuilderView: View {
     }
 
     /// A rough CLIP token count: words and punctuation, plus a share for long words split into pieces.
-    static func estimatedTokens(_ s: String) -> Int {
+    package static func estimatedTokens(_ s: String) -> Int {
         var n = 0
         for word in s.split(whereSeparator: { $0.isWhitespace }) {
             let letters = word.filter { $0.isLetter || $0.isNumber }.count
@@ -320,7 +327,7 @@ struct PromptBuilderView: View {
     }
 
     /// One line on how the model reads a prompt (docs/prompting.md).
-    static func howItReads(_ m: PromptModel) -> String {
+    package static func howItReads(_ m: PromptModel) -> String {
         switch m.dialect {
         case .tags:
             return "Reads a short comma list: the first words weigh most. Picks are weighted (…:1.2)"
@@ -340,13 +347,13 @@ struct PromptBuilderView: View {
 }
 
 /// One catalog group as a row of chips.
-struct ChoiceChips: View {
-    let group: PromptCatalog.Group
-    @Binding var picks: [String: [String]]
+package struct ChoiceChips: View {
+    package let group: PromptCatalog.Group
+    @Binding package var picks: [String: [String]]
     /// The words a chip adds differ by model (`Choice.words(for:)`).
-    var model: PromptModel
+    package var model: PromptModel
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(group.title).foregroundStyle(MG.label)
@@ -365,12 +372,12 @@ struct ChoiceChips: View {
     }
 }
 
-struct ChoiceChip: View {
-    let label: String
-    let on: Bool
-    let action: () -> Void
+package struct ChoiceChip: View {
+    package let label: String
+    package let on: Bool
+    package let action: () -> Void
 
-    var body: some View {
+    package var body: some View {
         Button(action: action) {
             Text(label).font(.mgFootnote).lineLimit(1)
                 .foregroundStyle(on ? MG.accentForeground : MG.label)
@@ -383,77 +390,3 @@ struct ChoiceChip: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
-
-/// The Prompt Builder window (Generate ▸ Prompt Builder…): pick the model, copy the result. The draft is kept between
-/// launches.
-struct PromptBuilderWindow: View {
-    @Environment(AppModel.self) private var model
-    @AppStorage(PromptBuilderDraft.storageKey) private var stored = ""
-    @State private var draft = PromptBuilderDraft()
-    @State private var loaded = false
-
-    var body: some View {
-        PromptBuilderView(draft: $draft, onRefine: { w in model.refineInChat(draft, written: w) })
-            .padding(.top, 28)
-            .background(MG.windowBackground)
-            .frame(minWidth: 880, minHeight: 600)
-            .onAppear {
-                guard !loaded else { return }
-                loaded = true
-                if let d = try? JSONDecoder().decode(PromptBuilderDraft.self, from: Data(stored.utf8)) { draft = d }
-            }
-            .onChange(of: draft) { _, d in
-                if let data = try? JSONEncoder().encode(d) { stored = String(decoding: data, as: UTF8.self) }
-            }
-    }
-}
-
-/// The builder as a sheet for one node: the model comes from the node, and Use in Node writes the prompt (and the
-/// negative, when the node has one) as one undo step. Engine Chat… opens a prompt chat docked beside the graph for
-/// the same node instead.
-struct PromptBuilderSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.mgDismiss) private var dismiss
-    @AppStorage(PromptBuilderDraft.storageKey) private var stored = ""
-    let target: PromptBuilderTarget
-    @State private var draft = PromptBuilderDraft()
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Prompt Builder").font(.mgHeadline)
-                Spacer()
-                Button {
-                    let (t, wf) = (target, model.active)
-                    dismiss()
-                    model.openPromptDock(t, in: wf)
-                } label: {
-                    Label("Engine Chat…", systemImage: "wand.and.stars")
-                }
-                .mgHelp("A prompt chat beside the graph: an agent writes, drafts and checks the prompt for this node")
-                .mgTestAnchor("prompt-builder-engine-chat")
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 20).padding(.vertical, 12)
-            Divider()
-            PromptBuilderView(draft: $draft, lockedModel: true, nodeLoRAFamily: target.loraFamily, onUse: { w in
-                model.mutate("Prompt Builder", undoManager: model.activeUndoManager) { g in
-                    try? g.setValue(.string(w.prompt), node: target.id, input: "prompt")
-                    if target.takesNegative { try? g.setValue(.string(w.negative), node: target.id, input: "negative") }
-                    // The picked LoRAs, wired into the node (ahead of any it already has).
-                    if target.loraFamily != nil { PromptBuilderDraft.wireLoRAs(draft.loras, into: target.id, graph: &g) }
-                }
-                dismiss()
-            })
-        }
-        .frame(width: 960, height: 760)
-        .onAppear {
-            if let d = try? JSONDecoder().decode(PromptBuilderDraft.self, from: Data(stored.utf8)) { draft = d }
-            draft.model = target.model
-        }
-        .onChange(of: draft) { _, d in
-            if let data = try? JSONEncoder().encode(d) { stored = String(decoding: data, as: UTF8.self) }
-        }
-    }
-}
-

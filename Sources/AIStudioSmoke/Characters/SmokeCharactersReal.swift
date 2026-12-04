@@ -5,6 +5,7 @@ import ImageIO
 import LLMClient
 import MovieCore
 import Characters
+import PromptStudio
 
 extension SmokeTest {
     /// `--smoke-characters-real <model id>` (+ `--smoke-real-out <folder>`, `--smoke-real-portraits <n>`, default 4):
@@ -408,7 +409,7 @@ extension SmokeTest {
                 if dry {
                     say("ok \(name) \(step) written: \(wp.prompt)\(wp.negative.isEmpty ? "" : " | negative: \(wp.negative)")")
                     if !draft.loras.isEmpty {  // the LoRA nodes the job would send
-                        let job = try? await model.previewJob(draft, server: "dry")
+                        let job = try? await model.promptsModel.previewJob(draft, server: "dry")
                         let g = job.flatMap { try? $0.template.bind($0.render.values, optional: Set($0.render.values.keys),
                                                                     remove: $0.render.unusedPictures) }
                         let nodes = g?.nodes.filter { $0.type == "RemoteLoRA" }.map { n -> String in
@@ -422,10 +423,10 @@ extension SmokeTest {
                 }
                 do {
                     let start = Date()
-                    let shot = try await model.previewPrompt(draft) { _ in }
+                    let shot = try await model.promptsModel.previewPrompt(draft) { _ in }
                     let cost = shot.costUSD ?? 0
                     spent += cost
-                    let file = model.promptPreviewURL(shot)
+                    let file = model.promptsModel.promptPreviewURL(shot)
                     guard let spread = Self.brightnessSpread(file), spread > 4 else {
                         fail("\(name) \(step): the picture is blank (a safety filter or a broken render?)"); continue
                     }

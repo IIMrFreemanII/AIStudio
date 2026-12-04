@@ -5,6 +5,7 @@ import MLXDiffusionCore
 import MovieCore
 import NodesRemote
 import NodesStandard
+import PromptStudio
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -107,7 +108,7 @@ struct NodeExtras: View {
     // MARK: Prompt Engine node
 
     @ViewBuilder var promptEngineSection: some View {
-        let names = model.savedCharacters().map(\.name).sorted()
+        let names = model.promptsModel.savedCharacters().map(\.name).sorted()
         // The node's own `character` field is hidden in Inputs (unless it's wired): this menu sets it.
         let linked: Bool = { if case .link? = node.inputs["character"] { return true }; return false }()
         let current = b.string(node.id, "character").wrappedValue

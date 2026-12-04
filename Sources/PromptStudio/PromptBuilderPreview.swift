@@ -7,12 +7,12 @@ import SwiftUI
 
 /// "Start from Character": a saved character's look, image model and trigger words fill the draft, and the preview
 /// draws with their face, LoRAs and fine-tune.
-struct PromptBuilderCharacterPicker: View {
-    @Environment(AppModel.self) private var model
-    @Binding var draft: PromptBuilderDraft
-    var lockedModel = false
+package struct PromptBuilderCharacterPicker: View {
+    @Environment(PromptsModel.self) private var model
+    @Binding package var draft: PromptBuilderDraft
+    package var lockedModel = false
 
-    var body: some View {
+    package var body: some View {
         MGFormRow("Start from") {
             MGPicker(selection: Binding<UUID?>(
                 get: { draft.characterID },
@@ -42,9 +42,9 @@ struct PromptBuilderCharacterPicker: View {
 
 /// The preview: draws the written prompt on the first GPU server and keeps the newest pictures, each with the
 /// choices that made it, to compare two side by side.
-struct PromptPreviewPanel: View {
-    @Environment(AppModel.self) private var model
-    @Binding var draft: PromptBuilderDraft
+package struct PromptPreviewPanel: View {
+    @Environment(PromptsModel.self) private var model
+    @Binding package var draft: PromptBuilderDraft
 
     @State private var shots: [PromptPreviewShot] = []
     @State private var shown: UUID?
@@ -62,7 +62,7 @@ struct PromptPreviewPanel: View {
         return shots[i + 1]
     }
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Preview").font(.mgHeadline)
             if canDraw { controls } else {
@@ -139,7 +139,7 @@ struct PromptPreviewPanel: View {
         var s = ""
         if let e = model.promptPreviewEstimate(draft) {
             s = "≈ $" + String(format: e.usd < 0.01 ? "%.3f" : "%.2f", e.usd) + (e.warm ? " · warm" : " · loads first")
-        } else if model.connections.gpuServers.isEmpty {
+        } else if model.gpuServerIDs.isEmpty {
             s = "Add a GPU server in Servers first"
         }
         if spent > 0 { s += (s.isEmpty ? "" : " · ") + "spent $" + String(format: "%.3f", spent) }
@@ -155,14 +155,14 @@ struct PromptPreviewPanel: View {
         Binding(get: { draft.variant }, set: { v in
             draft.variant = v
             if [.sdxl, .sdxlPony, .sdxlIllustrious].contains(draft.model) {
-                draft.model = PromptModel.sdxl(baseModel: v.isEmpty ? nil : model.store?.library.item(v)?.baseModel)
+                draft.model = PromptModel.sdxl(baseModel: v.isEmpty ? nil : model.loraLibrary?.item(v)?.baseModel)
             }
         })
     }
 
     private func fineTuneOptions(_ family: String) -> [(value: String, title: String)] {
         var o: [(value: String, title: String)] = [("", RemoteNodes.baseTitle(family: family))]
-        o += (model.store?.library.models(for: family) ?? []).map { ($0.id, $0.title) }
+        o += (model.loraLibrary?.models(for: family) ?? []).map { ($0.id, $0.title) }
         if !draft.variant.isEmpty, !o.contains(where: { $0.value == draft.variant }) {
             o.append((draft.variant, "Missing: \(draft.variant)"))
         }
@@ -292,5 +292,5 @@ struct PromptPreviewPanel: View {
     }
 
     /// Set by the builder: false in a node's sheet (the node fixes the model).
-    var allowsModelChange = true
+    package var allowsModelChange = true
 }
