@@ -10,6 +10,13 @@ from .facts import Facts
 
 # model_type prefix → (tool parser, reasoning parser, extra flags). The first match wins.
 BY_TYPE: list[tuple[str, str | None, str | None, list[str]]] = [
+    # Qwen4 (Qwen4-35B-A3B and its fine-tunes): vLLM's recipe (recipes.vllm.ai/Qwen/Qwen4-35B-A3B), served from the
+    # qwen4 vLLM image (``vllm_image``). Its KV cache is trained for NVFP4, the sparse-attention indexer's cache is
+    # fp8, the tokenizer is the repo's own code (the pinned copy ``facts.QWEN4_CODE`` installs) and FlashInfer's
+    # autotune is skipped (a faster start for slightly slower prefill). Before "qwen4": Flash-Next is qwen4_exp.
+    ("qwen4_moe", "qwen4", "qwen4",
+     ["--kv-cache-dtype", "nvfp4", "--attention-config", '{"indexer_kv_dtype":"fp8"}', "--trust-remote-code",
+      "--disable-flashinfer-autotune"]),
     # Qwen3.8-Flash-Next (Qwen4 preview): vLLM's recipe (recipes.vllm.ai/Qwen/Qwen3.8-Flash-Next).
     ("qwen4", "qwen3_coder", "qwen3", ["--kv-cache-dtype", "fp8"]),
     ("qwen3_5", "qwen3_coder", "qwen3", []),
@@ -33,7 +40,7 @@ BY_TYPE: list[tuple[str, str | None, str | None, list[str]]] = [
 
 # Families whose parsers are known for sure: the chat-template guesses below don't change them (V4.1's template
 # describes its own tool-call format in prose, which could read as another's).
-FIXED = ("deepseek_v41",)
+FIXED = ("deepseek_v41", "qwen4_moe")
 
 # Reasoning parsers that split on <think>…</think> (gpt-oss marks its reasoning by channels instead).
 THINK_TAG_PARSERS = ("qwen3", "deepseek_r1")
@@ -74,12 +81,29 @@ def guess(f: Facts) -> dict:
     return {"toolParser": tool, "reasoningParser": reasoning, "engineArgs": args}
 
 
-def kv_dtype_bytes(engine_args: list[str]) -> int:
+# NVFP4 KV: 4-bit values plus an fp8 scale per 16 (4.5 bits).
+NVFP4_BYTES = 0.5625
+
+
+def kv_dtype_bytes(engine_args: list[str]) -> float:
     for i, a in enumerate(engine_args):
         if a.startswith("--kv-cache-dtype"):
             value = a.split("=", 1)[1] if "=" in a else (engine_args[i + 1] if i + 1 < len(engine_args) else "")
-            return 1 if value.startswith("fp8") else 2
+            return 1 if value.startswith("fp8") else NVFP4_BYTES if value.startswith("nvfp4") else 2
     return 2
+
+
+# Model types served from their own vLLM image (modal_app picks the container class by this): types the pinned vLLM
+# release doesn't know yet.
+VLLM_IMAGES = {"qwen4_moe": "qwen4"}
+
+
+def vllm_image(m: dict) -> str | None:
+    """The vLLM image a manifest's model needs besides the default one ("qwen4"), else None."""
+    if m.get("engine", "vllm") != "vllm":
+        return None
+    mt = str(m.get("modelType") or (m.get("facts") or {}).get("model_type") or "").lower()
+    return next((image for prefix, image in VLLM_IMAGES.items() if mt.startswith(prefix)), None)
 
 
 # MARK: thinking effort
@@ -94,6 +118,11 @@ _EDGE0_ALIASES = {"on": "high"}
 # DeepSeek V4.1: off is its chat mode; the levels are its template's efforts (low 50, high 75 = its default, max 100).
 _DSV41 = ["off", "low", "medium", "high"]
 _DSV41_EFFORT = {"low": "low", "medium": "high", "high": "max", "on": "high"}
+# Qwen4: its template's efforts (xhigh, high = its default, low, off), passed as chat_template_kwargs (setting
+# enable_thinking as well can conflict with them). With thinking off it wants other sampling (the model card's).
+_QWEN4 = ["off", "low", "medium", "high"]
+_QWEN4_EFFORT = {"off": "off", "low": "low", "medium": "high", "high": "xhigh", "on": "high"}
+QWEN4_NO_THINKING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}
 
 
 def _switch_key(m: dict) -> str | None:
@@ -119,6 +148,8 @@ def efforts(m: dict) -> list[str]:
         return list(_EDGE0)
     if m.get("reasoningParser") == "deepseek_v41":
         return list(_DSV41)
+    if m.get("reasoningParser") == "qwen4":
+        return list(_QWEN4)
     return list(_SWITCH) if _switch_key(m) else []
 
 
@@ -138,6 +169,16 @@ def apply_effort(body: dict, m: dict) -> dict:
             del body["reasoning_effort"]
         return body
     del body["reasoning_effort"]
+    if m.get("reasoningParser") == "qwen4":
+        if effort in _QWEN4_EFFORT:  # an unknown level: the model's default
+            kwargs = dict(body.get("chat_template_kwargs") or {})
+            kwargs.pop("enable_thinking", None)
+            kwargs["reasoning_effort"] = _QWEN4_EFFORT[effort]
+            body["chat_template_kwargs"] = kwargs
+            if effort == "off":
+                for k, v in QWEN4_NO_THINKING.items():
+                    body.setdefault(k, v)
+        return body
     if m.get("reasoningParser") == "deepseek_v41":
         kwargs = dict(body.get("chat_template_kwargs") or {})
         if effort == "off":

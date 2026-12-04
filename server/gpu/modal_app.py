@@ -105,6 +105,11 @@ FLASHINFER_VERSION = os.environ.get("AISTUDIO_FLASHINFER", "0.7.2.post1")  # the
 FLASHINFER_CUDA = os.environ.get("AISTUDIO_FLASHINFER_CUDA", "cu129")  # matches the CUDA 12.9 base image
 LLM_BOOT_TIMEOUT = int(os.environ.get("AISTUDIO_LLM_BOOT_TIMEOUT", "1800"))  # a start that takes longer is given up
 CUDA_BASE = os.environ.get("AISTUDIO_CUDA_IMAGE", "nvidia/cuda:12.9.1-devel-ubuntu24.04")
+# vLLM's own image for Qwen4 (qwen4_moe: Qwen4-35B-A3B and its fine-tunes), which the pinned vLLM release doesn't
+# know yet: the "qwen4" tag of 2026-12-04, pinned by its amd64 digest (Modal keeps whatever a moving tag first pulled).
+QWEN4_VLLM_IMAGE = os.environ.get(
+    "AISTUDIO_QWEN4_VLLM_IMAGE",
+    "vllm/vllm-openai@sha256:5db74326d369be645e368454e81e0fd46e5bc0b383996254838bd776ebcd88ae")
 # Pinned: Modal keeps an image built from a moving tag, so "server-cuda" would stay whatever build it first pulled.
 # b12407 (2026-11-15) drafts with a GGUF's MTP layers (--spec-type draft-mtp).
 LLAMA_IMAGE = os.environ.get("AISTUDIO_LLAMA_IMAGE", "ghcr.io/ggml-org/llama.cpp:server-cuda-b12407")
@@ -235,6 +240,14 @@ vllm_base = (modal.Image.from_registry(CUDA_BASE, add_python="3.12").entrypoint(
              .add_local_dir(Path(__file__).parent / "vllm_plugin", "/opt/aistudio_vllm_plugin", copy=True)
              .run_commands("python -m pip install --no-deps --no-build-isolation /opt/aistudio_vllm_plugin"))
 vllm_image = vllm_base.add_local_python_source("aistudio_gpu")
+# vLLM's Qwen4 image as published, with the same cache folders on the Volume. AIStudio's loader plugin isn't in it (fast
+# start and GPU snapshots are refused for these models: store.patch).
+vllm_qwen4_image = (modal.Image.from_registry(QWEN4_VLLM_IMAGE).entrypoint([])
+                    .env({**env, "VLLM_CACHE_ROOT": f"{LLM_ROOT}/llm/.cache/vllm-qwen4",
+                          "TORCHINDUCTOR_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/inductor-qwen4",
+                          "TRITON_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/triton-qwen4",
+                          "FLASHINFER_WORKSPACE_BASE": f"{LLM_ROOT}/llm/.cache/flashinfer-qwen4"})
+                    .add_local_python_source("aistudio_gpu"))
 # The same, for GPU memory snapshots: sleep/wake endpoints on, and inductor compiling in one thread (Modal's advice
 # for snapshots that include torch.compile). Local code goes last: Modal refuses build steps after it.
 vllm_snap_image = (vllm_base.env({"VLLM_SERVER_DEV_MODE": "1", "TORCHINDUCTOR_COMPILE_THREADS": "1"})
@@ -1501,6 +1514,10 @@ def _llm_obj(m: dict):
         return LLMLlamaCpp.with_options(gpu=gpu)(model=m["id"])
     if m.get("engine") == "edge0":
         return LLMEdge0.with_options(gpu=m["gpu"])(model=m["id"])
+    from aistudio_gpu.llm.profiles import vllm_image
+
+    if vllm_image(m) == "qwen4":
+        return LLMQwen4.with_options(gpu=gpu, **({"memory": mem} if (mem := _llm_memory(m)) else {}))(model=m["id"])
     if m.get("snapshot") and n == 1:
         return LLMSnap.with_options(gpu=gpu)(model=m["id"], rev=str(m.get("updated") or ""))
     if memory := _llm_memory(m):
@@ -1677,6 +1694,36 @@ class LLMSnap:
         _llm_shutdown(self)
 
 
+@app.cls(image=vllm_qwen4_image, gpu="H100", **LLM_CLS)
+@modal.concurrent(max_inputs=64)
+class LLMQwen4:
+    """A Qwen4 model (qwen4_moe) on vLLM's own Qwen4 image; otherwise the same as ``LLM``."""
+
+    model: str = modal.parameter()
+
+    @modal.enter()
+    def boot(self):
+        _llm_boot(self)
+
+    @modal.method()
+    async def chat(self, body: dict):
+        async for chunk in _llm_chat(self, body):
+            yield chunk
+
+    @modal.method()
+    def ping(self) -> dict:
+        _llm_touch(self)  # the app keeps a model warm while a chat with it is open
+        return self.current
+
+    @modal.method()
+    def stop(self) -> None:
+        _llm_stop(self)
+
+    @modal.exit()
+    def shutdown(self):
+        _llm_shutdown(self)
+
+
 @app.cls(image=llama_image, gpu="L40S", **LLM_CLS)
 @modal.concurrent(max_inputs=16)
 class LLMLlamaCpp:
@@ -1799,6 +1846,54 @@ def quantize_llm(model: str, samples: int = 0, seq_len: int = 0, weights_only: b
                             weights_only_fp4=weights_only, log=lambda s: print(s, flush=True))
     finally:
         llm_volume.commit()
+
+
+# Edited copies of installed LLMs (llm/edit.py): a published low-rank weight edit applied on CPUs. torch for the
+# fp8 maths, safetensors to rewrite the shards that change.
+edit_llm_image = (modal.Image.debian_slim(python_version="3.12")
+                  .uv_pip_install(*SERVER_DEPS, "torch==2.15.0", "safetensors")
+                  .env(env).add_local_python_source("aistudio_gpu"))
+EDIT_SECRETS = [modal.Secret.from_name(n) for n in (HF_SECRET,) if n]
+
+
+def _edit_file(edit: dict) -> Path:
+    """The edit file (``edit``: {"repo", "revision", "file", "sha256"}) fetched from Hugging Face, hash-checked."""
+    import tempfile
+
+    from aistudio_gpu.llm.facts import endpoint
+    from aistudio_gpu.llm.install import http_fetch
+
+    dest = Path(tempfile.mkdtemp(prefix="edit-")) / edit["file"]
+    http_fetch(f"{endpoint()}/{edit['repo']}/resolve/{edit['revision']}/{edit['file']}", dest,
+               {"huggingface": os.environ.get("HF_TOKEN")}, edit["sha256"], lambda: False)
+    return dest
+
+
+@app.function(image=edit_llm_image, cpu=2, memory=8192, volumes=LLM_VOLUMES, timeout=30 * 60, secrets=EDIT_SECRETS)
+def edit_llm_plan(model: str, edit: dict) -> dict:
+    """What ``edit_llm`` would change in an installed model: the edit's tensors found in its checkpoint, the shards."""
+    from aistudio_gpu.llm import edit as edits
+
+    llm_volume.reload()
+    return edits.plan(LLM_ROOT, model, _edit_file(edit))
+
+
+@app.function(image=edit_llm_image, cpu=4, memory=(32768, 65536), volumes=LLM_VOLUMES, timeout=3 * 60 * 60,
+              secrets=EDIT_SECRETS, single_use_containers=True)
+def edit_llm(model: str, edit: dict, new_id: str, name: str = "", compare_layer: int = -1) -> dict:
+    """Writes ``new_id`` on the Volume: ``model`` with the edit applied (llm/edit.py). ``compare_layer`` ≥ 0 also
+    checks that layer against the edit's own repo (its published edited weights)."""
+    from aistudio_gpu.llm import edit as edits
+
+    llm_volume.reload()
+    path = _edit_file(edit)
+    try:
+        out = edits.apply(LLM_ROOT, model, path, new_id, edit, name or None, log=lambda s: print(s, flush=True))
+    finally:
+        llm_volume.commit()
+    if compare_layer >= 0:
+        out["compare"] = edits.compare(LLM_ROOT, model, new_id, path, edit, compare_layer, os.environ.get("HF_TOKEN"))
+    return out
 
 
 def _llm_service():

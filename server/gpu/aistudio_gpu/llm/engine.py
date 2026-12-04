@@ -88,10 +88,22 @@ def is_dsv41(manifest: dict) -> bool:
     return str(manifest.get("modelType") or facts.get("model_type") or "").lower().startswith("deepseek_v41")
 
 
+# Qwen4 drafts 3 tokens with its MTP layer (trained for several steps), and the drafts reuse the sparse-attention
+# indexer's picks (vLLM's recipe).
+QWEN4_DRAFT_TOKENS = int(os.environ.get("AISTUDIO_QWEN4_MTP_TOKENS", "3"))
+
+
+def is_qwen4(manifest: dict) -> bool:
+    facts = manifest.get("facts") or {}
+    return str(manifest.get("modelType") or facts.get("model_type") or "").lower().startswith("qwen4_moe")
+
+
 def speculative(manifest: dict) -> dict:
     """vLLM's ``--speculative-config`` for a model that drafts with its own layers."""
     if is_dsv41(manifest):
         return {"method": "dspark", "num_speculative_tokens": DSV41_DRAFT_TOKENS}
+    if is_qwen4(manifest):
+        return {"method": "mtp", "num_speculative_tokens": QWEN4_DRAFT_TOKENS, "index_share_for_mtp_iteration": True}
     return {"method": "mtp", "num_speculative_tokens": MTP_TOKENS}
 
 

@@ -216,8 +216,16 @@ def patch(manifest: dict, changes: dict) -> dict:
         raise ValueError("snapshot is true or false")
     if out.get("snapshot") and (out.get("engine") in NOT_VLLM or out["count"] != 1):
         raise ValueError("GPU snapshots work for vLLM models on one GPU only")
+    if _own_image(out) and (out.get("snapshot") or out.get("loadFormat") == "processed"):
+        raise ValueError("fast start and GPU snapshots aren't set up for models on their own vLLM image (Qwen4) yet")
     out["updated"] = time.time()
     return out
+
+
+def _own_image(m: dict) -> bool:
+    from .profiles import vllm_image
+
+    return vllm_image(m) is not None
 
 
 def new_manifest(mid: str, name: str, url: str, facts, profile: dict, gpu: str, count: int, context: int) -> dict:

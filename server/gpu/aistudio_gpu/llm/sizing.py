@@ -76,10 +76,22 @@ class Option:
 DSV41_KV_BYTES = 46.9 * GIB / 9_125_959
 
 
-def kv_bytes_per_token(f: Facts, count: int, kv_dtype_bytes: int = 2) -> float:
+# Qwen4's sparse attention also caches one indexer key per token on each full-attention layer: 128 values in fp8
+# plus a 4-byte scale (vLLM's recipe sets the indexer cache to fp8), on every GPU (one shared key head).
+QWEN4_INDEXER_BYTES = 128 + 4
+
+
+def is_qwen4(f: Facts) -> bool:
+    return f.model_type.lower().startswith("qwen4_moe")
+
+
+def kv_bytes_per_token(f: Facts, count: int, kv_dtype_bytes: float = 2) -> float:
     """KV cache bytes per token on one of ``count`` GPUs."""
     if f.model_type.lower().startswith("deepseek_v41"):
         return DSV41_KV_BYTES * kv_dtype_bytes
+    if is_qwen4(f):
+        heads_per_gpu = max(1, -(-f.kv_heads // count))
+        return f.attention_layers * (2 * heads_per_gpu * f.head_dim * kv_dtype_bytes + QWEN4_INDEXER_BYTES)
     if f.engine == "llamacpp":  # layers split across GPUs, and their caches with them
         per_layer = (f.kv_lora_rank + f.rope_head_dim) if f.kv_lora_rank else 2 * f.kv_heads * f.head_dim
         return f.attention_layers * per_layer * kv_dtype_bytes / count
@@ -97,6 +109,8 @@ def unsupported(f: Facts, gpu: str) -> str | None:
         return "MXFP4 needs H100 or newer"
     if f.model_type.lower().startswith("deepseek_v41") and gpu not in HOPPER_OR_NEWER:
         return "DeepSeek V4.1 needs H100 or newer"  # FP4 experts and ue8m0-scaled FP8 kernels
+    if is_qwen4(f) and gpu not in HOPPER_OR_NEWER:
+        return "Qwen4 needs H100 or newer"  # its NVFP4 KV cache and sparse-attention kernels (vLLM's recipe)
     return None
 
 
@@ -116,7 +130,7 @@ def edge0_options(f: Facts) -> list[Option]:
     return out
 
 
-def options(f: Facts, kv_dtype_bytes: int = 2, replicated_bytes: int = 0) -> list[Option]:
+def options(f: Facts, kv_dtype_bytes: float = 2, replicated_bytes: int = 0) -> list[Option]:
     if f.engine == "edge0":
         return edge0_options(f)
     out = []
@@ -163,7 +177,7 @@ def default_context(f: Facts) -> int:
     return min(f.native_context, DEFAULT_CONTEXT)
 
 
-def plan(f: Facts, context: int | None = None, kv_dtype_bytes: int = 2, replicated_bytes: int = 0) -> dict:
+def plan(f: Facts, context: int | None = None, kv_dtype_bytes: float = 2, replicated_bytes: int = 0) -> dict:
     """The options (cheapest first, those that fit first) and the recommended one, as the API returns them."""
     want = min(context or default_context(f), f.native_context, MAX_CONTEXT)
     opts = options(f, kv_dtype_bytes, replicated_bytes)
