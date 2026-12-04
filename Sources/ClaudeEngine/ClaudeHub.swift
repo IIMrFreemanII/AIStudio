@@ -167,6 +167,21 @@ final class ClaudeHub: @unchecked Sendable {
     }
 }
 
+/// `AISTUDIO_CLAUDE_LOG=<file>`: every line to and from the CLI processes, for debugging (images elided).
+enum RawLog {
+    private static let path = ProcessInfo.processInfo.environment["AISTUDIO_CLAUDE_LOG"]
+    private static let lock = NSLock()
+    static func write(_ line: String) {
+        guard let path else { return }
+        var l = line
+        if let r = l.range(of: #""data":"[A-Za-z0-9+/=]{200,}""#, options: .regularExpression) { l.replaceSubrange(r, with: #""data":"…""#) }
+        lock.lock(); defer { lock.unlock() }
+        guard let data = (l + "\n").data(using: .utf8) else { return }
+        if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(data); try? h.close() }
+        else { FileManager.default.createFile(atPath: path, contents: data) }
+    }
+}
+
 private final class ProcessBox: @unchecked Sendable { weak var process: ClaudeProcess? }
 
 /// One conversation and its CLI process.
@@ -435,6 +450,7 @@ final class Session: @unchecked Sendable {
     // MARK: receiving
 
     private func receive(_ line: String) {
+        RawLog.write("<\(key.prefix(6)) " + line)
         lock.lock()
         let events = decoder.decode(line)
         lock.unlock()
