@@ -1,16 +1,17 @@
 import AppKit
 import MGDesign
 import SwiftUI
+import ChatKit
 
 /// The open files: a strip of tabs (with Widen and Expand), and the active file below it. In the Files pane under the
 /// tree, or, expanded, in place of the chat's transcript.
-struct FileEditorArea: View {
+package struct FileEditorArea: View {
     @Environment(AppModel.self) private var model
     @Bindable var doc: ChatDocument
     var expanded = false
     @AppStorage("sidePanelWidths") private var paneWidths = ""
 
-    var body: some View {
+    package var body: some View {
         VStack(spacing: 0) {
             strip
             if let rel = doc.openFiles.list.active, let root = doc.projectURL {

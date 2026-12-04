@@ -4,6 +4,7 @@ import GraphRuntime
 import AIStudioLibrary
 import MLXDiffusionCore
 import NodesStandard
+import NodesRemote
 
 /// Tabs, the workflow library, presets and the restored session.
 extension AppModel {
@@ -364,7 +365,7 @@ extension AppModel {
     /// Writes changed drafts and the tab list; called every couple of seconds and on quit.
     package func saveSession() {
         guard persistSettings else { return }
-        saveOpenChats()
+        chatsModel.saveOpenChats()
         moviesModel.saveMovies()
         objects3D.saveObjects3D()
         let store = sessionStore

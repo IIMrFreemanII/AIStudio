@@ -2,6 +2,7 @@ import AIStudioAppCore
 import Agent
 import Foundation
 import LLMClient
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-sessions <url>` (a server with `AISTUDIO_FAKE_LLM=1`): a coding chat in a fresh git repository is told
@@ -35,7 +36,7 @@ extension SmokeTest {
         try? FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
         _ = await ShellRunner().run("git init -q -b main && git config user.email smoke@test && git config user.name Smoke"
                                     + " && echo '# Smoke' > README.md && git add -A && git commit -qm init", cwd: repo)
-        let parent = model.newCodingChat(project: repo, model: key)
+        let parent = model.chatsModel.newCodingChat(project: repo, model: key)
         var ok = true
         func fail(_ s: String) { say(s); ok = false }
 
@@ -59,7 +60,7 @@ extension SmokeTest {
         var childID: UUID?
         func finish(_ result: Bool) -> Bool {
             answerer.cancel()
-            for id in [parent.id] + (childID.map { [$0] } ?? []) { model.deleteChat(id) }
+            for id in [parent.id] + (childID.map { [$0] } ?? []) { model.chatsModel.deleteChat(id) }
             Task { _ = await ShellRunner().run("git worktree prune", cwd: repo) }
             try? FileManager.default.removeItem(at: repo)
             say(result ? "OK" : "FAILED")
@@ -68,12 +69,12 @@ extension SmokeTest {
 
         // Switching between chats on a stopped model leaves it stopped: no start, and no keepalive that could wake it.
         await llm.stop(key)
-        let other = model.newChat(model: key)
+        let other = model.chatsModel.newChat(model: key)
         for _ in 0..<7 {
             model.switchToPrevious()
             await llm.tick()
         }
-        model.openChat(parent.id)
+        model.chatsModel.openChat(parent.id)
         await llm.refreshAll()
         await llm.refreshStatus(key)
         if llm.status(key)?.isActive == true {
@@ -81,16 +82,16 @@ extension SmokeTest {
         } else {
             say("switching between chats leaves a stopped model stopped (\(llm.status(key)?.state ?? "?"))")
         }
-        model.deleteChat(other.id)
-        model.activateChat(parent.id)
+        model.chatsModel.deleteChat(other.id)
+        model.chatsModel.activateChat(parent.id)
 
         parent.draft = "start a session to create hello.txt"
-        model.send(parent)
+        model.chatsModel.send(parent)
 
         // The child: hidden, in its own worktree.
         _ = await wait(30) {
             childID = model.chats.first { $0.transcript.parentID == parent.id }?.id
-                ?? model.chatStore.list().first { $0.parentID == parent.id }?.id
+                ?? model.chatsModel.chatStore.list().first { $0.parentID == parent.id }?.id
             return childID != nil
         }
         guard let cid = childID else { fail("no child session started"); return finish(false) }
@@ -110,10 +111,10 @@ extension SmokeTest {
         // The child's work is in its worktree only; once done and hidden, it's unloaded.
         _ = await wait(10) { !model.chats.contains { $0.id == cid } }
         if model.chats.contains(where: { $0.id == cid }) { fail("the finished hidden child is still loaded") }
-        guard let child = model.chatStore.load(cid), let wt = child.worktree else {
+        guard let child = model.chatsModel.chatStore.load(cid), let wt = child.worktree else {
             fail("the child has no worktree"); return finish(false)
         }
-        if !wt.branch.hasPrefix(model.worktreeBranchPrefix) { fail("branch \(wt.branch)") }
+        if !wt.branch.hasPrefix(model.chatsModel.worktreeBranchPrefix) { fail("branch \(wt.branch)") }
         let inTree = (try? String(contentsOfFile: wt.path + "/hello.txt", encoding: .utf8)) ?? ""
         if inTree != "hi from the agent\n" { fail("hello.txt in the worktree: \"\(inTree)\"") }
         if FileManager.default.fileExists(atPath: repo.appendingPathComponent("hello.txt").path) {
@@ -133,14 +134,14 @@ extension SmokeTest {
         // Fork the parent from its first message.
         if let first = parent.transcript.turns.first {
             let before = Set(model.chats.map(\.id))
-            model.fork(parent, at: first.id)
+            model.chatsModel.fork(parent, at: first.id)
             _ = await wait(10) { model.chats.contains { !before.contains($0.id) } }
             if let f = model.chats.first(where: { !before.contains($0.id) }) {
                 if f.transcript.turns.count != 1 || f.transcript.turns.first?.text != first.text
                     || f.transcript.parentID != parent.id {
                     fail("fork: \(f.transcript.turns.count) turns, parent \(String(describing: f.transcript.parentID))")
                 }
-                model.deleteChat(f.id)
+                model.chatsModel.deleteChat(f.id)
             } else { fail("no fork opened") }
         }
         // A forked session keeps the history but not the message that started it (its brief takes its place, or it
@@ -149,7 +150,7 @@ extension SmokeTest {
             let ask = "Hand the cleanup off to a new session."
             parent.transcript.append(ChatTurn(role: .user, text: ask))
             do {
-                let info = try await model.startChild(SessionSpec(title: "Smoke fork", prompt: "Say hi.", context: .fork, worktree: false),
+                let info = try await model.chatsModel.startChild(SessionSpec(title: "Smoke fork", prompt: "Say hi.", context: .fork, worktree: false),
                                                       parent: parent)
                 if let c = model.chats.first(where: { $0.id == info.id }) {
                     let texts = c.transcript.turns.filter { $0.role == .user }.map(\.text)
@@ -159,7 +160,7 @@ extension SmokeTest {
                         fail("the shared-folder note: \(texts.last ?? "none")")
                     }
                     _ = await wait(30) { !c.isStreaming }
-                    model.deleteChat(c.id)
+                    model.chatsModel.deleteChat(c.id)
                 } else { fail("no forked session") }
             } catch { fail("forked session: \(error.localizedDescription)") }
         }

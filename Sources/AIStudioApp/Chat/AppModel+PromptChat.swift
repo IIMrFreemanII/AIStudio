@@ -5,6 +5,7 @@ import Foundation
 import LLMClient
 import MovieCore
 import PromptStudio
+import ChatKit
 
 /// Prompt chats: the prompt engine as a conversation. Each message is a request; the agent writes, drafts (behind a
 /// cost card above the composer), judges and fixes, then asks what to change. The chat keeps every try, so later
@@ -14,7 +15,7 @@ extension AppModel {
     @discardableResult
     package func newPromptChat(idea: String? = nil, characterID: UUID? = nil, fixedModel: PromptModel? = nil,
                        aspect: PromptPreview.Aspect? = nil) -> ChatDocument {
-        let doc = newChat(model: defaultChatModel)
+        let doc = chatsModel.newChat(model: defaultChatModel)
         doc.transcript.promptChat = true
         doc.transcript.title = "Prompt Chat"
         doc.transcript.promptCharacterID = characterID
@@ -22,7 +23,7 @@ extension AppModel {
         doc.transcript.promptAspect = aspect?.rawValue
         doc.mode = .acceptEdits
         let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        useEngineModel(doc) { [weak self] in if !idea.isEmpty { self?.sendText(doc, idea) } }
+        useEngineModel(doc) { [weak self] in if !idea.isEmpty { self?.chatsModel.sendText(doc, idea) } }
         return doc
     }
 
@@ -100,7 +101,7 @@ extension AppModel {
 
     func closePromptDock() {
         guard let d = promptDock else { return }
-        if !d.transcript.turns.isEmpty { saveChat(d) }
+        if !d.transcript.turns.isEmpty { chatsModel.saveChat(d) }
         if !d.isStreaming { helperChats.removeAll { $0 === d } }
         promptDock = nil
     }
@@ -167,7 +168,7 @@ extension AppModel {
             host.record.status = ""
             doc.costGate = nil
         }
-        runAgent(doc, key: key, client: client, setup: setup, add: add)
+        chatsModel.runAgent(doc, key: key, client: client, setup: setup, add: add)
     }
 }
 
@@ -249,10 +250,10 @@ package final class ChatPromptHost: PromptToolHost {
         if let note = languageModelNote() { estimate.notes.append(note) }
         let gate = CostGate(estimate: estimate, run: { pressed.run = true })
         doc.costGate = gate
-        appModel?.sessionChanged(doc)
+        appModel?.chatsModel.sessionChanged(doc)
         defer {
             if doc.costGate?.id == gate.id { doc.costGate = nil }
-            appModel?.sessionChanged(doc)
+            appModel?.chatsModel.sessionChanged(doc)
         }
         while doc.costGate?.id == gate.id { try await Task.sleep(for: .milliseconds(200)) }
         return pressed.run

@@ -1,5 +1,6 @@
 import Foundation
 import LLMClient
+import NodesRemote
 
 /// `--install-llm <link> [--install-server <server id or name>] [--install-id <id>] [--install-gpu <gpu>]
 /// [--inspect-only]`: inspects an LLM link on a GPU server (facts, parsers, the GPU plan), then installs it and waits

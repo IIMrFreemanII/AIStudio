@@ -4,6 +4,7 @@ import LLMClient
 import MGDesign
 import QuartzCore
 import SwiftUI
+import ChatKit
 
 extension SmokeTest {
     /// `--perf-chats [pairs]` (no server): two chats with long Markdown replies (headings, lists, code, tables,
@@ -43,7 +44,7 @@ extension SmokeTest {
                 + "\(s.filter { $0 > 1.0 / 60 }.count)/\(s.count) over 16 ms"
         }
 
-        model.activateChat(a.id)
+        model.chatsModel.activateChat(a.id)
         _ = frame()
         await settle(0.8)
 
@@ -51,7 +52,7 @@ extension SmokeTest {
         var switches: [Double] = []
         for i in 0..<(12 * rounds) {
             let t0 = CACurrentMediaTime()
-            model.activateChat(i % 2 == 0 ? b.id : a.id)
+            model.chatsModel.activateChat(i % 2 == 0 ? b.id : a.id)
             _ = frame()
             switches.append(CACurrentMediaTime() - t0)
             await settle(0.4 * pause)
@@ -66,7 +67,7 @@ extension SmokeTest {
         var cold: [Double] = []
         for i in 0..<(12 * rounds) {
             let t0 = CACurrentMediaTime()
-            model.activateChat(ring[i % ring.count].id)
+            model.chatsModel.activateChat(ring[i % ring.count].id)
             _ = frame()
             cold.append(CACurrentMediaTime() - t0)
             await settle(0.4 * pause)
@@ -80,18 +81,18 @@ extension SmokeTest {
         var empty: [Double] = []
         for i in 0..<(12 * rounds) {
             let t0 = CACurrentMediaTime()
-            model.activateChat(i % 2 == 0 ? e1.id : e2.id)
+            model.chatsModel.activateChat(i % 2 == 0 ? e1.id : e2.id)
             _ = frame()
             empty.append(CACurrentMediaTime() - t0)
             await settle(0.4 * pause)
         }
         say("switch between empty chats: " + summary(empty.dropFirst(2).map { $0 }))
-        model.openChat(a.id)  // reloads it if it dropped out of the recent chats
+        model.chatsModel.openChat(a.id)  // reloads it if it dropped out of the recent chats
         _ = frame()
 
         if CommandLine.arguments.contains("--perf-hold"), !CommandLine.arguments.contains("--perf-stream") {
             // Left open for a look at the real window (a picture from cacheDisplay may miss scroll view content).
-            model.openChat(a.id)
+            model.chatsModel.openChat(a.id)
             say("holding for 90 s")
             await settle(90)
         }

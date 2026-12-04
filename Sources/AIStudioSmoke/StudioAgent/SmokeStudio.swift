@@ -45,7 +45,7 @@ extension SmokeTest {
             }
         }
         guard let mid else { say("no model"); return false }
-        model.lastChatModel = LLMKey(serverID: conn.id, modelID: mid)
+        model.chatsModel.lastChatModel = LLMKey(serverID: conn.id, modelID: mid)
         try? FileManager.default.removeItem(at: model.gpuTimingsURL)
         await settle(1)
 

@@ -1,10 +1,12 @@
 import LLMClient
 import MGDesign
 import SwiftUI
+import ChatKit
+import NodesRemote
 
 /// Asks for the Add a Model sheet (optionally on a given server).
-struct LLMAddRequest: Identifiable {
-    let id = UUID()
+package struct LLMAddRequest: Identifiable {
+    package let id = UUID()
     var serverID: String?
 }
 
@@ -52,10 +54,10 @@ struct LLMModelsSection: View {
                                 busy: llm.pending[key] == .removing ? "Removing…" : nil,
                                 failure: llm.actionErrors[key], dismissFailure: { llm.actionErrors[key] = nil })
                         .contentShape(Rectangle())
-                        .onTapGesture { model.chat(with: key) }
+                        .onTapGesture { model.chatsModel.chat(with: key) }
                         .mgHelp("Chat with \(m.name)")
                         .mgContextMenu {
-                            MGMenuItem.button("New Chat", icon: "square.and.pencil") { model.newChat(model: key) }
+                            MGMenuItem.button("New Chat", icon: "square.and.pencil") { model.chatsModel.newChat(model: key) }
                             let idle = llm.pending[key] == nil
                             if let busy = llm.busyLabel(key), llm.pending[key] != .starting {
                                 MGMenuItem.button(busy, icon: "power", enabled: false) {}

@@ -7,6 +7,7 @@ import LLMClient
 import MovieCore
 import NodesRemote
 import PromptStudio
+import ChatKit
 
 /// The Studio agent: its chat in the floating panel, its reply (the studio tools and their prompt), and the cost sheet
 /// for workflow runs it starts on the cloud GPU.
@@ -14,10 +15,10 @@ extension AppModel {
     /// Opens the panel on the Studio agent chat used last (or `id`, a Studio agent session from Sessions), else a new one.
     package func openStudioAgent(_ id: UUID? = nil) {
         studioAgent.model = self
-        if let id, studioAgent.chat?.id != id, let t = chatStore.load(id), t.studioAgent == true {
+        if let id, studioAgent.chat?.id != id, let t = chatsModel.chatStore.load(id), t.studioAgent == true {
             if let old = studioAgent.chat {
-                if old.isStreaming { stopReply(old) }
-                saveChat(old)
+                if old.isStreaming { chatsModel.stopReply(old) }
+                chatsModel.saveChat(old)
             }
             var t = t
             t.stopRunningTools()
@@ -25,7 +26,7 @@ extension AppModel {
         }
         if studioAgent.chat == nil {
             if let s = UserDefaults.standard.string(forKey: "studioAgentChat"), let uuid = UUID(uuidString: s), !Self.isAutomatedRun,
-               var t = chatStore.load(uuid), t.studioAgent == true {
+               var t = chatsModel.chatStore.load(uuid), t.studioAgent == true {
                 t.stopRunningTools()
                 studioAgent.chat = ChatDocument(transcript: t)
             } else {
@@ -50,7 +51,7 @@ extension AppModel {
     package func newStudioConversation() {
         if let old = studioAgent.chat {
             if old.isStreaming { return }
-            saveChat(old)
+            chatsModel.saveChat(old)
         }
         studioAgent.reverts = [:]
         studioAgent.revisits = [:]
@@ -97,10 +98,10 @@ extension AppModel {
         setup.finished = { [weak self, weak doc] in
             session.finish()
             self?.studioAgent.replyEnded()
-            if let doc { self?.saveChat(doc) }
+            if let doc { self?.chatsModel.saveChat(doc) }
         }
         studioAgent.gate.reset()
-        runAgent(doc, key: key, client: client, setup: setup, add: add)
+        chatsModel.runAgent(doc, key: key, client: client, setup: setup, add: add)
     }
 
     // MARK: workflow runs on the cloud GPU

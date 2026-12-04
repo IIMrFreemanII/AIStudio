@@ -15,6 +15,7 @@ import PromptStudio
 import SwiftUI
 import Characters
 import StudioUI
+import ChatKit
 
 /// `AIStudioApp --snapshot <dir>` renders the main window offscreen in a few representative states and exits.
 /// Used to check layouts without driving the GUI by hand. Runs against a throwaway library.
@@ -786,7 +787,7 @@ enum Snapshot {
         t.promptAspect = "landscape"
         t.permissionMode = "acceptEdits"
         let doc = ChatDocument(transcript: t)
-        let folder = m.chatStore.filesFolder(doc.id)
+        let folder = m.chatsModel.chatStore.filesFolder(doc.id)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         func picture(_ name: String, hue: Double, dusk: Bool) -> String {
             let img = NSImage(size: NSSize(width: 480, height: 300))

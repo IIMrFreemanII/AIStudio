@@ -2,30 +2,7 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
-
-/// A coding chat's repository at a glance.
-package struct GitState: Equatable {
-    var root: URL                // the repo's top folder
-    package var status: GitStatus
-    package var base: String             // the worktree's base branch, else Git.defaultBranch
-    var baseChanges: [GitChange] // Git.changes(root, base:): everything that differs from base
-    var aheadOfBase: Int         // GitWorktree.unmergedCommits(branch: "HEAD", base: base, repo: root)
-    package var ghReady: Bool
-    var pr: PRInfo?
-    var onBase: Bool { status.branch == base }
-}
-
-enum ChangesScope: Hashable { case uncommitted, base }
-
-/// The pull request being written in the Create Pull Request sheet.
-struct PRDraft: Identifiable {
-    let id = UUID()
-    var title = ""
-    var body = ""
-    var base: String
-    var draft = false
-    var drafting = true
-}
+import ChatKit
 
 @MainActor package enum GitActions {
     /// How a reverted new file is removed (the Trash; the smoke test deletes instead).
@@ -46,7 +23,7 @@ extension AppModel {
     // MARK: refreshing
 
     /// Asks for a refresh without waiting: runs one now, or after the one in progress.
-    func refreshGitSoon(_ doc: ChatDocument) {
+    package func refreshGitSoon(_ doc: ChatDocument) {
         guard doc.isCoding else { return }
         if doc.gitRefreshing {
             doc.gitRefreshAgain = true
@@ -198,7 +175,7 @@ extension AppModel {
     // MARK: pull requests
 
     /// Opens the Create Pull Request sheet and has the model write the title and body.
-    func openPRSheet(_ doc: ChatDocument) {
+    package func openPRSheet(_ doc: ChatDocument) {
         Task { @MainActor [weak self, weak doc] in
             guard let self, let doc else { return }
             if doc.git == nil { await refreshGit(doc) }
@@ -296,7 +273,7 @@ extension AppModel {
         case .terminal: if doc.terminals.isEmpty { newTerminal(doc) }
         case .flow, nil: break
         }
-        saveChat(doc)
+        chatsModel.saveChat(doc)
     }
 
     /// Close Run: the Flow pane and its rail item go (the run itself goes on); the panel goes back to the pane shown

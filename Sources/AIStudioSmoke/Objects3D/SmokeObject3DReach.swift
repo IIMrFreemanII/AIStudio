@@ -8,6 +8,7 @@ import MGDesign
 import NodesRemote
 import Objects3D
 import StudioAgent
+import ChatKit
 
 extension SmokeTest {
     /// `--smoke-object3d-reach <gpu server url>`: where 3D objects reach beyond their workspace, against the local fake GPU
@@ -73,7 +74,7 @@ extension SmokeTest {
         await settle(800)
         model.studioAgent.pace = .fast
         let session = StudioSession(app: model, vision: true)
-        let chat = model.newChat()
+        let chat = model.chatsModel.newChat()
         chatIDs.append(chat.id)
         let objectTools = StudioObjectTools(app: model, chat: chat)
         let tools = Dictionary(uniqueKeysWithValues: objectTools.tools(session).map { ($0.name, $0) })
@@ -172,9 +173,9 @@ extension SmokeTest {
         }
 
         // 4. A 3D card in a chat.
-        let plain = model.newChat()
+        let plain = model.chatsModel.newChat()
         chatIDs.append(plain.id)
-        let saved = made.map { model.saveToolImages($0, doc: plain) } ?? (images: [], files: [])
+        let saved = made.map { model.chatsModel.saveToolImages($0, doc: plain) } ?? (images: [], files: [])
         let glb = saved.files.first { $0.hasSuffix(".glb") }
         check(saved.files.count == 2 && glb != nil && saved.files.contains { $0.hasSuffix(".usdz") }, "saveToolImages keeps the GLB and USDZ: \(saved.files)")
         check(ToolCard.modelFiles(saved.files) == (glb.map { [$0] } ?? ["?"]), "modelFiles is just the GLB")
@@ -192,7 +193,7 @@ extension SmokeTest {
         for t in [asked, callTurn, result] { plain.transcript.append(t) }
         plain.toolOpen[call.id] = true
         plain.openRuns.insert("run:\(callTurn.id.uuidString)")  // the run folds into "Worked …": open it, as a click does
-        model.openChat(plain.id)
+        model.chatsModel.openChat(plain.id)
         await settle(800)
         let cardName = glb ?? ""
         let card = await waitFor("tool-model3d:\(cardName)") || onScreen("model3d-card:\(cardName)")
@@ -245,7 +246,7 @@ extension SmokeTest {
 
         // 8. Cleanup.
         for id in objectIDs { model.objects3D.closeObject3D(id); model.objects3D.deleteObject3D(id) }
-        for id in chatIDs { model.closeChat(id); model.deleteChat(id) }
+        for id in chatIDs { model.chatsModel.closeChat(id); model.chatsModel.deleteChat(id) }
         check(!model.objects.contains { objectIDs.contains($0.id) } && !model.chats.contains { chatIDs.contains($0.id) },
               "the objects and chats are deleted")
 

@@ -2,6 +2,7 @@ import Agent
 import AppKit
 import MGDesign
 import SwiftUI
+import ChatKit
 
 // MARK: shared
 
@@ -29,13 +30,13 @@ enum GitUI {
 // MARK: header: branch menu and pull request pill
 
 /// The branch chip in a coding chat's header: branch, what's ahead / behind / uncommitted, and the git actions.
-struct GitBranchMenu: View {
+package struct GitBranchMenu: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
     /// `.plain` inside the chat header's project group (the group draws the capsule).
     var kind: MGButtonKind = .bordered
 
-    var body: some View {
+    package var body: some View {
         if let git = doc.git {
             let s = git.status
             let ahead = s.upstream != nil ? s.ahead : git.aheadOfBase
@@ -71,11 +72,11 @@ struct GitBranchMenu: View {
                 }
                 if let w = doc.transcript.worktree {
                     MGMenuItem.divider
-                    MGMenuItem.button("Merge into \(w.base)…", icon: "arrow.triangle.merge") { model.mergeWorktree(doc) }
+                    MGMenuItem.button("Merge into \(w.base)…", icon: "arrow.triangle.merge") { model.chatsModel.mergeWorktree(doc) }
                     MGMenuItem.button("Show Worktree in Finder", icon: "folder") {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: w.path)])
                     }
-                    MGMenuItem.button("Remove Worktree…", icon: "trash") { model.removeWorktree(doc) }
+                    MGMenuItem.button("Remove Worktree…", icon: "trash") { model.chatsModel.removeWorktree(doc) }
                 }
             } label: {
                 HStack(spacing: 5) {
@@ -93,7 +94,7 @@ struct GitBranchMenu: View {
 }
 
 /// A pull request's number and state (checks, merged, closed…); a click opens it.
-struct PRPill: View {
+package struct PRPill: View {
     let pr: PRInfo
     /// `.plain` inside the chat header's project group.
     var kind: MGButtonKind = .bordered
@@ -105,7 +106,7 @@ struct PRPill: View {
         return s
     }
 
-    var body: some View {
+    package var body: some View {
         Button {
             if let url = URL(string: pr.url) { NSWorkspace.shared.open(url) }
         } label: {
@@ -471,5 +472,83 @@ struct CreatePRSheet: View {
         }
         .padding(20)
         .frame(width: 560)
+    }
+}
+
+/// A coding chat's project folder, branch, side panel and more, in the chat header (the mode is in the composer).
+struct CodingHeaderItems: View {
+    @Environment(AppModel.self) private var model
+    let doc: ChatDocument
+
+    var body: some View {
+        // The project is named in the sidebar, the field and the window title; the folder button stays only where
+        // there's no branch chip (not a git repository). "Show Project in Finder" is in the ⋯ menu.
+        if doc.git == nil, let url = doc.projectURL {
+            Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+                Label(url.lastPathComponent, systemImage: "folder").lineLimit(1)
+            }
+            .buttonStyle(.mg(.bordered))
+            .mgHelp(url.path + " — the agent works in this folder (click to show it in Finder)")
+        }
+        if let git = doc.git {
+            // The project in one group: branch / PR (the pane's footer shows the PR while Changes is open).
+            HStack(spacing: 2) {
+                GitBranchMenu(doc: doc, kind: .plain)
+                if let pr = git.pr, !(model.sidePanelShown(doc) && doc.sidePanel == .changes) {
+                    Text("/").font(.mgFootnote).foregroundStyle(MG.tertiaryLabel)
+                    PRPill(pr: pr, kind: .plain)
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(height: 24)
+            .background(Capsule().fill(MG.fill))
+            .mgTestAnchor("header-project")
+        }
+        if !doc.runningJobs.isEmpty {
+            MGMenuButton(kind: .bordered) {
+                MGMenuItem.header("Running in the background")
+                for id in doc.runningJobs {
+                    let command = doc.jobs.job(id)?.command ?? ""
+                    MGMenuItem.button("\(id) — \(command.prefix(40))", icon: "stop.circle") { doc.jobs.job(id)?.stop() }
+                }
+                MGMenuItem.divider
+                MGMenuItem.button("Stop All") { doc.jobs.stopAll() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "terminal").foregroundStyle(MG.secondaryLabel)
+                    Text("\(doc.runningJobs.count) running")
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
+                }
+            }
+            .mgHelp("Commands the agent left running (click one to stop it)")
+        }
+        if doc.isCoding {
+            MGMenuButton(kind: .icon) {
+                // Stops a running reply first; without one, the last task carries on in a new session.
+                let task = doc.transcript.turns.contains { $0.role == .user && $0.sessionEvent == nil && $0.flowEvent == nil && $0.summary != true }
+                MGMenuItem.button(doc.isStreaming ? "Move Task to New Session" : "Continue Task in New Session",
+                                  icon: "arrow.up.forward.square", enabled: task) {
+                    model.chatsModel.moveTaskToNewSession(doc)
+                }
+                MGMenuItem.menu("Run Flow", icon: "square.stack.3d.up") {
+                    let saved = FlowStore.list(root: doc.projectURL)
+                    if saved.isEmpty {
+                        MGMenuItem.header("No saved flows (.aistudio/flows)")
+                    }
+                    for f in saved {
+                        MGMenuItem.button(f.name) { model.runSavedFlow(f, in: doc) }
+                    }
+                }
+                if let url = doc.projectURL {
+                    MGMenuItem.button("Show Project in Finder", icon: "folder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .mgHelp("More: carry the task on in its own session, run a flow, show the project")
+            .accessibilityLabel("More")
+        }
     }
 }

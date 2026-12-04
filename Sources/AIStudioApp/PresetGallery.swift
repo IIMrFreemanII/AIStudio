@@ -3,6 +3,7 @@ import GraphRuntime
 import AIStudioLibrary
 import MGDesign
 import SwiftUI
+import NodesRemote
 
 /// ⌘N: every preset as a card, grouped by what it makes. Presets whose model isn't installed are dimmed, with a link
 /// to the Models window.

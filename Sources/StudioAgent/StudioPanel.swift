@@ -5,6 +5,7 @@ import LLMClient
 import MGDesign
 import StudioUI
 import SwiftUI
+import ChatKit
 
 /// The Studio agent's floating panel: over AIStudio (and only while it's active), movable and resizable anywhere,
 /// remembered where you left it.
@@ -122,7 +123,7 @@ package struct StudioPanelView: View {
                         StudioGateBar(studio: studio, chat: chat)
                         ChatComposer(doc: chat)
                     }
-                    .environment(\.chatFiles, ChatFilesContext(index: nil, folder: model.chatStore.filesFolder(chat.id), root: nil))
+                    .environment(\.chatFiles, ChatFilesContext(index: nil, folder: model.chatsModel.chatStore.filesFolder(chat.id), root: nil))
                 }
             } else {
                 Color.clear
@@ -247,7 +248,7 @@ package struct StudioGateBar: View {
                     bar("pause.circle.fill", MG.accent, "Paused because you used the window") {
                         Button("Resume") { studio.gate.resume() }.buttonStyle(.mg(.prominent)).controlSize(.small)
                             .mgTarget("studio-resume")
-                        Button("Stop") { model.stopReply(chat) }.buttonStyle(.mg(.bordered)).controlSize(.small)
+                        Button("Stop") { model.chatsModel.stopReply(chat) }.buttonStyle(.mg(.bordered)).controlSize(.small)
                     }
                 case .awaitingNext(let doing):
                     bar("forward.frame", MG.accent, "Next: " + doing + (studio.gate.queue.count > 1 ? " (+\(studio.gate.queue.count - 1) waiting)" : "")) {
@@ -292,7 +293,7 @@ package struct StudioPill: View {
                 Button("Next") { studio.gate.next() }.buttonStyle(.mg(.bordered)).controlSize(.small)
             }
             if chat.isStreaming {
-                Button { model.stopReply(chat) } label: { Image(systemName: "stop.fill") }
+                Button { model.chatsModel.stopReply(chat) } label: { Image(systemName: "stop.fill") }
                     .buttonStyle(.mg(.icon, destructive: true)).mgHelp("Stop the agent")
             }
             Button { studio.setFolded(false) } label: { Image(systemName: "rectangle.expand.vertical") }
@@ -361,7 +362,7 @@ package struct StudioStepRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !result.images.isEmpty {
-                    AttachmentStrip(images: result.images, files: [], folder: model.chatStore.filesFolder(doc.id))
+                    AttachmentStrip(images: result.images, files: [], folder: model.chatsModel.chatStore.filesFolder(doc.id))
                 }
             }
         }

@@ -8,10 +8,11 @@ import PromptStudio
 import SwiftUI
 import Characters
 import StudioUI
+import ChatKit
 
 /// A prompt chat's items in the chat header: the character its drafts draw, the model every draft must use, the
 /// fine-tune and LoRAs pinned to every draft, and the drafts' shape ("Agent picks" leaves each to the agent).
-struct PromptHeaderItems: View {
+package struct PromptHeaderItems: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
     @AppStorage(AppModel.promptAskOverKey) private var askOver = AppModel.promptAskOverDefault
@@ -20,14 +21,14 @@ struct PromptHeaderItems: View {
         usd <= 0 ? "Always ask" : "Ask over \(CostEstimate.format(usd))"
     }
 
-    var body: some View {
+    package var body: some View {
         let characters = model.promptsModel.savedCharacters()
         let character = doc.transcript.promptCharacterID.flatMap { id in characters.first { $0.id == id } }
         MGMenuButton(kind: .bordered) {
-            MGMenuItem.button("No Character", checked: character == nil) { doc.transcript.promptCharacterID = nil; model.saveChat(doc) }
+            MGMenuItem.button("No Character", checked: character == nil) { doc.transcript.promptCharacterID = nil; model.chatsModel.saveChat(doc) }
             if !characters.isEmpty { MGMenuItem.divider }
             for c in characters {
-                MGMenuItem.button(c.name, checked: c.id == character?.id) { doc.transcript.promptCharacterID = c.id; model.saveChat(doc) }
+                MGMenuItem.button(c.name, checked: c.id == character?.id) { doc.transcript.promptCharacterID = c.id; model.chatsModel.saveChat(doc) }
             }
         } label: {
             HStack(spacing: 6) {
@@ -63,9 +64,9 @@ struct PromptHeaderItems: View {
         loraMenu(fixed)
         let aspect = doc.promptAspect
         MGMenuButton(kind: .bordered) {
-            MGMenuItem.button("Agent Picks", checked: aspect == nil) { doc.transcript.promptAspect = nil; model.saveChat(doc) }
+            MGMenuItem.button("Agent Picks", checked: aspect == nil) { doc.transcript.promptAspect = nil; model.chatsModel.saveChat(doc) }
             for a in PromptPreview.Aspect.allCases {
-                MGMenuItem.button(a.title, checked: a == aspect) { doc.transcript.promptAspect = a.rawValue; model.saveChat(doc) }
+                MGMenuItem.button(a.title, checked: a == aspect) { doc.transcript.promptAspect = a.rawValue; model.chatsModel.saveChat(doc) }
             }
         } label: {
             HStack(spacing: 6) {
@@ -101,7 +102,7 @@ struct PromptHeaderItems: View {
 
     private func setModel(_ m: PromptModel?) {
         doc.transcript.promptModel = m?.rawValue
-        model.saveChat(doc)
+        model.chatsModel.saveChat(doc)
     }
 
     /// The fine-tune pinned to every draft on the model it runs on: the library's fine-tunes for the fixed picture
@@ -144,7 +145,7 @@ struct PromptHeaderItems: View {
 
     private func setFineTune(_ id: String?) {
         doc.transcript.promptFineTune = id
-        model.saveChat(doc)
+        model.chatsModel.saveChat(doc)
     }
 
     static let loraStrengths: [Double] = [0.4, 0.6, 0.8, 1.0, 1.2]
@@ -204,7 +205,7 @@ struct PromptHeaderItems: View {
 
     private func setLoRAs(_ pins: [PromptLoRAPin]) {
         doc.transcript.promptLoRAs = pins.isEmpty ? nil : Array(pins.prefix(PromptPreview.maxLoRAs))
-        model.saveChat(doc)
+        model.chatsModel.saveChat(doc)
     }
 
     private func setStrength(_ id: String, _ v: Double) {
@@ -214,7 +215,7 @@ struct PromptHeaderItems: View {
 
 /// A prompt chat's record at the top of the chat: folded, what's happening, the number of tries and the drafts'
 /// spend; open, the checklist and every try with its verdict and actions.
-struct PromptChatBar: View {
+package struct PromptChatBar: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
     @State private var open = PromptChatBar.openForSnapshot
@@ -222,7 +223,7 @@ struct PromptChatBar: View {
     /// Snapshots render the bar open.
     nonisolated(unsafe) static var openForSnapshot = false
 
-    var body: some View {
+    package var body: some View {
         let s = doc.promptShown
         let status = doc.isStreaming ? doc.promptRecord?.status ?? "" : ""
         if !s.tries.isEmpty || !status.isEmpty {
@@ -287,18 +288,18 @@ struct PromptChatBar: View {
             PromptTryAction(title: "Open as Workflow") { model.promptsModel.openEngineTry(t) },
         ]
         if !t.model.isVideo {
-            out.append(PromptTryAction(title: "Animate", disabled: doc.isStreaming) { model.sendText(doc, "Animate try \(t.n)") })
+            out.append(PromptTryAction(title: "Animate", disabled: doc.isStreaming) { model.chatsModel.sendText(doc, "Animate try \(t.n)") })
         }
         return out
     }
 }
 
 /// A prompt chat's cost sheet as a card above the composer: Run starts the draft, Cancel declines it.
-struct CostGateCard: View {
+package struct CostGateCard: View {
     let doc: ChatDocument
     let gate: CostGate
 
-    var body: some View {
+    package var body: some View {
         CostGateContent(gate: gate, onCancel: { doc.costGate = nil }, onRun: { _ in
             gate.run()
             doc.costGate = nil

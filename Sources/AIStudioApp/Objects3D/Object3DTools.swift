@@ -10,6 +10,7 @@ import Retopo
 import RetopoIO
 import Objects3D
 import Viewer3D
+import ChatKit
 
 /// The object agent's tools and instructions. Numbers (references, concepts, versions, pins) are 1-based, as the user
 /// sees them. Tools that touch the object run on the main actor; renders run off it.

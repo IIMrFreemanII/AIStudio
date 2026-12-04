@@ -4,6 +4,7 @@ import GraphRuntime
 import ImageIO
 import MovieCore
 import NodesRemote
+import ChatKit
 
 /// What the 4K upscaler needs to know about a file: its pixel size (and for a clip its length and frame rate).
 package struct UpscaleMediaInfo {

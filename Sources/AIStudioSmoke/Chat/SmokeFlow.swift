@@ -2,6 +2,7 @@ import AIStudioAppCore
 import Agent
 import Foundation
 import LLMClient
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-flow <url>` (a server with `AISTUDIO_FAKE_LLM=1`): in a coding chat on a fresh git repository, "run a
@@ -35,7 +36,7 @@ extension SmokeTest {
         try? FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
         _ = await ShellRunner().run("git init -q -b main && git config user.email smoke@test && git config user.name Smoke"
                                     + " && echo '# Smoke' > README.md && git add -A && git commit -qm init", cwd: repo)
-        let doc = model.newCodingChat(project: repo, model: key)
+        let doc = model.chatsModel.newCodingChat(project: repo, model: key)
         var ok = true
         func check(_ c: Bool, _ s: String) { say((c ? "✓ " : "✗ ") + s); if !c { ok = false } }
         var asked: [String] = []
@@ -60,7 +61,7 @@ extension SmokeTest {
                 if let c = model.flowController(id) { c.stop() }
                 try? FileManager.default.removeItem(at: FlowRegistry.folder.appendingPathComponent(id + ".json"))
             }
-            model.deleteChat(doc.id)
+            model.chatsModel.deleteChat(doc.id)
             _ = await ShellRunner().run("git worktree list --porcelain | awk '/^worktree /{print $2}' | tail -n +2 | "
                                         + "while read w; do git worktree remove --force \"$w\"; done", cwd: repo)
             try? FileManager.default.removeItem(at: repo)
@@ -70,7 +71,7 @@ extension SmokeTest {
 
         // 1. The agent starts the smoke flow; the user approves it.
         doc.draft = "run a flow"
-        model.send(doc)
+        model.chatsModel.send(doc)
         guard await wait(30, until: { !doc.flowRunByCall.isEmpty }),
               let runID = doc.flowRunByCall.values.first, let flow = model.flowController(runID) else {
             say("✗ no flow started (asked: \(asked), last: \(doc.transcript.turns.last?.text.prefix(200) ?? "none"))")

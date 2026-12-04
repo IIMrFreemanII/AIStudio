@@ -9,6 +9,8 @@ import NodesStandard
 import StudioUI
 import SwiftUI
 import Viewer3D
+import ChatKit
+import NodesRemote
 
 /// The welcome page: in front when nothing else is open (and from Window › Welcome or the rail's house button).
 /// An idea box for the Studio Agent, a start button per kind of work, and what was used lately.
@@ -359,49 +361,10 @@ private struct WelcomeMadeTile: View {
 
 // MARK: - the recents
 
-/// What the welcome page lists, newest first, about four of each.
-package struct WelcomeRecents: Equatable {
-    package enum Open: Equatable {
-        case chat(UUID)
-        case movie(UUID)
-        case object3d(UUID)
-        case workflowFile(URL)
-        /// A workflow that only has outputs: its graph comes from the newest one, in a tab named after it.
-        case workflowOutput(URL, name: String)
-    }
-
-    package struct Item: Identifiable, Equatable {
-        package var id: String
-        package var title: String
-        package var kind: String
-        var date: Date
-        package var picture: URL?
-        var icon: String
-        package var open: Open
-    }
-
-    /// A picture or video made anywhere, and where "Go to Source" takes it.
-    package struct Made: Identifiable, Equatable {
-        package var generation: RecentWork.Generation
-        package var open: Open
-        package var id: URL { generation.url }
-    }
-
-    package var chats: [Item] = []
-    package var movies: [Item] = []
-    var objects: [Item] = []
-    package var workflows: [Item] = []
-    /// Everything made lately, newest first (the strip).
-    package var made: [Made] = []
-
-    static let limit = 4
-    static let madeLimit = 40
-}
-
 extension AppModel {
     /// Reads the recents off the main thread (chat transcripts, movie folders, output folders).
     package func loadWelcomeRecents() async -> WelcomeRecents {
-        let chatStore = chatStore, movieStore = movieStore, objectStore = objectStore
+        let chatStore = chatsModel.chatStore, movieStore = movieStore, objectStore = objectStore
         var portraits: [UUID: URL] = [:]
         for c in characters { if let u = charactersModel.portraitURL(c) { portraits[c.id] = u } }
         let saved = workflowTree.allWorkflows
@@ -516,7 +479,7 @@ extension AppModel {
 
     package func openRecent(_ open: WelcomeRecents.Open) {
         switch open {
-        case .chat(let id): openChat(id)
+        case .chat(let id): chatsModel.openChat(id)
         case .movie(let id): moviesModel.openMovie(id)
         case .object3d(let id): objects3D.openObject3D(id)
         case .workflowFile(let url): _ = self.open(url)
@@ -567,6 +530,6 @@ extension AppModel {
         studio.open(chatID: nil)
         guard let chat = studio.chat else { return }
         chat.draft = text
-        send(chat)
+        chatsModel.send(chat)
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import ChatKit
 
 /// What can be in front of the main area: an open workflow, an open movie, a recent chat or the welcome page.
 package enum FrontItem: Hashable {
@@ -66,7 +67,7 @@ extension AppModel {
         case .workflow(let id): activate(id)
         case .movie(let id): activeMovieID = id
         case .object3d(let id): activeObjectID = id
-        case .chat(let id): activateChat(id)
+        case .chat(let id): chatsModel.activateChat(id)
         case .welcome: welcomeInFront = true
         }
     }
@@ -109,7 +110,7 @@ extension AppModel {
         let ranked = recent.sorted { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
         for doc in ranked.dropFirst(Self.recentChatLimit) where doc.id != activeChatID {
             doc.isRecent = false
-            unloadIfHidden(doc)
+            chatsModel.unloadIfHidden(doc)
         }
     }
 

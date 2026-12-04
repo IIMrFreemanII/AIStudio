@@ -2,6 +2,7 @@ import AIStudioAppCore
 import Agent
 import Foundation
 import LLMClient
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-code-graph <url>` (a server with `AISTUDIO_FAKE_LLM=1`): a coding chat in a small Swift project is asked
@@ -39,7 +40,7 @@ extension SmokeTest {
         try? "struct App {\n    func main() {\n        print(greet())\n    }\n}\n"
             .write(to: sources.appendingPathComponent("Main.swift"), atomically: true, encoding: .utf8)
 
-        let doc = model.newCodingChat(project: project, model: key)
+        let doc = model.chatsModel.newCodingChat(project: project, model: key)
         var ok = true
         func check(_ c: Bool, _ s: String) { say((c ? "✓ " : "✗ ") + s); if !c { ok = false } }
         var asked: [String] = []
@@ -51,7 +52,7 @@ extension SmokeTest {
         }
         func finish(_ result: Bool) async -> Bool {
             answerer.cancel()
-            model.deleteChat(doc.id)
+            model.chatsModel.deleteChat(doc.id)
             // The cached graph lives in <cache>/code-graphs/<hash>/graphify-out/graph.json.
             if let g = await ProjectGraphs.shared.existingGraph(root: project), g.path.contains("/code-graphs/") {
                 try? FileManager.default.removeItem(at: g.deletingLastPathComponent().deletingLastPathComponent())
@@ -63,7 +64,7 @@ extension SmokeTest {
 
         check(model.codeGraphEnabled, "coding chats get code_graph")
         doc.draft = "map the project"
-        model.send(doc)
+        model.chatsModel.send(doc)
         let start = Date()
         while doc.isStreaming || doc.transcript.turns.last?.role != .assistant {
             if Date().timeIntervalSince(start) > 60 { say("✗ no reply in 60 s"); return await finish(false) }

@@ -2,6 +2,7 @@ import Agent
 import LLMClient
 import MGDesign
 import SwiftUI
+import ChatKit
 
 /// The right-hand pane of a coding chat while a flow run is open: every agent by phase, live.
 struct FlowPanel: View {

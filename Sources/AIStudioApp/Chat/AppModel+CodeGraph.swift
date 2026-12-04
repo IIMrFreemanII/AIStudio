@@ -1,5 +1,6 @@
 import Agent
 import Foundation
+import ChatKit
 
 /// The project map (graphify) for coding chats: the code_graph tool, keeping the graph current, and installing it.
 extension AppModel {
@@ -19,7 +20,7 @@ extension AppModel {
     }
 
     /// After a tool that can change files, the map is rebuilt before its next query.
-    func codeGraphToolFinished(_ doc: ChatDocument, callID: String) {
+    package func codeGraphToolFinished(_ doc: ChatDocument, callID: String) {
         guard doc.isCoding, let root = doc.projectURL else { return }
         let name = doc.transcript.turns.lazy.flatMap(\.toolCalls).first { $0.id == callID }?.name
         guard let name, ["edit_file", "write_file", "run_command"].contains(name) else { return }

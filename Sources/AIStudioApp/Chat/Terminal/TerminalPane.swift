@@ -1,6 +1,7 @@
 import AppKit
 import MGDesign
 import SwiftUI
+import ChatKit
 
 /// The side panel's Terminal tab: the chat's terminals as tabs (+ for another), Add to Chat and Clear, and the shown
 /// terminal under them. A shell that exited leaves its text and a Restart button.

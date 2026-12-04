@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import CharacterCore
+import ChatKit
 import MGDesign
 import MovieCore
 import MovieStudio
@@ -87,7 +88,7 @@ package final class AppModel {
     package var activeTabID: UUID {
         didSet {
             if activeTabID != oldValue { activeChatID = nil; activeMovieID = nil; activeObjectID = nil; welcomeInFront = false }
-            markFrontViewed(); noteFront()
+            chatsModel.markFrontViewed(); noteFront()
         }
     }
     package var active: WorkflowDocument { tabs.first { $0.id == activeTabID } ?? tabs[0] }
@@ -95,8 +96,13 @@ package final class AppModel {
 
     // MARK: chats
 
+    /// Chats (their own library); this model is its host (AppModel+ChatsHost).
+    package let chatsModel = ChatsModel()
     /// Loaded chats: the recent ones (`isRecent`) and hidden sessions that are still working.
-    package var chats: [ChatDocument] = []
+    package var chats: [ChatDocument] {
+        get { chatsModel.chats }
+        set { chatsModel.chats = newValue }
+    }
     /// The characters feature (its own library); this model is its host (AppModel+CharactersHost).
     package let charactersModel = CharactersModel()
     /// Saved characters (CharacterCore), newest first.
@@ -127,7 +133,7 @@ package final class AppModel {
             if activeChatID != nil, activeMovieID != nil { activeMovieID = nil }
             if activeChatID != nil, activeObjectID != nil { activeObjectID = nil }
             if activeChatID != nil, welcomeInFront { welcomeInFront = false }
-            markFrontViewed(); noteFront()
+            chatsModel.markFrontViewed(); noteFront()
         }
     }
     /// What was in front, most recent first (⌃Tab goes back to the one before).
@@ -233,22 +239,16 @@ package final class AppModel {
             if persistSettings && !Self.isAutomatedRun { UserDefaults.standard.set(showHelper, forKey: "showHelper") }
             // The helper and the engine chat share the spot beside the graph.
             if showHelper, promptDock != nil { closePromptDock() }
-            markFrontViewed()
+            chatsModel.markFrontViewed()
         }
     }
     /// Saved chats, newest first (Chats panel).
-    package var chatSummaries: [ChatSummary] = []
+    package var chatSummaries: [ChatSummary] {
+        get { chatsModel.chatSummaries }
+        set { chatsModel.chatSummaries = newValue }
+    }
     /// The LLMs on the GPU servers, and keeping a chat's model warm.
-    @ObservationIgnored package lazy var llm: LLMCatalog = {
-        let c = LLMCatalog(connections: connections)
-        c.focus = { [weak self] in
-            // The chat in front, unless its reply has waited on its tools for long (see keepWarmToolCap).
-            guard let self, let chat = self.activeChat, !self.inLongToolWait(chat) else { return nil }
-            return chat.modelKey
-        }
-        c.working = { [weak self] in self?.workingModels ?? [] }
-        return c
-    }()
+    package var llm: LLMCatalog { chatsModel.llm }
 
     // The active tab's document state, so editing code reads like there is one graph.
     package var graph: Graph {
@@ -394,12 +394,15 @@ package final class AppModel {
     /// The preset gallery sheet.
     var showPresetGallery = false
     /// Set to open the Servers panel (from the run target menu).
-    var showServersPanel = false
+    package var showServersPanel = false
     /// The results pane under the graph, and the full-window viewer.
     package var showResultsPane = true
     package var viewerResult: NodeResult?
     /// A chat's attachment or media shown full-window (`ChatMediaViewer`).
-    package var chatViewer: ChatViewerItem?
+    package var chatViewer: ChatViewerItem? {
+        get { chatsModel.chatViewer }
+        set { chatsModel.chatViewer = newValue }
+    }
     /// An app-level cost sheet (the viewer's Upscale to 4K) and the status line of each file being upscaled.
     package var pendingCostGate: CostGate?
     package var upscaling: [URL: String] = [:]
@@ -461,6 +464,8 @@ package final class AppModel {
             }
             if defaults.object(forKey: "memoryBudget") != nil { memoryBudget = defaults.double(forKey: "memoryBudget") }
         }
+        chatsModel.host = self
+        registerChatReplies()
         objects3D.host = self
         charactersModel.host = self
         moviesModel.host = self
@@ -470,7 +475,7 @@ package final class AppModel {
         reloadAssets()
         promptsModel.installPromptEngineHook()
         if restoreSession ?? (persistSettings && !Self.isAutomatedRun) { restoreTabs() }
-        restoreOpenChats()
+        chatsModel.restoreOpenChats()
         moviesModel.restoreOpenMovies()
         objects3D.restoreOpenObjects()
         // Nothing came back (no chats or movies, only a blank workflow): the welcome page instead of that blank graph.

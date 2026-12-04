@@ -5,6 +5,7 @@ import MLXDiffusionCore
 import Observation
 import Security
 import SwiftUI
+import NodesRemote
 
 /// A site's API token: the Hugging Face token (gated repos) and the Civitai API key (LoRA links), kept in
 /// `TokenFile`. The user enters it; the app never fills it. Thread-safe: LoRA downloads ask for it off the main thread.

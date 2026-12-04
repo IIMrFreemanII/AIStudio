@@ -6,6 +6,7 @@ import MovieCore
 import MovieStudio
 import StudioUI
 import SwiftUI
+import ChatKit
 
 /// A place in the app the Studio agent works on, and goes back to when you click its step.
 package enum StudioPlace: Equatable {
@@ -665,8 +666,8 @@ package final class StudioController {
         panelShown = false
         if folded { folded = false; panel.setFolded(false) }
         if let chat, let model {
-            if chat.isStreaming { model.stopReply(chat) }
-            model.saveChat(chat)
+            if chat.isStreaming { model.chatsModel.stopReply(chat) }
+            model.chatsModel.saveChat(chat)
         }
         gate.reset()
         overlay.orderOut(nil)

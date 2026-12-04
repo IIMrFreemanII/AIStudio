@@ -105,8 +105,8 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
                 // A reply streaming in the background is stopped and saved (the tab's text stays).
                 for doc in model.chats + model.helperChats {
                     if doc.isStreaming || doc.permission != nil || doc.question != nil || doc.plan != nil {
-                        model.stopReply(doc)
-                        model.saveChat(doc)
+                        model.chatsModel.stopReply(doc)
+                        model.chatsModel.saveChat(doc)
                     }
                 }
                 model.chats.forEach {
@@ -214,11 +214,11 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n")
             Button("New Blank Workflow") { model.newTab() }
                 .keyboardShortcut("t")
-            Button("New Chat") { model.newChat() }
+            Button("New Chat") { model.chatsModel.newChat() }
                 .keyboardShortcut("n", modifiers: [.command, .option])
             Button("New Character Chat…") { model.showCharacterGallery = true }
                 .keyboardShortcut("n", modifiers: [.command, .control, .option])
-            Button("New Coding Chat…") { model.chooseProjectAndChat() }
+            Button("New Coding Chat…") { model.chatsModel.chooseProjectAndChat() }
                 .keyboardShortcut("n", modifiers: [.command, .option, .shift])
             Button("New Prompt Chat") { model.newPromptChat() }
                 .keyboardShortcut("p", modifiers: [.command, .control, .option])
@@ -237,7 +237,7 @@ struct AppCommands: Commands {
                     // Nothing to close: the workflow behind the page isn't in sight.
                 } else if let movie = model.activeMovie { model.moviesModel.closeMovie(movie.id)
                 } else if let object = model.activeObject { model.objects3D.closeObject3D(object.id)
-                } else if let chat = model.activeChat { model.closeChat(chat.id) } else { TabCommands.close(model.active, model: model) }
+                } else if let chat = model.activeChat { model.chatsModel.closeChat(chat.id) } else { TabCommands.close(model.active, model: model) }
             }
             .keyboardShortcut("w")
         }
@@ -283,7 +283,7 @@ struct AppCommands: Commands {
             // With a chat in front that's replying, ⌘. stops the reply (like esc in its field); else the workflow run.
             let reply = model.activeChat.flatMap { $0.isStreaming ? $0 : nil }
             Button(reply != nil ? "Stop Reply" : "Cancel Current") {
-                if let reply { model.stopReply(reply) } else { model.cancelCurrent() }
+                if let reply { model.chatsModel.stopReply(reply) } else { model.cancelCurrent() }
             }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(reply == nil && !model.isRunning)
