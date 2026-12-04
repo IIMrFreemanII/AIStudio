@@ -2,6 +2,7 @@ import AIStudioLibrary
 import AIStudioProtocol
 import Agent
 import AppKit
+import ClaudeEngine
 import CodeEditing
 import Foundation
 import GraphRuntime
@@ -528,16 +529,20 @@ package final class LLMCatalog {
     /// The models of sessions that are working or waiting: kept warm whether or not the user is around.
     @ObservationIgnored package var working: () -> Set<LLMKey> = { [] }
 
-    package init(connections: ConnectionStore) { self.connections = connections }
+    package init(connections: ConnectionStore) {
+        self.connections = connections
+        listings[ClaudeSource.serverID] = LLMListing(models: ClaudeSource.listingModels())
+    }
 
     package func client(_ serverID: String) -> LLMServerClient? {
+        if ClaudeSource.isClaude(serverID) { return Self.claudeAvailable ? claudeClient() : nil }
         guard let c = connections.connection(serverID), c.kind == .gpu, let url = c.url else { return nil }
         var client = LLMServerClient(baseURL: url, token: ConnectionToken.read(serverID) ?? "")
         client.gpuWait = gpuWaitPolicy(serverID)
         return client
     }
 
-    package var servers: [ServerConnection] { connections.gpuServers }
+    package var servers: [ServerConnection] { connections.gpuServers + (Self.claudeAvailable ? [.claude] : []) }
 
     /// Installed models, server by server.
     package var models: [(server: ServerConnection, model: LLMModel)] {
@@ -549,6 +554,7 @@ package final class LLMCatalog {
     }
 
     package func status(_ key: LLMKey) -> LLMStatus? {
+        if ClaudeSource.isClaude(key) { return ClaudeSource.readyStatus }
         var known = statuses[key] ?? model(key)?.status
         // Start pressed, the server hasn't answered yet: show it starting (the chip spins, the menu offers Cancel).
         if pending[key] == .starting, known?.isActive != true {
@@ -564,6 +570,12 @@ package final class LLMCatalog {
     }
 
     package func refresh(_ serverID: String) async {
+        if ClaudeSource.isClaude(serverID) {
+            Self.recheckClaude()
+            listings[serverID] = LLMListing(models: ClaudeSource.listingModels())
+            errors[serverID] = nil
+            return
+        }
         guard let client = client(serverID) else { return }
         refreshing.insert(serverID)
         defer { refreshing.remove(serverID) }
@@ -586,6 +598,7 @@ package final class LLMCatalog {
     }
 
     package func refreshStatus(_ key: LLMKey) async {
+        guard !ClaudeSource.isClaude(key) else { return }
         guard let client = client(key.serverID) else { return }
         let asked = askEpoch(key)
         guard let s = try? await client.status(key.modelID) else { return }
@@ -632,6 +645,7 @@ package final class LLMCatalog {
     }
 
     package func warm(_ key: LLMKey) async {
+        guard !ClaudeSource.isClaude(key) else { return }
         guard pending[key] == nil, let client = client(key.serverID) else { return }
         let n = begin(.starting, key)
         defer { finish(n, key) }
@@ -651,6 +665,7 @@ package final class LLMCatalog {
     /// Stop: "stopping" at once (the GPU takes ~15–25 s to go), then the server's word every 2 s until it's gone.
     /// Allowed while a Start's request is out (it cancels that start); otherwise one action at a time.
     package func stop(_ key: LLMKey) async {
+        guard !ClaudeSource.isClaude(key) else { return }
         guard pending[key] == nil || pending[key] == .starting, let client = client(key.serverID) else { return }
         let before = statuses[key] ?? model(key)?.status  // the server's word, not the pending Start's stand-in
         let cancelling = before?.isStarting == true || pending[key] == .starting
@@ -680,6 +695,7 @@ package final class LLMCatalog {
     }
 
     package func remove(_ key: LLMKey) async {
+        guard !ClaudeSource.isClaude(key) else { return }
         guard pending[key] == nil, let client = client(key.serverID) else { return }
         let n = begin(.removing, key)
         do {
@@ -721,10 +737,10 @@ package final class LLMCatalog {
     package func tick() async {
         ticks += 1
         // Installs in progress: refresh their server's listing.
-        for (sid, l) in listings where !l.installs.isEmpty { await refresh(sid) }
+        for (sid, l) in listings where !l.installs.isEmpty && !ClaudeSource.isClaude(sid) { await refresh(sid) }
         let focused = focus()
         let busy = working()
-        for key in busy.union(focused.map { [$0] } ?? []) {
+        for key in busy.union(focused.map { [$0] } ?? []) where !ClaudeSource.isClaude(key) {
             let st = status(key)
             // One that's off is checked every 30 s too: it may have been started from another chat, a session or
             // the Servers list, and its chip and menu would otherwise say Cold while it loads.

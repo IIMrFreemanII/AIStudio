@@ -1,5 +1,6 @@
 import Agent
 import AppKit
+import ClaudeEngine
 import Foundation
 import LLMClient
 import ChatKit
@@ -105,7 +106,7 @@ extension ChatsModel {
         let diff = await diffText(git.root, git.status.files.filter { !doc.commitExcluded.contains($0.path) })
         let log = await Git.recentLog(git.root, count: 10)
         do {
-            doc.commitDraft = try await GitDrafts.commitMessage(client: client.chat, model: key.modelID, diff: diff, log: log)
+            doc.commitDraft = try await GitDrafts.commitMessage(client: client.chat, model: ClaudeSource.helperModel(for: key), diff: diff, log: log)
         } catch {
             doc.gitError = "Couldn't draft: \(error.localizedDescription)"
         }
@@ -192,7 +193,7 @@ extension ChatsModel {
             let diff = await diffText(git.root, git.baseChanges, base: git.base)
             let log = await Git.recentLog(git.root, count: 10)
             do {
-                let r = try await GitDrafts.pullRequest(client: client.chat, model: key.modelID, diff: diff, log: log,
+                let r = try await GitDrafts.pullRequest(client: client.chat, model: ClaudeSource.helperModel(for: key), diff: diff, log: log,
                                                         branch: branch, base: git.base)
                 guard doc.prSheet?.id == id else { return }
                 if doc.prSheet?.title.isEmpty == true { doc.prSheet?.title = r.title }

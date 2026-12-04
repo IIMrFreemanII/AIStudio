@@ -38,7 +38,7 @@ package struct LLMModelsSection: View {
                 MGListHeader(title: "Language Models")
                 Button { model.llmAddRequest = LLMAddRequest() } label: { Image(systemName: "plus") }
                     .buttonStyle(.mg(.icon))
-                    .disabled(llm.servers.isEmpty)
+                    .disabled(llm.gpuServers.isEmpty)
                     .mgHelp("Add a model from a Hugging Face link").accessibilityLabel("Add a model")
                     .padding(.top, 8)
             }
@@ -61,7 +61,9 @@ package struct LLMModelsSection: View {
                         .mgContextMenu {
                             MGMenuItem.button("New Chat", icon: "square.and.pencil") { model.newChat(model: key) }
                             let idle = llm.pending[key] == nil
-                            if let busy = llm.busyLabel(key), llm.pending[key] != .starting {
+                            if key.isClaude {
+                                // Read-only: nothing to start, shut down, configure or remove.
+                            } else if let busy = llm.busyLabel(key), llm.pending[key] != .starting {
                                 MGMenuItem.button(busy, icon: "power", enabled: false) {}
                             } else if llm.status(key)?.isStopping == true {
                                 MGMenuItem.button("Shutting Down…", icon: "power", enabled: false) {}
@@ -72,11 +74,13 @@ package struct LLMModelsSection: View {
                             } else {
                                 MGMenuItem.button("Start", icon: "play") { Task { await llm.warm(key) } }
                             }
-                            MGMenuItem.button("GPUs and Context…", icon: "slider.horizontal.3", enabled: idle) {
-                                model.llmSettingsRequest = LLMSettingsRequest(key: key)
+                            if !key.isClaude {
+                                MGMenuItem.button("GPUs and Context…", icon: "slider.horizontal.3", enabled: idle) {
+                                    model.llmSettingsRequest = LLMSettingsRequest(key: key)
+                                }
+                                MGMenuItem.divider
+                                MGMenuItem.button("Remove…", enabled: idle, destructive: true) { confirmRemove(key, m) }
                             }
-                            MGMenuItem.divider
-                            MGMenuItem.button("Remove…", enabled: idle, destructive: true) { confirmRemove(key, m) }
                         }
                 }
             }
@@ -106,12 +110,15 @@ struct LLMModelRow: View {
     var failure: String? = nil
     var dismissFailure: () -> Void = {}
 
+    /// A Claude model: on the subscription, no GPU, nothing to start.
+    private var subscription: Bool { model.engine == "claude" }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "text.bubble").foregroundStyle(MG.secondaryLabel)
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.name).font(.mgCallout.weight(.medium)).lineLimit(1)
-                Text([server, model.gpuLabel, "\(contextLabel(model.context)) context", model.engine == "llamacpp" ? "GGUF" : model.engine == "edge0" ? "Edge0 engine" : nil,
+                Text([server, subscription ? "Subscription" : model.gpuLabel, "\(contextLabel(model.context)) context", model.engine == "llamacpp" ? "GGUF" : model.engine == "edge0" ? "Edge0 engine" : nil,
                       model.source == "civitai" ? "Civitai" : nil, model.vision == true ? "vision" : nil]
                         .compactMap { $0 }.joined(separator: " · "))
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
@@ -120,7 +127,7 @@ struct LLMModelRow: View {
                         MGStateDot(kind: .busy)
                         Text(busy).font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
                     }
-                } else {
+                } else if !subscription {
                     EngineChip(status: status, model: model)
                 }
                 if let failure {
@@ -194,7 +201,7 @@ package struct LLMAddSheet: View {
     package init(request: LLMAddRequest) { self.request = request }
 
     package var body: some View {
-        let servers = model.llm.servers
+        let servers = model.llm.gpuServers
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a Model from a Link").font(.mgHeadline)
             Text("A Hugging Face model (owner/name or its URL) in safetensors (full precision, FP8, AWQ, GPTQ) or GGUF, or a Civitai model with a GGUF file or a zipped model folder. It downloads to the GPU server; nothing comes to this Mac.")

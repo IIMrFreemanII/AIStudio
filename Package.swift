@@ -342,6 +342,12 @@ let package = Package(
             name: "Agent",
             dependencies: ["LLMClient"]
         ),
+        // Claude on the user's subscription: the installed `claude` CLI run headless, our tools served to it over MCP,
+        // streamed back as ChatEvents so the agent loop and every feature use it like any chat model.
+        .target(
+            name: "ClaudeEngine",
+            dependencies: ["LLMClient"]
+        ),
         // Movies: script, cast and shots, the LLM planner, render templates and cost estimates (no UI).
         .target(
             name: "MovieCore",
@@ -459,7 +465,7 @@ let package = Package(
         // by the app through MoviesHost (GPU servers, graph runs, the chat models that write, the viewer, 4K).
         .target(
             name: "MovieStudio",
-            dependencies: ["StudioUI", "MGDesign", "MovieCore", "AIStudioLibrary", "Agent", "LLMClient", "GraphRuntime",
+            dependencies: ["ClaudeEngine", "StudioUI", "MGDesign", "MovieCore", "AIStudioLibrary", "Agent", "LLMClient", "GraphRuntime",
                            "NodesRemote", "MLXDiffusionCore"]
         ),
         // The prompt tools: the Prompt Builder, the headless Prompt Engine (sessions, node hook, try cards) and the tools
@@ -475,7 +481,7 @@ let package = Package(
         .target(
             name: "ChatKit",
             dependencies: ["MGDesign", "StudioUI", "Viewer3D", "Characters", "CharacterCore", "PromptStudio", "MovieCore", "Agent",
-                           "LLMClient", "AIStudioLibrary", "AIStudioProtocol", "GraphRuntime", "NodesRemote", "NodesStandard",
+                           "LLMClient", "ClaudeEngine", "AIStudioLibrary", "AIStudioProtocol", "GraphRuntime", "NodesRemote", "NodesStandard",
                            "UIControl", "CodeEditing",
                            .product(name: "SwiftTerm", package: "SwiftTerm")],
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
@@ -499,6 +505,7 @@ let package = Package(
             name: "AIStudioAppCore",
             dependencies: [
                 "MGDesign",
+                "ClaudeEngine",
                 "ChatKit",
                 "CharacterChats",
                 "Object3DChats",
@@ -534,7 +541,7 @@ let package = Package(
         // by the factory `main.swift` sets.
         .target(
             name: "StudioAgent",
-            dependencies: ["AIStudioAppCore", "ChatKit", "StudioUI", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
+            dependencies: ["ClaudeEngine", "AIStudioAppCore", "ChatKit", "StudioUI", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
                            "Objects3D", "Object3DChats", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote", "PromptStudio"]
         ),
         // The `--smoke-…` and `--perf-chats` runs: they drive AppModel like the UI does, from outside the app module,
@@ -542,7 +549,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
             ]
@@ -618,6 +625,10 @@ let package = Package(
         .testTarget(
             name: "LLMClientTests",
             dependencies: ["LLMClient", "AIStudioProtocol"]
+        ),
+        .testTarget(
+            name: "ClaudeEngineTests",
+            dependencies: ["ClaudeEngine", "LLMClient"]
         ),
         .testTarget(
             name: "AIStudioProtocolTests",

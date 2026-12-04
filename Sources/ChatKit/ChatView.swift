@@ -65,7 +65,8 @@ package struct ChatHeader: View {
         let llm = model.llm
         let key = doc.modelKey
         let m = key.flatMap { llm.model($0) }
-        let chip = key.map { k -> EngineChip in
+        let claude = key?.isClaude == true
+        let chip = key.flatMap { $0.isClaude ? nil : $0 }.map { k -> EngineChip in
             let st = engineStatus(k)
             let since = doc.isStreaming ? doc.requestStarted : st?.bootSeconds.map { Date().addingTimeInterval(-$0) }
             // The GPU's running total is in the menu: beside the chat's own cost it read as a second price.
@@ -80,14 +81,18 @@ package struct ChatHeader: View {
                     if !models.isEmpty {
                         if llm.servers.count > 1 { MGMenuItem.header(s.name) }
                         for mm in models {
-                            MGMenuItem.button("\(mm.name)  ·  \(mm.gpuLabel)",
-                                              checked: key == LLMKey(serverID: s.id, modelID: mm.id)) {
+                            let isClaude = LLMKey(serverID: s.id, modelID: mm.id).isClaude
+                            // Claude writes only SFW characters.
+                            let blocked = isClaude && doc.isCharacter && CharactersModel.adultOptions
+                            MGMenuItem.button("\(mm.name)  ·  \(isClaude ? "Subscription" : mm.gpuLabel)"
+                                                + (blocked ? " — SFW only (18+ options on)" : ""),
+                                              checked: key == LLMKey(serverID: s.id, modelID: mm.id), enabled: !blocked) {
                                 model.setModel(LLMKey(serverID: s.id, modelID: mm.id), for: doc)
                             }
                         }
                     }
                 }
-                if let key {
+                if let key, !key.isClaude {
                     MGMenuItem.divider
                     // The live status (as the chip shows it): the polled one can still say cold while a reply waits
                     // for a GPU, and then the menu offered only Start.
@@ -116,6 +121,9 @@ package struct ChatHeader: View {
                     if let chip {
                         Rectangle().fill(MG.separator).frame(width: 1, height: 14)
                         chip
+                    } else if claude {
+                        Rectangle().fill(MG.separator).frame(width: 1, height: 14)
+                        Text("Subscription").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
                     }
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
                 }

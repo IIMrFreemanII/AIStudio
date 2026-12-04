@@ -156,6 +156,7 @@ package enum LegacyKeychain {
 package final class SavedToken: @unchecked Sendable {
     package static let huggingFace = SavedToken(key: "huggingface", keychain: "AIStudio.huggingface")
     package static let civitai = SavedToken(key: "civitai", keychain: "AIStudio.civitai")
+    package static let claude = SavedToken(key: "claude", keychain: "AIStudio.claude")
 
     package let key: String
     /// Where it was kept before (moved over when first read).

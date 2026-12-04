@@ -1,5 +1,6 @@
 import Agent
 import AIStudioLibrary
+import ClaudeEngine
 import CharacterChats
 import ChatKit
 import Object3DChats
@@ -78,7 +79,7 @@ extension AppModel: ChatsHost {
         let inline = llm.model(key)?.reasoningParser == nil
         let codeGraph = chatsModel.codeGraphEnabled
         let graphTools: [any AgentTool] = codeGraph ? [CodeGraphTool()] : []
-        let task = TaskTool(client: client.chat, model: key.modelID, tools: TaskTool.defaultTools + graphTools + [WebFetchTool()],
+        let task = TaskTool(client: client.chat, model: ClaudeSource.helperModel(for: key), tools: TaskTool.defaultTools + graphTools + [WebFetchTool()],
                             reasoningEffort: doc.transcript.reasoningEffort, inlineThinking: inline)
         var tools: [any AgentTool] = CodingTools.all + graphTools + [WebFetchTool(), OpenPageTool(), ExitPlanTool(), task, FlowTool()]
             + SessionTools.all + [ReadTerminalTool()] + UITools.all

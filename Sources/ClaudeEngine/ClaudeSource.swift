@@ -1,0 +1,140 @@
+import Foundation
+import LLMClient
+
+/// Claude as a model source: the user's Claude subscription, through the installed `claude` CLI run headless. The app
+/// shows it as one more "server" whose models are always ready (nothing to start, nothing billed per second).
+public enum ClaudeSource {
+    /// The `LLMKey.serverID` of Claude models.
+    public static let serverID = "claude-subscription"
+    public static let serverName = "Claude (subscription)"
+    /// `LLMModel.engine` of Claude models.
+    public static let engine = "claude"
+    /// What the CLI takes for `--model`, best first.
+    public static let models: [ClaudeModelInfo] = [
+        ClaudeModelInfo(id: "claude-opus-5-5", name: "Claude Opus 5.5"),
+        ClaudeModelInfo(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5"),
+        ClaudeModelInfo(id: "claude-haiku-5-5", name: "Claude Haiku 5.5"),
+    ]
+    /// The model helpers use in a Claude chat (task subagents, the auto reviewer, summaries, commit messages).
+    public static let helperModel = "claude-haiku-5-5"
+    /// `--effort` levels.
+    public static let efforts = ["low", "medium", "high", "xhigh", "max"]
+    /// Context window in tokens.
+    public static let context = 1_000_000
+    /// The `TokenFile` key of the long-lived token from `claude setup-token`.
+    public static let tokenKey = "claude"
+
+    public static func isClaude(_ serverID: String) -> Bool { serverID == Self.serverID }
+    public static func isClaude(_ key: LLMKey) -> Bool { isClaude(key.serverID) }
+
+    /// The model a helper of this chat uses: Haiku for a Claude chat (one engine per chat), the chat's own otherwise.
+    public static func helperModel(for key: LLMKey) -> String { isClaude(key) ? helperModel : key.modelID }
+
+    /// The catalog entry the app lists for each Claude model (always installed, vision, tools, thinking).
+    public static func listingModels() -> [LLMModel] {
+        models.map { m in
+            var l = LLMModel(id: m.id, name: m.name, url: nil, repo: m.id, gpu: "Claude", count: 1, context: context)
+            l.vision = true
+            l.installed = true
+            l.engine = engine
+            l.toolParser = engine
+            l.reasoningParser = engine
+            l.efforts = efforts
+            l.status = readyStatus
+            return l
+        }
+    }
+
+    /// Claude models are always ready: no GPU to start.
+    public static var readyStatus: LLMStatus { LLMStatus(state: "ready") }
+}
+
+public struct ClaudeModelInfo: Sendable, Equatable {
+    public let id: String
+    public let name: String
+}
+
+public enum ClaudeError: LocalizedError, Equatable {
+    /// No `claude` binary was found.
+    case notInstalled
+    /// No token saved (Settings › Claude), or the CLI refused it.
+    case notSignedIn
+    /// The subscription's usage limit was hit; when it resets, if the CLI said.
+    case usageLimit(resetsAt: Date?)
+    /// The CLI reported an error (its text).
+    case cli(String)
+    /// The process ended in the middle of a reply (exit status, the end of its stderr).
+    case exited(Int32, String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notInstalled:
+            return "Claude Code isn't installed: install the claude CLI (https://claude.com/claude-code), then try again."
+        case .notSignedIn:
+            return "Sign in to Claude first: Settings › Claude › Get a Token, then paste it there."
+        case .usageLimit(let at):
+            let when = at.map { " It resets at " + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) + "." } ?? ""
+            return "Your Claude usage limit is reached.\(when) Switch this chat to another model, or wait."
+        case .cli(let text):
+            return "Claude: \(text)"
+        case .exited(let code, let tail):
+            return "Claude Code stopped (exit \(code))" + (tail.isEmpty ? "." : ": \(tail)")
+        }
+    }
+}
+
+/// How the app launches the CLI, set once at start (`ClaudeCode.configure`).
+public struct ClaudeLaunch: Sendable {
+    /// The `claude` binary; nil: `ClaudeCLI.locate()`.
+    public var binary: URL?
+    /// `CLAUDE_CONFIG_DIR`: AIStudio's own folder, so its sessions stay out of the user's `~/.claude`.
+    public var configDir: URL
+    /// The processes' working folder (empty; tools run in the app, not there).
+    public var workDir: URL
+    /// The long-lived subscription token (`CLAUDE_CODE_OAUTH_TOKEN`), read when a process starts.
+    public var token: @Sendable () -> String?
+
+    public init(binary: URL? = nil, configDir: URL, workDir: URL, token: @escaping @Sendable () -> String?) {
+        self.binary = binary
+        self.configDir = configDir
+        self.workDir = workDir
+        self.token = token
+    }
+
+    /// `~/Library/Application Support/AIStudio/claude` (and its `work` folder), token from nowhere.
+    public static var standard: ClaudeLaunch {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = support.appendingPathComponent("AIStudio/claude", isDirectory: true)
+        return ClaudeLaunch(configDir: dir, workDir: dir.appendingPathComponent("work", isDirectory: true), token: { nil })
+    }
+}
+
+/// The app's entry points.
+public enum ClaudeCode {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var _launch = ClaudeLaunch.standard
+
+    public static var launch: ClaudeLaunch {
+        lock.lock(); defer { lock.unlock() }
+        return _launch
+    }
+
+    public static func configure(_ launch: ClaudeLaunch) {
+        lock.lock(); _launch = launch; lock.unlock()
+    }
+
+    /// One model step, like `OpenAIChatClient.stream`: text, thinking and tool calls of the next assistant message.
+    /// The tools run in the caller (the agent loop); their results come back as `.tool` messages in the next request.
+    public static func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+        ClaudeHub.shared.stream(request)
+    }
+
+    /// Ends every CLI process (the app is quitting).
+    public static func shutdown() { ClaudeHub.shared.shutdownAll() }
+
+    /// CLI processes alive now (smoke tests).
+    public static var liveSessions: Int { ClaudeHub.shared.sessionCount }
+
+    /// The binary that would be used, if any.
+    public static var cli: URL? { launch.binary ?? ClaudeCLI.locate() }
+}

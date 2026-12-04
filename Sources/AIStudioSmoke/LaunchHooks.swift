@@ -20,6 +20,13 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
+        if CommandLine.arguments.contains("--smoke-claude") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = await SmokeTest.runClaude(AppDelegate.model!)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-agent") {
             Task { @MainActor in
                 await SmokeTest.waitForModel()

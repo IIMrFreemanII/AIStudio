@@ -1,3 +1,4 @@
+import ClaudeEngine
 import Agent
 import Foundation
 import LLMClient
@@ -154,6 +155,8 @@ extension MoviesModel {
                          run: @escaping @MainActor () -> Void) {
         doc.error = nil
         guard doc.job == nil, movieLLM(doc) != nil, let m = doc.movie.llm else { return }
+        // Claude runs on the subscription: nothing to pay per request, no cost sheet.
+        if ClaudeSource.isClaude(m.serverID) { run(); return }
         doc.job = MovieJob(title: "Checking the cost…", detail: "Asking the server about \(m.modelID)")
         Task { @MainActor [weak self] in
             defer { if doc.job?.title == "Checking the cost…" { doc.job = nil } }

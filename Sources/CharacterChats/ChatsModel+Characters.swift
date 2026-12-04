@@ -68,6 +68,13 @@ extension ChatsModel {
     /// `nudge` goes to the model after the history (`CheckIn`).
     package func characterReply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void,
                         speakers: [UUID]? = nil, nudge: String? = nil) {
+        // Claude only writes SFW characters.
+        if key.isClaude, CharactersModel.adultOptions {
+            var t = ChatTurn(role: .assistant, text: "")
+            t.error = "Claude is only for SFW characters: turn the 18+ options off in Characters, or pick another model."
+            add(t)
+            return
+        }
         let people = characters(of: doc)
         let queue = (speakers ?? GroupTurns.speakers(for: lastUserText(doc), cast: people, lastFirst: lastFirstSpeaker(doc)))
             .filter { id in people.contains { $0.id == id } }
@@ -196,7 +203,7 @@ extension ChatsModel {
         Task { @MainActor in
             defer { Self.memoryPassesRunning.remove(c.id) }
             do {
-                let result = try await MemoryPass.run(client: client.chat, model: key.modelID, character: c,
+                let result = try await MemoryPass.run(client: client.chat, model: key.helperModelID, character: c,
                                                       memory: snapshot, recent: Array(recent))
                 var fresh = store.memory(c.id)
                 fresh.apply(result.update, chatID: chatID)
@@ -219,7 +226,7 @@ extension ChatsModel {
         guard let key = chosen ?? host.defaultChatModel, let client = llm.client(key.serverID) else {
             throw CharacterDetailsError.noModel
         }
-        return try await CharacterWriter.run(client: client.chat, model: key.modelID, character: c, newName: newName,
+        return try await CharacterWriter.run(client: client.chat, model: key.helperModelID, character: c, newName: newName,
                                              onProgress: { p in
             let text = p.phase ?? (p.characters > 0 ? "Writing…" : "Waiting for the model…")
             Task { @MainActor in progress(text) }

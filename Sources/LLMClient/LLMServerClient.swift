@@ -41,6 +41,14 @@ public struct LLMModel: Codable, Identifiable, Equatable, Sendable {
     /// always drafts).
     public var hasMTP: Bool { (mtpLayers ?? 0) > 0 && engine != "edge0" }
     public var gpuLabel: String { count > 1 ? "\(count)× \(gpu)" : gpu }
+
+}
+
+extension LLMModel {
+    /// A model listed by the app itself (Claude), not by a server.
+    public init(id: String, name: String, url: String? = nil, repo: String, gpu: String, count: Int, context: Int) {
+        self.init(id: id, name: name, url: url, repo: repo, gpu: gpu, count: count, context: context, nativeContext: nil)
+    }
 }
 
 /// A model's engine: cold (no GPU), starting (waiting for one), loading, ready or failed, and what it has cost since
@@ -145,6 +153,10 @@ public struct LLMInstallState: Codable, Equatable, Sendable {
 public struct LLMListing: Codable, Equatable, Sendable {
     public var models: [LLMModel]
     public var installs: [String: LLMInstallState]
+}
+
+extension LLMListing {
+    public init(models: [LLMModel]) { self.init(models: models, installs: [:]) }
 }
 
 /// One way to run a model: a GPU kind and count, what it costs, and the longest context that fits.
@@ -262,6 +274,8 @@ public struct LLMServerClient: Sendable {
     public let http: HTTPService
     /// What chats do when their model waits too long for a GPU (nil: they wait).
     public var gpuWait: GPUWaitPolicy?
+    /// Another backend's chat stream in place of the server's (Claude through its CLI).
+    public var customChat: (@Sendable (ChatRequest) -> AsyncThrowingStream<ChatEvent, Error>)?
 
     public init(http: HTTPService) { self.http = http }
     public init(baseURL: URL, token: String) { http = HTTPService(baseURL: baseURL, token: token) }
@@ -269,6 +283,7 @@ public struct LLMServerClient: Sendable {
     public var chat: OpenAIChatClient {
         var c = OpenAIChatClient(http: http)
         c.gpuWait = gpuWait
+        c.custom = customChat
         return c
     }
 

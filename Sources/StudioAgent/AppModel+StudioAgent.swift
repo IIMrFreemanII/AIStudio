@@ -1,3 +1,4 @@
+import ClaudeEngine
 import AIStudioAppCore
 import Agent
 import AppKit
@@ -87,7 +88,7 @@ extension AppModel {
         // Clip drafts go to a model that watches video as the clip itself (llama.cpp models can't).
         var upload: (@Sendable (URL) async throws -> String)?
         if vision, llm.model(key)?.engine != "llamacpp" { upload = { url in try await client.uploadMedia(url) } }
-        let workers = StudioWorkers(session: session, client: studioWorkerClient ?? client.chat, model: key.modelID, effort: effort,
+        let workers = StudioWorkers(session: session, client: studioWorkerClient ?? client.chat, model: ClaudeSource.helperModel(for: key), effort: effort,
                                     inlineThinking: llm.model(key)?.reasoningParser == nil, vision: vision,
                                     uploadVideo: upload)
         let objects = StudioObjectTools(app: self, chat: doc)
