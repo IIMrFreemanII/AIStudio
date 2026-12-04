@@ -6,18 +6,18 @@ import Objects3D
 import ChatKit
 
 /// A 3D object's agent chat: kept with the other chats in the chat store, but shown only in the object's workspace.
-extension AppModel {
+extension ChatsModel {
     /// The object's agent chat: loaded from the chat store (project.chatID) or made new on the prompt engine's
     /// language model (vision), titled "<name> · Agent", mode acceptEdits. Kept in `helperChats` while the object is open.
     @discardableResult
-    func objectChat(_ doc: Object3DDocument) -> ChatDocument {
+    package func objectChat(_ doc: Object3DDocument, objects: Objects3DModel) -> ChatDocument {
         if let c = doc.chat { return c }
-        if let c = helperChats.first(where: { $0.transcript.object3D == doc.id }) {
+        if let c = host.helperChats.first(where: { $0.transcript.object3D == doc.id }) {
             doc.chat = c
             return c
         }
         let chat: ChatDocument
-        if let id = doc.project.chatID, var t = chatsModel.chatStore.load(id) {
+        if let id = doc.project.chatID, var t = chatStore.load(id) {
             t.stopRunningTools()
             t.object3D = doc.id
             chat = ChatDocument(transcript: t)
@@ -32,39 +32,47 @@ extension AppModel {
             useEngineModel(chat)
             if doc.project.chatID != chat.id {
                 doc.project.chatID = chat.id
-                objects3D.saveObject3D(doc)
+                objects.saveObject3D(doc)
             }
         }
-        helperChats.append(chat)
+        host.helperChats.append(chat)
         doc.chat = chat
         return chat
     }
 
     /// Saves the chat (when it has turns) and lets it go (kept while a reply is still running, like closePromptDock).
-    func closeObjectChat(_ doc: Object3DDocument) {
+    package func closeObjectChat(_ doc: Object3DDocument) {
         guard let chat = doc.chat else { return }
-        if !chat.transcript.turns.isEmpty { chatsModel.saveChat(chat) }
-        if !chat.isStreaming { helperChats.removeAll { $0 === chat } }
+        if !chat.transcript.turns.isEmpty { saveChat(chat) }
+        if !chat.isStreaming { host.helperChats.removeAll { $0 === chat } }
         doc.chat = nil
     }
 
     /// The agent's reply in an object's chat: Object3DTools with the object's folder as root, pictures kept on the cards.
-    func object3DReply(_ chat: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void) {
-        guard let doc = objects.first(where: { $0.id == chat.transcript.object3D }) else {
+    package func object3DReply(_ chat: ChatDocument, objects: Objects3DModel, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void) {
+        guard let doc = objects.objects.first(where: { $0.id == chat.transcript.object3D }) else {
             var t = ChatTurn(role: .assistant, text: "")
             t.error = "Open the 3D object to talk to its agent."
             add(t)
             return
         }
-        var setup = AgentSetup(tools: Object3DTools.tools(app: self, doc: doc, chat: chat), root: objectStore.folder(doc.id)) {
+        var setup = AgentSetup(tools: Object3DTools.tools(objects: objects, doc: doc, chat: chat), root: objects.objectStore.folder(doc.id)) {
             Object3DTools.systemPrompt(doc)
         }
         setup.saveImages = true
         setup.chatOverride = object3DChatClient
-        setup.finished = { [weak self, weak chat, weak doc] in
-            if let chat { self?.chatsModel.saveChat(chat) }
-            if let doc { self?.objects3D.saveObject3D(doc) }
+        setup.finished = { [weak self, weak chat, weak doc, weak objects] in
+            if let chat { self?.saveChat(chat) }
+            if let doc { objects?.saveObject3D(doc) }
         }
-        chatsModel.runAgent(chat, key: key, client: client, setup: setup, add: add)
+        runAgent(chat, key: key, client: client, setup: setup, add: add)
+    }
+}
+
+extension Object3DDocument {
+    /// The object's agent chat, typed (the feature library keeps it as an opaque handle).
+    package var chat: ChatDocument? {
+        get { agentChat as? ChatDocument }
+        set { agentChat = newValue }
     }
 }

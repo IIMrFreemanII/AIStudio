@@ -9,6 +9,7 @@ import NodesRemote
 import Objects3D
 import StudioAgent
 import ChatKit
+import Object3DChats
 
 extension SmokeTest {
     /// `--smoke-object3d-reach <gpu server url>`: where 3D objects reach beyond their workspace, against the local fake GPU

@@ -20,7 +20,7 @@ package enum Object3DTools {
     /// Pins looked at in this reply (resolve_pin answers for the version it was last looked at on).
     @MainActor private final class Focus { var pinVersion: Int? }
 
-    @MainActor package static func tools(app: AppModel, doc: Object3DDocument, chat: ChatDocument) -> [any AgentTool] {
+    @MainActor package static func tools(objects: Objects3DModel, doc: Object3DDocument, chat: ChatDocument) -> [any AgentTool] {
         let focus = Focus()
         func obj(_ props: [String: LLMClient.JSONValue], _ required: [String] = []) -> LLMClient.JSONValue {
             .object(["type": .string("object"), "properties": .object(props), "required": .array(required.map { .string($0) })])
@@ -80,12 +80,12 @@ package enum Object3DTools {
             guard let glb = await MainActor.run(body: { renderableGLB(v) }) else {
                 throw ToolError("v\(v.number) has no GLB to render.")
             }
-            let url = await Task.detached { Object3DRender.views(glb: glb).flatMap { GraphHelper.dataURL($0, maxSide: 1280) } }.value
+            let url = await Task.detached { Object3DRender.views(glb: glb).flatMap { MediaFrames.dataURL($0, maxSide: 1280) } }.value
             guard let url else { throw ToolError("v\(v.number) can't be rendered: the GLB doesn't load.") }
             return url
         }
         func pictureGrid(_ files: [URL], labels: [String]) async -> String? {
-            await Task.detached { Object3DRender.pictures(files, labels: labels).flatMap { GraphHelper.dataURL($0, maxSide: 1280) } }.value
+            await Task.detached { Object3DRender.pictures(files, labels: labels).flatMap { MediaFrames.dataURL($0, maxSide: 1280) } }.value
         }
         /// Object3DError → a plain tool error; a stop stays a stop.
         func job<T>(_ body: () async throws -> T) async throws -> T {
@@ -153,7 +153,7 @@ package enum Object3DTools {
                        run: { args in
                            let text = try args.required("brief").trimmingCharacters(in: .whitespacesAndNewlines)
                            guard !text.isEmpty else { throw ToolError("the brief is empty") }
-                           await MainActor.run { doc.project.brief = text; app.objects3D.saveObject3D(doc) }
+                           await MainActor.run { doc.project.brief = text; objects.saveObject3D(doc) }
                            return ToolOutput("Brief set.")
                        }),
 
@@ -168,7 +168,7 @@ package enum Object3DTools {
                            let count = min(max(args.int("count") ?? 3, 1), 4)
                            let refs = try await references(args)
                            let (before, spent) = await MainActor.run { (doc.project.concepts.count, doc.project.costSpent) }
-                           guard let made = try await job({ try await app.objects3D.drawConcepts(doc, prompt: prompt, count: count, references: refs, base: nil) })
+                           guard let made = try await job({ try await objects.drawConcepts(doc, prompt: prompt, count: count, references: refs, base: nil) })
                            else { return ToolOutput(declined) }
                            return await conceptResult(doc, made: made, before: before, spent: spent, verb: "Drew")
                        }),
@@ -195,7 +195,7 @@ package enum Object3DTools {
                                }
                                return (list[i].id, i + 1, list.count, doc.project.costSpent)
                            }
-                           guard let made = try await job({ try await app.objects3D.drawConcepts(doc, prompt: prompt, count: 1, references: refs, base: base) })
+                           guard let made = try await job({ try await objects.drawConcepts(doc, prompt: prompt, count: 1, references: refs, base: base) })
                            else { return ToolOutput(declined) }
                            var out = await conceptResult(doc, made: made, before: before, spent: spent, verb: "Changed concept \(number) into")
                            out.text += " It is now the chosen concept."
@@ -212,7 +212,7 @@ package enum Object3DTools {
                                guard doc.project.concepts.indices.contains(n - 1) else {
                                    throw ToolError("There is no concept \(n). There are \(doc.project.concepts.count).")
                                }
-                               app.objects3D.chooseConcept(doc.project.concepts[n - 1].id, in: doc)
+                               objects.chooseConcept(doc.project.concepts[n - 1].id, in: doc)
                            }
                            return ToolOutput("Concept \(n) is chosen.")
                        }),
@@ -246,7 +246,7 @@ package enum Object3DTools {
                                method = found
                            } else { method = .qwen }
                            let spent = await MainActor.run { doc.project.costSpent }
-                           guard let made = try await job({ try await app.objects3D.makeViewsNow(doc, method: method, sides: sides) })
+                           guard let made = try await job({ try await objects.makeViewsNow(doc, method: method, sides: sides) })
                            else { return ToolOutput(declined) }
                            let (current, files, usd, on): ([AIStudioLibrary.Object3DView], [URL], Double, Bool) = await MainActor.run {
                                (doc.project.views, doc.project.views.map { doc.url($0.file) },
@@ -275,14 +275,14 @@ package enum Object3DTools {
                                    guard doc.project.references.indices.contains(n - 1) else {
                                        throw ToolError("There is no reference \(n). There are \(doc.project.references.count).")
                                    }
-                                   app.objects3D.setOwnView(doc.url(doc.project.references[n - 1].file), side: side, in: doc)
+                                   objects.setOwnView(doc.url(doc.project.references[n - 1].file), side: side, in: doc)
                                    return ToolOutput("The \(side.rawValue) view is now reference \(n).")
                                }
                                let n = con ?? 0
                                guard doc.project.concepts.indices.contains(n - 1) else {
                                    throw ToolError("There is no concept \(n). There are \(doc.project.concepts.count).")
                                }
-                               app.objects3D.useConceptAsView(doc.project.concepts[n - 1].id, side: side, in: doc)
+                               objects.useConceptAsView(doc.project.concepts[n - 1].id, side: side, in: doc)
                                return ToolOutput("The \(side.rawValue) view is now concept \(n).")
                            }
                        }),
@@ -295,7 +295,7 @@ package enum Object3DTools {
                            let side = try sideArg(args)
                            return await MainActor.run {
                                guard doc.project.view(side) != nil else { return ToolOutput("There is no \(side.rawValue) view.") }
-                               app.objects3D.removeView(side, from: doc)
+                               objects.removeView(side, from: doc)
                                return ToolOutput("Removed the \(side.rawValue) view.")
                            }
                        }),
@@ -310,7 +310,7 @@ package enum Object3DTools {
                            return try await MainActor.run {
                                let sides = doc.project.sideViews.map { $0.side.rawValue }
                                if on, sides.isEmpty { throw ToolError("There are no side views: make_views or use_as_view first.") }
-                               app.objects3D.setMultiView(on, in: doc)
+                               objects.setMultiView(on, in: doc)
                                return ToolOutput(on ? "Multi-view is on: make_model and retexture send the front plus \(joinNames(sides))."
                                                     : "Multi-view is off.")
                            }
@@ -322,7 +322,7 @@ package enum Object3DTools {
                        preview: { _ in ToolPreview(kind: .run, title: "Making the 3D model") },
                        run: { args in
                            let s = try settings(args)
-                           guard let v = try await job({ try await app.objects3D.makeModelNow(doc, settings: s) }) else { return ToolOutput(declined) }
+                           guard let v = try await job({ try await objects.makeModelNow(doc, settings: s) }) else { return ToolOutput(declined) }
                            return ToolOutput("\(versionLine(v))\(fromViews(v)). Judge it from the views now.", images: [try await views(v)],
                                              attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
@@ -333,7 +333,7 @@ package enum Object3DTools {
                        preview: { _ in ToolPreview(kind: .run, title: "Retexturing the model") },
                        run: { args in
                            let s = try settings(args)
-                           guard let v = try await job({ try await app.objects3D.retextureNow(doc, settings: s) }) else { return ToolOutput(declined) }
+                           guard let v = try await job({ try await objects.retextureNow(doc, settings: s) }) else { return ToolOutput(declined) }
                            return ToolOutput("\(versionLine(v))\(fromViews(v)). Judge it from the views now.", images: [try await views(v)],
                                              attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
@@ -372,7 +372,7 @@ package enum Object3DTools {
                            }
                            a.faces = max(args.int("faces") ?? 0, 0)
                            guard !a.isEmpty else { throw ToolError("Nothing to change: give a height, a rotation, a pivot or a face count.") }
-                           guard let v = try await job({ try await app.objects3D.adjustNow(doc, a) }) else { return ToolOutput(declined) }
+                           guard let v = try await job({ try await objects.adjustNow(doc, a) }) else { return ToolOutput(declined) }
                            return ToolOutput("\(versionLine(v, cost: false)) (\(a.summary)).", images: [try await views(v)],
                                              attachments: await MainActor.run { cardFiles(doc, v) })
                        }),
@@ -425,7 +425,7 @@ package enum Object3DTools {
                                }
                            }
                            let settings = s
-                           let v = try await job({ try await app.objects3D.remeshNow(doc, settings) })
+                           let v = try await job({ try await objects.remeshNow(doc, settings) })
                            let loops = v.guides?.count ?? 0
                            var loopText = loops == 0 ? " No guide loops were used." : " \(loops) guide loop\(loops == 1 ? "" : "s") used."
                            if let d = v.density, !d.isEmpty { loopText += " \(d.count) detail stamp\(d.count == 1 ? "" : "s") used." }
@@ -439,7 +439,7 @@ package enum Object3DTools {
                        preview: { _ in ToolPreview(kind: .run, title: "Finding face and body loops") },
                        run: { _ in
                            let number = try await version(ToolArgs([:])).number
-                           let found = try await job({ try await app.objects3D.findLoops(doc) })
+                           let found = try await job({ try await objects.findLoops(doc) })
                            guard found.guides.count > 0 else {
                                return ToolOutput("No face or body found on v\(number) (it may not be a character, or it may not face +Z).")
                            }
@@ -454,7 +454,7 @@ package enum Object3DTools {
                            try await MainActor.run {
                                guard let number = doc.project.currentVersion?.number else { throw ToolError("There is no model yet.") }
                                let n = doc.project.density(of: number).count
-                               app.objects3D.clearDetail(doc)
+                               objects.clearDetail(doc)
                                return ToolOutput(n == 0 ? "v\(number) had no detail stamps." : "Removed \(n) detail stamp\(n == 1 ? "" : "s") from v\(number).")
                            }
                        }),
@@ -467,7 +467,7 @@ package enum Object3DTools {
                            try await MainActor.run {
                                guard let number = doc.project.currentVersion?.number else { throw ToolError("There is no model yet.") }
                                let n = doc.project.guides(of: number).count
-                               app.objects3D.clearGuides(doc)
+                               objects.clearGuides(doc)
                                return ToolOutput(n == 0 ? "v\(number) had no guide loops." : "Removed \(n) guide loop\(n == 1 ? "" : "s") from v\(number).")
                            }
                        }),
@@ -501,7 +501,7 @@ package enum Object3DTools {
                            guard let glb = await MainActor.run(body: { renderableGLB(v) }) else { throw ToolError("v\(v.number) has no GLB to render.") }
                            let pin = v.pins[n - 1]
                            await MainActor.run { focus.pinVersion = v.number }
-                           let url = await Task.detached { Object3DRender.pin(glb: glb, pin: pin).flatMap { GraphHelper.dataURL($0, maxSide: 1280) } }.value
+                           let url = await Task.detached { Object3DRender.pin(glb: glb, pin: pin).flatMap { MediaFrames.dataURL($0, maxSide: 1280) } }.value
                            guard let url else { throw ToolError("The pin can't be rendered: the GLB doesn't load.") }
                            return ToolOutput("Pin \(n) on v\(v.number) (\(pin.resolved ? "resolved" : "open")): \(pin.note.isEmpty ? "(no note)" : pin.note)",
                                              images: [url])
@@ -527,7 +527,7 @@ package enum Object3DTools {
                                    pins[n - 1].note += (pins[n - 1].note.isEmpty ? "" : " — ") + "fixed: \(note)"
                                }
                                doc.project.setPins(pins, of: number)
-                               app.objects3D.saveObject3D(doc)
+                               objects.saveObject3D(doc)
                                return ToolOutput("Pin \(n) on v\(number) is resolved.")
                            }
                        }),
@@ -540,7 +540,7 @@ package enum Object3DTools {
                            guard let n = args.int("version") else { throw ToolError("missing \"version\"") }
                            try await MainActor.run {
                                guard doc.project.version(n) != nil else { throw ToolError("There is no version v\(n).") }
-                               app.objects3D.showVersion(n, in: doc)
+                               objects.showVersion(n, in: doc)
                            }
                            return ToolOutput("v\(n) is shown. New changes continue from it.")
                        }),
@@ -572,7 +572,7 @@ package enum Object3DTools {
                                let dest = folder.appendingPathComponent("\(fileName(doc)) v\(v.number).glb")
                                do {
                                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                                   try app.objects3D.exportGLB(doc, version: v.number, to: dest)
+                                   try objects.exportGLB(doc, version: v.number, to: dest)
                                } catch {
                                    throw ToolError("Couldn't export v\(v.number): \(error.localizedDescription)")
                                }
@@ -709,7 +709,7 @@ package enum Object3DTools {
                                let still = try Object3DPresent.still(glb: plan.glb, camera: plan.camera, width: width, height: height,
                                                                      mode: plan.mode, lighting: plan.lighting, format: format,
                                                                      background: background, to: plan.dest)
-                               return (GraphHelper.dataURL(still.preview, maxSide: 1280), still.seconds)
+                               return (MediaFrames.dataURL(still.preview, maxSide: 1280), still.seconds)
                            }.value
                            let seconds = String(format: "%.1f", made.1)
                            return ToolOutput("Still of v\(v.number): \(width)×\(height) \(formatName.uppercased()), "
@@ -847,7 +847,7 @@ package enum Object3DTools {
                                                   verb: String) async -> ToolOutput {
         let numbers = made.compactMap { m in doc.project.concepts.firstIndex { $0.id == m.id }.map { $0 + 1 } }
         let files = made.map { doc.url($0.file) }
-        let image = await Task.detached { Object3DRender.pictures(files, labels: numbers.map(String.init)).flatMap { GraphHelper.dataURL($0, maxSide: 1280) } }.value
+        let image = await Task.detached { Object3DRender.pictures(files, labels: numbers.map(String.init)).flatMap { MediaFrames.dataURL($0, maxSide: 1280) } }.value
         let range = numbers.count > 1 ? "concepts \(numbers.first ?? 0)–\(numbers.last ?? 0)" : "concept \(numbers.first ?? 0)"
         let usd = max(doc.project.costSpent - spent, 0)
         return ToolOutput("\(verb) \(range) (≈\(CostEstimate.format(usd))). Ask the user which to model, unless they asked you to choose.",

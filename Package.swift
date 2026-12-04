@@ -488,6 +488,13 @@ let package = Package(
             dependencies: ["ChatKit", "Characters", "CharacterCore", "MGDesign", "StudioUI", "MovieCore", "Agent", "LLMClient",
                            "AIStudioLibrary", "NodesRemote", "NodesStandard"]
         ),
+        // A 3D object's agent chat: its tools, its reply, and the object workspace (chat | 3D view | panel). Above
+        // Objects3D and ChatKit, so Objects3D doesn't rebuild when ChatKit's interface changes.
+        .target(
+            name: "Object3DChats",
+            dependencies: ["Objects3D", "ChatKit", "Viewer3D", "Render3D", "Retopo", "RetopoIO", "PromptStudio", "Agent",
+                           "LLMClient", "MLXDiffusionCore", "MovieCore", "AIStudioLibrary", "MGDesign", "StudioUI"]
+        ),
         // The app itself, as a library so the smoke tests can sit beside it (the folder keeps its name).
         .target(
             name: "AIStudioAppCore",
@@ -495,6 +502,7 @@ let package = Package(
                 "MGDesign",
                 "ChatKit",
                 "CharacterChats",
+                "Object3DChats",
                 "Viewer3D",
                 "Objects3D",
                 "StudioUI",
@@ -531,14 +539,14 @@ let package = Package(
         .target(
             name: "StudioAgent",
             dependencies: ["AIStudioAppCore", "ChatKit", "StudioUI", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
-                           "Objects3D", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote", "PromptStudio"]
+                           "Objects3D", "Object3DChats", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote", "PromptStudio"]
         ),
         // The `--smoke-…` and `--perf-chats` runs: they drive AppModel like the UI does, from outside the app module,
         // so editing a smoke test rebuilds only this module.
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "ChatKit", "CharacterChats", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
             ]

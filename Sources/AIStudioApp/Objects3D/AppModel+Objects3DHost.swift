@@ -7,6 +7,7 @@ import Objects3D
 import PromptStudio
 import SwiftUI
 import ChatKit
+import Object3DChats
 
 /// The app as the 3D objects feature's host: the library, graph runs and their costs, what's in front, and the
 /// object's agent chat (Object3DChat), which lives with the app's other chats.
@@ -28,8 +29,8 @@ extension AppModel: Objects3DHost {
 
     package func recordObjectJobs(_ jobs: [RemoteJobRecord]) -> Double? { recordGPUJobs(jobs) }
 
-    package func openAgentChat(_ doc: Object3DDocument) { objectChat(doc) }
-    package func closeAgentChat(_ doc: Object3DDocument) { closeObjectChat(doc) }
+    package func openAgentChat(_ doc: Object3DDocument) { chatsModel.objectChat(doc, objects: objects3D) }
+    package func closeAgentChat(_ doc: Object3DDocument) { chatsModel.closeObjectChat(doc) }
 
     package func deleteAgentChat(_ doc: Object3DDocument?, chatID: UUID?) {
         if let doc, let chat = doc.chat {
@@ -62,14 +63,6 @@ extension AppModel: Objects3DHost {
 
     package func askAgent(_ doc: Object3DDocument, _ text: String) {
         if let chat = doc.chat { chatsModel.sendText(chat, text) }
-    }
-}
-
-extension Object3DDocument {
-    /// The object's agent chat, typed (the feature library keeps it as an opaque handle).
-    package var chat: ChatDocument? {
-        get { agentChat as? ChatDocument }
-        set { agentChat = newValue }
     }
 }
 

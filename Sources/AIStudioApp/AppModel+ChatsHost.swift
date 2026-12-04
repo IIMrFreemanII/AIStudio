@@ -2,6 +2,7 @@ import Agent
 import AIStudioLibrary
 import CharacterChats
 import ChatKit
+import Object3DChats
 import CodeEditing
 import Foundation
 import GraphRuntime
@@ -22,7 +23,9 @@ extension AppModel: ChatsHost {
             },
             .coding: { [unowned self] doc, key, client, add, _ in codingReply(doc, key: key, client: client, add: add) },
             .studio: { [unowned self] doc, key, client, add, _ in studio.reply(doc, key: key, client: client, add: add) },
-            .object3D: { [unowned self] doc, key, client, add, _ in object3DReply(doc, key: key, client: client, add: add) },
+            .object3D: { [unowned self] doc, key, client, add, _ in
+                chatsModel.object3DReply(doc, objects: objects3D, key: key, client: client, add: add)
+            },
             .prompt: { [unowned self] doc, key, client, add, _ in chatsModel.promptReply(doc, key: key, client: client, add: add) },
             .graphHelper: { [unowned self] doc, key, client, add, _ in graphHelperReply(doc, key: key, client: client, add: add) },
         ]

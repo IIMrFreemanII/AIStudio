@@ -5,6 +5,7 @@ import Foundation
 import LLMClient
 import Objects3D
 import ChatKit
+import Object3DChats
 
 /// The Studio agent's 3D object tools: the object agent's own tools (Object3DTools), named object_…, acting on the
 /// 3D object in front, and object_create. One per reply, so what a tool keeps between calls (the pin looked at) lasts the reply.
@@ -25,7 +26,7 @@ import ChatKit
         // Only for names, descriptions, parameters and previews; never run.
         let template = Object3DDocument(project: Object3DProject(name: "Template"),
                                         folder: FileManager.default.temporaryDirectory.appendingPathComponent("aistudio-object-template", isDirectory: true))
-        let proxies: [any AgentTool] = Object3DTools.tools(app: app, doc: template, chat: chat).map { t in
+        let proxies: [any AgentTool] = Object3DTools.tools(objects: app.objects3D, doc: template, chat: chat).map { t in
             ObjectProxy(template: t, name: Self.studioName(t.name), owner: self)
         }
         return [create(s)] + proxies
@@ -41,7 +42,7 @@ import ChatKit
     fileprivate func real(_ name: String) throws -> any AgentTool {
         let doc = try front()
         if built[doc.id] == nil {
-            built[doc.id] = Dictionary(uniqueKeysWithValues: Object3DTools.tools(app: app, doc: doc, chat: chat).map { ($0.name, $0) })
+            built[doc.id] = Dictionary(uniqueKeysWithValues: Object3DTools.tools(objects: app.objects3D, doc: doc, chat: chat).map { ($0.name, $0) })
         }
         guard let tool = built[doc.id]?[name] else { throw ToolError("No such 3D object tool: \(name).") }
         return tool

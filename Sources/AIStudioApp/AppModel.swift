@@ -215,8 +215,6 @@ package final class AppModel {
     /// The prompt chat docked beside the graph for one node (a node's builder sheet › Engine Chat…); also in
     /// `helperChats`, so its status and saving work like a helper's.
     package var promptDock: ChatDocument?
-    /// A scripted model for 3D objects' agent chats (the fake-server smoke test).
-    @ObservationIgnored package var object3DChatClient: (any ChatStreaming)?
     /// The Prompt Engine node's run in progress (its cost sheets go to `promptEngineGate`).
     package var promptEngineNodeSession: PromptEngineSession? {
         get { promptsModel.promptEngineNodeSession }

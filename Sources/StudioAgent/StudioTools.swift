@@ -11,6 +11,7 @@ import MovieCore
 import MovieStudio
 import NodesRemote
 import PromptStudio
+import Object3DChats
 
 /// A Studio agent tool: closures into its session, with the call id (for the step row's revisit and revert), skips
 /// turned into a note, and a reminder to look again when you used the window meanwhile.
