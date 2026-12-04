@@ -740,7 +740,7 @@ extension SmokeTest {
         model.closeStudioAgent()
         await settle(0.3)
         check(!studio.panel.isVisible, "Close hides the panel")
-        model.deleteMovie(doc.id)
+        model.moviesModel.deleteMovie(doc.id)
         say(ok ? "PASS" : "FAILED")
         return ok
     }

@@ -222,7 +222,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .option, .shift])
             Button("New Prompt Chat") { model.newPromptChat() }
                 .keyboardShortcut("p", modifiers: [.command, .control, .option])
-            Button("New Movie") { model.newMovie() }
+            Button("New Movie") { model.moviesModel.newMovie() }
                 .keyboardShortcut("n", modifiers: [.command, .control])
             Button("New 3D Object") { model.objects3D.newObject3D() }
             Button("Open…") { Self.openPanel(model: model) }
@@ -235,7 +235,7 @@ struct AppCommands: Commands {
                     key.performClose(nil)
                 } else if model.welcomeInFront {
                     // Nothing to close: the workflow behind the page isn't in sight.
-                } else if let movie = model.activeMovie { model.closeMovie(movie.id)
+                } else if let movie = model.activeMovie { model.moviesModel.closeMovie(movie.id)
                 } else if let object = model.activeObject { model.objects3D.closeObject3D(object.id)
                 } else if let chat = model.activeChat { model.closeChat(chat.id) } else { TabCommands.close(model.active, model: model) }
             }

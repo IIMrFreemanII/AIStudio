@@ -7,6 +7,7 @@ import GraphRuntime
 import ImageIO
 import LLMClient
 import MovieCore
+import MovieStudio
 import NodesRemote
 
 /// A Studio agent tool: closures into its session, with the call id (for the step row's revisit and revert), skips
@@ -90,7 +91,7 @@ package final class StudioSession {
             if let d = app.movies.first(where: { $0.id.uuidString.lowercased() == q || $0.movie.title.lowercased() == q }) { return d }
             if let m = app.movieSummaries.first(where: { $0.id.uuidString.lowercased() == q || $0.title.lowercased() == q })
                 ?? app.movieSummaries.first(where: { $0.title.lowercased().contains(q) }) {
-                app.openMovie(m.id)
+                app.moviesModel.openMovie(m.id)
                 if let d = app.movies.first(where: { $0.id == m.id }) { return d }
             }
             throw ToolError("no movie called “\(name)”. Movies: \(app.movieSummaries.map(\.title).joined(separator: ", "))")
@@ -251,7 +252,7 @@ package final class StudioSession {
             let doc = try movie(name)
             try await studio.act(StudioStep(doing: "Opening “\(doc.movie.title)”", done: "Opened “\(doc.movie.title)”",
                                             target: "movie-row:\(doc.movie.title)"), at: .panel(.movies), callID: id) {
-                app.openMovie(doc.id)
+                app.moviesModel.openMovie(doc.id)
             }
             try selectSequence(doc, a)
             if let s = a.string("stage") {
@@ -335,7 +336,7 @@ package final class StudioSession {
         let app = try appModel()
         switch what.lowercased() {
         case "movies":
-            app.reloadMovies()
+            app.moviesModel.reloadMovies()
             return app.movieSummaries.isEmpty ? "No movies yet." : app.movieSummaries.map {
                 "- “\($0.title)”: \($0.shots) shots, at the \($0.stage.title) stage"
             }.joined(separator: "\n")
@@ -377,7 +378,7 @@ package final class StudioSession {
         let app = try appModel()
         let idea = try a.required("idea")
         let doc = try await studio.act(StudioStep(doing: "Making a new movie", done: "Made a new movie", target: "movies-new"),
-                                       at: .panel(.movies), callID: id) { app.newMovie() }
+                                       at: .panel(.movies), callID: id) { app.moviesModel.newMovie() }
         if let t = a.string("title"), !t.isEmpty { doc.movie.title = t }
         if let s = a.string("style"), !s.isEmpty { doc.movie.style = s }
         if let asp = a.string("aspect"), let v = MovieAspect.allCases.first(where: { $0.rawValue == asp || $0.title.lowercased() == asp.lowercased() }) {
@@ -389,7 +390,7 @@ package final class StudioSession {
                              at: .movie(doc.id, .idea), callID: id) {
             await studio.type(idea) { doc.movie.idea = $0 }
         }
-        app.saveMovie(doc)
+        app.moviesModel.saveMovie(doc)
         return "Made the movie “\(doc.movie.title)” (id \(doc.id.uuidString)) with the idea filled in. Next: movie_run with stage script writes the script (after the user approves its cost)."
     }
 
@@ -569,7 +570,7 @@ package final class StudioSession {
             set(old)
             if let doc, let reopen, doc.isApproved(reopen) { doc.reopen(reopen) }
         }
-        try appModel().saveMovie(doc)
+        try appModel().moviesModel.saveMovie(doc)
         return "Set \(f.label)." + (undone.isEmpty ? "" : " That took back the approval of: \(undone.map(\.title).joined(separator: ", ")) (approve them again when done).")
     }
 
@@ -583,12 +584,12 @@ package final class StudioSession {
         let m = { doc.movie }
         switch what {
         case "story", "outline":
-            return ("the story", .idea, "movie-write-story", { app.requestStory(doc) }, { m().scenes.count })
+            return ("the story", .idea, "movie-write-story", { app.moviesModel.requestStory(doc) }, { m().scenes.count })
         case "script", "scenes":
-            return ("the script", .script, "movie-write-script", { app.requestScript(doc, scenes: scenes) },
+            return ("the script", .script, "movie-write-script", { app.moviesModel.requestScript(doc, scenes: scenes) },
                     { m().scenes.filter(\.isWritten).count })
         case "shots":
-            return ("the shot list", .shots, "movie-write-shots", { app.requestShots(doc, scenes: scenes) }, { m().shots.count })
+            return ("the shot list", .shots, "movie-write-shots", { app.moviesModel.requestShots(doc, scenes: scenes) }, { m().shots.count })
         case "cast", "sheets":
             // Qwen's mode for the pictures: fast (Lightning) for iterating, quality for the full models.
             let mode = a.string("mode")?.lowercased()
@@ -597,9 +598,9 @@ package final class StudioSession {
                     {
                         if let mode, doc.movie.fastPictures != (mode == "fast") {
                             doc.movie.fastPictures = mode == "fast"
-                            app.saveMovie(doc)
+                            app.moviesModel.saveMovie(doc)
                         }
-                        app.requestSheets(doc, characters: chars)
+                        app.moviesModel.requestSheets(doc, characters: chars)
                     },
                     { m().characters.reduce(0) { $0 + $1.sheets.count } + m().locations.reduce(0) { $0 + $1.plates.count } })
         case "keyframes":
@@ -608,15 +609,15 @@ package final class StudioSession {
             return ("keyframes", .keyframes, "movie-make-keyframes", {
                 if let mode, doc.movie.fastPictures != (mode == "fast") {
                     doc.movie.fastPictures = mode == "fast"
-                    app.saveMovie(doc)
+                    app.moviesModel.saveMovie(doc)
                 }
-                app.requestKeyframes(doc, shots: shots)
+                app.moviesModel.requestKeyframes(doc, shots: shots)
             }, { m().shots.reduce(0) { $0 + $1.keyframes.count } })
         case "voices", "voice_samples":
-            return ("voice samples", .voices, "movie-make-voices", { app.requestVoiceSamples(doc, characters: chars) },
+            return ("voice samples", .voices, "movie-make-voices", { app.moviesModel.requestVoiceSamples(doc, characters: chars) },
                     { m().characters.reduce(0) { $0 + $1.voiceSamples.count } })
         case "lines":
-            return ("spoken lines", .voices, "movie-speak-lines", { app.requestLines(doc, shots: shots) },
+            return ("spoken lines", .voices, "movie-speak-lines", { app.moviesModel.requestLines(doc, shots: shots) },
                     { m().shots.reduce(0) { $0 + $1.dialogue.reduce(0) { $0 + $1.takes.count } } })
         case "clips", "video":
             // The clips' mode (Wan 2.2 or MiniMax H3): fast for iterating, quality for the final render (kept in the
@@ -626,18 +627,18 @@ package final class StudioSession {
             return ("clips", .video, "movie-make-clips", {
                 if let mode, doc.movie.fastClips != (mode == "fast") {
                     doc.movie.fastClips = mode == "fast"
-                    app.saveMovie(doc)
+                    app.moviesModel.saveMovie(doc)
                 }
-                app.requestClips(doc, shots: shots)
+                app.moviesModel.requestClips(doc, shots: shots)
             }, { m().shots.reduce(0) { $0 + $1.videos.count } })
         case "final", "final_render":
             return ("the final render of the chosen clips in Quality", .video, "movie-final-render",
-                    { app.requestFinalRender(doc) }, { m().shots.reduce(0) { $0 + $1.videos.count } })
+                    { app.moviesModel.requestFinalRender(doc) }, { m().shots.reduce(0) { $0 + $1.videos.count } })
         case "effects", "sfx":
-            return ("sound effects", .sound, "movie-make-effects", { app.requestEffects(doc, shots: shots) },
+            return ("sound effects", .sound, "movie-make-effects", { app.moviesModel.requestEffects(doc, shots: shots) },
                     { m().shots.reduce(0) { $0 + $1.sounds.count } })
         case "music":
-            return ("music", .sound, "movie-make-music", { app.requestMusic(doc, scenes: scenes) },
+            return ("music", .sound, "movie-make-music", { app.moviesModel.requestMusic(doc, scenes: scenes) },
                     { m().music.reduce(0) { $0 + $1.takes.count } })
         default:
             throw ToolError("work: story, script, shots, cast, keyframes, voices, lines, clips, final, effects or music")
@@ -718,7 +719,7 @@ package final class StudioSession {
             }
         } catch {
             if doc.pendingGate != nil { doc.pendingGate = nil }
-            if doc.job != nil { try appModel().stopMovieJob(doc) }
+            if doc.job != nil { try appModel().moviesModel.stopMovieJob(doc) }
             throw error
         }
         let made = w.count() - before
@@ -744,21 +745,21 @@ package final class StudioSession {
             let t = try take(s.keyframes, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Choosing shot \(k)'s keyframe \(n)", done: "Chose shot \(k)'s keyframe \(n)",
                                             target: "movie-keyframe:\(s.id.uuidString)"), at: .movie(doc.id, .keyframes), callID: id) {
-                app.selectKeyframe(doc, shot: s.id, take: t.id)
+                app.moviesModel.selectKeyframe(doc, shot: s.id, take: t.id)
             }
         case "clip":
             let (s, k) = try shot(doc, a.int("shot"))
             let t = try take(s.videos, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Choosing shot \(k)'s clip \(n)", done: "Chose shot \(k)'s clip \(n)",
                                             target: "movie-clip:\(s.id.uuidString)"), at: .movie(doc.id, .video), callID: id) {
-                app.selectClip(doc, shot: s.id, take: t.id)
+                app.moviesModel.selectClip(doc, shot: s.id, take: t.id)
             }
         case "effects":
             let (s, k) = try shot(doc, a.int("shot"))
             let t = try take(s.sounds, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Choosing shot \(k)'s effects take \(n)", done: "Chose shot \(k)'s effects take \(n)",
                                             target: "movie-effects:\(s.id.uuidString)"), at: .movie(doc.id, .sound), callID: id) {
-                app.selectSound(doc, shot: s.id, take: t.id)
+                app.moviesModel.selectSound(doc, shot: s.id, take: t.id)
             }
         case "line":
             let (s, k) = try shot(doc, a.int("shot"))
@@ -767,33 +768,33 @@ package final class StudioSession {
             let t = try take(line.takes, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Choosing shot \(k)'s line \(li + 1) take \(n)", done: "Chose shot \(k)'s line \(li + 1) take \(n)",
                                             target: "movie-lines:\(s.id.uuidString)"), at: .movie(doc.id, .voices), callID: id) {
-                app.selectLine(doc, shot: s.id, line: line.id, take: t.id)
+                app.moviesModel.selectLine(doc, shot: s.id, line: line.id, take: t.id)
             }
         case "sheet":
             let c = try character(doc, a.string("character"))
             let t = try take(c.sheets, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Choosing \(c.name)'s sheet \(n)", done: "Chose \(c.name)'s sheet \(n)",
                                             target: "movie-cast:\(c.id)"), at: .movie(doc.id, .cast), callID: id) {
-                app.selectSheet(doc, character: c.id, take: t.id)
+                app.moviesModel.selectSheet(doc, character: c.id, take: t.id)
             }
         case "voice":
             let c = try character(doc, a.string("character"))
             let t = try take(c.voiceSamples, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Choosing \(c.name)'s voice sample \(n)", done: "Chose \(c.name)'s voice sample \(n)",
                                             target: "movie-voice:\(c.id)"), at: .movie(doc.id, .voices), callID: id) {
-                app.selectVoiceSample(doc, character: c.id, take: t.id)
+                app.moviesModel.selectVoiceSample(doc, character: c.id, take: t.id)
             }
         case "music":
             let c = try cue(doc, a.string("scene"))
             let t = try take(c.takes, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Choosing scene \(c.id)'s music take \(n)", done: "Chose scene \(c.id)'s music take \(n)",
                                             target: "movie-music:\(c.id)"), at: .movie(doc.id, .sound), callID: id) {
-                app.selectMusic(doc, scene: c.id, take: t.id)
+                app.moviesModel.selectMusic(doc, scene: c.id, take: t.id)
             }
         default:
             throw ToolError("kind: keyframe, clip, effects, line, sheet, voice or music")
         }
-        app.saveMovie(doc)
+        app.moviesModel.saveMovie(doc)
         return "Chosen. (Choosing a take can take back the approval of later stages; movie_get overview shows them.)"
     }
 
@@ -818,7 +819,7 @@ package final class StudioSession {
             doc.approve(stage)
         }
         studio.reverts[id] = StudioRevert(title: "Take back the approval") { [weak doc] in doc?.movie.unapprove(stage, in: scope) }
-        try appModel().saveMovie(doc)
+        try appModel().moviesModel.saveMovie(doc)
         return "\(stage.title) is approved" + (doc.scopeTitle.map { " for \($0)" } ?? "") + "; the next page is unlocked."
     }
 
@@ -833,33 +834,33 @@ package final class StudioSession {
             let t = try take(s.keyframes, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Deleting shot \(k)'s keyframe \(n!)", done: "Deleted shot \(k)'s keyframe \(n!)",
                                             target: "movie-keyframe:\(s.id.uuidString)"), at: .movie(doc.id, .keyframes), callID: id) {
-                app.deleteTake(doc, shot: s.id, take: t.id)
+                app.moviesModel.deleteTake(doc, shot: s.id, take: t.id)
             }
         case "clip":
             let (s, k) = try shot(doc, a.int("shot"))
             let t = try take(s.videos, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Deleting shot \(k)'s clip \(n!)", done: "Deleted shot \(k)'s clip \(n!)",
                                             target: "movie-clip:\(s.id.uuidString)"), at: .movie(doc.id, .video), callID: id) {
-                app.deleteTake(doc, shot: s.id, take: t.id)
+                app.moviesModel.deleteTake(doc, shot: s.id, take: t.id)
             }
         case "sheet":
             let c = try character(doc, a.string("character"))
             let t = try take(c.sheets, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Deleting \(c.name)'s sheet \(n!)", done: "Deleted \(c.name)'s sheet \(n!)",
                                             target: "movie-cast:\(c.id)"), at: .movie(doc.id, .cast), callID: id) {
-                app.deleteTake(doc, character: c.id, take: t.id)
+                app.moviesModel.deleteTake(doc, character: c.id, take: t.id)
             }
         case "effects":
             let (s, k) = try shot(doc, a.int("shot"))
             let t = try take(s.sounds, n, chosen: nil)
             try await studio.act(StudioStep(doing: "Deleting shot \(k)'s effects take \(n!)", done: "Deleted shot \(k)'s effects take \(n!)",
                                             target: "movie-effects:\(s.id.uuidString)"), at: .movie(doc.id, .sound), callID: id) {
-                app.deleteSoundTake(doc, take: t.id)
+                app.moviesModel.deleteSoundTake(doc, take: t.id)
             }
         default:
             throw ToolError("kind: keyframe, clip, sheet or effects")
         }
-        app.saveMovie(doc)
+        app.moviesModel.saveMovie(doc)
         return "Deleted (its file went to the Trash)."
     }
 
@@ -880,7 +881,7 @@ package final class StudioSession {
         let mode = (a.string("mode") ?? "fast").lowercased()
         guard mode == "fast" || mode == "quality" else { throw ToolError("mode: fast or quality (with resolution 4k)") }
         let name = a.string("name").flatMap { $0.isEmpty ? nil : $0 }
-            ?? String(app.exportName(doc, sequence: sequence, fourK: fourK).dropLast(4))
+            ?? String(app.moviesModel.exportName(doc, sequence: sequence, fourK: fourK).dropLast(4))
         let url = StudioFiles.unused(name, ext: "mp4", in: folder) { FileManager.default.fileExists(atPath: $0.path) }
         let what = sequence == nil ? "the film" : "the sequence"
         if fourK {
@@ -889,7 +890,7 @@ package final class StudioSession {
         let made = try await studio.act(StudioStep(doing: "Exporting \(what)", done: "Exported \(what)",
                                                    target: sequence == nil ? "movie-export" : "movie-export-sequence"),
                                         at: .movie(doc.id, .edit), callID: id) {
-            await app.exportMovie(doc, to: url, sequence: sequence)
+            await app.moviesModel.exportMovie(doc, to: url, sequence: sequence)
         }
         guard let made else { return "The export failed: \(doc.error ?? "unknown error")" }
         return "Exported to \(made.path) (a new file; nothing was overwritten)."
@@ -908,7 +909,7 @@ package final class StudioSession {
         final class Done { var made: URL?; var finished = false }
         let done = Done()
         let work = Task { @MainActor in
-            done.made = await app.exportMovie(doc, to: url, codec: .hevc, sequence: sequence, fourK: true, fourKFast: fast)
+            done.made = await app.moviesModel.exportMovie(doc, to: url, codec: .hevc, sequence: sequence, fourK: true, fourKFast: fast)
             done.finished = true
         }
         do {
@@ -1035,19 +1036,19 @@ package final class StudioSession {
             let (s, n) = try shot(doc, a.int("shot"))
             takes = s.keyframes; name = "Shot \(n) keyframe"; target = "movie-keyframe:\(s.id.uuidString)"; page = .keyframes
             let chosen = try take(s.keyframes, a.int("take"), chosen: s.selectedKeyframe)
-            openViewer = { app.viewKeyframes(doc, shot: s.id, take: chosen.id) }
+            openViewer = { app.moviesModel.viewKeyframes(doc, shot: s.id, take: chosen.id) }
             takes = [chosen]
         case "sheet":
             let c = try character(doc, a.string("character"))
             name = "\(c.name) sheet"; target = "movie-cast:\(c.id)"; page = .cast
             let chosen = try take(c.sheets, a.int("take"), chosen: c.selectedSheet)
-            openViewer = { app.viewSheets(doc, character: c.id, take: chosen.id) }
+            openViewer = { app.moviesModel.viewSheets(doc, character: c.id, take: chosen.id) }
             takes = [chosen]
         case "clip":
             let (s, n) = try shot(doc, a.int("shot"))
             name = "Shot \(n)"; target = "movie-clip:\(s.id.uuidString)"; page = .video
             let chosen = try take(s.videos, a.int("take"), chosen: s.selectedVideo)
-            openViewer = { app.viewShotClips(doc, shot: s.id, take: chosen.id) }
+            openViewer = { app.moviesModel.viewShotClips(doc, shot: s.id, take: chosen.id) }
             takes = [chosen]
         default:
             throw ToolError("kind: keyframe, sheet, clip, outputs (the workflow's latest results) or draft (a prompt draft's file)")

@@ -4,11 +4,13 @@ import MovieCore
 import SwiftUI
 
 /// The sidebar's Movies panel: every saved movie, newest change first; open ones are marked.
-struct MoviesPanel: View {
-    @Environment(AppModel.self) private var model
+package struct MoviesPanel: View {
+    @Environment(MoviesModel.self) private var model
     @State private var confirmDelete: MovieSummary?
 
-    var body: some View {
+    package init() {}
+
+    package var body: some View {
         VStack(spacing: 0) {
             PanelHeader(title: "Movies") {
                 Button { model.newMovie() } label: { Image(systemName: "plus") }

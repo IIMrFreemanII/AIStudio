@@ -455,6 +455,13 @@ let package = Package(
             // The creator's option example photos (made with OptionImageMaker).
             resources: [.copy("Resources/OptionImages")]
         ),
+        // Movie Studio: the open movies, every stage from the idea to the export, and their pages. MoviesModel is owned
+        // by the app through MoviesHost (GPU servers, graph runs, the chat models that write, the viewer, 4K).
+        .target(
+            name: "MovieStudio",
+            dependencies: ["StudioUI", "MGDesign", "MovieCore", "AIStudioLibrary", "Agent", "LLMClient", "GraphRuntime",
+                           "NodesRemote", "MLXDiffusionCore"]
+        ),
         // The app itself, as a library so the smoke tests can sit beside it (the folder keeps its name).
         .target(
             name: "AIStudioAppCore",
@@ -464,6 +471,7 @@ let package = Package(
                 "Objects3D",
                 "StudioUI",
                 "Characters",
+                "MovieStudio",
                 "MLXDiffusionCore",
                 "GraphRuntime",
                 "NodesStandard",
@@ -494,7 +502,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "MGDesign", "Viewer3D", "Objects3D", "Characters", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
             ]

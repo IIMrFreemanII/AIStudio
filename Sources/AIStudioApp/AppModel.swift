@@ -3,6 +3,7 @@ import Foundation
 import CharacterCore
 import MGDesign
 import MovieCore
+import MovieStudio
 import GraphRuntime
 import ImageIO
 import Agent
@@ -134,8 +135,13 @@ package final class AppModel {
 
     // MARK: movies
 
+    /// Movie Studio (its own library); this model is its host (AppModel+MoviesHost).
+    package let moviesModel = MoviesModel()
     /// Open movies (loaded, in the Window menu's list).
-    var movies: [MovieDocument] = []
+    package var movies: [MovieDocument] {
+        get { moviesModel.movies }
+        set { moviesModel.movies = newValue }
+    }
     /// The movie in front (nil: a chat or the active workflow is).
     package var activeMovieID: UUID? {
         didSet {
@@ -177,7 +183,10 @@ package final class AppModel {
     }
     package var activeMovie: MovieDocument? { movies.first { $0.id == activeMovieID } }
     /// Saved movies, newest first (Movies panel).
-    package var movieSummaries: [MovieSummary] = []
+    package var movieSummaries: [MovieSummary] {
+        get { moviesModel.movieSummaries }
+        set { moviesModel.movieSummaries = newValue }
+    }
     /// The active workflow is in front (no chat, movie or welcome page over it): its toolbar, inspector and helper show.
     package var workflowInFront: Bool { activeChat == nil && activeMovie == nil && activeObject == nil && !welcomeInFront }
     /// The graph helpers of workflow tabs, while open (docked, not tabs).
@@ -402,7 +411,7 @@ package final class AppModel {
         }
     }
     /// False for offscreen snapshots: no settings writes, no model loading.
-    @ObservationIgnored let persistSettings: Bool
+    @ObservationIgnored package let persistSettings: Bool
     @ObservationIgnored let autoloadModel: Bool
 
     /// `library` nil: the user's library (or a throwaway one when the app runs a smoke test or snapshot);
@@ -436,12 +445,13 @@ package final class AppModel {
         }
         objects3D.host = self
         charactersModel.host = self
+        moviesModel.host = self
         reloadPresets()
         reloadAssets()
         installPromptEngineHook()
         if restoreSession ?? (persistSettings && !Self.isAutomatedRun) { restoreTabs() }
         restoreOpenChats()
-        restoreOpenMovies()
+        moviesModel.restoreOpenMovies()
         objects3D.restoreOpenObjects()
         // Nothing came back (no chats or movies, only a blank workflow): the welcome page instead of that blank graph.
         if persistSettings && !Self.isAutomatedRun { showWelcomeIfNothingOpen() }

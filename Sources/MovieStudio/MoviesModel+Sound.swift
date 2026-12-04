@@ -7,7 +7,7 @@ import NodesRemote
 /// line, so it stays the same), the shots' lines, their sound effects and each scene's music, rendered through the
 /// movie's templates on a GPU server behind the cost gate. Every take is measured when it's made (length and
 /// loudness), so the edit can lay it out and level it without reading the files again.
-extension AppModel {
+extension MoviesModel {
     // MARK: voices
 
     /// The characters who speak in a shot.
@@ -57,9 +57,9 @@ extension AppModel {
     }
 
     /// A line to voice: which shot, which line.
-    struct LineRef: Hashable {
-        var shot: UUID
-        var line: UUID
+    package struct LineRef: Hashable {
+        package var shot: UUID
+        package var line: UUID
     }
 
     /// Voices › Speak Lines: every line of the shots (nil: all shots) that has no take yet; when they all have one,
@@ -119,13 +119,13 @@ extension AppModel {
     }
 
     /// What the cost sheet says about the voice model's terms.
-    static func voiceEngineNotes(_ engine: VoiceEngine) -> [String] {
+    package static func voiceEngineNotes(_ engine: VoiceEngine) -> [String] {
         engine == .breeze ? ["Breeze TTS 2 speaks English and Chinese, and is for research and non-commercial use "
                              + "only: so are the voices and lines it makes."] : []
     }
 
     /// Makes shots long enough for their chosen lines; says which still don't fit.
-    func fitShotsToLines(_ doc: MovieDocument) {
+    package func fitShotsToLines(_ doc: MovieDocument) {
         let unfit = MovieVoices.fitDurations(&doc.movie)
         if !unfit.isEmpty {
             let numbers = unfit.compactMap { id in doc.movie.shots.firstIndex { $0.id == id }.map { $0 + 1 } }
@@ -134,7 +134,7 @@ extension AppModel {
         }
     }
 
-    func selectVoiceSample(_ doc: MovieDocument, character id: String, take: UUID) {
+    package func selectVoiceSample(_ doc: MovieDocument, character id: String, take: UUID) {
         guard let j = doc.movie.characters.firstIndex(where: { $0.id == id }),
               doc.movie.characters[j].selectedVoiceSample != take else { return }
         doc.movie.characters[j].selectedVoiceSample = take
@@ -142,7 +142,7 @@ extension AppModel {
         saveMovie(doc)
     }
 
-    func selectLine(_ doc: MovieDocument, shot: UUID, line: UUID, take: UUID) {
+    package func selectLine(_ doc: MovieDocument, shot: UUID, line: UUID, take: UUID) {
         guard let j = doc.movie.shots.firstIndex(where: { $0.id == shot }),
               let k = doc.movie.shots[j].dialogue.firstIndex(where: { $0.id == line }),
               doc.movie.shots[j].dialogue[k].selectedTake != take else { return }
@@ -229,7 +229,7 @@ extension AppModel {
         }
     }
 
-    func selectSound(_ doc: MovieDocument, shot id: UUID, take: UUID) {
+    package func selectSound(_ doc: MovieDocument, shot id: UUID, take: UUID) {
         guard let j = doc.movie.shots.firstIndex(where: { $0.id == id }), doc.movie.shots[j].selectedSound != take
         else { return }
         doc.movie.shots[j].selectedSound = take
@@ -237,7 +237,7 @@ extension AppModel {
         saveMovie(doc)
     }
 
-    func selectMusic(_ doc: MovieDocument, scene id: String, take: UUID) {
+    package func selectMusic(_ doc: MovieDocument, scene id: String, take: UUID) {
         guard let j = doc.movie.music.firstIndex(where: { $0.id == id }), doc.movie.music[j].selected != take
         else { return }
         doc.movie.music[j].selected = take
@@ -247,7 +247,7 @@ extension AppModel {
 
     /// Takes a sound take out of the movie (a voice, a line, an effect or a piece of music) and its file to the
     /// Trash; the choice moves to the newest take left.
-    func deleteSoundTake(_ doc: MovieDocument, take: UUID) {
+    package func deleteSoundTake(_ doc: MovieDocument, take: UUID) {
         var file: String?
         var stage: MovieStage?
         for j in doc.movie.characters.indices where doc.movie.characters[j].voiceSamples.contains(where: { $0.id == take }) {
@@ -288,7 +288,7 @@ extension AppModel {
         if let stage { doc.movie.reopen(stage) }
         if let file {
             let url = movieStore.url(doc.id, relative: file)
-            if Self.isAutomatedRun { try? FileManager.default.removeItem(at: url) }
+            if isAutomatedRun { try? FileManager.default.removeItem(at: url) }
             else { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
         }
         saveMovie(doc)
@@ -300,15 +300,15 @@ extension AppModel {
     /// file's own extension), measures its length and loudness, and records its cost and time.
     private func renderSound(_ doc: MovieDocument, template: MovieTemplate, render: MovieArt.Render, to base: String,
                              seed: Int, title: String) async throws -> Take {
-        let (outputs, jobs) = try await runMovieGraph(doc, template: template, render: render, title: title)
-        guard let made = outputs.first(where: { $0.kind == .audio })?.url else { throw MovieSoundError.noAudio }
+        let run = try await runMovieGraph(doc, template: template, render: render, title: title)
+        guard let made = run.file("audio") else { throw MovieSoundError.noAudio }
         let ext = made.pathExtension.isEmpty ? "wav" : made.pathExtension
         let file = "\(base)-\(UUID().uuidString.prefix(6).lowercased()).\(ext)"
         let url = movieStore.url(doc.id, relative: file)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: made, to: url)
         let measured = try? MovieLoudness.measure(url)
-        let cost = recordJobs(jobs, doc: doc, work: measured.map { MovieVoices.work(seconds: $0.seconds) })
+        let cost = recordJobs(run.jobs, doc: doc, work: measured.map { MovieVoices.work(seconds: $0.seconds) })
         return Take(file: file, seed: seed, costUSD: cost, seconds: measured?.seconds, gainDB: measured?.gainDB)
     }
 }
@@ -320,7 +320,7 @@ extension MovieCharacter {
 extension MovieProject {
     /// Whether a line is spoken by the voice engine: every line with words, except on-screen ones when the clips
     /// speak their own (MiniMax H3).
-    func isSpoken(_ line: DialogueLine) -> Bool {
+    package func isSpoken(_ line: DialogueLine) -> Bool {
         !line.text.trimmingCharacters(in: .whitespaces).isEmpty && (!videoEngine.makesSound || line.mode != .onScreen)
     }
 
@@ -329,15 +329,15 @@ extension MovieProject {
         shots(inSequence: sequence).reduce(0) { n, s in n + s.dialogue.filter { $0.selectedTake == nil && isSpoken($0) }.count }
     }
 
-    func lineCount(in sequence: String? = nil) -> Int {
+    package func lineCount(in sequence: String? = nil) -> Int {
         shots(inSequence: sequence).reduce(0) { $0 + $1.dialogue.filter(isSpoken).count }
     }
 
     package var silentLines: Int { silentLines() }
-    var lineCount: Int { lineCount() }
+    package var lineCount: Int { lineCount() }
 }
 
-enum MovieSoundError: Error, CustomStringConvertible {
+package enum MovieSoundError: Error, CustomStringConvertible {
     case noAudio
-    var description: String { "the template gave no sound (it needs a Preview Audio or Save Audio at the end)" }
+    package var description: String { "the template gave no sound (it needs a Preview Audio or Save Audio at the end)" }
 }

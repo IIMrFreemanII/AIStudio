@@ -4,10 +4,10 @@ import LLMClient
 import MovieCore
 
 /// Movies: opening, closing and saving them, and the LLM stages (script, shot list) behind their cost gates.
-extension AppModel {
+extension MoviesModel {
     package var movieStore: MovieStore { MovieStore(root: library.movies) }
 
-    func reloadMovies() { movieSummaries = movieStore.list() }
+    package func reloadMovies() { movieSummaries = movieStore.list() }
 
     // MARK: lifecycle
 
@@ -23,16 +23,16 @@ extension AppModel {
     }
 
     /// The model a new movie writes with: the last one used for a movie, else the first chat model there is.
-    var defaultMovieLLM: MovieLLM? {
+    package var defaultMovieLLM: MovieLLM? {
         if let s = UserDefaults.standard.string(forKey: "movieLLM"), let data = s.data(using: .utf8),
            let key = try? JSONDecoder().decode(MovieLLM.self, from: data),
-           llm.model(LLMKey(serverID: key.serverID, modelID: key.modelID)) != nil {
+           host.writer(key) != nil {
             return key
         }
-        return llm.models.first.map { MovieLLM(serverID: $0.server.id, modelID: $0.model.id) }
+        return host.writerModels.first?.llm
     }
 
-    func rememberMovieLLM(_ key: MovieLLM?) {
+    package func rememberMovieLLM(_ key: MovieLLM?) {
         guard let key, let data = try? JSONEncoder().encode(key) else { return }
         UserDefaults.standard.set(String(data: data, encoding: .utf8), forKey: "movieLLM")
     }
@@ -45,7 +45,7 @@ extension AppModel {
             activeMovieID = id
         } catch {
             reloadMovies()
-            lastError = "Couldn't open the movie: \(error.localizedDescription)"
+            host.lastError = "Couldn't open the movie: \(error.localizedDescription)"
         }
     }
 
@@ -54,7 +54,7 @@ extension AppModel {
         guard let doc = movies.first(where: { $0.id == id }) else { return }
         doc.job?.task?.cancel()
         saveMovie(doc)
-        leaveFront(.movie(id))
+        host.leaveFront(movie: id)
         movies.removeAll { $0.id == id }
         if activeMovieID == id { activeMovieID = nil }
     }
@@ -63,15 +63,15 @@ extension AppModel {
     package func deleteMovie(_ id: UUID) {
         if movies.contains(where: { $0.id == id }) {
             movies.first { $0.id == id }?.job?.task?.cancel()
-            leaveFront(.movie(id))
+            host.leaveFront(movie: id)
             movies.removeAll { $0.id == id }
             if activeMovieID == id { activeMovieID = nil }
         }
-        try? movieStore.delete(id, useTrash: !Self.isAutomatedRun)
+        try? movieStore.delete(id, useTrash: !isAutomatedRun)
         reloadMovies()
     }
 
-    func saveMovie(_ doc: MovieDocument) {
+    package func saveMovie(_ doc: MovieDocument) {
         guard doc.isDirty else { return }
         do {
             doc.movie.modified = Date()
@@ -94,21 +94,21 @@ extension AppModel {
     /// The session timer: changed movies are written, and which are open (and in front) is kept for the next launch.
     package func saveMovies() {
         for doc in movies { saveMovie(doc) }
-        guard persistSettings, !Self.isAutomatedRun else { return }
+        guard host.persistSettings, !isAutomatedRun else { return }
         UserDefaults.standard.set(movies.map(\.id.uuidString), forKey: "openMovies")
         UserDefaults.standard.set(activeMovieID?.uuidString, forKey: "activeMovie")
     }
 
-    func restoreOpenMovies() {
+    package func restoreOpenMovies() {
         reloadMovies()
-        guard persistSettings, !Self.isAutomatedRun else { return }
+        guard host.persistSettings, !isAutomatedRun else { return }
         for s in UserDefaults.standard.stringArray(forKey: "openMovies") ?? [] {
             if let id = UUID(uuidString: s), let p = try? movieStore.load(id) {
                 movies.append(MovieDocument(movie: p, saved: p))
             }
         }
         if let s = UserDefaults.standard.string(forKey: "activeMovie"), let id = UUID(uuidString: s),
-           movies.contains(where: { $0.id == id }), activeChatID == nil {
+           movies.contains(where: { $0.id == id }), host.activeChatID == nil {
             activeMovieID = id
         }
     }
@@ -116,38 +116,32 @@ extension AppModel {
     // MARK: LLM stages
 
     /// The movie's model and a client for it, or why not.
-    private func movieLLM(_ doc: MovieDocument) -> (LLMKey, any ChatStreaming)? {
+    private func movieLLM(_ doc: MovieDocument) -> (MovieLLM, any ChatStreaming)? {
         guard let m = doc.movie.llm else {
             doc.error = "Choose a model to write with (Idea › Model)."
             return nil
         }
-        let key = LLMKey(serverID: m.serverID, modelID: m.modelID)
-        guard let client = llm.client(m.serverID) else {
+        guard let client = host.writerClient(m) else {
             doc.error = "The movie's model is on a server that isn't connected any more: choose another one."
             return nil
         }
-        return (key, client.chat)
+        return (m, client)
     }
 
     /// The cost of `requests` requests to the movie's model, as the gate shows it.
-    func llmEstimate(_ doc: MovieDocument, label: String, requests: Int) -> CostEstimate.Line? {
+    package func llmEstimate(_ doc: MovieDocument, label: String, requests: Int) -> CostEstimate.Line? {
         guard let m = doc.movie.llm else { return nil }
-        let key = LLMKey(serverID: m.serverID, modelID: m.modelID)
-        let model = llm.model(key)
-        let status = llm.status(key)
-        let gpu = model?.gpuLabel ?? status?.gpu ?? "GPU"
-        let price = status?.usdPerSecond ?? model.flatMap { MovieCost.price(gpu: $0.gpu, count: $0.count) } ?? 0
-        let warm = status?.state == "ready"
-        return MovieCost.llm(label: label, requests: requests, gpu: gpu, usdPerSecond: price, warm: warm,
-                             coldStartSeconds: status?.coldStart?.typicalSeconds,
-                             idleSeconds: status?.idleSeconds ?? 180)
+        let w = host.writer(m)
+        return MovieCost.llm(label: label, requests: requests, gpu: w?.gpu ?? "GPU", usdPerSecond: w?.usdPerSecond ?? 0,
+                             warm: w?.warm ?? false, coldStartSeconds: w?.coldStartSeconds,
+                             idleSeconds: w?.idleSeconds ?? 180)
     }
 
     private func llmNotes(_ doc: MovieDocument) -> [String] {
         guard let m = doc.movie.llm else { return [] }
-        let key = LLMKey(serverID: m.serverID, modelID: m.modelID)
-        let warm = llm.status(key)?.state == "ready"
-        let name = llm.model(key)?.name ?? m.modelID
+        let w = host.writer(m)
+        let warm = w?.warm ?? false
+        let name = w?.name ?? m.modelID
         return [
             warm ? "\(name) is running: no start-up." : "\(name) is cold: it starts first (counted above).",
             "Includes the server's idle time before the GPU shuts down. Billing is Modal's; this is an estimate.",
@@ -160,17 +154,15 @@ extension AppModel {
                          run: @escaping @MainActor () -> Void) {
         doc.error = nil
         guard doc.job == nil, movieLLM(doc) != nil, let m = doc.movie.llm else { return }
-        let key = LLMKey(serverID: m.serverID, modelID: m.modelID)
         doc.job = MovieJob(title: "Checking the cost…", detail: "Asking the server about \(m.modelID)")
         Task { @MainActor [weak self] in
             defer { if doc.job?.title == "Checking the cost…" { doc.job = nil } }
             guard let self else { return }
-            if self.llm.model(key) == nil { await self.llm.refresh(m.serverID) }
-            guard self.llm.model(key) != nil else {
+            await self.host.refreshWriter(m)
+            guard self.host.writer(m) != nil else {
                 doc.error = "\(m.modelID) isn't on its server any more: choose another model (Idea › Writes with)."
                 return
             }
-            await self.llm.refreshStatus(key)
             guard let line = self.llmEstimate(doc, label: label, requests: requests) else { return }
             doc.pendingGate = CostGate(estimate: CostEstimate(title: title, lines: [line], notes: self.llmNotes(doc)),
                                        run: run)
@@ -220,11 +212,11 @@ extension AppModel {
     /// Runs `work` as the movie's job (one at a time). Each request's cost (the server's own figure) goes onto the
     /// movie as it finishes.
     private func runLLMJob(_ doc: MovieDocument, title: String,
-                           _ work: @escaping @MainActor (MovieDocument, LLMKey, any ChatStreaming) async throws -> Void) {
+                           _ work: @escaping @MainActor (MovieDocument, MovieLLM, any ChatStreaming) async throws -> Void) {
         guard doc.job == nil, let (key, client) = movieLLM(doc) else { return }
         rememberMovieLLM(doc.movie.llm)
-        llm.lastActivity = Date()
-        doc.job = MovieJob(title: title, detail: "Asking \(llm.model(key)?.name ?? key.modelID)…")
+        host.noteWriterActivity()
+        doc.job = MovieJob(title: title, detail: "Asking \(host.writer(key)?.name ?? key.modelID)…")
         let task = Task { @MainActor [weak self] in
             do {
                 try await work(doc, key, client)
@@ -366,7 +358,7 @@ extension AppModel {
         }
     }
 
-    func stopMovieJob(_ doc: MovieDocument) {
+    package func stopMovieJob(_ doc: MovieDocument) {
         doc.job?.task?.cancel()
     }
 }

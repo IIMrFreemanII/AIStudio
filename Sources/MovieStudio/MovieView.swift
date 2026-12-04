@@ -5,11 +5,13 @@ import StudioUI
 
 /// A movie in the main area: the stages on the left (each unlocks when the one before is approved), the stage's
 /// page on the right, and what's running on top of it.
-struct MovieView: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieView: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package init(doc: MovieDocument) { self.doc = doc }
+
+    package var body: some View {
         HStack(spacing: 0) {
             MovieStageRail(doc: doc)
                 .frame(width: 196)
@@ -211,14 +213,14 @@ private struct MovieErrorBar: View {
 // MARK: pages shared bits
 
 /// A stage page: a scrolling column with the stage's title and actions on top.
-struct MoviePage<Actions: View, Content: View>: View {
-    @Environment(AppModel.self) private var model
-    let title: String
-    let subtitle: String
-    @ViewBuilder var actions: Actions
-    @ViewBuilder var content: Content
+package struct MoviePage<Actions: View, Content: View>: View {
+    @Environment(MoviesModel.self) private var model
+    package let title: String
+    package let subtitle: String
+    @ViewBuilder package var actions: Actions
+    @ViewBuilder package var content: Content
 
-    var body: some View {
+    package var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -239,8 +241,8 @@ struct MoviePage<Actions: View, Content: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // The Studio agent's pointer is going to a card below the fold: bring it into view first.
-                .onChange(of: model.studio.scrollRequest?.id) { _, _ in
-                    guard let target = model.studio.scrollRequest?.target else { return }
+                .onChange(of: model.host.studioScrollRequest?.id) { _, _ in
+                    guard let target = model.host.studioScrollRequest?.target else { return }
                     withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(target, anchor: .center) }
                 }
             }
@@ -250,12 +252,12 @@ struct MoviePage<Actions: View, Content: View>: View {
 
 
 /// A labelled field on a stage page.
-struct MovieField<Content: View>: View {
-    let label: String
-    var hint: String? = nil
-    @ViewBuilder var content: Content
+package struct MovieField<Content: View>: View {
+    package let label: String
+    package var hint: String? = nil
+    @ViewBuilder package var content: Content
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(label).font(.mgSubheadline).foregroundStyle(MG.secondaryLabel)

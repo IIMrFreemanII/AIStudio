@@ -2,6 +2,7 @@ import Agent
 import AppKit
 import MGDesign
 import MovieCore
+import MovieStudio
 import SwiftUI
 
 /// A place in the app the Studio agent works on, and goes back to when you click its step.
@@ -421,7 +422,7 @@ package final class StudioController {
             UserDefaults.standard.set(p.rawValue, forKey: "sidebarPanel")
             UserDefaults.standard.set(true, forKey: "sidebarOpen")
         case .movie(let id, let stage):
-            if model.activeMovieID != id { model.openMovie(id) }
+            if model.activeMovieID != id { model.moviesModel.openMovie(id) }
             if let stage, let doc = model.activeMovie, doc.id == id, doc.stage != stage { doc.stage = stage }
         case .workflow(let id):
             if model.activeTabID != id || !model.workflowInFront { model.activate(id) }

@@ -1,6 +1,7 @@
 import CharacterCore
 import Foundation
 import MovieCore
+import MovieStudio
 import NodesRemote
 import Characters
 

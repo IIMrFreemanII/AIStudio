@@ -11,11 +11,11 @@ import StudioUI
 
 /// Shots: every shot animated from its keyframe (a continuing shot from the clip before's last frame); a few takes
 /// each, one chosen.
-struct MovieClipsPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieClipsPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.video)
         let engine = doc.movie.videoEngine
         let shots = doc.scopeShots
@@ -131,7 +131,7 @@ struct MovieClipsPage: View {
 }
 
 private struct ClipCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     @Binding var shot: Shot
     let number: Int
@@ -236,14 +236,14 @@ private struct ClipCard: View {
 
 /// A clip's poster with a play button; plays inline once clicked. Its corner button opens it in the viewer (and it
 /// pauses while the viewer is open).
-struct MovieClipPlayer: View {
-    @Environment(AppModel.self) private var model
-    let url: URL
-    let poster: URL?
-    var open: (() -> Void)? = nil
+package struct MovieClipPlayer: View {
+    @Environment(MoviesModel.self) private var model
+    package let url: URL
+    package let poster: URL?
+    package var open: (() -> Void)? = nil
     @State private var player: AVPlayer?
 
-    var body: some View {
+    package var body: some View {
         ZStack {
             if let player {
                 VideoPlayer(player: player)
@@ -265,14 +265,14 @@ struct MovieClipPlayer: View {
         .overlay(alignment: .topTrailing) {
             if let open { MovieExpandButton { player?.pause(); open() }.padding(6) }
         }
-        .onChange(of: model.chatViewer != nil) { _, viewing in if viewing { player?.pause() } }
+        .onChange(of: model.host.isViewerOpen) { _, viewing in if viewing { player?.pause() } }
         .onChange(of: url) { _, _ in player?.pause(); player = nil }
         .onDisappear { player?.pause() }
     }
 }
 
 extension MovieAspect {
-    var videoRatio: CGFloat {
+    package var videoRatio: CGFloat {
         let s = videoSize
         return CGFloat(s.width) / CGFloat(s.height)
     }
@@ -281,9 +281,9 @@ extension MovieAspect {
 // MARK: edit
 
 /// Edit: the clips cut together on a timeline (reorder, trim, transitions), played live, and exported as an MP4.
-struct MovieEditPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieEditPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
     @State private var timeline: MovieTimeline?
     @State private var player = AVPlayer()
     @State private var position: Double = 0
@@ -320,7 +320,7 @@ struct MovieEditPage: View {
         return nil
     }
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.edit)
         MoviePage(title: "Edit",
                   subtitle: "Drag clips to reorder, drag their edges to trim, choose how each starts. Then export the film.") {
@@ -435,7 +435,7 @@ struct MovieEditPage: View {
             let now = player.timeControlStatus == .playing
             if now != playing { playing = now }
         }
-        .onChange(of: model.chatViewer != nil) { _, viewing in if viewing { player.pause() } }
+        .onChange(of: model.host.isViewerOpen) { _, viewing in if viewing { player.pause() } }
         .onDisappear { player.pause() }
     }
 
@@ -481,7 +481,7 @@ struct MovieEditPage: View {
 
 /// The clips on one lane, as long as they play (crossfades overlap), with a ruler and the playhead.
 private struct MovieTimelineView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     let timeline: MovieTimeline
     let scale: Double
@@ -642,7 +642,7 @@ private struct TimelineSoundView: View {
 
 /// One clip on the timeline: its poster, number and length, how it starts, and trim handles on both edges.
 private struct TimelineClipView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     let clip: MovieTimeline.Clip
     let number: Int

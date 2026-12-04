@@ -43,6 +43,9 @@ extension AppModel {
         return (outputs, jobs.all)
     }
 
+    /// The measured GPU job timings (prices and warm models).
+    package var gpuTimingsURL: URL { library.root.appendingPathComponent("gpu-timings.json") }
+
     /// Adds the jobs' times to the learned GPU timings; returns their total cost (nil when none reported one).
     /// `work`: as recordJobs' (a job's size when it isn't its picture's megapixels).
     package func recordGPUJobs(_ records: [RemoteJobRecord], work: Double? = nil) -> Double? {

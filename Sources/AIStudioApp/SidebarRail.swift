@@ -4,6 +4,7 @@ import ImageIO
 import AIStudioLibrary
 import MGDesign
 import MLXDiffusionCore
+import MovieStudio
 import SwiftUI
 import UniformTypeIdentifiers
 import Objects3D

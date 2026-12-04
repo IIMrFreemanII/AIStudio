@@ -1,5 +1,6 @@
 import Foundation
 import MovieCore
+import MovieStudio
 
 /// Edit › Export in 4K: the film composed at 4K from SeedVR2-upscaled copies of the chosen clips (`Take.upscaled`,
 /// saved next to each clip as `<name>-4k.mp4`). The copies are made once and reused by the next 4K export; the cost
@@ -54,7 +55,7 @@ extension AppModel {
     /// Makes the 4K copies a 4K export needs: nothing when every chosen clip has one; else the cost sheet (which always
     /// asks), then the clips one after another, each saved (and the movie with it) as it lands, so a failure halfway
     /// keeps what's done. false: the user said Cancel, or something failed (`doc.error` says what).
-    func prepare4K(_ doc: MovieDocument, fast: Bool, sequence: String?) async -> Bool {
+    package func prepare4K(_ doc: MovieDocument, fast: Bool, sequence: String?) async -> Bool {
         let items = movie4KItems(doc, fast: fast, sequence: sequence)
         if items.isEmpty { return true }
         doc.job = MovieJob(title: "Checking the cost…", detail: "Asking the GPU server about SeedVR2")
@@ -91,7 +92,7 @@ extension AppModel {
                       let j = doc.movie.shots[i].videos.firstIndex(where: { $0.id == item.take }) else { continue }
                 doc.movie.shots[i].videos[j].upscaled = Take.Upscaled(file: rel, fast: fast, width: size.width, height: size.height)
                 if let cost = result.costUSD { doc.movie.costSpent += cost }
-                saveMovie(doc)
+                moviesModel.saveMovie(doc)
             } catch {
                 doc.error = "Couldn't upscale shot \(item.number) to 4K: \(error.localizedDescription)"
                 return false
