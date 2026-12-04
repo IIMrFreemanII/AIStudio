@@ -28,6 +28,8 @@ public enum AgentEvent: Sendable {
     case compacted(summary: String)
     /// Auto mode's reviewer let a call run (`allowed`) or blocked it, and why.
     case reviewed(callID: String, allowed: Bool, reason: String)
+    /// A message the user sent while the reply ran: the model reads it before its next step.
+    case userMessage(String)
 }
 
 /// A call that needs the user's answer.
@@ -125,11 +127,19 @@ public enum AgentLoop {
         ctx.reasoningEffort = config.reasoningEffort
         _ = ctx.takeModeNote()
         ctx.vision = config.vision
-        for _ in 0..<config.maxSteps {
+        var watch = StuckWatch()
+        for step in 0..<config.maxSteps {
             try Task.checkCancellation()
             // The user switched the mode mid-reply: the system prompt still describes the old one.
             if let m = ctx.takeModeNote() {
                 messages.append(.user("(The user switched the permission mode just now. \(m.promptLine))"))
+            }
+            // Messages the user sent meanwhile: read before the next step, so they can steer the work.
+            if step > 0, let inbox = ctx.userMessages {
+                for text in await inbox() {
+                    messages.append(.user(text))
+                    await events(.userMessage(text))
+                }
             }
             var request = ChatRequest(model: config.model, messages: messages)
             request.tools = config.tools.filter { $0.name != "exit_plan" || ctx.mode == .plan }.map(\.spec)
@@ -216,12 +226,15 @@ public enum AgentLoop {
                 if vision { images += output.images; videos += output.videos }
                 messages.append(ChatMessage(role: .tool, parts: [.text(output.text)], toolCallID: call.id))
             }
+            // Going round in circles (the same error again and again, a to-do step that doesn't move): say so once.
+            let notes = watch.record(outputs: results.compactMap { $0?.output.text }, todos: ctx.todos)
             // Tool messages are text only in the OpenAI API: images follow as a user message.
             if !images.isEmpty || !videos.isEmpty {
                 let what = videos.isEmpty ? "images" : images.isEmpty ? "videos" : "images and videos"
                 messages.append(ChatMessage(role: .user, parts: [.text("The \(what) from the tool results above, in order:")]
                                             + images.map { .image(url: $0) } + videos.map { .video(url: $0) }))
             }
+            for note in notes { messages.append(.user(note)) }
 
             if let limit = config.contextLimit {
                 let used = (acc.promptTokens ?? Compactor.estimate(Array(messages[..<(appendedFrom - 1)])))
@@ -251,6 +264,29 @@ public enum AgentLoop {
                 }
             }
         }
+        // Out of steps: one more request, without tools, so the user hears where things stand.
+        try Task.checkCancellation()
+        messages.append(.user(StuckWatch.stepLimitNote(config.maxSteps)))
+        var request = ChatRequest(model: config.model, messages: messages)
+        request.reasoningEffort = ctx.reasoningEffort
+        request.temperature = config.temperature
+        request.topP = config.topP
+        await events(.assistantStarted)
+        var acc = ReplyAccumulator(inlineThinking: config.inlineThinking)
+        do {
+            for try await e in client.stream(request) {
+                if case .toolCall = e { continue }  // no tools now: a call it writes anyway is dropped
+                acc.add(e)
+                await events(.delta(e))
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // No report: the step limit is still said.
+        }
+        try Task.checkCancellation()
+        acc.finish()
+        await events(.assistantFinished(content: acc.content, reasoning: acc.reasoning, toolCalls: []))
         return .stepLimit
     }
 
@@ -425,6 +461,13 @@ public enum ProjectContext {
         and run things; don't guess file contents. Read a file before editing it, and keep edits small and exact. \
         Run the project's build or tests after changes when you can, and report what you verified. When you're \
         done, say briefly what you changed. \(modeLine)
+
+        Keep the user in the loop: before each group of tool calls, write one short sentence saying what you're \
+        about to do and why (e.g. "Checking how SwiftPM builds Metal shaders."). Take the simplest way that works; \
+        when an approach keeps failing (the same error two or three times), step back and pick a simpler one or \
+        ask the user, rather than trying variation after variation. Start the real work in the project early: a \
+        quick experiment elsewhere is fine, a long detour isn't. When the user writes while you work, answer them \
+        first in a sentence, then carry on.
 
         Sessions: for an independent task that should run in parallel, start_session starts a separate session \
         (its own worktree by default) that reports back here; propose_session only suggests one. Pieces of your \

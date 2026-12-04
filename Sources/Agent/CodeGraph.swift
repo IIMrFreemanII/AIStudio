@@ -43,6 +43,17 @@ public actor ProjectGraphs {
     public func hubs(root: URL) async -> String {
         guard let g = existingGraph(root: root), let bin = await binary() else { return "" }
         let modified = (try? g.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        // A cached map older than the folder's last top-level change (files or folders added or removed since, e.g. a
+        // project emptied and started again) may name files that are gone: none until it's rebuilt (the next
+        // code_graph call or warm-up does).
+        if g.path == cachedGraph(root).path, Self.ownGraph(root) == nil {
+            // FileManager, not the URL's resource values: a URL caches them, and callers keep theirs.
+            let folder = (try? FileManager.default.attributesOfItem(atPath: root.path)[.modificationDate] as? Date) ?? .distantPast
+            if folder > modified {
+                stale.insert(root.standardizedFileURL.path)
+                return ""
+            }
+        }
         if let c = hubsCache, c.graph == g.path, c.modified == modified { return c.line }
         let r = await ShellRunner().run("\(shellQuote(bin)) god-nodes --top 8 --graph \(shellQuote(g.path))", cwd: root, timeout: 15)
         let line = r.status == 0 ? GraphOutput.hubsLine(r.output) : ""
@@ -106,7 +117,7 @@ public actor ProjectGraphs {
         return cacheRoot.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
     }
 
-    private func cachedGraph(_ root: URL) -> URL { outDir(root).appendingPathComponent("graphify-out/graph.json") }
+    func cachedGraph(_ root: URL) -> URL { outDir(root).appendingPathComponent("graphify-out/graph.json") }
 
     private static func build(command: String, root: URL, graph: URL) async throws -> URL {
         let start = Date()

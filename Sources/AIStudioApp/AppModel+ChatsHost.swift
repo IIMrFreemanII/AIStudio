@@ -62,9 +62,18 @@ extension AppModel: ChatsHost {
 
     package var dockedHelper: ChatDocument? { showHelper ? existingHelper(active) : nil }
 
+    /// The thinking effort a coding chat gets while it's left at Default: Medium, or On for on/off models.
+    static func codingEffortDefault(_ efforts: [String]) -> String? {
+        efforts.contains("medium") ? "medium" : efforts.contains("on") ? "on" : nil
+    }
+
     /// A coding chat: the coding tools, skills, the project map, sessions, flows and the UI tools, in its project.
     private func codingReply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void) {
         guard let root = doc.projectURL else { return }
+        // Thinking left at Default: coding goes better with some (a test run at the server's default barely thought).
+        if doc.transcript.reasoningEffort == nil, let e = Self.codingEffortDefault(llm.model(key)?.efforts ?? []) {
+            doc.reasoningEffort = e
+        }
         let skills = chatsModel.loadSkills(root: root)
         let inline = llm.model(key)?.reasoningParser == nil
         let codeGraph = chatsModel.codeGraphEnabled

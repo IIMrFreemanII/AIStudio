@@ -481,6 +481,35 @@ extension SmokeTest {
         if !laterCards.isEmpty { say("live mode: asked again for \(laterCards)"); ok = false }
         say("live mode switch: \(liveWritten != nil && laterCards.isEmpty ? "the waiting write went ahead" : "failed")")
 
+        // A message sent while the agent works reaches it at its next step (not after the reply).
+        try? FileManager.default.removeItem(at: repo.appendingPathComponent("hello.txt"))
+        doc.mode = .ask
+        let steerFrom = doc.transcript.turns.count
+        doc.draft = "create hello.txt and show it"
+        model.chatsModel.send(doc)
+        waited = Date()
+        while doc.permission == nil, doc.isStreaming, Date().timeIntervalSince(waited) < 30 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let steer = "also say hi when you're done"
+        doc.draft = steer
+        model.chatsModel.send(doc)
+        if doc.queued != steer { say("steering: not queued (\(doc.queued ?? "nil"))"); ok = false }
+        doc.answer(.allow)
+        waited = Date()
+        while doc.isStreaming, Date().timeIntervalSince(waited) < 60 {
+            if doc.permission != nil { doc.answer(.allow) }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let steerTurns = Array(doc.transcript.turns.dropFirst(steerFrom))
+        let steerAt = steerTurns.firstIndex { $0.role == .user && $0.text == steer }
+        let firstTool = steerTurns.firstIndex { $0.role == .tool }
+        if steerAt == nil || firstTool == nil || steerAt! < firstTool! {
+            say("steering: the message isn't in the reply after its first step (\(steerTurns.map { $0.role.rawValue }))"); ok = false
+        }
+        if doc.queued != nil { say("steering: still queued"); ok = false }
+        say("steering: \(steerAt != nil && doc.queued == nil ? "read at the next step" : "failed")")
+
         // The ui tools: ui_apps only lists apps (effect .read), so it needs no permission card or macOS permission.
         let before = doc.transcript.turns.count
         let uiReply = await send("test the ui")

@@ -144,6 +144,9 @@ public final class ToolContext: @unchecked Sendable {
     }
     private var _effort: String?
     private var _modeNote: PermissionMode?
+    /// Takes the messages the user sent while the reply runs (nil: they wait for the reply to end). The loop calls it
+    /// before each step after the first and gives the model what it returns.
+    public var userMessages: (@Sendable () async -> [String])?
     /// The permission mode now: the loop starts it from its config, and `exit_plan` changes it.
     public var mode: PermissionMode {
         get { lock.withLock { _mode } }
