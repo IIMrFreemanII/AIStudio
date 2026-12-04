@@ -74,6 +74,59 @@ enum ClaudeCLI {
         return a
     }
 
+    /// The version `<binary> --version` prints ("2.1.337" from "2.1.337 (Claude Code)"), or nil when it can't be read
+    /// in 15 s. Runs a process: not on the main thread.
+    static func readVersion(_ binary: URL, launch: ClaudeLaunch) -> String? {
+        let p = Process()
+        p.executableURL = binary
+        p.arguments = ["--version"]
+        p.environment = environment(binary: binary, launch: launch, token: "")
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let timer = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: timer)
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        timer.cancel()
+        let first = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).first
+        let word = first?.split(separator: " ").first.map(String.init)
+        return word.flatMap { versionParts($0) != nil ? $0 : nil }
+    }
+
+    /// "2.1.337" → [2, 1, 337]; nil when it isn't a dotted version.
+    static func versionParts(_ v: String) -> [Int]? {
+        let parts = v.split(separator: ".").map { Int($0) }
+        guard parts.count >= 2, !parts.contains(where: { $0 == nil }) else { return nil }
+        return parts.compactMap { $0 }
+    }
+
+    /// Whether version `a` is older than `b` (both dotted; an unreadable one counts as not older).
+    static func isOlder(_ a: String, than b: String) -> Bool {
+        guard let x = versionParts(a), let y = versionParts(b) else { return false }
+        for i in 0..<max(x.count, y.count) {
+            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
+            if l != r { return l < r }
+        }
+        return false
+    }
+
+    /// The CLI's own refusal of an old version: "Claude Code 2.1.261 does not support this model; version 2.1.280 or
+    /// newer is required. …" → (found, needed).
+    static func outdatedVersions(in text: String) -> (found: String, needed: String)? {
+        guard text.lowercased().contains("or newer is required") else { return nil }
+        func word(after marker: String) -> String? {
+            guard let r = text.range(of: marker) else { return nil }
+            let w = text[r.upperBound...].split(separator: " ").first.map(String.init)?
+                .trimmingCharacters(in: CharacterSet(charactersIn: ";,.").union(.whitespaces))
+            return w.flatMap { versionParts($0) != nil ? $0 : nil }
+        }
+        guard let needed = word(after: "version ") else { return nil }
+        return (word(after: "Claude Code ") ?? "?", needed)
+    }
+
     /// The `--mcp-config` JSON pointing the CLI at a session's route on the app's MCP server.
     static func mcpConfig(port: UInt16, key: String, secret: String) -> String {
         let server: [String: Any] = ["type": "http", "url": "http://127.0.0.1:\(port)/mcp/\(key)",

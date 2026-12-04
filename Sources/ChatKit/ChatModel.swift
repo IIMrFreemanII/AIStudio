@@ -531,6 +531,9 @@ package final class LLMCatalog {
 
     /// The Claude subscription's usage-limit state from the CLI's last reply (Claude chats warn when it is close).
     package var claudeLimit: ClaudeLimit? = ClaudeCode.limit
+    /// Why Claude chats can't run on the installed CLI (too old), if so.
+    package var claudeCLIProblem: String?
+    @ObservationIgnored private var versionObserver: NSObjectProtocol?
 
     package init(connections: ConnectionStore) {
         self.connections = connections
@@ -538,6 +541,11 @@ package final class LLMCatalog {
         ClaudeCode.onLimit = { [weak self] limit in
             Task { @MainActor in if self?.claudeLimit != limit { self?.claudeLimit = limit } }
         }
+        versionObserver = NotificationCenter.default.addObserver(forName: ClaudeCode.versionChecked, object: nil,
+                                                                 queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.claudeVersionChecked() }
+        }
+        checkClaudeCLI()
     }
 
     package func client(_ serverID: String) -> LLMServerClient? {
@@ -578,6 +586,7 @@ package final class LLMCatalog {
     package func refresh(_ serverID: String) async {
         if ClaudeSource.isClaude(serverID) {
             Self.recheckClaude()
+            checkClaudeCLI(again: true)
             listings[serverID] = LLMListing(models: ClaudeSource.listingModels())
             errors[serverID] = nil
             return

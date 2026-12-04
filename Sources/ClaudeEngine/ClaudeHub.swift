@@ -95,7 +95,9 @@ final class ClaudeHub: @unchecked Sendable {
             return
         }
 
-        // A new session for this conversation.
+        // A new session for this conversation: an old CLI fails here, with a clear message, before any request.
+        // (Only a version already read: this can run on the main thread. The app reads it at launch.)
+        if let problem = ClaudeCode.cachedVersionProblem() { throw problem }
         let s = Session(hub: self, model: request.model, effort: effort, persist: !specs.isEmpty)
         s.mergeTools(specs)
         lock.lock()
@@ -568,6 +570,9 @@ final class Session: @unchecked Sendable {
                 finishWith = .some(ClaudeError.notSignedIn)
             } else if lower.contains("usage limit") || lower.contains("hit your limit") || code == "rate_limit" {
                 finishWith = .some(ClaudeError.usageLimit(resetsAt: limitResetsAt))
+            } else if let v = ClaudeCLI.outdatedVersions(in: text) {
+                ClaudeCode.recheckVersion()
+                finishWith = .some(ClaudeError.outdated(found: v.found, needed: v.needed))
             } else {
                 finishWith = .some(ClaudeError.cli(text.isEmpty ? (code ?? "error") : text))
             }

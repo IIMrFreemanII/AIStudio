@@ -141,6 +141,53 @@ struct ClaudeHubTests {
         }
     }
 
+    @Test func oldCLIIsRefusedBeforeStarting() async throws {
+        let dir = try Self.installFake()
+        let bin = dir.appendingPathComponent("claude")
+        defer { ClaudeCode.shutdown(); ClaudeCode.recheckVersion() }
+        ClaudeCode.noteVersion("2.1.261", for: bin)
+        await #expect(throws: ClaudeError.outdated(found: "2.1.261", needed: ClaudeCode.minimumVersion)) {
+            _ = try await Self.run(ChatRequest(model: "claude-opus-5-5", messages: [.user("hello")]))
+        }
+        #expect(Self.starts(dir) == 0)  // no process, no request
+        ClaudeCode.noteVersion("2.1.337", for: bin)
+        let step = try await Self.run(ChatRequest(model: "claude-opus-5-5", messages: [.user("hello")]))
+        #expect(step.text == "Echo: hello")
+    }
+
+    @Test func cliVersionRefusalIsExplained() async throws {
+        _ = try Self.installFake()
+        defer { ClaudeCode.shutdown() }
+        await #expect(throws: ClaudeError.outdated(found: "2.1.261", needed: "2.1.280")) {
+            _ = try await Self.run(ChatRequest(model: "claude-opus-5-5", messages: [.user("OLD_CLI")]))
+        }
+    }
+
+    @Test func versionsCompare() {
+        #expect(ClaudeCLI.versionParts("2.1.337") == [2, 1, 337])
+        #expect(ClaudeCLI.versionParts("{\"type\":\"system\"}") == nil)
+        #expect(ClaudeCLI.isOlder("2.1.261", than: "2.1.280"))
+        #expect(!ClaudeCLI.isOlder("2.1.280", than: "2.1.280"))
+        #expect(!ClaudeCLI.isOlder("2.2.0", than: "2.1.280"))
+        #expect(ClaudeCLI.isOlder("1.9", than: "2.1.280"))
+        #expect(!ClaudeCLI.isOlder("garbage", than: "2.1.280"))
+        let v = ClaudeCLI.outdatedVersions(in: "API Error: 400 Claude Code 2.1.261 does not support this model; version 2.1.280 or newer is required.")
+        #expect(v?.found == "2.1.261")
+        #expect(v?.needed == "2.1.280")
+        #expect(ClaudeCLI.outdatedVersions(in: "API Error: 400 bad request") == nil)
+        #expect(ClaudeError.outdated(found: "2.1.261", needed: "2.1.280").errorDescription?
+            .hasPrefix("Claude Code 2.1.261 is too old for Claude chats: they need 2.1.280 or newer.") == true)
+    }
+
+    @Test func versionIsReadFromTheCLI() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claude-ver-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let bin = dir.appendingPathComponent("claude")
+        try "#!/bin/sh\necho '2.1.337 (Claude Code)'\n".write(to: bin, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.path)
+        #expect(ClaudeCLI.readVersion(bin, launch: ClaudeLaunch(configDir: dir, workDir: dir, token: { nil })) == "2.1.337")
+    }
+
     @Test func lateResultDoesNotEndTheNextReply() async throws {
         let dir = try Self.installFake()
         defer { ClaudeCode.shutdown() }
@@ -202,6 +249,9 @@ struct ClaudeHubTests {
     import json, os, sys, time, urllib.request
 
     args = sys.argv[1:]
+    if args == ["--version"]:
+        print("2.1.337 (Claude Code)")
+        sys.exit(0)
     def opt(name):
         return args[args.index(name) + 1] if name in args else None
 
@@ -252,6 +302,11 @@ struct ClaudeHubTests {
         msg = json.loads(line)
         content = msg["message"]["content"]
         text = content if isinstance(content, str) else "".join(b.get("text", "") for b in content if b.get("type") == "text")
+        if "OLD_CLI" in text:
+            msg = "API Error: 400 Claude Code 2.1.261 does not support this model; version 2.1.280 or newer is required. Run 'claude update', or update the Claude desktop app, then try again."
+            out({"type": "assistant", "message": {"content": [{"type": "text", "text": msg}]}, "error": "invalid_request", "is_api_error_message": True})
+            out({"type": "result", "subtype": "success", "is_error": True, "result": msg})
+            continue
         if "FAIL_AUTH" in text:
             out({"type": "assistant", "message": {"content": [{"type": "text", "text": "Failed to authenticate"}]}, "error": "authentication_failed", "is_api_error_message": True})
             out({"type": "result", "subtype": "success", "is_error": True, "result": "Failed to authenticate"})

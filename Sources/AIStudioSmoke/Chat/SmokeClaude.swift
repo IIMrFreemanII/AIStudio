@@ -95,6 +95,9 @@ extension SmokeTest {
     #!/usr/bin/env python3
     import json, os, sys, time, urllib.request
     args = sys.argv[1:]
+    if args == ["--version"]:
+        print("2.1.337 (Claude Code)")
+        sys.exit(0)
     def opt(name):
         return args[args.index(name) + 1] if name in args else None
     cfg = os.environ.get("CLAUDE_CONFIG_DIR", ".")
