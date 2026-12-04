@@ -290,7 +290,7 @@ func clip(_ s: String, max: Int = 30_000) -> String {
 public struct ReadFileTool: AgentTool {
     public init() {}
     public let name = "read_file"
-    public let description = "Read a text file. Returns numbered lines (up to 2000; use offset and limit for more). Read a file before editing it."
+    public let description = "Read a text file: returns numbered lines (up to 2000; use offset and limit for more). Read a file before editing it. An image file (PNG, JPEG, GIF, WebP, HEIC, TIFF, BMP) comes back as the picture itself, for models that see images."
     public var parameters: JSONValue {
         schema(["path": ("string", "File path, relative to the project or absolute"),
                 "offset": ("integer", "First line to read (1-based)"), "limit": ("integer", "How many lines")],
@@ -312,6 +312,11 @@ public struct ReadFileTool: AgentTool {
         if isDir.boolValue {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.sorted() ?? []
             return ToolOutput("\(ctx.display(url)) is a folder:\n" + names.prefix(500).joined(separator: "\n"))
+        }
+        if ImageFiles.isImage(url) {
+            guard let (picture, w, h) = ImageFiles.load(url) else { throw ToolError("\(ctx.display(url)) isn't an image this Mac can open") }
+            let text = "\(ctx.display(url)): \(url.pathExtension.uppercased()) image, \(w)×\(h) pixels."
+            return ToolOutput(text, images: [picture])  // the loop tells a model without vision it was left out
         }
         let data = try Data(contentsOf: url)
         if data.count > 20_000_000 { throw ToolError("\(ctx.display(url)) is \(data.count / 1_000_000) MB: too big to read") }

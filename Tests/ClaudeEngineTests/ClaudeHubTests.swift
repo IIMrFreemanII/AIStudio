@@ -90,6 +90,24 @@ struct ClaudeHubTests {
         #expect(ClaudeHub.shared.sessionCount == 1)
     }
 
+    @Test func promptTellsClaudeTheToolsFullNames() async throws {
+        #expect(Session.toolNamesNote([]) == nil)
+        let note = try #require(Session.toolNamesNote(["read_file", "run_command", "search"]))
+        #expect(note.contains("mcp__aistudio__run_command") && note.contains("read_file, run_command, search"))
+
+        // The prompt file the CLI is started with carries it.
+        let dir = try Self.installFake()
+        defer { ClaudeCode.shutdown() }
+        var request = ChatRequest(model: "claude-opus-5-5", messages: [.system("You use tools."), .user("hello")])
+        request.tools = [Self.echoTool]
+        _ = try await Self.run(request)
+        let prompts = dir.appendingPathComponent("cfg/prompts")
+        let files = try FileManager.default.contentsOfDirectory(at: prompts, includingPropertiesForKeys: nil)
+        let text = try String(contentsOf: try #require(files.first), encoding: .utf8)
+        #expect(text.hasPrefix("You use tools."))
+        #expect(text.contains("e.g. mcp__aistudio__echo"))
+    }
+
     @Test func userMessageWhileToolsRunRidesWithTheResult() async throws {
         _ = try Self.installFake()
         defer { ClaudeCode.shutdown() }

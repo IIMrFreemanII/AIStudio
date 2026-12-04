@@ -34,8 +34,14 @@ compaction and every feature run unchanged on Claude, and no `ToolGate` split wa
   reads `claude --version` in the background at launch. An old CLI shows a warning above Claude chats' composer and
   in Settings › Claude (with Update Claude Code…, which runs `claude update` in Terminal, and Check Again), and the hub
   refuses to start it. The CLI's own "version X or newer is required" refusal maps to the same message.
+- **Tool names**: our prompts call tools by short names (`run_command`), but the CLI offers them as
+  `mcp__aistudio__run_command`. The first real runs often called the short name first and got "No such tool
+  available", so the system prompt file ends with a note giving the full names.
+- **Images from files**: `read_file` on a PNG/JPEG/GIF/WebP/HEIC/TIFF/BMP returns the picture (a JPEG, long side
+  ≤ 1568 px) instead of failing as "not a text file", so Claude can look at frames a renderer wrote to disk. Every
+  vision model gets it; others are told it was left out.
 - **Tests**:
-  - `ClaudeEngineTests` (45): decoder, transcript, MCP server, and the hub end to end against a fake `claude` script.
+  - `ClaudeEngineTests` (46): decoder, transcript, MCP server, and the hub end to end against a fake `claude` script.
   - `--smoke-claude`: a coding chat through the fake CLI covering the permission card, the write, a second turn on the
     same process, and Stop.
 
