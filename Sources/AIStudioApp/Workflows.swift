@@ -365,7 +365,7 @@ extension AppModel {
     package func saveSession() {
         guard persistSettings else { return }
         saveOpenChats()
-        saveMovies()
+        moviesModel.saveMovies()
         objects3D.saveObjects3D()
         let store = sessionStore
         for doc in tabs where doc.lastDraft != doc.graph {

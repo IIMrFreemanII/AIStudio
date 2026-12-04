@@ -79,14 +79,14 @@ extension SmokeTest {
         model.closeChat(chat.id)
         check(model.frontItem == .welcome, "closing the only chat shows the welcome page")
 
-        let movie = model.newMovie()
+        let movie = model.moviesModel.newMovie()
         check(model.frontItem == .movie(movie.id), "New Movie opens it in front of the page")
         picture(model.movieStore.folder(movie.id).appendingPathComponent("keyframes/shot-1.png"))
         var shot = Shot(scene: "s1")
         shot.keyframes = [Take(file: "keyframes/shot-1.png", date: Date().addingTimeInterval(-30))]
         movie.movie.shots = [shot]
-        cleanup.append { model.deleteMovie(movie.id) }
-        model.closeMovie(movie.id)
+        cleanup.append { model.moviesModel.deleteMovie(movie.id) }
+        model.moviesModel.closeMovie(movie.id)
         check(model.frontItem == .welcome, "closing the only movie shows the welcome page")
 
         // 3. Recents: a saved workflow with outputs, a workflow that only ran, the chat and the movie, with pictures.
@@ -155,7 +155,7 @@ extension SmokeTest {
         model.closeChat(chat.id)
         if let m { model.openRecent(m.open) }
         check(model.activeMovieID == movie.id, "a recent movie opens in front")
-        model.closeMovie(movie.id)
+        model.moviesModel.closeMovie(movie.id)
         check(model.frontItem == .welcome, "…and closing it shows the page again")
         if let run { model.openRecent(run.open) }
         check(model.workflowInFront && model.active.name == "Smoke Run" && model.active.graph.nodes.map(\.id) == ["r"],

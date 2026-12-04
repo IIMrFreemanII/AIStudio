@@ -139,7 +139,7 @@ struct WelcomeView: View {
             }
             .buttonStyle(.plain)
             .mgTestAnchor("welcome-start:character")
-            Button { model.newMovie() } label: {
+            Button { model.moviesModel.newMovie() } label: {
                 WelcomeCard(icon: "film", title: "Movie", detail: "From an idea to a short film, one approved step at a time.")
             }
             .buttonStyle(.plain)
@@ -516,7 +516,7 @@ extension AppModel {
     package func openRecent(_ open: WelcomeRecents.Open) {
         switch open {
         case .chat(let id): openChat(id)
-        case .movie(let id): openMovie(id)
+        case .movie(let id): moviesModel.openMovie(id)
         case .object3d(let id): objects3D.openObject3D(id)
         case .workflowFile(let url): _ = self.open(url)
         case .workflowOutput(let url, let name): openWorkflowOutput(url, name: name)

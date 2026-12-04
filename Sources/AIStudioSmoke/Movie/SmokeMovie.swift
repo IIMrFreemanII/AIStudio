@@ -6,6 +6,7 @@ import Foundation
 import ImageIO
 import LLMClient
 import MovieCore
+import MovieStudio
 import NodesRemote
 
 extension SmokeTest {
@@ -79,13 +80,13 @@ extension SmokeTest {
         }
 
         // Idea → the gate → the script.
-        let doc = model.newMovie()
+        let doc = model.moviesModel.newMovie()
         check(model.activeMovieID == doc.id && model.frontItem == .movie(doc.id), "the new movie is in front")
         check(model.openItems.contains(.movie(doc.id)), "it's in the Window menu's list")
         doc.movie.llm = MovieLLM(serverID: conn.id, modelID: mid)
         doc.movie.idea = "A girl keeps a lighthouse lit through a storm."
         doc.movie.targetSeconds = 30
-        model.requestStory(doc)
+        model.moviesModel.requestStory(doc)
         await waitForGate(doc)
         guard let gate = doc.pendingGate else { say("FAIL no cost gate for the story: \(doc.error ?? "")"); return false }
         check(gate.estimate.lines.count == 1 && gate.estimate.lines[0].count == 2, "the gate lists two requests (bible, outline)")
@@ -110,7 +111,7 @@ extension SmokeTest {
 
         // Story approved → the script, a scene at a time, then the critique of each sequence.
         doc.movie.approve(.story)
-        model.requestScript(doc)
+        model.moviesModel.requestScript(doc)
         await waitForGate(doc)
         guard let scriptGate = doc.pendingGate else { say("FAIL no cost gate for the script: \(doc.error ?? "")"); return false }
         check(scriptGate.estimate.lines.first?.count == 4, "2 scenes + 2 critiques: \(scriptGate.estimate.lines.map(\.count))")
@@ -127,7 +128,7 @@ extension SmokeTest {
 
         // Script approved → the shot list, one request per scene.
         doc.movie.approve(.script)
-        model.requestShots(doc)
+        model.moviesModel.requestShots(doc)
         await waitForGate(doc)
         guard let shotGate = doc.pendingGate else { say("FAIL no cost gate for the shots"); return false }
         check(shotGate.estimate.lines.first?.count == 2, "the gate counts one request per scene")
@@ -151,7 +152,7 @@ extension SmokeTest {
 
         // Cast: one reference sheet per character (Qwen-Image), behind its gate.
         let spentOnWriting = doc.movie.costSpent
-        model.requestSheets(doc)
+        model.moviesModel.requestSheets(doc)
         await waitForGate(doc)
         guard let sheetGate = doc.pendingGate else { say("FAIL no cost gate for the sheets: \(doc.error ?? "")"); return false }
         check(sheetGate.estimate.lines.map(\.count) == [2, 2] && sheetGate.estimate.usd > 0
@@ -176,7 +177,7 @@ extension SmokeTest {
         doc.movie.approve(.cast)
 
         // Keyframes: edits of the sheets (and of the shot before, for a continuing shot), in film order.
-        model.requestKeyframes(doc)
+        model.moviesModel.requestKeyframes(doc)
         await waitForGate(doc)
         guard let keyGate = doc.pendingGate else { say("FAIL no cost gate for the keyframes: \(doc.error ?? "")"); return false }
         check(keyGate.estimate.lines.map(\.label) == ["Keyframes with the cast"] && keyGate.estimate.lines[0].count == 4,
@@ -198,13 +199,13 @@ extension SmokeTest {
               "the jobs' times were learned")
         // Another take of one shot: chosen only when picked.
         let first = doc.movie.shots[0]
-        model.requestKeyframes(doc, shots: [first.id])
+        model.moviesModel.requestKeyframes(doc, shots: [first.id])
         await waitForGate(doc)
         if let g = doc.pendingGate { doc.pendingGate = nil; g.run(); await waitForJob(doc) }
         check(doc.movie.shots[0].keyframes.count == 2 && doc.movie.shots[0].selectedKeyframe == first.selectedKeyframe,
               "a retake adds a take and keeps the chosen one")
         doc.movie.approve(.keyframes)
-        model.selectKeyframe(doc, shot: first.id, take: doc.movie.shots[0].keyframes[1].id)
+        model.moviesModel.selectKeyframe(doc, shot: first.id, take: doc.movie.shots[0].keyframes[1].id)
         check(!doc.movie.isApproved(.keyframes) && doc.movie.isApproved(.cast),
               "choosing another take reopens Keyframes only")
         doc.movie.approve(.keyframes)
@@ -212,11 +213,11 @@ extension SmokeTest {
 
         // Voices: one designed voice per speaking character, then every line cloned from it (Qwen3-TTS).
         doc.stage = .voices  // on screen as a user would have it (the Shot List page would see the shots stretch)
-        check(model.speakingCharacters(doc.movie).map(\.id) == ["mara"], "Mara is the one who speaks")
-        model.requestLines(doc)
+        check(model.moviesModel.speakingCharacters(doc.movie).map(\.id) == ["mara"], "Mara is the one who speaks")
+        model.moviesModel.requestLines(doc)
         check(doc.error?.contains("Mara") == true && doc.pendingGate == nil, "lines wait for a voice")
         doc.error = nil
-        model.requestVoiceSamples(doc)
+        model.moviesModel.requestVoiceSamples(doc)
         await waitForGate(doc)
         guard let voiceGate = doc.pendingGate else { say("FAIL no cost gate for the voices: \(doc.error ?? "")"); return false }
         check(voiceGate.estimate.lines.map(\.count) == [1] && voiceGate.estimate.lines[0].gpu == "L40S",
@@ -228,7 +229,7 @@ extension SmokeTest {
         let mara = doc.movie.character("mara")
         check(mara?.selectedVoiceSampleFile.map { FileManager.default.fileExists(atPath: store.url(doc.id, relative: $0).path) } ?? false
               && (mara?.voiceSamples.first?.seconds ?? 0) > 1, "Mara has a chosen voice on disk, measured")
-        model.requestLines(doc)
+        model.moviesModel.requestLines(doc)
         await waitForGate(doc)
         guard let lineGate = doc.pendingGate else { say("FAIL no cost gate for the lines: \(doc.error ?? "")"); return false }
         check(lineGate.estimate.lines.map(\.count) == [2], "the line gate counts both lines")
@@ -244,7 +245,7 @@ extension SmokeTest {
         // voice and directed by its delivery. The chosen takes stay; it goes back to Qwen3-TTS afterwards.
         doc.movie.voiceEngine = .breeze
         let qwenLineTakes = doc.movie.shots.flatMap(\.dialogue).map(\.selectedTake)
-        model.requestVoiceSamples(doc)
+        model.moviesModel.requestVoiceSamples(doc)
         await waitForGate(doc)
         if let gate = doc.pendingGate {
             check(gate.estimate.lines.map(\.count) == [1] && gate.estimate.notes.contains { $0.contains("Breeze TTS 2") }
@@ -257,7 +258,7 @@ extension SmokeTest {
                   && doc.movie.character("mara")?.selectedVoiceSample == mara?.selectedVoiceSample,
                   "Breeze made a second voice take; the chosen one stays\(doc.error.map { ": \($0)" } ?? "")")
         } else { check(false, "no cost gate for a Breeze voice: \(doc.error ?? "")") }
-        model.requestLines(doc)
+        model.moviesModel.requestLines(doc)
         await waitForGate(doc)
         if let gate = doc.pendingGate {
             check(gate.estimate.lines.map(\.count) == [2] && gate.estimate.notes.contains { $0.contains("delivery") },
@@ -280,11 +281,11 @@ extension SmokeTest {
 
         doc.stage = .video
         // Shots: a clip per shot (Wan 2.2 image to video), the continuing one from the clip before's last frame.
-        model.requestClips(doc)
+        model.moviesModel.requestClips(doc)
         await waitForGate(doc)
         guard let clipGate = doc.pendingGate else { say("FAIL no cost gate for the clips: \(doc.error ?? "")"); return false }
         // A server that runs jobs in parallel (AISTUDIO_PARALLEL_JOBS on the fake one) gets each kind's two jobs at once.
-        let parallel = model.movieParallelJobs(conn.id)
+        let parallel = model.moviesModel.movieParallelJobs(conn.id)
         let gpus = parallel > 1 ? "2× H100" : "H100"
         check(clipGate.estimate.lines.map(\.count) == [2, 2] && clipGate.estimate.lines.allSatisfy { $0.gpu == gpus }
               && clipGate.estimate.usd > 0,
@@ -345,7 +346,7 @@ extension SmokeTest {
             try? await Task.sleep(for: .milliseconds(300))
             if engine == .infiniteTalk, doc.error?.contains("longer than the shot can be") == true { doc.error = nil }
             let before = doc.movie.shots.map(\.videos.count)
-            model.requestClips(doc, shots: talkingIDs)
+            model.moviesModel.requestClips(doc, shots: talkingIDs)
             await waitForGate(doc)
             guard let gate = doc.pendingGate else { say("FAIL no cost gate for \(engine.title): \(doc.error ?? "")"); return false }
             let counts = gate.estimate.lines.map(\.count)
@@ -391,7 +392,7 @@ extension SmokeTest {
         // keyframe, Mara's sheet and her voice). The chosen takes stay; it goes back to Wan 2.2 afterwards.
         doc.movie.videoEngine = .minimaxH3
         let beforeH3 = doc.movie.shots.map(\.videos.count), chosen = doc.movie.shots.map(\.selectedVideo)
-        model.requestClips(doc, shots: doc.movie.shots.map(\.id))
+        model.moviesModel.requestClips(doc, shots: doc.movie.shots.map(\.id))
         await waitForGate(doc)
         if let gate = doc.pendingGate {
             let counts = gate.estimate.lines.map(\.count)
@@ -435,7 +436,7 @@ extension SmokeTest {
             for i in doc.movie.shots.indices { doc.movie.shots[i].selectedVideo = doc.movie.shots[i].videos.last?.id }
             let fastTakes = doc.movie.shots.map { (count: $0.videos.count, take: $0.videos.last) }
             check(fastTakes.allSatisfy { $0.take?.fast == true && $0.take?.seed != nil }, "the H3 takes are Fast and keep their seeds")
-            model.requestFinalRender(doc)
+            model.moviesModel.requestFinalRender(doc)
             await waitForGate(doc)
             if let gate = doc.pendingGate {
                 check(gate.estimate.notes.contains { $0.contains("Quality mode") }, "the final render's sheet says Quality")
@@ -467,7 +468,7 @@ extension SmokeTest {
         doc.movie.music = MovieSound.cues(for: doc.movie)
         check(doc.movie.music.allSatisfy { $0.prompt.contains("main theme: a music-box melody") && $0.prompt.contains("Mara's motif") },
               "each cue carries the film's theme and Mara's motif: \(doc.movie.music.first?.prompt ?? "")")
-        model.requestEffects(doc)
+        model.moviesModel.requestEffects(doc)
         await waitForGate(doc)
         guard let fxGate = doc.pendingGate else { say("FAIL no cost gate for the effects: \(doc.error ?? "")"); return false }
         check(fxGate.estimate.lines.map(\.count) == [4], "the effects gate counts four shots")
@@ -476,7 +477,7 @@ extension SmokeTest {
         await waitForJob(doc)
         check(doc.error == nil && doc.movie.shots.allSatisfy { $0.selectedSound != nil },
               "every shot has its effects\(doc.error.map { ": \($0)" } ?? "")")
-        model.requestMusic(doc)
+        model.moviesModel.requestMusic(doc)
         await waitForGate(doc)
         guard let musicGate = doc.pendingGate else { say("FAIL no cost gate for the music: \(doc.error ?? "")"); return false }
         check(musicGate.estimate.lines.map(\.count) == [2], "the music gate counts two scenes")
@@ -503,22 +504,22 @@ extension SmokeTest {
             player.restart(url)
             check(player.isPlaying && player.position < 0.2, "replay starts from the top")
             // The viewer: a shot's takes, titled, at the one asked for; opening it stops the bar's sound.
-            model.openMovieViewer(doc, takes: doc.movie.shots[0].sounds, name: "Shot 1 effects",
+            model.moviesModel.openMovieViewer(doc, takes: doc.movie.shots[0].sounds, name: "Shot 1 effects",
                                   take: doc.movie.shots[0].selectedSound)
             check(model.chatViewer?.urls.first == url && model.chatViewer?.titles?.first == "Shot 1 effects · Take 1"
                   && player.current == nil, "a sound take opens in the viewer and the bar stops")
             model.chatViewer = nil
         }
-        model.viewShotClips(doc, shot: doc.movie.shots[0].id)
+        model.moviesModel.viewShotClips(doc, shot: doc.movie.shots[0].id)
         let clips = doc.movie.shots[0].videos
         check(model.chatViewer?.urls.count == clips.count && model.chatViewer?.titles?.last == "Shot 1 · Take \(clips.count)"
               && model.chatViewer.map { $0.urls[$0.index].lastPathComponent }
                 == doc.movie.shots[0].selectedVideoFile.map { ($0 as NSString).lastPathComponent },
               "shot 1's clips open in the viewer at the chosen take: \(String(describing: model.chatViewer?.titles))")
-        model.viewKeyframes(doc, shot: doc.movie.shots[0].id)
+        model.moviesModel.viewKeyframes(doc, shot: doc.movie.shots[0].id)
         check(model.chatViewer?.titles?.first == "Shot 1 keyframe · Take 1", "and its keyframes")
         if let c = doc.movie.characters.first {
-            model.viewSheets(doc, character: c.id)
+            model.moviesModel.viewSheets(doc, character: c.id)
             check(model.chatViewer?.titles?.first == "\(c.name) sheet · Take 1", "and a character's sheets")
         }
         model.chatViewer = nil
@@ -527,16 +528,16 @@ extension SmokeTest {
 
         doc.stage = .edit
         // Edit: the timeline, a reorder, and the MP4 (free: on this Mac).
-        let timeline = await model.movieTimeline(doc)
+        let timeline = await model.moviesModel.movieTimeline(doc)
         check(timeline.clips.count == 4 && abs(timeline.duration - lengths.reduce(0, +)) < 0.01
               && timeline.clips[0].fadeIn == MovieTimeline.fade, "the timeline has the four clips, the first fading in")
         let ids = doc.movie.shots.map(\.id)
-        model.moveShot(doc, ids[3], before: ids[2])
+        model.moviesModel.moveShot(doc, ids[3], before: ids[2])
         check(doc.movie.shots.map(\.id) == [ids[0], ids[1], ids[3], ids[2]], "a clip dragged before another moves there")
-        model.moveShot(doc, ids[2], before: ids[3])
+        model.moviesModel.moveShot(doc, ids[2], before: ids[3])
         check(doc.movie.shots.map(\.id) == ids, "and back")
         doc.movie.shots[1].trimEnd = 1
-        let trimmed = await model.movieTimeline(doc)
+        let trimmed = await model.moviesModel.movieTimeline(doc)
         check(abs(trimmed.duration - (timeline.duration - 1)) < 0.01, "a trim shortens the film")
         check(trimmed.sounds.filter { $0.kind == .dialogue }.count == 2 && trimmed.sounds.filter { $0.kind == .effects }.count == 4
               && trimmed.sounds.filter { $0.kind == .music }.count == 2 && trimmed.subtitles.count == 2,
@@ -547,7 +548,7 @@ extension SmokeTest {
             let under = points.filter { $0.time >= line.start && $0.time <= line.end }.map(\.gain)
             check(!under.isEmpty && under.allSatisfy { $0 < music.gain * 0.5 }, "the music dips under the line")
         }
-        let film = await model.exportMovie(doc)
+        let film = await model.moviesModel.exportMovie(doc)
         check(doc.error == nil && film != nil, "the film was exported\(doc.error.map { ": \($0)" } ?? "")")
         if let film {
             let audio = (try? await AVURLAsset(url: film).loadTracks(withMediaType: .audio)) ?? []
@@ -560,7 +561,7 @@ extension SmokeTest {
                   && chapters.count > 1, "and a chapter per sequence: \(chapters.map(\.title))")
         }
         doc.movie.mix.burnSubtitles = true
-        let burned = await model.exportMovie(doc, to: store.folder(doc.id, .renders).appendingPathComponent("burned.mp4"))
+        let burned = await model.moviesModel.exportMovie(doc, to: store.folder(doc.id, .renders).appendingPathComponent("burned.mp4"))
         check(doc.error == nil && burned != nil, "an export with burned-in subtitles works\(doc.error.map { ": \($0)" } ?? "")")
         doc.movie.mix.burnSubtitles = false
         if let film {
@@ -588,7 +589,7 @@ extension SmokeTest {
             func start4K(_ to: URL) -> Run {
                 let run = Run()
                 Task { @MainActor in
-                    run.out = await model.exportMovie(doc, to: to, codec: .hevc, fourK: true, fourKFast: true)
+                    run.out = await model.moviesModel.exportMovie(doc, to: to, codec: .hevc, fourK: true, fourKFast: true)
                     run.finished = true
                 }
                 return run
@@ -636,7 +637,7 @@ extension SmokeTest {
             check(doc.pendingGate == nil && second.finished && second.out == url4Kb,
                   "a second 4K export upscales nothing and asks nothing")
             if doc.pendingGate != nil { doc.pendingGate = nil }
-            check(model.exportName(doc, fourK: true) == model.exportName(doc).dropLast(4) + " 4K.mp4", "the 4K file is named \"<title> 4K.mp4\"")
+            check(model.moviesModel.exportName(doc, fourK: true) == model.moviesModel.exportName(doc).dropLast(4) + " 4K.mp4", "the 4K file is named \"<title> 4K.mp4\"")
         }
         // A busy server: other work holds every Wan I2V GPU, so two retakes that could run at once go one at a time
         // (one always runs; the next waits until a GPU is free), and both still finish.
@@ -654,7 +655,7 @@ extension SmokeTest {
             check(blockers.count == parallel && held == 0, "other work holds every I2V GPU: \(blockers.count) jobs, \(String(describing: held)) free")
             let retakes = [doc.movie.shots[0].id, doc.movie.shots[2].id]
             let before = retakes.map { id in doc.movie.shots.first { $0.id == id }!.videos.count }
-            model.requestClips(doc, shots: retakes)
+            model.moviesModel.requestClips(doc, shots: retakes)
             await waitForGate(doc)
             if let g = doc.pendingGate {
                 doc.pendingGate = nil
@@ -719,7 +720,7 @@ extension SmokeTest {
                   "reopening sequence 2's keyframes leaves sequence 1 and the cast: \(doc.movie.sequenceApproved)")
             doc.stage = .keyframes
             await snapshots("sequences")
-            model.requestKeyframes(doc)
+            model.moviesModel.requestKeyframes(doc)
             await waitForGate(doc)
             if let g = doc.pendingGate {
                 check(g.estimate.title.contains("Sequence 2") && g.estimate.lines.reduce(0) { $0 + $1.count } == q2.count,
@@ -733,7 +734,7 @@ extension SmokeTest {
             check(doc.movie.editIsApprovable && doc.movie.isUnlocked(.edit), "approved again, the edit can be")
             // Exported, the film has a chapter per sequence; one sequence exports on its own.
             let renders = store.folder(doc.id, .renders)
-            if let film = await model.exportMovie(doc, to: renders.appendingPathComponent("chapters.mp4")) {
+            if let film = await model.moviesModel.exportMovie(doc, to: renders.appendingPathComponent("chapters.mp4")) {
                 let chapters = (try? await MovieChapters.read(film)) ?? []
                 check(chapters.map(\.title) == ["Act 1 · Opening", "Act 3 · Ending"] && chapters.first?.start == 0,
                       "the film has a chapter per sequence: \(chapters)")
@@ -742,11 +743,11 @@ extension SmokeTest {
             } else {
                 check(false, "the film in sequences exports: \(doc.error ?? "")")
             }
-            check(model.exportName(doc, sequence: "q2") == "\(doc.movie.title) – Ending.mp4", "a sequence's file is named after it")
-            let alone = await model.movieTimeline(doc, sequence: "q2")
-            if let ending = await model.exportMovie(doc, sequence: "q2") {
+            check(model.moviesModel.exportName(doc, sequence: "q2") == "\(doc.movie.title) – Ending.mp4", "a sequence's file is named after it")
+            let alone = await model.moviesModel.movieTimeline(doc, sequence: "q2")
+            if let ending = await model.moviesModel.exportMovie(doc, sequence: "q2") {
                 let d = (try? await AVURLAsset(url: ending).load(.duration).seconds) ?? 0
-                check(ending.lastPathComponent == model.exportName(doc, sequence: "q2") && abs(d - alone.duration) < 0.1
+                check(ending.lastPathComponent == model.moviesModel.exportName(doc, sequence: "q2") && abs(d - alone.duration) < 0.1
                       && alone.clips.count == q2.count,
                       "sequence 2 exports on its own: \(ending.lastPathComponent), \(d) s of \(alone.duration)")
                 check((try? await MovieChapters.read(ending))?.isEmpty == true, "without chapters")
@@ -765,15 +766,15 @@ extension SmokeTest {
         doc.movie.approve(.edit)
 
         // Saved, closed, reopened as it was, then trashed.
-        model.saveMovies()
+        model.moviesModel.saveMovies()
         let id = doc.id
         let snapshot = doc.movie
-        model.closeMovie(id)
+        model.moviesModel.closeMovie(id)
         check(model.activeMovieID == nil && !model.openItems.contains(.movie(id)), "⌘W closed it")
         check(model.movieSummaries.first?.id == id && model.movieSummaries.first?.stage == .edit, "the list shows it at Edit")
-        model.openMovie(id)
+        model.moviesModel.openMovie(id)
         check(model.activeMovie?.movie == snapshot, "it reopens exactly as saved")
-        model.deleteMovie(id)
+        model.moviesModel.deleteMovie(id)
         check(!model.movieSummaries.contains { $0.id == id } && model.activeMovieID == nil, "deleted")
 
         model.connections.remove(conn.id)

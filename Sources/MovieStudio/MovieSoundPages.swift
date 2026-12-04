@@ -10,11 +10,11 @@ import StudioUI
 
 /// Voices: a voice for each character who speaks (designed from their voice description), then every line spoken in
 /// it. Talking shots are animated from these lines next, so their lips follow the words.
-struct MovieVoicesPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieVoicesPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.voices)
         let speaking = model.speakingCharacters(doc.movie)
         let lines = doc.movie.lineCount(in: doc.sequence)
@@ -101,7 +101,7 @@ struct MovieVoicesPage: View {
 }
 
 private struct VoiceCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     @Binding var character: MovieCharacter
 
@@ -138,7 +138,7 @@ private struct VoiceCard: View {
 }
 
 private struct ShotLinesCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     let shot: Shot
     let number: Int
@@ -195,10 +195,10 @@ private struct ShotLinesCard: View {
 }
 
 /// A line's marks: off screen or voice-over, and a J or L cut.
-struct LineCutMarks: View {
-    let line: DialogueLine
+package struct LineCutMarks: View {
+    package let line: DialogueLine
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 6) {
             if line.mode != .onScreen {
                 Text(line.mode.mark).font(.mg(size: 9.5, weight: .semibold)).foregroundStyle(MG.accent)
@@ -221,11 +221,11 @@ struct LineCutMarks: View {
 
 /// Sound: each shot's effects (from its sound prompt, as long as the shot) and each scene's music, plus how loud
 /// each kind plays in the film.
-struct MovieSoundPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieSoundPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.sound)
         let shots = doc.scopeShots
         let index = doc.movie.shotIndex
@@ -283,10 +283,10 @@ struct MovieSoundPage: View {
 }
 
 /// The mix: how loud dialogue, effects and music play, and how far the music dips under the lines.
-struct MixControls: View {
-    @Bindable var doc: MovieDocument
+package struct MixControls: View {
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("MIX").font(.mg(size: 10, weight: .semibold)).foregroundStyle(MG.tertiaryLabel)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
@@ -317,7 +317,7 @@ struct MixControls: View {
 }
 
 private struct MusicCueCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     @Binding var cue: MusicCue
 
@@ -352,7 +352,7 @@ private struct MusicCueCard: View {
 }
 
 private struct EffectsCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     @Binding var shot: Shot
     let number: Int
@@ -389,16 +389,16 @@ private struct EffectsCard: View {
 
 /// A row of sound takes: each with its waveform (click to play from there), play/pause and replay; click "Take N" to
 /// choose it; its menu opens it in the viewer, reveals or deletes it.
-struct SoundTakeStrip: View {
-    @Environment(AppModel.self) private var model
-    let doc: MovieDocument
-    let takes: [Take]
-    let selected: UUID?
+package struct SoundTakeStrip: View {
+    @Environment(MoviesModel.self) private var model
+    package let doc: MovieDocument
+    package let takes: [Take]
+    package let selected: UUID?
     /// What the takes are of, for the viewer's titles ("Maya's voice", "Shot 3 effects").
-    var name = "Sound"
-    let select: (UUID) -> Void
+    package var name = "Sound"
+    package let select: (UUID) -> Void
 
-    var body: some View {
+    package var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(takes.enumerated()), id: \.element.id) { i, take in
@@ -447,17 +447,17 @@ struct SoundTakeStrip: View {
 /// One take's sound as a small waveform with its play progress. Click or drag to move the playhead (while it plays,
 /// it plays on from there; stopped, play starts from there); play/pause, replay. Clicked, it takes the keyboard:
 /// Space plays or pauses it.
-struct SoundTakeBar: View {
-    let url: URL
+package struct SoundTakeBar: View {
+    package let url: URL
     /// The take's length as measured when it was made (nil: the file's, once loaded).
-    var seconds: Double?
+    package var seconds: Double?
     @State private var player = MovieSoundPlayer.shared
     @State private var peaks: [Float] = []
     /// Where the playhead is being dragged to (a fraction of the take), until it's let go.
     @State private var scrub: Double?
     @FocusState private var focused: Bool
 
-    var body: some View {
+    package var body: some View {
         let current = player.current == url
         let length = current && player.duration > 0 ? player.duration : (seconds ?? 0)
         let position = scrub.map { $0 * length } ?? (current ? player.position : 0)

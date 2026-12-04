@@ -6,11 +6,11 @@ import StudioUI
 
 // MARK: idea
 
-struct MovieIdeaPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieIdeaPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let hasStory = !doc.movie.scenes.isEmpty
         MoviePage(title: "Idea", subtitle: "What the film is about, how it looks and how long it runs. The model develops the story from it.") {
             if hasStory {
@@ -63,7 +63,7 @@ struct MovieIdeaPage: View {
 
 extension MovieIdeaPage {
     /// The target length: 15 s steps up to 5 minutes, then whole minutes up to 20.
-    var lengthBinding: Binding<Double> {
+    package var lengthBinding: Binding<Double> {
         Binding(get: { Double(doc.movie.targetSeconds) }, set: { (v: Double) in
             let step: Double = v <= 300 ? 15 : 60
             doc.movie.targetSeconds = Int((v / step).rounded() * step)
@@ -72,11 +72,11 @@ extension MovieIdeaPage {
 }
 
 /// The movie's budget, and what the rest of it will roughly cost with its engines.
-struct MovieBudgetField: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieBudgetField: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let estimate = FilmEstimate(movie: doc.movie, timings: GPUTimings.load(model.gpuTimingsURL))
         MovieField(label: "Budget", hint: "cost sheets warn before a run would pass it") {
             HStack(spacing: 10) {
@@ -95,18 +95,16 @@ struct MovieBudgetField: View {
 }
 
 /// The chat models on the GPU servers, for writing the script and shot list.
-struct MovieLLMPicker: View {
-    @Environment(AppModel.self) private var model
-    @Binding var selection: MovieLLM?
+package struct MovieLLMPicker: View {
+    @Environment(MoviesModel.self) private var model
+    @Binding package var selection: MovieLLM?
 
-    var body: some View {
-        let options: [(value: MovieLLM?, title: String)] = model.llm.models.map {
-            (MovieLLM(serverID: $0.server.id, modelID: $0.model.id), "\($0.model.name) · \($0.model.gpuLabel) · \($0.server.name)")
-        }
+    package var body: some View {
+        let options: [(value: MovieLLM?, title: String)] = model.host.writerModels.map { ($0.llm, $0.title) }
         if options.isEmpty {
             Text("No chat models: add one in Servers › your GPU server › Models.")
                 .font(.mgCallout).foregroundStyle(MG.secondaryLabel)
-                .task { await model.llm.refreshAll() }
+                .task { await model.host.refreshWriterModels() }
         } else {
             MGPicker(selection: $selection, options: options, placeholder: "Choose a model…", maxWidth: 460)
                 .onChange(of: selection) { _, new in model.rememberMovieLLM(new) }
@@ -118,11 +116,11 @@ struct MovieLLMPicker: View {
 
 // MARK: script
 
-struct MovieScriptPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieScriptPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.script)
         let written = doc.movie.scenes.filter(\.isWritten).count
         let total = doc.movie.scenes.count
@@ -267,11 +265,11 @@ private struct SceneEditor: View {
 
 // MARK: shot list
 
-struct MovieShotsPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieShotsPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.shots)
         let shots = doc.scopeShots
         let runtime = shots.reduce(0) { $0 + $1.duration }

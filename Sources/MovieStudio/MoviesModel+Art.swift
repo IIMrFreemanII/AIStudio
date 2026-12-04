@@ -7,12 +7,10 @@ import NodesRemote
 
 /// The Cast and Keyframes stages: reference sheets (Qwen-Image) and keyframes (Qwen-Image-Edit from the sheets),
 /// rendered through the movie's templates on a GPU server, each batch behind its cost gate.
-extension AppModel {
-    package var gpuTimingsURL: URL { library.root.appendingPathComponent("gpu-timings.json") }
-
+extension MoviesModel {
     /// The GPU server a movie renders on: the one its writing model runs on, else the first GPU server.
-    func movieGPUServer(_ doc: MovieDocument) -> RemoteEndpoints.Endpoint? {
-        if let id = doc.movie.llm?.serverID, connections.connections.contains(where: { $0.id == id && $0.kind == .gpu }),
+    package func movieGPUServer(_ doc: MovieDocument) -> RemoteEndpoints.Endpoint? {
+        if let id = doc.movie.llm?.serverID, host.gpuServerIDs.contains(id),
            let e = RemoteEndpoints.resolve(id) {
             return e
         }
@@ -20,16 +18,16 @@ extension AppModel {
     }
 
     /// One kind of GPU job in a batch, for the cost sheet.
-    struct ImageWork {
-        var label: String
-        var task: String
-        var jobs: Int
+    package struct ImageWork {
+        package var label: String
+        package var task: String
+        package var jobs: Int
         /// A job's size: megapixels for a picture, megapixels × frames for a clip (`MovieShots.work`).
-        var megapixels: Double
+        package var megapixels: Double
         /// The task's fast mode (the movie's Fast switch for Qwen pictures), which is timed on its own.
-        var fast = false
+        package var fast = false
         /// What the learned timings call these jobs (`GPUTimings.timingTask`).
-        var timing: String { GPUTimings.timingTask(task, fast: fast) }
+        package var timing: String { GPUTimings.timingTask(task, fast: fast) }
     }
 
     /// The download step that installs a task's models on the server.
@@ -47,7 +45,7 @@ extension AppModel {
 
     /// Shows the cost sheet for a batch of image jobs, after asking the server for its tasks (installed? which GPU,
     /// what price?) and its idle window.
-    func gateImages(_ doc: MovieDocument, title: String, work: [ImageWork], extraNotes: [String] = [],
+    package func gateImages(_ doc: MovieDocument, title: String, work: [ImageWork], extraNotes: [String] = [],
                     run: @escaping @MainActor () -> Void) {
         let title = doc.stage.isPerSequence ? title + (doc.scopeTitle.map { " · " + $0 } ?? "") : title
         doc.error = nil
@@ -61,8 +59,8 @@ extension AppModel {
         Task { @MainActor [weak self] in
             defer { if doc.job?.title == "Checking the cost…" { doc.job = nil } }
             guard let self else { return }
-            await self.connections.test(server.id)
-            guard case .gpuOnline(let info)? = self.connections.status[server.id] else {
+            await self.host.testServer(server.id)
+            guard let info = self.host.gpuInfo(server.id) else {
                 doc.error = "\(server.name) isn't reachable right now."
                 return
             }
@@ -83,7 +81,7 @@ extension AppModel {
                 let price = task.pricePerSecond ?? MovieCost.price(gpu: task.gpu) ?? 0
                 // Other work may hold some of this model's GPUs: only the free ones start (and load) for these jobs.
                 let gpus = MovieCost.gpus(jobs: w.jobs, parallel: info.parallelJobs ?? 1, busy: task.activeJobs ?? 0,
-                                          limit: MovieRenderer.maxParallel)
+                                          limit: Self.maxParallel)
                 if gpus.waits { waiting.append(w.label.lowercased()) }
                 let warm = gpus.waits || timings.isWarm(task: w.task, idleSeconds: idle)
                 let perJob = timings.seconds(task: w.timing, megapixels: w.megapixels)
@@ -145,14 +143,14 @@ extension AppModel {
     }
 
     /// The cost sheet's note while a movie's Fast switch is on.
-    static let fastPicturesNote = "Fast mode is on: Qwen's Lightning LoRAs, 8 steps without guidance (≈ 6× cheaper for "
+    package static let fastPicturesNote = "Fast mode is on: Qwen's Lightning LoRAs, 8 steps without guidance (≈ 6× cheaper for "
         + "sheets and plates, ≈ 10× for keyframes with the cast). It ignores the negative prompt, so text or extra "
         + "people can appear on sheets and people on plates; turn Fast off for the full models."
 
     // MARK: cast
 
     /// What the Cast page makes: a character's reference sheet or a place's plate.
-    enum CastItem: Hashable {
+    package enum CastItem: Hashable {
         case character(String)
         case location(String)
     }
@@ -300,10 +298,10 @@ extension AppModel {
     // MARK: running
 
     /// How many renders a movie sends to `server` at once: what the server runs in parallel (on Modal, GPU containers
-    /// per model), at most `MovieRenderer.maxParallel`; one when it hasn't said.
+    /// per model), at most `Self.maxParallel`; one when it hasn't said.
     package func movieParallelJobs(_ server: String) -> Int {
-        guard case .gpuOnline(let info)? = connections.status[server] else { return 1 }
-        return min(max(info.parallelJobs ?? 1, 1), MovieRenderer.maxParallel)
+        guard let info = host.gpuInfo(server) else { return 1 }
+        return min(max(info.parallelJobs ?? 1, 1), Self.maxParallel)
     }
 
     /// Runs `count` renders as the movie's job, as many at once as the server runs in parallel. `chains` groups the
@@ -314,7 +312,7 @@ extension AppModel {
     /// `task(i)` names the server task render `i` runs: before starting another render while some of this job's are
     /// running, it asks the server whether that task has a free GPU (other work may hold them), and else waits for
     /// one of its own to finish. One always runs, so a busy server only slows the job down.
-    func runImageJob(_ doc: MovieDocument, title: String, count: Int, chains: [[Int]]? = nil,
+    package func runImageJob(_ doc: MovieDocument, title: String, count: Int, chains: [[Int]]? = nil,
                      task: ((Int) -> String)? = nil,
                      _ step: @escaping @MainActor (MovieDocument, Int, String) async throws -> Void) {
         guard doc.job == nil, count > 0 else { return }
@@ -373,7 +371,7 @@ extension AppModel {
 
     /// Whether the server would start one more `task` job now: it runs fewer of that model's jobs than it can at
     /// once (counting everyone's). Unknown: yes (the job just waits its turn if not).
-    func serverHasRoom(_ server: String, task: String) async -> Bool {
+    package func serverHasRoom(_ server: String, task: String) async -> Bool {
         guard let e = RemoteEndpoints.resolve(server),
               let info = try? await GPUJobClient(baseURL: e.baseURL, token: e.token).info() else { return true }
         return info.freeSlots(task) > 0
@@ -386,39 +384,39 @@ extension AppModel {
         // What it's making ("Mara (1 of 2)"), then the node's step or status. The movie's Fast switch sets the Qwen
         // nodes' mode, in its edited templates too.
         let template = MovieArt.fastMode(doc.movie.fastPictures, template)
-        let (outputs, jobs) = try await runMovieGraph(doc, template: template, render: render, title: title)
-        guard let image = outputs.first(where: { $0.kind == .image })?.image else {
+        let run = try await runMovieGraph(doc, template: template, render: render, title: title)
+        guard let image = run.images.first else {
             throw MovieArtError.noImage
         }
         try MovieComposer.writePNG(image, to: movieStore.url(doc.id, relative: file))
-        return recordJobs(jobs, doc: doc)
+        return recordJobs(run.jobs, doc: doc)
     }
 
     /// Runs a template, reporting what it's doing in the job bar, and returns its outputs and the Cloud GPU jobs
     /// it ran.
-    func runMovieGraph(_ doc: MovieDocument, template: MovieTemplate, render: MovieArt.Render, title: String)
-        async throws -> (outputs: [EngineOutput], jobs: [RemoteJobRecord])
+    package func runMovieGraph(_ doc: MovieDocument, template: MovieTemplate, render: MovieArt.Render, title: String)
+        async throws -> MovieGraphRun
     {
         let lane = MovieJob.lane
         // (Read first: assigning through `doc.job?` while reading it in the same statement is an exclusive-access
         // conflict.)
         let what = doc.job?.detail ?? ""
-        return try await runHeadlessGraph(template: template, render: render, title: title) { text in
+        return try await host.runMovieTemplate(template: template, render: render, title: title) { text in
             MovieJob.$lane.withValue(lane) { doc.job?.detail = what + " · " + text }
         }
     }
 
     /// Adds the jobs' cost to the movie's spend and their times to the learned timings; returns the cost. `work`
     /// is a job's size for the timings when it isn't its picture's megapixels (a clip's megapixels × frames).
-    func recordJobs(_ records: [RemoteJobRecord], doc: MovieDocument, work: Double? = nil) -> Double? {
-        let cost = recordGPUJobs(records, work: work)
+    package func recordJobs(_ records: [RemoteJobRecord], doc: MovieDocument, work: Double? = nil) -> Double? {
+        let cost = host.recordGPUJobs(records, work: work)
         if let cost { doc.movie.costSpent += cost }
         return cost
     }
 
     // MARK: choosing takes
 
-    func selectSheet(_ doc: MovieDocument, character id: String, take: UUID) {
+    package func selectSheet(_ doc: MovieDocument, character id: String, take: UUID) {
         guard let j = doc.movie.characters.firstIndex(where: { $0.id == id }),
               doc.movie.characters[j].selectedSheet != take else { return }
         doc.movie.characters[j].selectedSheet = take
@@ -426,7 +424,7 @@ extension AppModel {
         saveMovie(doc)
     }
 
-    func selectPlate(_ doc: MovieDocument, location id: String, take: UUID) {
+    package func selectPlate(_ doc: MovieDocument, location id: String, take: UUID) {
         guard let j = doc.movie.locations.firstIndex(where: { $0.id == id }),
               doc.movie.locations[j].selectedPlate != take else { return }
         doc.movie.locations[j].selectedPlate = take
@@ -435,7 +433,7 @@ extension AppModel {
     }
 
     /// Takes a plate take out of the movie and its file to the Trash.
-    func deletePlate(_ doc: MovieDocument, location id: String, take: UUID) {
+    package func deletePlate(_ doc: MovieDocument, location id: String, take: UUID) {
         guard let j = doc.movie.locations.firstIndex(where: { $0.id == id }),
               let file = doc.movie.locations[j].plates.first(where: { $0.id == take })?.file else { return }
         doc.movie.locations[j].plates.removeAll { $0.id == take }
@@ -444,7 +442,7 @@ extension AppModel {
             doc.movie.reopen(.cast)
         }
         let url = movieStore.url(doc.id, relative: file)
-        if Self.isAutomatedRun { try? FileManager.default.removeItem(at: url) }
+        if isAutomatedRun { try? FileManager.default.removeItem(at: url) }
         else { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
         saveMovie(doc)
     }
@@ -458,7 +456,7 @@ extension AppModel {
     }
 
     /// Takes the take out of the movie and its file to the Trash.
-    func deleteTake(_ doc: MovieDocument, character id: String? = nil, shot: UUID? = nil, take: UUID) {
+    package func deleteTake(_ doc: MovieDocument, character id: String? = nil, shot: UUID? = nil, take: UUID) {
         var file: String?
         if let id, let j = doc.movie.characters.firstIndex(where: { $0.id == id }) {
             file = doc.movie.characters[j].sheets.first { $0.id == take }?.file
@@ -490,16 +488,16 @@ extension AppModel {
         }
         for f in [file, poster, lastFrame].compactMap({ $0 }) {
             let url = movieStore.url(doc.id, relative: f)
-            if Self.isAutomatedRun { try? FileManager.default.removeItem(at: url) }
+            if isAutomatedRun { try? FileManager.default.removeItem(at: url) }
             else { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
         }
         saveMovie(doc)
     }
 }
 
-enum MovieArtError: Error, CustomStringConvertible {
+package enum MovieArtError: Error, CustomStringConvertible {
     case noImage
-    var description: String { "the template gave no picture (it needs a Preview Image or Save Image at the end)" }
+    package var description: String { "the template gave no picture (it needs a Preview Image or Save Image at the end)" }
 }
 
 /// Renders finished so far in a job whose renders run at once.

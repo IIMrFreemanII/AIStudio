@@ -3,7 +3,7 @@ import MovieCore
 
 /// A movie's takes (clips, keyframes, sheets, sounds) in the full-window viewer: ← → between a row's takes, Esc
 /// closes. Nothing plays underneath while it's open.
-extension AppModel {
+extension MoviesModel {
     /// Opens `files` (relative to the movie's folder; missing ones left out) at `index`.
     package func openMovieViewer(_ doc: MovieDocument, files: [String], titles: [String], index: Int) {
         let folder = movieStore.folder(doc.id)
@@ -14,7 +14,7 @@ extension AppModel {
         guard !items.isEmpty else { return }
         MovieSoundPlayer.shared.stop()
         let at = items.firstIndex { $0.0 >= index } ?? items.count - 1
-        chatViewer = ChatViewerItem(urls: items.map(\.1), index: at, titles: items.map(\.2))
+        host.showInViewer(urls: items.map(\.1), index: at, titles: items.map(\.2))
     }
 
     /// A row of takes, titled "`name` · Take N", at `take`.

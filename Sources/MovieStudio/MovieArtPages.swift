@@ -7,11 +7,11 @@ import StudioUI
 // MARK: cast
 
 /// Cast: each character's reference sheet (a few takes, one chosen), the picture every keyframe of them is made from.
-struct MovieCastPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieCastPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.cast)
         let seen = doc.movie.characters.filter { !$0.isNarrator }
         let missing = seen.filter { $0.sheets.isEmpty }.count + doc.movie.locations.filter { $0.plates.isEmpty }.count
@@ -65,7 +65,7 @@ struct MovieCastPage: View {
 }
 
 private struct CastCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     @Binding var character: MovieCharacter
 
@@ -117,7 +117,7 @@ private struct CastCard: View {
 
 /// A place on the Cast page: its look and its plates (the place itself, empty), one chosen.
 private struct PlaceCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     @Binding var location: MovieLocation
 
@@ -171,11 +171,11 @@ private struct PlaceCard: View {
 // MARK: keyframes
 
 /// Keyframes: the first frame of every shot, made from the cast's sheets; a few takes each, one chosen.
-struct MovieKeyframesPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieKeyframesPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.keyframes)
         let shots = doc.scopeShots
         let missing = shots.filter { $0.keyframes.isEmpty }.count
@@ -230,7 +230,7 @@ struct MovieKeyframesPage: View {
 }
 
 private struct KeyframeCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(MoviesModel.self) private var model
     let doc: MovieDocument
     @Binding var shot: Shot
     let number: Int
@@ -300,19 +300,19 @@ private struct KeyframeCard: View {
 
 /// A row of takes (sheets, keyframes, clips): click one to choose it; double-click (or its hover button) opens it in
 /// the viewer; its menu opens, reveals or deletes it.
-struct TakeStrip: View {
-    @Environment(AppModel.self) private var model
-    let doc: MovieDocument
-    let takes: [Take]
-    let selected: UUID?
-    let height: CGFloat
-    let select: (UUID) -> Void
-    let delete: (UUID) -> Void
+package struct TakeStrip: View {
+    @Environment(MoviesModel.self) private var model
+    package let doc: MovieDocument
+    package let takes: [Take]
+    package let selected: UUID?
+    package let height: CGFloat
+    package let select: (UUID) -> Void
+    package let delete: (UUID) -> Void
     /// Opens the take in the viewer (nil: no viewer).
-    var open: ((UUID) -> Void)? = nil
+    package var open: ((UUID) -> Void)? = nil
     @State private var hovered: UUID?
 
-    var body: some View {
+    package var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(takes) { take in
@@ -363,12 +363,12 @@ struct TakeStrip: View {
 }
 
 /// A generated still from the movie's folder, decoded at a small size off the main thread.
-struct MovieStill: View {
-    let url: URL
-    var maxPixels: Int = 600
+package struct MovieStill: View {
+    package let url: URL
+    package var maxPixels: Int = 600
     @State private var image: CGImage?
 
-    var body: some View {
+    package var body: some View {
         ZStack {
             if let image {
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
@@ -391,18 +391,18 @@ struct MovieStill: View {
 }
 
 extension MovieAspect {
-    var ratio: CGFloat {
+    package var ratio: CGFloat {
         let s = keyframeSize
         return CGFloat(s.width) / CGFloat(s.height)
     }
 }
 
 /// The button that opens a still, clip or sound in the full-window viewer.
-struct MovieExpandButton: View {
-    var small = false
-    let action: () -> Void
+package struct MovieExpandButton: View {
+    package var small = false
+    package let action: () -> Void
 
-    var body: some View {
+    package var body: some View {
         Button(action: action) {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: small ? 9 : 11, weight: .semibold))
@@ -417,10 +417,10 @@ struct MovieExpandButton: View {
 
 /// The movie's Fast switch for its pictures (sheets, plates and keyframes): Qwen's Lightning modes, much cheaper but
 /// without the negative prompt. Shown on the Cast and Keyframes pages; one setting for both.
-struct MovieFastPicturesToggle: View {
-    @Bindable var doc: MovieDocument
+package struct MovieFastPicturesToggle: View {
+    @Bindable package var doc: MovieDocument
 
-    var body: some View {
+    package var body: some View {
         Picker("Pictures", selection: $doc.movie.fastPictures) {
             Text("Fast").tag(true)
             Text("Quality").tag(false)

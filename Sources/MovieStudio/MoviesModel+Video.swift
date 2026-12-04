@@ -6,7 +6,7 @@ import NodesRemote
 /// The Shots and Edit stages: each shot's clip (Wan 2.2 image-to-video on a GPU server, from its keyframe or, for a
 /// continuing shot, from the clip before's last frame), behind the cost gate; then the edit's composition and the
 /// MP4 export, which run on this Mac.
-extension AppModel {
+extension MoviesModel {
     // MARK: clips
 
     /// Shots › Make Clips: one take per shot (`shots` nil: those without a clip from the movie's engine yet, else all),
@@ -236,9 +236,10 @@ extension AppModel {
                     MovieShots.template()
                 })
             }
-            let (outputs, jobs) = try await self.runMovieGraph(doc, template: template, render: render,
-                                                               title: "\(doc.movie.title): shot \(number)")
-            guard let made = outputs.first(where: { $0.kind == .video })?.url else { throw MovieVideoError.noClip }
+            let run = try await self.runMovieGraph(doc, template: template, render: render,
+                                                   title: "\(doc.movie.title): shot \(number)")
+            let jobs = run.jobs
+            guard let made = run.file("video") else { throw MovieVideoError.noClip }
             let base = "shots/shot-\(shot.id.uuidString.prefix(8).lowercased())-\(UUID().uuidString.prefix(6).lowercased())"
             let file = base + ".mp4", poster = base + ".png"
             let url = folder.appendingPathComponent(file)
@@ -266,7 +267,7 @@ extension AppModel {
         }
     }
 
-    func selectClip(_ doc: MovieDocument, shot id: UUID, take: UUID) {
+    package func selectClip(_ doc: MovieDocument, shot id: UUID, take: UUID) {
         guard let j = doc.movie.shots.firstIndex(where: { $0.id == id }), doc.movie.shots[j].selectedVideo != take
         else { return }
         doc.movie.shots[j].selectedVideo = take
@@ -333,7 +334,7 @@ extension AppModel {
         doc.error = nil
         let url = url ?? movieStore.folder(doc.id, .renders).appendingPathComponent(exportName(doc, sequence: sequence, fourK: fourK))
         if fourK {
-            guard await prepare4K(doc, fast: fourKFast, sequence: sequence), doc.job == nil else { return nil }
+            guard await host.prepare4K(doc, fast: fourKFast, sequence: sequence), doc.job == nil else { return nil }
         }
         doc.job = MovieJob(title: "Exporting \(url.lastPathComponent)", detail: codec.title, progress: 0)
         defer { doc.job = nil }
@@ -358,7 +359,7 @@ extension AppModel {
     }
 
     /// Asks where to save, then exports the film (or one sequence).
-    func exportMovieAs(_ doc: MovieDocument, codec: MovieComposer.Codec, sequence: String? = nil,
+    package func exportMovieAs(_ doc: MovieDocument, codec: MovieComposer.Codec, sequence: String? = nil,
                        fourK: Bool = false, fourKFast: Bool = false) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Movie]
@@ -383,7 +384,7 @@ extension AppModel {
     }
 }
 
-enum MovieVideoError: Error, CustomStringConvertible {
+package enum MovieVideoError: Error, CustomStringConvertible {
     case noClip
-    var description: String { "the template gave no clip (it needs a Preview Video or Save Video at the end)" }
+    package var description: String { "the template gave no clip (it needs a Preview Video or Save Video at the end)" }
 }

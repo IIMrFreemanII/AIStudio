@@ -6,9 +6,9 @@ import StudioUI
 /// Story: the bible (premise, tone, the score's theme, the characters with what drives them, the places) and the
 /// outline (acts → sequences → scenes, each with its beat and seconds). Approved, the script is written from it a
 /// scene at a time.
-struct MovieStoryPage: View {
-    @Environment(AppModel.self) private var model
-    @Bindable var doc: MovieDocument
+package struct MovieStoryPage: View {
+    @Environment(MoviesModel.self) private var model
+    @Bindable package var doc: MovieDocument
 
     /// What the script is written from: a change takes back the approval.
     private var storyKey: [String] {
@@ -20,7 +20,7 @@ struct MovieStoryPage: View {
                                   $0.characters.joined(separator: ","), "\($0.seconds ?? 0)"] }
     }
 
-    var body: some View {
+    package var body: some View {
         let approved = doc.isApproved(.story)
         let seconds = MoviePlanner.sceneSeconds(for: doc.movie)
         let planned = doc.movie.scenes.reduce(0) { $0 + (seconds[$1.id] ?? 0) }
@@ -234,7 +234,7 @@ private struct OutlineSceneRow: View {
 
 extension MovieCharacter {
     /// What the story is written from (a sheet or voice take isn't a story edit).
-    var storyPart: [String] {
+    package var storyPart: [String] {
         [id, name, look, voice, role, goal, flaw, arc, relationships, motif, isNarrator ? "n" : ""]
     }
 }

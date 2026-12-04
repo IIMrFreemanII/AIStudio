@@ -45,10 +45,10 @@ package final class MovieDocument: Identifiable {
     }
 
     /// The sequence a stage is shown and made for: the chosen one for a per-sequence stage, nil (the film) otherwise.
-    func scope(_ stage: MovieStage) -> String? { stage.isPerSequence ? sequence : nil }
+    package func scope(_ stage: MovieStage) -> String? { stage.isPerSequence ? sequence : nil }
 
-    func isApproved(_ stage: MovieStage) -> Bool { movie.isApproved(stage, in: scope(stage)) }
-    func isUnlocked(_ stage: MovieStage) -> Bool { movie.isUnlocked(stage, in: scope(stage)) }
+    package func isApproved(_ stage: MovieStage) -> Bool { movie.isApproved(stage, in: scope(stage)) }
+    package func isUnlocked(_ stage: MovieStage) -> Bool { movie.isUnlocked(stage, in: scope(stage)) }
     package func approve(_ stage: MovieStage) { movie.approve(stage, in: scope(stage)) }
     /// Takes back `stage` and what follows, in the chosen sequence (or the film).
     package func reopen(_ stage: MovieStage) { movie.reopen(stage, in: scope(stage)) }
@@ -62,7 +62,7 @@ package final class MovieDocument: Identifiable {
     package var scopeShots: [Shot] { movie.shots(inSequence: sequence) }
     var scopeScenes: [MovieScene] { movie.scenes(inSequence: sequence) }
     /// The chosen sequence ("Sequence 2 · The storm"), for titles; nil for the whole film.
-    var scopeTitle: String? {
+    package var scopeTitle: String? {
         guard movie.sequences.count > 1, let sequence,
               let i = movie.sequences.firstIndex(where: { $0.id == sequence }) else { return nil }
         let q = movie.sequences[i]
@@ -81,7 +81,7 @@ package final class MovieDocument: Identifiable {
         s.modified = movie.modified
         return s != movie
     }
-    var isBusy: Bool { job != nil }
+    package var isBusy: Bool { job != nil }
 }
 
 /// Work running for a movie: what it is, how far it got, and its task (for Stop).
@@ -89,22 +89,22 @@ package final class MovieDocument: Identifiable {
 /// Several renders of a job can run at once, each in its own lane (`MovieJob.$lane.withValue(n)`): `detail` reads
 /// and writes the current lane's line, and the job bar shows every lane's (`lines`).
 package struct MovieJob {
-    var title: String
+    package var title: String
     /// 0…1 when known.
-    var progress: Double?
+    package var progress: Double?
     var task: Task<Void, Never>?
     private var lanes: [Int: String] = [:]
 
     @TaskLocal static var lane = 0
 
-    init(title: String, detail: String = "", progress: Double? = nil) {
+    package init(title: String, detail: String = "", progress: Double? = nil) {
         self.title = title
         self.progress = progress
         if !detail.isEmpty { lanes[0] = detail }
     }
 
     /// What the current lane's render is doing ("Shot 3 (2 of 10) · step 2/4").
-    var detail: String {
+    package var detail: String {
         get { lanes[Self.lane] ?? "" }
         set { lanes[Self.lane] = newValue.isEmpty ? nil : newValue }
     }

@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import GraphRuntime
 import MovieCore
+import MovieStudio
 import NodesRemote
 import Objects3D
 import SwiftUI
@@ -72,9 +73,10 @@ extension Object3DDocument {
 
 extension View {
     /// Puts the app model in the environment along with the feature models it owns, so views from the feature
-    /// libraries (3D objects, characters) find theirs. Preferred over SwiftUI's generic `environment(_:)` for an AppModel, so
+    /// libraries (3D objects, characters, movies) find theirs. Preferred over SwiftUI's generic `environment(_:)` for an AppModel, so
     /// every `.environment(model)` gets both.
     func environment(_ model: AppModel) -> some View {
         environment(Optional(model)).environment(Optional(model.objects3D)).environment(Optional(model.charactersModel))
+            .environment(Optional(model.moviesModel))
     }
 }
