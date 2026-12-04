@@ -566,6 +566,18 @@ extension ChatsModel {
                 }
             }
         }
+        // What the user sends while the reply runs goes to the agent at its next step (the queued bar shows it until
+        // then); what's left when the reply ends goes out as the next message (`sendQueued`).
+        // Agent chats only (a character's reply isn't steered).
+        if doc.isAgent {
+            ctx.userMessages = { [weak doc] in
+                await MainActor.run {
+                    guard let doc, let q = doc.queued else { return [] }
+                    doc.queued = nil
+                    return [q]
+                }
+            }
+        }
         ctx.seedTodos(doc.todos)
         ctx.seedReads(doc.readStamps)
         doc.todoStepStarted = nil
@@ -746,6 +758,8 @@ extension ChatsModel {
                                 }
                             case .reviewed(let id, let allowed, let reason):
                                 doc.reviews[id] = (allowed, reason)
+                            case .userMessage(let text):
+                                doc.transcript.append(ChatTurn(role: .user, text: text))
                             case .compacted(let summary):
                                 // The next assistant message follows the summary.
                                 var t = ChatTurn(role: .user, text: summary)

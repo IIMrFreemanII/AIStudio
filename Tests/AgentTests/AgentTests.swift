@@ -42,6 +42,7 @@ final class Recorder: @unchecked Sendable {
         case .toolFinished(_, _, let status): s = "end \(status.rawValue)"
         case .compacted: s = "compacted"
         case .reviewed(_, let allowed, _): s = allowed ? "reviewed allow" : "reviewed block"
+        case .userMessage(let text): s = "user \(text)"
         }
         lock.withLock { _events.append(s) }
     }
@@ -361,7 +362,8 @@ struct LoopTests {
         let outcome = try await AgentLoop.run(client: model, messages: [.user("x")], config: config,
                                               context: ToolContext(root: try tempProject()), ask: { _ in .allow },
                                               events: { rec.add($0) })
-        #expect(outcome == .stepLimit && model.requests.count == 3 && rec.events.filter { $0 == "end failed" }.count == 3)
+        // Three steps, then a report without tools.
+        #expect(outcome == .stepLimit && model.requests.count == 4 && rec.events.filter { $0 == "end failed" }.count == 3)
     }
 
     @Test func systemPromptHasTheProjectInstructions() async throws {

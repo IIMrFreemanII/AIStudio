@@ -1415,7 +1415,9 @@ package struct ChatComposer: View {
             if let q = doc.replyTo {
                 QuoteBlock(quote: q, onTap: { model.showQuoted(doc, q) }, onRemove: { doc.replyTo = nil })
             }
-            if let q = doc.queued { QueuedBar(text: q, onEdit: { model.unqueue(doc) }, onRemove: { doc.queued = nil }) }
+            if let q = doc.queued {
+                QueuedBar(text: q, steering: doc.isAgent, onEdit: { model.unqueue(doc) }, onRemove: { doc.queued = nil })
+            }
             let shown = suggestions
             if !shown.isEmpty {
                 ComposerSuggestionList(items: shown, selected: min(selected, shown.count - 1)) { accept($0) }
@@ -1716,6 +1718,8 @@ struct ComposerSuggestionList: View {
 /// The message typed while a reply streams, above the field: sent when the reply ends.
 struct QueuedBar: View {
     let text: String
+    /// An agent reply: the agent reads it at its next step, not when the reply ends.
+    var steering = false
     let onEdit: () -> Void
     let onRemove: () -> Void
 
@@ -1723,7 +1727,8 @@ struct QueuedBar: View {
         HStack(alignment: .top, spacing: 8) {
             RoundedRectangle(cornerRadius: 1).fill(MG.secondaryLabel).frame(width: 2)
             VStack(alignment: .leading, spacing: 2) {
-                Label("Queued · sends when this reply ends", systemImage: "clock")
+                Label(steering ? "Queued · the agent reads it at its next step" : "Queued · sends when this reply ends",
+                      systemImage: "clock")
                     .font(.mgFootnote.weight(.medium)).foregroundStyle(MG.secondaryLabel)
                 Text(text).font(.mgFootnote).foregroundStyle(MG.label).lineLimit(3).truncationMode(.tail)
             }
