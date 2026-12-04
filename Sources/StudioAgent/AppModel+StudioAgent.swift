@@ -6,6 +6,7 @@ import Foundation
 import LLMClient
 import MovieCore
 import NodesRemote
+import PromptStudio
 
 /// The Studio agent: its chat in the floating panel, its reply (the studio tools and their prompt), and the cost sheet
 /// for workflow runs it starts on the cloud GPU.

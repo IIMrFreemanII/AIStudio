@@ -3,13 +3,16 @@ import Agent
 import CharacterCore
 import Foundation
 import MovieCore
+import PromptStudio
 
 /// The prompt tools in the Studio agent: drafts wait on Studio's run sheet (`studioRunGate`), with its pointer and
 /// caption, like `run_workflow`. One host per reply, one record per actor in it (the architect and each worker keep
 /// their own checklist and tries), shown on the panel's prompt card.
 @MainActor
 package final class StudioPromptHost: PromptToolHost {
-    package weak var app: AppModel?
+    /// The app (its run gate); `app` is its prompt tools.
+    package weak var appModel: AppModel?
+    package var app: PromptsModel? { appModel?.promptsModel }
     let studio: StudioController
     package let fixedModel: PromptModel? = nil
     /// Nil: a draft names its character (`character`), if any.
@@ -19,7 +22,7 @@ package final class StudioPromptHost: PromptToolHost {
     private var records: [StudioActor: PromptEngineRecord] = [:]
 
     init(app: AppModel, studio: StudioController) {
-        self.app = app
+        appModel = app
         self.studio = studio
     }
 
@@ -37,7 +40,7 @@ package final class StudioPromptHost: PromptToolHost {
     package func peek() -> PromptEngineRecord? { records[StudioActorScope.actor] }
 
     package func approve(_ estimate: CostEstimate) async throws -> Bool {
-        guard let app else { return false }
+        guard let app = appModel else { return false }
         try await studio.lock("sheet", caption: studio.actorPrefix + "Waiting for another cost sheet")
         defer { studio.unlock("sheet") }
         final class Pressed { var run = false }

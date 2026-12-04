@@ -4,6 +4,7 @@ import MovieCore
 import MovieStudio
 import NodesRemote
 import Objects3D
+import PromptStudio
 import SwiftUI
 
 /// The app as the 3D objects feature's host: the library, graph runs and their costs, what's in front, and the
@@ -73,10 +74,10 @@ extension Object3DDocument {
 
 extension View {
     /// Puts the app model in the environment along with the feature models it owns, so views from the feature
-    /// libraries (3D objects, characters, movies) find theirs. Preferred over SwiftUI's generic `environment(_:)` for an AppModel, so
-    /// every `.environment(model)` gets both.
-    func environment(_ model: AppModel) -> some View {
+    /// libraries (3D objects, characters, movies, prompt tools) find theirs. Preferred over SwiftUI's generic `environment(_:)` for an AppModel, so
+    /// every `.environment(model)` gets both, in the app and in the libraries above it (the Studio agent, smokes).
+    package func environment(_ model: AppModel) -> some View {
         environment(Optional(model)).environment(Optional(model.objects3D)).environment(Optional(model.charactersModel))
-            .environment(Optional(model.moviesModel))
+            .environment(Optional(model.moviesModel)).environment(Optional(model.promptsModel))
     }
 }

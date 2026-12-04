@@ -2,6 +2,7 @@ import AIStudioAppCore
 import Agent
 import Foundation
 import LLMClient
+import PromptStudio
 
 /// One step a worker took, for its task row in the panel's plan (live; saved in the `delegate` result's text).
 package struct StudioWorkerStep: Identifiable, Equatable {

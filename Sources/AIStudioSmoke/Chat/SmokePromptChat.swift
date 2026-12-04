@@ -7,6 +7,7 @@ import LLMClient
 import MovieCore
 import MLXDiffusionCore
 import NodesStandard
+import PromptStudio
 
 extension SmokeTest {
     /// `--smoke-prompt-chat <url>`: a prompt chat against the fake GPU server (`AISTUDIO_FAKE_LLM=1
@@ -107,7 +108,7 @@ extension SmokeTest {
         check(state.tries.count == 1 && state.checklist == ["one fox", "snow"] && state.verdict(1)?.pass == true,
               "the try, checklist and verdict are saved with the chat")
         check(state.tries.first?.model == .sdxl && state.tries.first?.aspect == .landscape, "with the chat's fixed model and aspect")
-        let kept = model.promptPreviews().first { model.promptPreviewURL($0).path == state.tries.first?.file }
+        let kept = model.promptsModel.promptPreviews().first { model.promptsModel.promptPreviewURL($0).path == state.tries.first?.file }
         check(kept?.draft.characterID == mia.id, "drawn as the chat's character")
         let shots = draftTurns().first?.images ?? []
         check(shots.count == 1 && FileManager.default.fileExists(atPath: folder.appendingPathComponent(shots[0]).path),
@@ -305,7 +306,7 @@ extension SmokeTest {
         model.closeTab(wf.id)
 
         for t in doc.promptState.tries {
-            if let p = model.promptPreviews().first(where: { model.promptPreviewURL($0).path == t.file }) { model.deletePromptPreview(p) }
+            if let p = model.promptsModel.promptPreviews().first(where: { model.promptsModel.promptPreviewURL($0).path == t.file }) { model.promptsModel.deletePromptPreview(p) }
             else { try? FileManager.default.removeItem(atPath: t.file) }
         }
         model.deleteChat(doc.id)

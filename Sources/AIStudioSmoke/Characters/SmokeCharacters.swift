@@ -5,6 +5,7 @@ import Foundation
 import LLMClient
 import MovieCore
 import Characters
+import PromptStudio
 
 extension SmokeTest {
     /// `--smoke-characters <url>`: against a GPU server run with `AISTUDIO_FAKE_LLM=1`, checks the age guard, saving a
@@ -411,29 +412,29 @@ extension SmokeTest {
                     triggerWords: context.triggerWords)
             d.action = "reading by the window"
             do {
-                let before = model.promptPreviews().count
-                let a = try await model.previewPrompt(d)
-                check(model.previewCharacter(d)?.id == stored.id && a.model == d.model
-                      && FileManager.default.fileExists(atPath: model.promptPreviewURL(a).path)
-                      && model.promptPreviews().count == before + 1,
+                let before = model.promptsModel.promptPreviews().count
+                let a = try await model.promptsModel.previewPrompt(d)
+                check(model.promptsModel.previewCharacter(d)?.id == stored.id && a.model == d.model
+                      && FileManager.default.fileExists(atPath: model.promptsModel.promptPreviewURL(a).path)
+                      && model.promptsModel.promptPreviews().count == before + 1,
                       "the builder previews \(stored.name) on their own model (\(a.model.title))")
                 var plain = d
                 plain.detachCharacter()
                 plain.model = .sdxl
-                let b = try await model.previewPrompt(plain)
+                let b = try await model.promptsModel.previewPrompt(plain)
                 let changes = b.draft.changes(from: a.draft)
-                check(b.seed == a.seed && model.promptPreviews().prefix(2).map(\.id) == [b.id, a.id]
+                check(b.seed == a.seed && model.promptsModel.promptPreviews().prefix(2).map(\.id) == [b.id, a.id]
                       && changes.contains("Model: SDXL"), "a plain SDXL preview keeps the seed (\(changes))")
                 var video = plain
                 video.model = .wan
                 do {
-                    _ = try await model.previewPrompt(video)
+                    _ = try await model.promptsModel.previewPrompt(video)
                     check(false, "a video model draws no preview")
                 } catch {
                     check(error is PromptPreviewError, "a video model draws no preview (\(error))")
                 }
-                model.deletePromptPreview(a)
-                model.deletePromptPreview(b)
+                model.promptsModel.deletePromptPreview(a)
+                model.promptsModel.deletePromptPreview(b)
             } catch {
                 check(false, "the builder preview (\(error))")
             }

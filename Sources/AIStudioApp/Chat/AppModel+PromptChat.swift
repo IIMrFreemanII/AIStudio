@@ -4,6 +4,7 @@ import CharacterCore
 import Foundation
 import LLMClient
 import MovieCore
+import PromptStudio
 
 /// Prompt chats: the prompt engine as a conversation. Each message is a request; the agent writes, drafts (behind a
 /// cost card above the composer), judges and fixes, then asks what to change. The chat keeps every try, so later
@@ -33,7 +34,7 @@ extension AppModel {
             doc.transcript.serverID = k.serverID
             doc.transcript.modelID = k.modelID
         }
-        if let k = defaultPromptEngineLLM {
+        if let k = promptsModel.defaultPromptEngineLLM {
             put(k)
             then()
             return
@@ -43,11 +44,11 @@ extension AppModel {
             for _ in 0..<30 {
                 guard let self else { return }
                 await self.llm.refreshAll()
-                if self.defaultPromptEngineLLM != nil { break }
+                if self.promptsModel.defaultPromptEngineLLM != nil { break }
                 try? await Task.sleep(for: .seconds(1))
             }
             guard let self else { return }
-            put(self.defaultPromptEngineLLM ?? (doc.transcript.modelID == nil ? self.defaultChatModel : nil))
+            put(self.promptsModel.defaultPromptEngineLLM ?? (doc.transcript.modelID == nil ? self.defaultChatModel : nil))
             then()
         }
     }
@@ -79,7 +80,7 @@ extension AppModel {
             return d
         }
         closePromptDock()
-        let k = defaultPromptEngineLLM ?? defaultChatModel
+        let k = promptsModel.defaultPromptEngineLLM ?? defaultChatModel
         var t = ChatTranscript(serverID: k?.serverID, modelID: k?.modelID)
         t.promptChat = true
         t.promptModel = target.model.rawValue
@@ -208,7 +209,9 @@ extension AppModel {
 /// settings, and the cost card above the composer.
 @MainActor
 package final class ChatPromptHost: PromptToolHost {
-    package weak var app: AppModel?
+    /// The app (the chat's own settings and saving); `app` is its prompt tools.
+    package weak var appModel: AppModel?
+    package var app: PromptsModel? { appModel?.promptsModel }
     weak var doc: ChatDocument?
     package let record = PromptEngineRecord()
     package let fixedModel: PromptModel?
@@ -219,7 +222,7 @@ package final class ChatPromptHost: PromptToolHost {
     package var usesFinish: Bool { false }
 
     package init(app: AppModel, doc: ChatDocument) {
-        self.app = app
+        appModel = app
         self.doc = doc
         fixedModel = doc.promptFixedModel
         characterID = doc.transcript.promptCharacterID.flatMap { app.charactersModel.character($0) != nil ? $0 : nil }
@@ -237,7 +240,7 @@ package final class ChatPromptHost: PromptToolHost {
 
     package func approve(_ estimate: CostEstimate) async throws -> Bool {
         guard let doc else { return false }
-        if let auto = app?.promptChatAutoRun { return auto }
+        if let auto = appModel?.promptChatAutoRun { return auto }
         // Cheap drafts (a picture is about a cent) run without a card; the header's "Ask over" menu sets the line.
         if estimate.usd < AppModel.promptAskOverUSD { return true }
         final class Pressed { var run = false }
@@ -246,10 +249,10 @@ package final class ChatPromptHost: PromptToolHost {
         if let note = languageModelNote() { estimate.notes.append(note) }
         let gate = CostGate(estimate: estimate, run: { pressed.run = true })
         doc.costGate = gate
-        app?.sessionChanged(doc)
+        appModel?.sessionChanged(doc)
         defer {
             if doc.costGate?.id == gate.id { doc.costGate = nil }
-            app?.sessionChanged(doc)
+            appModel?.sessionChanged(doc)
         }
         while doc.costGate?.id == gate.id { try await Task.sleep(for: .milliseconds(200)) }
         return pressed.run
@@ -258,7 +261,7 @@ package final class ChatPromptHost: PromptToolHost {
     /// What the chat's language model has cost on its GPU since it started (cold start and the time it waits while
     /// drafts render included). The chat's own figure counts only its replies, so this is the honest total.
     private func languageModelNote() -> String? {
-        guard let key = doc?.modelKey, let st = app?.llm.status(key), let usd = st.costUSD, usd > 0 else { return nil }
+        guard let key = doc?.modelKey, let st = appModel?.llm.status(key), let usd = st.costUSD, usd > 0 else { return nil }
         let gpu = [st.count.map { $0 > 1 ? "\($0)× " : "" } ?? "", st.gpu ?? "its GPU"].joined()
         return "The language model has cost \(CostEstimate.format(usd)) on \(gpu) since it started, and keeps billing while this draft renders."
     }

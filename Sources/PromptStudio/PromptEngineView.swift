@@ -10,7 +10,7 @@ import SwiftUI
 /// One run: status, checklist, the tries with their verdicts, and the result. Shown by the Studio panel's prompt
 /// card (an actor's record).
 package struct PromptEngineRunView: View {
-    @Environment(AppModel.self) private var app
+    @Environment(PromptsModel.self) private var app
     let running: Bool
     let error: String?
     let record: PromptEngineRecord
@@ -89,19 +89,27 @@ package struct PromptEngineRunView: View {
 }
 
 /// A button under a try (a prompt chat's Copy Prompt, Open as Workflow, Animate).
-struct PromptTryAction: Identifiable {
-    var id: String { title }
-    let title: String
-    var disabled = false
-    let run: () -> Void
+package struct PromptTryAction: Identifiable {
+    package var id: String { title }
+    package let title: String
+    package var disabled = false
+    package let run: () -> Void
+
+    package init(title: String, disabled: Bool = false, run: @escaping () -> Void) {
+        self.title = title; self.disabled = disabled; self.run = run
+    }
 }
 
 /// One draft: its picture, settings, and what the engine thought of it.
-struct PromptEngineTryCard: View {
-    let attempt: EngineTry
-    let verdict: EngineVerdict?
-    let best: Bool
-    var actions: [PromptTryAction] = []
+package struct PromptEngineTryCard: View {
+    package let attempt: EngineTry
+    package let verdict: EngineVerdict?
+    package let best: Bool
+    package var actions: [PromptTryAction] = []
+
+    package init(attempt: EngineTry, verdict: EngineVerdict?, best: Bool, actions: [PromptTryAction] = []) {
+        self.attempt = attempt; self.verdict = verdict; self.best = best; self.actions = actions
+    }
     @State private var image: CGImage?
     @State private var showPrompt = false
 
@@ -194,29 +202,29 @@ struct PromptEngineTryCard: View {
     }
 }
 
-extension AppModel {
+extension PromptsModel {
     /// A try as a new workflow tab: its model's Cloud node with the prompt, negative, seed, size, fine-tune and LoRAs.
-    func openEngineTry(_ t: EngineTry) {
+    package func openEngineTry(_ t: EngineTry) {
         if t.model.isVideo {
             let start = t.start.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
             guard let template = PromptPreview.videoTemplate(t.model, start: start != nil, loras: t.loras.count,
                                                              fast: t.fast) else { return }
             var values = PromptPreview.videoValues(WrittenPrompt(prompt: t.prompt, negative: t.negative), model: t.model, seed: t.seed,
                                                    aspect: t.aspect, seconds: PromptPreview.videoSeconds(t.model, asked: nil),
-                                                   server: connections.gpuServers.first?.id ?? "",
+                                                   server: gpuServerIDs.first ?? "",
                                                    fineTune: t.variant.isEmpty ? nil : t.variant, start: start)
             values.merge(PromptPreview.loraValues(t.loras.map { (id: $0.id, strength: $0.strength) })) { $1 }
             guard let graph = try? template.bind(values, optional: Set(values.keys), remove: []) else { return }
-            openTab(graph, name: "Prompt Engine try \(t.n)")
+            host.openWorkflowTab(graph, name: "Prompt Engine try \(t.n)")
             return
         }
         guard let template = PromptPreview.template(t.model, negative: !t.negative.isEmpty, fast: t.fast, loras: t.loras.count)
         else { return }
         var values = PromptPreview.values(WrittenPrompt(prompt: t.prompt, negative: t.negative), model: t.model, seed: t.seed,
-                                          aspect: t.aspect, server: connections.gpuServers.first?.id ?? "",
+                                          aspect: t.aspect, server: gpuServerIDs.first ?? "",
                                           fineTune: t.variant.isEmpty ? nil : t.variant)
         values.merge(PromptPreview.loraValues(t.loras.map { (id: $0.id, strength: $0.strength) })) { $1 }
         guard let graph = try? template.bind(values, optional: Set(values.keys), remove: []) else { return }
-        openTab(graph, name: "Prompt Engine try \(t.n)")
+        host.openWorkflowTab(graph, name: "Prompt Engine try \(t.n)")
     }
 }

@@ -4,6 +4,13 @@ import MLXDiffusionCore
 /// Models and LoRAs added from links (Civitai, Hugging Face) or files, kept in `<models>/library.json`. The app's
 /// Models window manages it; the LoRA nodes (and the CLI, and a Mac server) read it to find a LoRA by its id.
 public struct LibraryEntry: Codable, Identifiable, Sendable, Equatable {
+    /// Whether a fine-tune or LoRA made for family `item` works on family `target` (every Wan 2.2 one on any Wan
+    /// 2.2, MiniMax H3's on H3 Image).
+    public static func fits(_ item: String, _ target: String) -> Bool {
+        item == target || (item.hasPrefix("wan-2.2") && target.hasPrefix("wan-2.2"))
+            || (item == "minimax-h3" && target == "minimax-h3-image")
+    }
+
     public var id: String
     public var kind: LoRARemote.Kind
     /// The app's family (`flux.1`, `qwen-image`, `qwen-image-2.1`, `wan-2.2-t2v`, `wan-2.2-i2v`); nil when unknown.

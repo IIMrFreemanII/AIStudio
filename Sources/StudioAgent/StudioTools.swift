@@ -10,6 +10,7 @@ import LLMClient
 import MovieCore
 import MovieStudio
 import NodesRemote
+import PromptStudio
 
 /// A Studio agent tool: closures into its session, with the call id (for the step row's revisit and revert), skips
 /// turned into a note, and a reminder to look again when you used the window meanwhile.
@@ -1100,7 +1101,7 @@ package final class StudioSession {
     /// folder.
     private func lookAtDraft(_ app: AppModel, _ path: String?) async throws -> ToolOutput {
         guard let path, !path.isEmpty else { throw ToolError("draft: give file, the path the draft call returned") }
-        let folder = app.promptPreviewFolder.standardizedFileURL.resolvingSymlinksInPath()
+        let folder = app.promptsModel.promptPreviewFolder.standardizedFileURL.resolvingSymlinksInPath()
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath()
         guard url.path.hasPrefix(folder.path + "/"), FileManager.default.fileExists(atPath: url.path) else {
             throw ToolError("draft: file must be a draft in \(folder.path) (the path a draft call returned)")

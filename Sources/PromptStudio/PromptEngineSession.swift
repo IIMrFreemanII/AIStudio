@@ -8,7 +8,7 @@ import MovieCore
 /// a checked draft. Each draft waits on a cost sheet (`app.promptEngineGate`, or `gate` for a host that shows its own).
 @MainActor @Observable
 package final class PromptEngineSession: PromptToolHost {
-    package weak var app: AppModel?
+    package weak var app: PromptsModel?
     package let record = PromptEngineRecord()
     let idea: String
     let video: Bool
@@ -33,7 +33,7 @@ package final class PromptEngineSession: PromptToolHost {
     package private(set) var error: String?
     private var task: Task<Void, Never>?
 
-    package init(app: AppModel, idea: String, video: Bool = false, fixedModel: PromptModel? = nil, characterID: UUID? = nil,
+    package init(app: PromptsModel, idea: String, video: Bool = false, fixedModel: PromptModel? = nil, characterID: UUID? = nil,
          llm: LLMKey) {
         self.app = app
         self.idea = idea
@@ -89,8 +89,8 @@ package final class PromptEngineSession: PromptToolHost {
             chat = scripted
             config.vision = true
         } else {
-            await app.llm.refresh(llm.serverID)
-            guard let client = app.llm.client(llm.serverID), let m = app.llm.model(llm) else {
+            await app.host.refreshLLM(llm.serverID)
+            guard let client = app.host.llmClient(llm.serverID), let m = app.host.llmModel(llm) else {
                 error = "The prompt engine's language model isn't installed."
                 return
             }
@@ -147,13 +147,13 @@ package final class PromptEngineSession: PromptToolHost {
     }
 }
 
-extension AppModel {
-    static let promptEngineLLMKey = "promptEngineLLM"
+extension PromptsModel {
+    package static let promptEngineLLMKey = "promptEngineLLM"
 
     /// The engine's LLM: the one picked last (if still installed and with vision), else the NVFP4 Qwen3.8-27B, else
     /// the first installed vision model (PromptEngineLLM).
-    var defaultPromptEngineLLM: LLMKey? {
-        let vision = llm.listings.flatMap { server, listing in
+    package var defaultPromptEngineLLM: LLMKey? {
+        let vision = host.llmListings.flatMap { server, listing in
             listing.models.filter { $0.installed == true && $0.vision == true }.map { LLMKey(serverID: server, modelID: $0.id) }
         }
         let keys = vision.map { "\($0.serverID)/\($0.modelID)" }
@@ -162,7 +162,7 @@ extension AppModel {
         return pick.flatMap { p in vision.first { "\($0.serverID)/\($0.modelID)" == p } }
     }
 
-    func setPromptEngineLLM(_ key: LLMKey) {
+    package func setPromptEngineLLM(_ key: LLMKey) {
         guard persistSettings else { return }
         UserDefaults.standard.set("\(key.serverID)/\(key.modelID)", forKey: Self.promptEngineLLMKey)
     }

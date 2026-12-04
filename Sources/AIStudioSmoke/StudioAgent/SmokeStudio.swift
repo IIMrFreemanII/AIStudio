@@ -4,6 +4,7 @@ import AppKit
 import CharacterCore
 import Foundation
 import MGDesign
+import PromptStudio
 import StudioAgent
 import StudioUI
 import SwiftUI
@@ -322,8 +323,8 @@ extension SmokeTest {
         out = await call("draft", ["model": "sdxl", "prompt": "a woman in a sunlit kitchen", "negative": "blurry",
                                    "character": "smoke mia", "seed": 3])
         check(await runner.value && !out.isError && out.images.count == 1, "the draft waited on the cost sheet and came back to look at (\(out.text.prefix(80)))")
-        let kept = model.promptPreviews().first
-        check(kept?.draft.characterID == mia.id && kept.flatMap { model.previewCharacter($0.draft) } != nil,
+        let kept = model.promptsModel.promptPreviews().first
+        check(kept?.draft.characterID == mia.id && kept.flatMap { model.promptsModel.previewCharacter($0.draft) } != nil,
               "it drew through the character's own art path")
         // A video draft: Wan animating try 1, its 4 frames back; LTX from text alone says it has sound.
         final class Sheet { var estimate: CostEstimate? }
@@ -343,7 +344,7 @@ extension SmokeTest {
         check(clip?.model == .wan && clip?.start == session.prompts.peek()?.tries.first?.file
               && clip.map { $0.file.hasSuffix(".mp4") && FileManager.default.fileExists(atPath: $0.file) } == true,
               "the clip is kept with the try it animated")
-        check(!model.promptPreviews().contains { $0.file.hasSuffix(".mp4") }, "it isn't in the Builder's picture list")
+        check(!model.promptsModel.promptPreviews().contains { $0.file.hasSuffix(".mp4") }, "it isn't in the Builder's picture list")
         check(clip.map { out.text.contains($0.file) } == true, "the draft's result names where the clip is saved")
         out = await call("look_at", ["kind": "draft", "file": clip?.file ?? ""])
         check(!out.isError && out.images.count == 4 && out.text.contains("the first frame"),

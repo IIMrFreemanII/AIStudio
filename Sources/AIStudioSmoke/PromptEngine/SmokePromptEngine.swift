@@ -6,6 +6,7 @@ import LLMClient
 import GraphRuntime
 import MovieCore
 import NodesRemote
+import PromptStudio
 
 extension SmokeTest {
     /// `--smoke-prompt-engine-fake <url>`: against a GPU server run with `AISTUDIO_FAKE_MODELS=1`, a scripted model
@@ -30,7 +31,7 @@ extension SmokeTest {
         for decline in [false, true] {
             // Right after launch nothing has checked the server yet: draft_models checks it itself.
             if !decline { model.connections.status[conn.id] = .unknown }
-            let s = PromptEngineSession(app: model, idea: "a woman standing in a sunlit kitchen, whole body in frame", llm: key)
+            let s = PromptEngineSession(app: model.promptsModel, idea: "a woman standing in a sunlit kitchen, whole body in frame", llm: key)
             let script = ScriptedEngineModel()
             s.clientOverride = script
             s.start()
@@ -64,7 +65,7 @@ extension SmokeTest {
                 check(r.verdicts.map(\.pass) == [false, true], "verdicts recorded")
                 check(r.result?.best?.n == 2, "finished with try 2")
                 check(script.sawImage, "the model was shown the draft")
-                for t in r.tries { model.deletePromptPreview(model.promptPreviews().first { model.promptPreviewURL($0).path == t.file }!) }
+                for t in r.tries { model.promptsModel.deletePromptPreview(model.promptsModel.promptPreviews().first { model.promptsModel.promptPreviewURL($0).path == t.file }!) }
             }
         }
         // The Prompt Engine node: inside a headless graph (whose gate it lets go of while the engine's drafts run),
@@ -108,7 +109,7 @@ extension SmokeTest {
                     check(outputs.contains { $0.kind == .image } && jobs.count == 1, "Cloud SDXL rendered the engine's prompt (\(jobs.count) jobs)")
                     check(model.promptEngineNodeSession == nil, "the run is over")
                     for t in seen.session?.record.tries ?? [] {
-                        if let p = model.promptPreviews().first(where: { model.promptPreviewURL($0).path == t.file }) { model.deletePromptPreview(p) }
+                        if let p = model.promptsModel.promptPreviews().first(where: { model.promptsModel.promptPreviewURL($0).path == t.file }) { model.promptsModel.deletePromptPreview(p) }
                     }
                 } else {
                     check(seen.sheets == 0 && jobs.isEmpty && outputs.contains { $0.kind == .image }, "the same graph again reuses the result")
@@ -140,7 +141,7 @@ extension SmokeTest {
         let key = LLMKey(serverID: server, modelID: wanted)
         guard model.llm.model(key)?.installed == true else { say("\(wanted) isn't installed"); return false }
         let fixed = argument("--engine-model").flatMap(PromptModel.init(rawValue:))
-        let s = PromptEngineSession(app: model, idea: idea, fixedModel: fixed, llm: key)
+        let s = PromptEngineSession(app: model.promptsModel, idea: idea, fixedModel: fixed, llm: key)
         s.autoRun = CommandLine.arguments.contains("--engine-auto-run")
         s.start()
         let started = Date()
@@ -290,12 +291,12 @@ final class ScriptedEngineModel: ChatStreaming, @unchecked Sendable {
 /// `--engine-auto-run` (after the user approved the spend).
 @MainActor
 final class HarnessPromptHost: PromptToolHost {
-    weak var app: AppModel?
+    weak var app: PromptsModel?
     let record = PromptEngineRecord()
     let fixedModel: PromptModel? = nil
     let characterID: UUID? = nil
     let autoRun: Bool
-    init(app: AppModel, autoRun: Bool) { self.app = app; self.autoRun = autoRun }
+    init(app: AppModel, autoRun: Bool) { self.app = app.promptsModel; self.autoRun = autoRun }
     func approve(_ estimate: CostEstimate) async throws -> Bool {
         print("[smoke-prompt-draft] cost sheet: \(estimate.title) ≈ \(CostEstimate.format(estimate.usd))"
               + estimate.lines.map { " | \($0.label) on \($0.gpu)" }.joined()
@@ -316,7 +317,7 @@ extension SmokeTest {
         }
         guard await savedGPUServer(model) != nil else { say("no saved GPU server with a token"); return false }
         for call in calls {
-            guard let name = call["character"] as? String, model.savedCharacters().allSatisfy({ $0.name != name }) else { continue }
+            guard let name = call["character"] as? String, model.promptsModel.savedCharacters().allSatisfy({ $0.name != name }) else { continue }
             let family: ArtModel.Family = switch call["model"] as? String {
             case "chroma": .chroma
             case "minimaxImage": .minimax
@@ -355,7 +356,7 @@ extension SmokeTest {
                                                   to: out.appendingPathComponent("try-\(t.n)." + (t.file as NSString).pathExtension))
             }
         }
-        if let p = model.promptPreviews().first { say("newest preview drew a character: \(model.previewCharacter(p.draft)?.name ?? "no")") }
+        if let p = model.promptsModel.promptPreviews().first { say("newest preview drew a character: \(model.promptsModel.previewCharacter(p.draft)?.name ?? "no")") }
         return ok
     }
 }

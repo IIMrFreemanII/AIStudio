@@ -6,15 +6,15 @@ import NodesRemote
 
 /// The Prompt Engine node's side in the app: each run is a headless `PromptEngineSession` on the engine's language
 /// model, with the node's model fixed, its drafts' cost sheets in the main window (`promptEngineGate`).
-extension AppModel {
-    func installPromptEngineHook() {
+extension PromptsModel {
+    package func installPromptEngineHook() {
         PromptEngineHooks.install { [weak self] request, status in
             guard let self else { throw PromptEngineNodeError.noEngine }
             return try await self.runPromptEngineNode(request, status: status)
         }
     }
 
-    func runPromptEngineNode(_ request: PromptEngineHooks.Request, status: @escaping @Sendable (String) -> Void) async throws
+    package func runPromptEngineNode(_ request: PromptEngineHooks.Request, status: @escaping @Sendable (String) -> Void) async throws
         -> PromptEngineHooks.Result {
         guard let model = PromptModel(rawValue: request.target) else { throw PromptEngineRunError.unknownTarget(request.target) }
         var characterID: UUID?
@@ -32,7 +32,7 @@ extension AppModel {
         let scripted = promptEngineNodeClient
         var key = LLMKey(serverID: "scripted", modelID: "scripted")
         if scripted == nil {
-            for s in connections.gpuServers { await llm.refresh(s.id) }
+            for s in gpuServerIDs { await host.refreshLLM(s) }
             guard let k = defaultPromptEngineLLM else { throw PromptEngineRunError.noLLM }
             key = k
         }
@@ -82,10 +82,10 @@ extension AppModel {
     }
 }
 
-enum PromptEngineRunError: Error, LocalizedError {
+package enum PromptEngineRunError: Error, LocalizedError {
     case unknownTarget(String), noCharacter(String), wrongFamily(String, [String]), noLLM, failed(String), noTry(String), noFrame
 
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .unknownTarget(let t): "The Prompt Engine can't write for \(t)."
         case .noCharacter(let n): "There's no saved character called \(n)."

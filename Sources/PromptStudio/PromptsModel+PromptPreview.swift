@@ -18,13 +18,19 @@ package struct PromptPreviewShot: Codable, Identifiable, Equatable {
     package var costUSD: Double?
     /// The choices, to restore them ("Use These Choices") and to say what changed between two previews.
     package var draft: PromptBuilderDraft
+
+    package init(id: UUID = UUID(), file: String, prompt: String, negative: String, model: PromptModel, seed: Int,
+                 date: Date = Date(), costUSD: Double?, draft: PromptBuilderDraft) {
+        self.id = id; self.file = file; self.prompt = prompt; self.negative = negative; self.model = model
+        self.seed = seed; self.date = date; self.costUSD = costUSD; self.draft = draft
+    }
 }
 
 /// The Prompt Builder's preview: draws the written prompt on the first GPU server, on the model it was written for.
 /// With a linked character on their own image family it draws through `CharacterArt` (their face, LoRAs and
 /// fine-tune); otherwise through `PromptPreview`'s one-node graph.
-extension AppModel {
-    static let maxPromptPreviews = 60
+extension PromptsModel {
+    package static let maxPromptPreviews = 60
 
     package var promptPreviewFolder: URL { library.root.appendingPathComponent("prompt-previews") }
     private var promptPreviewIndex: URL { promptPreviewFolder.appendingPathComponent("index.json") }
@@ -38,7 +44,7 @@ extension AppModel {
 
     package func promptPreviewURL(_ shot: PromptPreviewShot) -> URL { promptPreviewFolder.appendingPathComponent(shot.file) }
 
-    func savePromptPreviews(_ shots: [PromptPreviewShot]) throws {
+    package func savePromptPreviews(_ shots: [PromptPreviewShot]) throws {
         try FileManager.default.createDirectory(at: promptPreviewFolder, withIntermediateDirectories: true)
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -58,7 +64,7 @@ extension AppModel {
     }
 
     /// The models a character of an art family is drawn on with their face, LoRAs and fine-tune.
-    static func characterModels(_ family: CharacterCore.ArtModel.Family) -> Set<PromptModel> {
+    package static func characterModels(_ family: CharacterCore.ArtModel.Family) -> Set<PromptModel> {
         switch family {
         case .sdxl: [.sdxl, .sdxlPony, .sdxlIllustrious]
         case .chroma: [.chroma]
@@ -68,33 +74,25 @@ extension AppModel {
 
     /// The saved characters (the list loaded at start, or the store's when it isn't loaded yet).
     package func savedCharacters() -> [Companion] {
-        characters.isEmpty ? characterStore.list() : characters
+        characters.isEmpty ? charactersModel.characterStore.list() : characters
     }
 
     /// The server task a preview runs (for its price); nil for video models.
-    func previewTask(_ draft: PromptBuilderDraft) -> String? {
+    package func previewTask(_ draft: PromptBuilderDraft) -> String? {
         if let c = previewCharacter(draft) { return CharacterArt.task(c.artModel.family) }
         return PromptPreview.task(draft.model)
     }
 
-    /// Checks the first GPU server unless it's already known to be online (right after launch nothing has checked it),
-    /// and waits for a check another screen already started.
-    func checkGPUServer() async {
-        guard let id = connections.gpuServers.first?.id else { return }
-        if case .gpuOnline? = connections.status[id] { return }
-        await connections.test(id)
-        for _ in 0..<150 {
-            guard case .checking? = connections.status[id] else { return }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-    }
+    /// Checks the first GPU server unless it's already known to be online (the app's check, which also waits for one
+    /// another screen already started).
+    package func checkGPUServer() async { await host.checkGPUServer() }
 
     /// What one preview would cost on the first GPU server, and whether its model is loaded; nil when the server is
     /// offline or the price isn't known.
     /// `written`: a prompt written elsewhere (the prompt engine's) instead of the draft's.
-    func promptPreviewEstimate(_ draft: PromptBuilderDraft, written: WrittenPrompt? = nil) -> (usd: Double, warm: Bool, seconds: Double)? {
-        guard let server = connections.gpuServers.first?.id, let task = previewTask(draft),
-              case .gpuOnline(let info)? = connections.status[server], let price = info.task(task)?.pricePerSecond
+    package func promptPreviewEstimate(_ draft: PromptBuilderDraft, written: WrittenPrompt? = nil) -> (usd: Double, warm: Bool, seconds: Double)? {
+        guard let server = gpuServerIDs.first, let task = previewTask(draft),
+              let info = gpuInfo(server), let price = info.task(task)?.pricePerSecond
         else { return nil }
         let timings = GPUTimings.load(gpuTimingsURL)
         let (w, h) = PromptPreview.size(draft.model, aspect: draft.aspect)
@@ -115,7 +113,7 @@ extension AppModel {
     {
         if let problem = draft.problem { throw PromptPreviewError.refused(problem) }
         guard PromptPreview.nodeType(draft.model) != nil else { throw PromptPreviewError.video }
-        guard let server = connections.gpuServers.first?.id else { throw PortraitError.noServer }
+        guard let server = gpuServerIDs.first else { throw PortraitError.noServer }
         let (template, render, written) = try await previewJob(draft, server: server)
         let (outputs, jobs) = try await runHeadlessGraph(template: template, render: render, title: "Prompt preview",
                                                          progress: progress)
@@ -132,7 +130,7 @@ extension AppModel {
         let (w, h) = PromptPreview.size(draft.model, aspect: draft.aspect)
         // The builder's LoRAs that are still in the library (a removed one would fail the job).
         let picked = PromptPreview.takesLoRAs(draft.model)
-            ? draft.loras.filter { !$0.id.isEmpty && store?.library.item($0.id) != nil }.map { (id: $0.id, strength: $0.strength) }
+            ? draft.loras.filter { !$0.id.isEmpty && loraLibrary?.item($0.id) != nil }.map { (id: $0.id, strength: $0.strength) }
             : []
         let template: MovieTemplate
         var render: MovieArt.Render
@@ -174,10 +172,10 @@ extension AppModel {
         return (template, render, written)
     }
 
-    func keepPreview(_ draft: PromptBuilderDraft, written: WrittenPrompt, outputs: [EngineOutput],
+    package func keepPreview(_ draft: PromptBuilderDraft, written: WrittenPrompt, outputs: CharacterGraphRun,
                              jobs: [RemoteJobRecord]) throws -> PromptPreviewShot {
         let cost = recordGPUJobs(jobs)
-        guard let image = outputs.first(where: { $0.kind == .image })?.image else { throw MovieArtError.noImage }
+        guard let image = outputs.images.first else { throw MovieArtError.noImage }
         try FileManager.default.createDirectory(at: promptPreviewFolder, withIntermediateDirectories: true)
         let shot = PromptPreviewShot(file: "preview-\(UUID().uuidString.prefix(8).lowercased()).png",
                                      prompt: written.prompt, negative: draft.model.takesNegative ? written.negative : "",

@@ -14,6 +14,7 @@ import NodesStandard
 import Observation
 import Objects3D
 import Characters
+import PromptStudio
 
 package enum NodeRunState: Equatable {
     case pending
@@ -198,8 +199,13 @@ package final class AppModel {
     package nonisolated(unsafe) static var makeStudioAgent: (@MainActor (AppModel) -> any StudioAgentPort)?
     /// The cost sheet of a workflow run the Studio agent started on the cloud GPU (Run or Cancel is the user's).
     package var studioRunGate: CostGate?
+    /// The prompt tools (their own library); this model is their host (AppModel+PromptsHost).
+    package let promptsModel = PromptsModel()
     /// The prompt engine's cost sheet before a draft (`PromptEngineSession.approve`).
-    package var promptEngineGate: CostGate?
+    package var promptEngineGate: CostGate? {
+        get { promptsModel.promptEngineGate }
+        set { promptsModel.promptEngineGate = newValue }
+    }
     /// The harness answers prompt chats' cost cards itself (true: Run, false: Cancel); nil: the user does.
     var promptChatAutoRun: Bool?
     /// The prompt chat docked beside the graph for one node (a node's builder sheet › Engine Chat…); also in
@@ -210,9 +216,15 @@ package final class AppModel {
     /// A scripted model for 3D objects' agent chats (the fake-server smoke test).
     @ObservationIgnored package var object3DChatClient: (any ChatStreaming)?
     /// The Prompt Engine node's run in progress (its cost sheets go to `promptEngineGate`).
-    package var promptEngineNodeSession: PromptEngineSession?
+    package var promptEngineNodeSession: PromptEngineSession? {
+        get { promptsModel.promptEngineNodeSession }
+        set { promptsModel.promptEngineNodeSession = newValue }
+    }
     /// A scripted model for the Prompt Engine node's runs (the fake-server smoke test).
-    @ObservationIgnored package var promptEngineNodeClient: (any ChatStreaming)?
+    package var promptEngineNodeClient: (any ChatStreaming)? {
+        get { promptsModel.promptEngineNodeClient }
+        set { promptsModel.promptEngineNodeClient = newValue }
+    }
     /// The smoke test's scripted model for the Studio agent's workers (nil: the chat's own client).
     @ObservationIgnored package var studioWorkerClient: (any ChatStreaming)?
     /// The graph helper panel next to the graph.
@@ -398,7 +410,10 @@ package final class AppModel {
     /// The Load Image node whose mask is being painted.
     var maskEditorTarget: MaskEditorTarget?
     /// The node the Prompt Builder sheet writes into.
-    var promptBuilderTarget: PromptBuilderTarget?
+    package var promptBuilderTarget: PromptBuilderTarget? {
+        get { promptsModel.promptBuilderTarget }
+        set { promptsModel.promptBuilderTarget = newValue }
+    }
     /// Live previews received during the current/last run (for the smoke test).
     @ObservationIgnored package var previewCount = 0
 
@@ -449,10 +464,11 @@ package final class AppModel {
         objects3D.host = self
         charactersModel.host = self
         moviesModel.host = self
+        promptsModel.host = self
         _ = studio  // made with the model, as before (not on a view's first read)
         reloadPresets()
         reloadAssets()
-        installPromptEngineHook()
+        promptsModel.installPromptEngineHook()
         if restoreSession ?? (persistSettings && !Self.isAutomatedRun) { restoreTabs() }
         restoreOpenChats()
         moviesModel.restoreOpenMovies()
