@@ -7,6 +7,7 @@ import Foundation
 import LLMClient
 import MGDesign
 import SwiftUI
+import ChatKit
 
 extension SmokeTest {
     /// `--smoke-explorer` (no server): a coding chat in a fresh git repository with a reply naming a file, an image
@@ -56,7 +57,7 @@ extension SmokeTest {
         _ = await ShellRunner().run("git init -q -b main && git config user.email smoke@test && git config user.name Smoke"
                                     + " && git add -A && git commit -qm init", cwd: repo)
 
-        let doc = model.newCodingChat(project: repo)
+        let doc = model.chatsModel.newCodingChat(project: repo)
         doc.transcript.append(ChatTurn(role: .user, text: "Plan the change"))
         let reply = "The entry point is `Sources/App/main.swift:3`; see also [the readme](README.md).\n\n![chart](assets/chart.png)"
         let planArgs = ##"{"plan":"# Add a greeting\n\n1. Edit `Sources/App/main.swift`\n2. Test it"}"##
@@ -66,7 +67,7 @@ extension SmokeTest {
         result.toolStatus = "done"
         result.toolDetail = "Approved — Ask Each Time"
         doc.transcript.append(result)
-        model.openChat(doc.id)
+        model.chatsModel.openChat(doc.id)
         await settle(0.8)
 
         // The side panel is open by default, on Files; the rail at the right edge switches panes, and its toggle hides
@@ -537,7 +538,7 @@ extension SmokeTest {
 
         // An image in the reply.
         check(Markdown.blocks(reply).contains(.media(alt: "chart", src: "assets/chart.png")), "the reply's image is a media block")
-        let ctx = ChatFilesContext(index: doc.fileIndex, folder: model.chatStore.filesFolder(doc.id), root: doc.projectURL)
+        let ctx = ChatFilesContext(index: doc.fileIndex, folder: model.chatsModel.chatStore.filesFolder(doc.id), root: doc.projectURL)
         check(ctx.resolve("assets/chart.png")?.path == png.path, "a relative image resolves in the project")
 
         // A long plan is shown collapsed in the chat; a short one whole.
@@ -699,7 +700,7 @@ extension SmokeTest {
         try? view.dataWithPDF(inside: view.bounds).write(to: pdfURL)
         let zipURL = repo.appendingPathComponent("data.zip")
         try? Data([0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 0]).write(to: zipURL)
-        let note = model.attach([pdfURL, zipURL], to: doc)
+        let note = model.chatsModel.attach([pdfURL, zipURL], to: doc)
         check(note == nil, "both files are attached (\(note ?? ""))")
         let attached = doc.pending.compactMap { if case .file(let f) = $0 { return f }; return nil }
         let pdf = attached.first { $0.name == "notes.pdf" }
@@ -707,7 +708,7 @@ extension SmokeTest {
         check(pdf?.stored != nil && pdf?.text.contains("Hello from the smoke PDF") == true, "the PDF is kept, with its text")
         check(zip?.stored != nil && zip?.text.isEmpty == true, "the archive is kept as it is")
         if let s = pdf?.stored {
-            check(fm.fileExists(atPath: model.chatStore.filesFolder(doc.id).appendingPathComponent(s).path), "the PDF's copy is in the chat's folder")
+            check(fm.fileExists(atPath: model.chatsModel.chatStore.filesFolder(doc.id).appendingPathComponent(s).path), "the PDF's copy is in the chat's folder")
         }
         let turn = ChatTurn(role: .user, text: "See", files: attached)
         check(turn.textWithFiles.contains("`data.zip` (ZIP file"), "the model is told about the archive by name")
@@ -830,7 +831,7 @@ extension SmokeTest {
             try? await Task.sleep(nanoseconds: 35_000_000_000)
             if let keptPanel { UserDefaults.standard.set(keptPanel, forKey: "sidebarPanel") }
         }
-        model.deleteChat(doc.id)
+        model.chatsModel.deleteChat(doc.id)
         try? fm.removeItem(at: repo)
         say(ok ? "PASS" : "FAILED")
         return ok

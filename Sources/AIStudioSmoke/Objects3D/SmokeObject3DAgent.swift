@@ -10,6 +10,7 @@ import NodesRemote
 import Render3D
 import UniformTypeIdentifiers
 import Objects3D
+import ChatKit
 
 extension SmokeTest {
     /// `--smoke-object3d-agent <gpu server url>`: the 3D object's agent chat against the fake GPU server
@@ -46,7 +47,7 @@ extension SmokeTest {
         }
         guard let mid else { say("no model"); return false }
         let key = LLMKey(serverID: conn.id, modelID: mid)
-        model.lastChatModel = key
+        model.chatsModel.lastChatModel = key
         let script = ScriptedObjectChat()
         model.object3DChatClient = script
         let defaults = UserDefaults.standard
@@ -81,26 +82,26 @@ extension SmokeTest {
         model.objects3D.addReferences([png("ref.png")], to: doc)
         guard let chat = doc.chat else { check(false, "the object has an agent chat"); return false }
         let chatID = chat.id
-        model.setModel(key, for: chat)
+        model.chatsModel.setModel(key, for: chat)
         check(chat.isObject3D && model.helperChats.contains { $0 === chat } && !model.chats.contains { $0.id == chatID }
               && doc.project.chatID == chatID && doc.project.references.count == 1,
               "the chat belongs to the object: in the helper chats, not in the chat list")
 
         /// Sends a message and waits for the reply; with `decline`, a cost sheet that appears is cancelled.
         func send(_ text: String, decline: Bool = false) async {
-            model.sendText(chat, text)
+            model.chatsModel.sendText(chat, text)
             let deadline = Date().addingTimeInterval(120)
             while chat.isStreaming, Date() < deadline {
                 if decline, doc.pendingGate != nil { doc.pendingGate = nil }
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            if chat.isStreaming { say("the reply is still running after 120 s"); model.stopReply(chat) }
+            if chat.isStreaming { say("the reply is still running after 120 s"); model.chatsModel.stopReply(chat) }
         }
         func toolTurns(_ chat: ChatDocument, _ name: String) -> [ChatTurn] {
             let ids = Set(chat.transcript.turns.flatMap(\.toolCalls).filter { $0.name == name }.map(\.id))
             return chat.transcript.turns.filter { $0.role == .tool && ids.contains($0.toolCallID ?? "") }
         }
-        let folder = model.chatStore.filesFolder(chatID)
+        let folder = model.chatsModel.chatStore.filesFolder(chatID)
         func kept(_ name: String) -> Bool {
             toolTurns(chat, name).contains { t in
                 !t.images.isEmpty && t.images.allSatisfy { fm.fileExists(atPath: folder.appendingPathComponent($0).path) }
@@ -233,12 +234,12 @@ extension SmokeTest {
         // 5. Close and reopen: the chat comes back; it is not a Sessions chat.
         let turns = chat.transcript.turns.count
         model.objects3D.closeObject3D(doc.id)
-        check(!model.helperChats.contains { $0.id == chatID } && model.chatStore.load(chatID) != nil, "closed: the chat is saved and let go")
+        check(!model.helperChats.contains { $0.id == chatID } && model.chatsModel.chatStore.load(chatID) != nil, "closed: the chat is saved and let go")
         model.objects3D.openObject3D(doc.id)
         let again = model.objects.first { $0.id == doc.id }
         check(again?.chat?.id == chatID && again?.chat?.transcript.turns.count == turns && turns > 0
               && again?.chat?.transcript.object3D == doc.id, "reopened: the same chat with its \(turns) turns")
-        model.reloadChats()
+        model.chatsModel.reloadChats()
         let rows = model.chatSummaries.filter { $0.id == chatID }
         check(rows.allSatisfy(\.object3D), "the saved chat is marked as an object chat for the Sessions list (\(rows.count) row)")
 
@@ -257,15 +258,15 @@ extension SmokeTest {
             t.append(tool)
             return ChatDocument(transcript: t)
         }
-        check(model.keepWarmToolCap(nil) == AppModel.keepWarmToolMinimum && AppModel.keepWarmToolMinimum == 300,
+        check(model.chatsModel.keepWarmToolCap(nil) == ChatsModel.keepWarmToolMinimum && ChatsModel.keepWarmToolMinimum == 300,
               "a tool wait keeps the model warm for at least 5 minutes")
-        check(!model.inLongToolWait(waiting(since: 60)) && model.inLongToolWait(waiting(since: 15 * 60)),
+        check(!model.chatsModel.inLongToolWait(waiting(since: 60)) && model.chatsModel.inLongToolWait(waiting(since: 15 * 60)),
               "a 1-minute tool wait keeps the model warm; a 15-minute one lets it go")
-        check(!model.inLongToolWait(chat), "a finished reply isn't a tool wait")
+        check(!model.chatsModel.inLongToolWait(chat), "a finished reply isn't a tool wait")
 
         // 7. Delete: the chat goes with it.
         model.objects3D.deleteObject3D(doc.id)
-        check(model.chatStore.load(chatID) == nil && !model.helperChats.contains { $0.id == chatID }, "deleted: its chat file is gone")
+        check(model.chatsModel.chatStore.load(chatID) == nil && !model.helperChats.contains { $0.id == chatID }, "deleted: its chat file is gone")
 
         say(ok ? "all ok" : "FAILED")
         return ok

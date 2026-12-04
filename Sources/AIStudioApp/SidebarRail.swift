@@ -9,6 +9,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Objects3D
 import Viewer3D
+import ChatKit
+import NodesRemote
 
 /// The panels the icon rail switches between.
 package enum SidebarPanel: String, CaseIterable, Identifiable {

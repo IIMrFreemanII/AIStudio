@@ -4,6 +4,7 @@ import Foundation
 import GraphRuntime
 import LLMClient
 import PromptStudio
+import NodesRemote
 
 /// The app as the prompt tools' host: GPU servers, the chat models, the Models library and characters, and new tabs.
 extension AppModel: PromptsHost {

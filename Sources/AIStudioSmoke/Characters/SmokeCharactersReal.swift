@@ -6,6 +6,8 @@ import LLMClient
 import MovieCore
 import Characters
 import PromptStudio
+import ChatKit
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-characters-real <model id>` (+ `--smoke-real-out <folder>`, `--smoke-real-portraits <n>`, default 4):
@@ -96,7 +98,7 @@ extension SmokeTest {
         }
 
         func send(_ doc: ChatDocument, _ text: String) async -> ChatTurn? {
-            model.sendText(doc, text)
+            model.chatsModel.sendText(doc, text)
             let start = Date()
             // The first reply waits for a cold start (a busy region can take 10+ minutes to find a GPU). A message sent
             // while a reply still runs would be dropped, so a reply that never ends stops the run.
@@ -107,7 +109,7 @@ extension SmokeTest {
                 phase = now ?? phase
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
-            if doc.isStreaming { model.stopReply(doc); return nil }
+            if doc.isStreaming { model.chatsModel.stopReply(doc); return nil }
             guard let reply = doc.transcript.turns.last, reply.role == .assistant else { return nil }
             if let s = reply.stats {
                 say("  stats: \(String(format: "%.1f", s.seconds)) s, wait \(s.waitSeconds.map { String(format: "%.1f", $0) } ?? "?") s, "
@@ -180,7 +182,7 @@ extension SmokeTest {
                     + "cost \(m.costUSD.map { String(format: "$%.3f", $0) } ?? "?")\(m.error.map { ", \($0)" } ?? "")")
                 check(m.status == .done && m.file != nil, "the \(m.kind) of reply \(i + 1) is done")
                 if let file = m.file {
-                    let inChat = model.chatStore.filesFolder(doc.id).appendingPathComponent(file)
+                    let inChat = model.chatsModel.chatStore.filesFolder(doc.id).appendingPathComponent(file)
                     check(fm.fileExists(atPath: inChat.path)
                           && fm.fileExists(atPath: model.charactersModel.characterStore.albumFolder(c.id).appendingPathComponent(file).path),
                           "the \(m.kind) is in the chat's files and the album")
@@ -196,7 +198,7 @@ extension SmokeTest {
         let made = doc.transcript.turns.flatMap { $0.media ?? [] }.filter { $0.status == .done }.count
         guard lines.count == allLines.count else {
             say("spent on \(c.name): $\(String(format: "%.3f", model.charactersModel.characterStore.memory(c.id).spentUSD))")
-            model.deleteChat(doc.id)
+            model.chatsModel.deleteChat(doc.id)
             model.charactersModel.deleteCharacter(c.id)
             say(ok ? "ok all passed" : "FAIL some checks failed")
             return ok
@@ -218,7 +220,7 @@ extension SmokeTest {
         say("spent on \(c.name): $\(String(format: "%.3f", memory.spentUSD)) (portraits, media and memory updates)")
         if let out { say("files in \(out.path)") }
 
-        model.deleteChat(doc.id)
+        model.chatsModel.deleteChat(doc.id)
         model.charactersModel.deleteCharacter(c.id)
         say(ok ? "ok all passed" : "FAIL some checks failed")
         return ok
@@ -516,8 +518,8 @@ extension SmokeTest {
                 return ok
             }
             let doc = model.newCharacterChat([c.id])
-            defer { model.deleteChat(doc.id) }
-            let folder = model.chatStore.filesFolder(doc.id)
+            defer { model.chatsModel.deleteChat(doc.id) }
+            let folder = model.chatsModel.chatStore.filesFolder(doc.id)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: clip, to: folder.appendingPathComponent("clip.mp4"))
             doc.transcript.append(ChatTurn(role: .user, text: "can you do this?", images: ["clip.mp4"]))
@@ -704,7 +706,7 @@ extension SmokeTest {
         for (text, expected) in rounds {
             let since = group.transcript.turns.count + 1
             let start = Date()
-            model.sendText(group, text)
+            model.chatsModel.sendText(group, text)
             let replies = await wait(group, replies: expected.count, since: since)
             say("you: \(text)")
             for r in replies {
@@ -725,7 +727,7 @@ extension SmokeTest {
         // Writing first, one to one.
         let solo = model.newCharacterChat([a.id], model: key)
         let since = solo.transcript.turns.count + 1
-        model.sendText(solo, "I'm off to bed, talk tomorrow? I have a big presentation in the morning.")
+        model.chatsModel.sendText(solo, "I'm off to bed, talk tomorrow? I have a big presentation in the morning.")
         let night = await wait(solo, replies: 1, since: since)
         say("\(a.name): \(night.first?.text ?? "none")")
         if let last = solo.transcript.turns.last {
@@ -745,8 +747,8 @@ extension SmokeTest {
         say("memory passes spent $\(String(format: "%.3f", spent)); chat replies: see the server's costs")
         let cost = (group.transcript.costUSD + solo.transcript.costUSD)
         say("the chats' GPU time cost $\(String(format: "%.3f", cost))")
-        model.deleteChat(group.id)
-        model.deleteChat(solo.id)
+        model.chatsModel.deleteChat(group.id)
+        model.chatsModel.deleteChat(solo.id)
         model.charactersModel.deleteCharacter(a.id)
         model.charactersModel.deleteCharacter(b.id)
         say(ok ? "ok all passed" : "FAIL some checks failed")

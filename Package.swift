@@ -469,11 +469,23 @@ let package = Package(
             dependencies: ["Characters", "CharacterCore", "MGDesign", "MovieCore", "MovieStudio", "AIStudioLibrary", "Agent",
                            "LLMClient", "GraphRuntime", "NodesRemote", "NodesStandard"]
         ),
+        // Chats: the chat documents, the send loop and agent runs, the chat models (LLMCatalog), the chat UI (transcript,
+        // tool cards, composer, sessions list). ChatsModel is owned by the app through ChatsHost; each kind of chat a
+        // feature answers gets its reply from a handler the app registers.
+        .target(
+            name: "ChatKit",
+            dependencies: ["MGDesign", "StudioUI", "Viewer3D", "Characters", "PromptStudio", "MovieCore", "Agent", "LLMClient",
+                           "AIStudioLibrary", "AIStudioProtocol", "GraphRuntime", "NodesRemote", "UIControl", "CodeEditing",
+                           .product(name: "SwiftTerm", package: "SwiftTerm")],
+            linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
+                             .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI")]
+        ),
         // The app itself, as a library so the smoke tests can sit beside it (the folder keeps its name).
         .target(
             name: "AIStudioAppCore",
             dependencies: [
                 "MGDesign",
+                "ChatKit",
                 "Viewer3D",
                 "Objects3D",
                 "StudioUI",
@@ -491,7 +503,6 @@ let package = Package(
                 "Agent",
                 "MovieCore",
                 "CharacterCore",
-                "UIControl",
                 "CodeEditing",
                 "Render3D",
                 "Retopo",
@@ -510,7 +521,7 @@ let package = Package(
         // by the factory `main.swift` sets.
         .target(
             name: "StudioAgent",
-            dependencies: ["AIStudioAppCore", "StudioUI", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
+            dependencies: ["AIStudioAppCore", "ChatKit", "StudioUI", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
                            "Objects3D", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote", "PromptStudio"]
         ),
         // The `--smoke-…` and `--perf-chats` runs: they drive AppModel like the UI does, from outside the app module,
@@ -518,7 +529,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "ChatKit", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
             ]

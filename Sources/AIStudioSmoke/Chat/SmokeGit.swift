@@ -2,6 +2,7 @@ import AIStudioAppCore
 import Agent
 import Foundation
 import LLMClient
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-git <url>` (a server with `AISTUDIO_FAKE_LLM=1`): a coding chat in a fresh git repository creates
@@ -37,7 +38,7 @@ extension SmokeTest {
                                     + " && echo '# Smoke' > README.md && git add -A && git commit -qm init", cwd: repo)
         // Reverted new files are deleted, not sent to the user's Trash.
         GitActions.trash = { try FileManager.default.removeItem(at: $0) }
-        let doc = model.newCodingChat(project: repo, model: key)
+        let doc = model.chatsModel.newCodingChat(project: repo, model: key)
         var ok = true
         func fail(_ s: String) { say("✗ " + s); ok = false }
         func check(_ c: Bool, _ s: String) { if c { say("✓ " + s) } else { fail(s) } }
@@ -58,7 +59,7 @@ extension SmokeTest {
         }
         func finish(_ result: Bool) -> Bool {
             answerer.cancel()
-            model.deleteChat(doc.id)
+            model.chatsModel.deleteChat(doc.id)
             try? FileManager.default.removeItem(at: repo)
             say(result ? "OK" : "FAILED")
             return result
@@ -67,7 +68,7 @@ extension SmokeTest {
 
         // The agent creates hello.txt; the run's end refreshes the git state by itself.
         doc.draft = "create hello.txt"
-        model.send(doc)
+        model.chatsModel.send(doc)
         let ran = await wait(30) { !doc.isStreaming && FileManager.default.fileExists(atPath: repo.appendingPathComponent("hello.txt").path) }
         guard ran else { fail("the agent didn't create hello.txt"); return finish(false) }
         _ = await wait(10) { hello() != nil && !doc.gitRefreshing }

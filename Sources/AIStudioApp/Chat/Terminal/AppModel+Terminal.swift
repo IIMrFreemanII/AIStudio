@@ -1,5 +1,6 @@
 import AppKit
 import LLMClient
+import ChatKit
 
 /// A coding chat's terminals: opening and closing them, Add to Chat, and what `read_terminal` sees.
 extension AppModel {
@@ -91,7 +92,7 @@ extension AppModel {
         var text = session.selection() ?? TerminalSession.withoutTrailingPrompt(session.text(lastLines: 100))
         let room = ChatQuote.maxLength - 2
         if text.count > room { text = "…" + String(text.suffix(room)) }
-        quote(doc, text, from: nil, source: "terminal output")
+        chatsModel.quote(doc, text, from: nil, source: "terminal output")
         doc.composerFocusRequest += 1
     }
 

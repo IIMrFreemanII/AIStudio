@@ -5,6 +5,8 @@ import AppKit
 import Foundation
 import LLMClient
 import SwiftUI
+import ChatKit
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-chat <url> [--smoke-token-file <file>] [--llm <link or id>] [--prompt <text>]`: adds the GPU server,
@@ -59,7 +61,7 @@ extension SmokeTest {
         say("model \(mid) on \(llm.model(key)!.gpuLabel)")
 
         // Two messages: the second checks the history goes along.
-        let doc = model.newChat(model: key)
+        let doc = model.chatsModel.newChat(model: key)
         var ok = true
         // A real model may ask a question card at any step: answered with each question's first option (and said),
         // except in the live run's own question step.
@@ -75,7 +77,7 @@ extension SmokeTest {
         defer { answerer?.cancel() }
         for (n, text) in [prompt, "and once more"].enumerated() {
             doc.draft = text
-            model.send(doc)
+            model.chatsModel.send(doc)
             let start = Date()
             while doc.isStreaming, Date().timeIntervalSince(start) < (fake ? 30 : 3600) {
                 try? await Task.sleep(nanoseconds: 100_000_000)
@@ -99,7 +101,7 @@ extension SmokeTest {
             }
         }
         if doc.title != ChatTranscript.title(from: prompt) { say("title is \(doc.title)"); ok = false }
-        guard let saved = model.chatStore.load(doc.id), saved.turns.count == 4 else {
+        guard let saved = model.chatsModel.chatStore.load(doc.id), saved.turns.count == 4 else {
             say("transcript not saved"); return false
         }
         if !model.chatSummaries.contains(where: { $0.id == doc.id }) { say("not in the Chats panel"); ok = false }
@@ -141,14 +143,14 @@ extension SmokeTest {
             return doc.transcript.turns.last
         }
         let firstReply = doc.transcript.turns[1]
-        model.regenerate(doc, firstReply.id)
+        model.chatsModel.regenerate(doc, firstReply.id)
         let retry = await waitReply()
         if doc.transcript.turns.count != 2 || doc.transcript.siblings(of: firstReply.id).count != 2 || retry?.error != nil {
             say("regenerate didn't make a second version"); ok = false
         }
         doc.transcript.select(firstReply.id)
         if doc.transcript.turns.count != 4 { say("going back to the first version lost the rest"); ok = false }
-        model.resend(doc, editing: doc.transcript.turns[0].id, text: "an edited question")
+        model.chatsModel.resend(doc, editing: doc.transcript.turns[0].id, text: "an edited question")
         let edited = await waitReply()
         if fake, edited?.text != "You said: an edited question" { say("edit: \(edited?.text ?? "no reply")"); ok = false }
         if doc.transcript.siblings(of: doc.transcript.turns[0].id).count != 2 { say("edit didn't branch"); ok = false }
@@ -161,13 +163,13 @@ extension SmokeTest {
                                       bytesPerRow: 0, bitsPerPixel: 0) {
             try? rep.representation(using: .png, properties: [:])?.write(to: png)
         }
-        if let why = model.attach([note, png], to: doc) { say("attach: \(why)"); ok = false }
+        if let why = model.chatsModel.attach([note, png], to: doc) { say("attach: \(why)"); ok = false }
         if case .image(let name)? = doc.pending.first(where: { if case .image = $0 { return true }; return false }),
-           let img = NSImage(contentsOf: model.chatStore.filesFolder(doc.id).appendingPathComponent(name)),
+           let img = NSImage(contentsOf: model.chatsModel.chatStore.filesFolder(doc.id).appendingPathComponent(name)),
            let rep = img.representations.first, max(rep.pixelsWide, rep.pixelsHigh) <= 1536 {
         } else { say("the image wasn't saved at most 1536 px"); ok = false }
         doc.draft = "with attachments"
-        model.send(doc)
+        model.chatsModel.send(doc)
         let withFiles = await waitReply()
         if fake, withFiles?.text.contains("the note says 42") != true { say("the file didn't reach the model"); ok = false }
         if doc.transcript.turns.dropLast().last?.images.count != 1 { say("the image isn't on the message"); ok = false }
@@ -175,14 +177,14 @@ extension SmokeTest {
         if llm.model(key)?.vision == true {
             let mov = tmp.appendingPathComponent("smoke-clip.mov")
             if await writeTestVideo(to: mov) {
-                model.attach([mov], to: doc)
+                model.chatsModel.attach([mov], to: doc)
                 for _ in 0..<600 where doc.preparingVideos > 0 { try? await Task.sleep(for: .milliseconds(50)) }
                 let video = doc.pending.compactMap { if case .image(let n) = $0, ChatTurn.isVideo(n) { return n }; return nil }.first
                 if let video {
-                    let file = model.chatStore.filesFolder(doc.id).appendingPathComponent(video)
-                    if !FileManager.default.fileExists(atPath: AppModel.posterURL(file).path) { say("no poster frame"); ok = false }
+                    let file = model.chatsModel.chatStore.filesFolder(doc.id).appendingPathComponent(video)
+                    if !FileManager.default.fileExists(atPath: ChatsModel.posterURL(file).path) { say("no poster frame"); ok = false }
                     doc.draft = "what happens in it?"
-                    model.send(doc)
+                    model.chatsModel.send(doc)
                     let watched = await waitReply()
                     if !fake { say("video reply: \((watched?.text.isEmpty == false ? watched?.text : watched?.error) ?? "none")") }
                     if fake, watched?.text.hasSuffix("[1 video]") != true {
@@ -200,9 +202,9 @@ extension SmokeTest {
         if fake {
             let before = doc.transcript.turns.count
             doc.draft = "first one"
-            model.send(doc)
+            model.chatsModel.send(doc)
             doc.draft = "queued one"
-            model.send(doc)
+            model.chatsModel.send(doc)
             if doc.queued != "queued one" || !doc.draft.isEmpty { say("not queued: \(doc.queued ?? "nil")"); ok = false }
             let after = await waitReply()
             let users = doc.transcript.turns.filter { $0.role == .user }.suffix(2).map(\.text)
@@ -211,10 +213,10 @@ extension SmokeTest {
                 say("the queued message: \(users), reply \(after?.text ?? after?.error ?? "none")"); ok = false
             }
             doc.draft = "stop me"
-            model.send(doc)
+            model.chatsModel.send(doc)
             doc.draft = "after the stop"
-            model.send(doc)
-            model.stopReply(doc)
+            model.chatsModel.send(doc)
+            model.chatsModel.stopReply(doc)
             let stopped = await waitReply()
             if stopped?.error != "Stopped" || doc.queued != nil || doc.draft != "after the stop" {
                 say("after Stop: error \(stopped?.error ?? "none"), draft \"\(doc.draft)\", queued \(doc.queued ?? "nil")"); ok = false
@@ -228,16 +230,16 @@ extension SmokeTest {
         say("branches and attachments: \(doc.transcript.nodes.count) turns, \(shown) shown")
 
         // Closing and reopening the tab brings the conversation back, on the same branch.
-        model.closeChat(doc.id)
-        model.openChat(doc.id)
+        model.chatsModel.closeChat(doc.id)
+        model.chatsModel.openChat(doc.id)
         if model.activeChat?.transcript.turns.count != shown { say("reopened chat lost turns"); ok = false }
-        model.closeChat(doc.id)
+        model.chatsModel.closeChat(doc.id)
 
         if fake {
             ok = await checkActionGuards(model, key: key, say: say) && ok
             await llm.stop(key)
             if llm.status(key)?.state != "cold" { say("stop didn't stop it"); ok = false }
-            model.deleteChat(doc.id)
+            model.chatsModel.deleteChat(doc.id)
             await llm.remove(key)
             if llm.model(key) != nil { say("model not removed"); ok = false }
         } else {
@@ -361,7 +363,7 @@ extension SmokeTest {
         let repo = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-agent-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
         _ = await ShellRunner().run("git init -q && echo '# Smoke' > README.md", cwd: repo)
-        let doc = model.newCodingChat(project: repo, model: key)
+        let doc = model.chatsModel.newCodingChat(project: repo, model: key)
         var ok = true
         var asked: [String] = []
 
@@ -377,7 +379,7 @@ extension SmokeTest {
         }
         func send(_ text: String) async -> ChatTurn? {
             doc.draft = text
-            model.send(doc)
+            model.chatsModel.send(doc)
             let start = Date()
             while doc.isStreaming, Date().timeIntervalSince(start) < 60 { try? await Task.sleep(nanoseconds: 100_000_000) }
             return doc.transcript.turns.last
@@ -397,11 +399,11 @@ extension SmokeTest {
         // Rewind to the first message: hello.txt (which the agent created) goes away, the message goes back in the
         // field and the chat is shown from before it.
         if let first = doc.transcript.turns.first(where: { $0.role == .user }) {
-            model.prepareRewind(doc, to: first.id)
+            model.chatsModel.prepareRewind(doc, to: first.id)
             for _ in 0..<50 where doc.rewindFiles == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
             let listed = doc.rewindFiles?.map(\.lastPathComponent) ?? []
             if listed != ["hello.txt"] { say("rewind lists \(listed)"); ok = false }
-            model.rewind(doc, files: true, chat: true)
+            model.chatsModel.rewind(doc, files: true, chat: true)
             let hello = repo.appendingPathComponent("hello.txt").path
             for _ in 0..<50 where FileManager.default.fileExists(atPath: hello) { try? await Task.sleep(nanoseconds: 100_000_000) }
             if FileManager.default.fileExists(atPath: hello) { say("rewind left hello.txt"); ok = false }
@@ -423,7 +425,7 @@ extension SmokeTest {
         say("plan mode reply: \(planned?.text.prefix(80) ?? "none")")
 
         // Saved with its folder, mode and answers.
-        if let saved = model.chatStore.load(doc.id) {
+        if let saved = model.chatsModel.chatStore.load(doc.id) {
             if saved.projectPath != repo.standardizedFileURL.path || saved.permissionMode != "plan" { say("not saved as a coding chat"); ok = false }
         } else { say("not saved"); ok = false }
 
@@ -465,14 +467,14 @@ extension SmokeTest {
         }
         if uiReply?.text.isEmpty != false { say("no reply after ui_apps: \(uiReply?.error ?? "none")"); ok = false }
         say("ui_apps: \(uiReply?.text.prefix(80) ?? "none")")
-        model.closeChat(doc.id)
-        model.openChat(doc.id)
+        model.chatsModel.closeChat(doc.id)
+        model.chatsModel.openChat(doc.id)
         if let reopened = model.chats.first(where: { $0.id == doc.id }), reopened !== doc {
             check(reopened, "after reopening")
         } else { say("the chat didn't reopen as a new document"); ok = false }
         say("to-do list: \(ok ? "kept" : "lost")")
-        model.closeChat(doc.id)
-        model.deleteChat(doc.id)
+        model.chatsModel.closeChat(doc.id)
+        model.chatsModel.deleteChat(doc.id)
         try? FileManager.default.removeItem(at: repo)
         say(ok ? "OK" : "FAILED")
         return ok
@@ -511,11 +513,11 @@ extension SmokeTest {
         }
         model.showHelper = true
         let chat = model.ensureHelper(wf)
-        model.setModel(LLMKey(serverID: conn.id, modelID: mid), for: chat)
+        model.chatsModel.setModel(LLMKey(serverID: conn.id, modelID: mid), for: chat)
         var ok = true
         func send(_ text: String) async -> ChatTurn? {
             chat.draft = text
-            model.send(chat)
+            model.chatsModel.send(chat)
             let start = Date()
             while chat.isStreaming, Date().timeIntervalSince(start) < 60 { try? await Task.sleep(nanoseconds: 100_000_000) }
             return chat.transcript.turns.last
@@ -550,10 +552,10 @@ extension SmokeTest {
         if wf.graph != original { say("plan mode changed the graph"); ok = false }
 
         // Saved as this tab's helper, with the session.
-        if model.chatStore.load(chat.id)?.graphHelper != true { say("not saved as a graph helper"); ok = false }
+        if model.chatsModel.chatStore.load(chat.id)?.graphHelper != true { say("not saved as a graph helper"); ok = false }
         if model.sessionManifest().tabs.first(where: { $0.id == wf.id })?.helperChat != chat.id { say("the tab doesn't keep its helper"); ok = false }
         model.closeHelper(of: wf)
-        model.deleteChat(chat.id)
+        model.chatsModel.deleteChat(chat.id)
         say(ok ? "OK" : "FAILED")
         return ok
     }
@@ -605,7 +607,7 @@ extension SmokeTest {
             return doc.question
         }
         // A question, answered on its card.
-        model.sendText(doc, "ask me which database")
+        model.chatsModel.sendText(doc, "ask me which database")
         if let q = await waitQuestion() {
             if q.questions.first?.label != "Database" { say("question: \(q.questions)"); ok = false }
             doc.answerQuestion([UserAnswer(picked: ["Postgres"])])
@@ -617,15 +619,15 @@ extension SmokeTest {
             }
         } else { say("no question card"); ok = false }
         // Answered by typing in the composer: "Other".
-        model.sendText(doc, "ask me again")
+        model.chatsModel.sendText(doc, "ask me again")
         if await waitQuestion() != nil {
             doc.draft = "a flat file"
-            model.send(doc)
+            model.chatsModel.send(doc)
             let reply = await waitReply()
             if reply?.text.contains("Other: \"a flat file\"") != true { say("typed answer: \(reply?.text ?? "none")"); ok = false }
         } else { say("no second question card"); ok = false }
         // A widget: the call, and its page in a web view (the real one, offscreen).
-        model.sendText(doc, "show a widget")
+        model.chatsModel.sendText(doc, "show a widget")
         let widget = await waitReply()
         let call = doc.transcript.turns.flatMap(\.toolCalls).last { $0.name == "show_widget" }
         if call == nil || widget?.text.hasPrefix("Done: Shown to the user") != true {
@@ -642,7 +644,7 @@ extension SmokeTest {
         // Its state goes with the next message.
         if let id = call?.id { doc.widgetStates[id] = "{\"strength\":0.5}" }
         // Follow-ups.
-        model.sendText(doc, "suggest something")
+        model.chatsModel.sendText(doc, "suggest something")
         let suggested = await waitReply()
         if suggested?.followUps != ["Tell me more", "Show an example"] || suggested?.text.hasPrefix("You said: suggest something") != true || suggested?.text.contains("<followups") == true {
             say("follow-ups: \(suggested?.followUps ?? []) in \(suggested?.text ?? "none")"); ok = false
@@ -652,9 +654,9 @@ extension SmokeTest {
             say("widget state not sent: \(sentTurn?.context ?? "none")"); ok = false
         }
         // A quoted reply.
-        if let s = suggested { model.quote(doc, "You said", from: s) }
+        if let s = suggested { model.chatsModel.quote(doc, "You said", from: s) }
         doc.draft = "why that?"
-        model.send(doc)
+        model.chatsModel.send(doc)
         let quoted = await waitReply()
         if quoted?.text.contains("> You said") != true || doc.transcript.turns.dropLast().last?.quote == nil {
             say("quote: \(quoted?.text ?? "none")"); ok = false
@@ -676,7 +678,7 @@ extension SmokeTest {
         defer { liveOwnsQuestions = false }
         func clip(_ s: String?, _ n: Int = 300) -> String { (s ?? "none").replacingOccurrences(of: "\n", with: " ").prefix(n).description }
         // A question card.
-        model.sendText(doc, "I want to build a small note-taking app. Before suggesting anything, ask me which platform and which storage I prefer.")
+        model.chatsModel.sendText(doc, "I want to build a small note-taking app. Before suggesting anything, ask me which platform and which storage I prefer.")
         for _ in 0..<6000 where doc.question == nil && doc.isStreaming { try? await Task.sleep(for: .milliseconds(100)) }
         if let q = doc.question {
             for x in q.questions { say("asked: \(x.label): \(x.question) [\(x.options.map(\.label).joined(separator: " | "))]\(x.multiSelect ? " (multi)" : "")") }
@@ -689,7 +691,7 @@ extension SmokeTest {
         }
         liveOwnsQuestions = false  // later questions: the answerer
         // A widget.
-        model.sendText(doc, "Show me an interactive widget: a slider for a LoRA strength from 0 to 1 and a Chart.js bar chart (from a CDN) of how much of the style is kept at a few strengths, with the current one highlighted. Add a button that asks you to explain the current value.")
+        model.chatsModel.sendText(doc, "Show me an interactive widget: a slider for a LoRA strength from 0 to 1 and a Chart.js bar chart (from a CDN) of how much of the style is kept at a few strengths, with the current one highlighted. Add a button that asks you to explain the current value.")
         let w = await waitReply()
         if let call = doc.transcript.turns.flatMap(\.toolCalls).last(where: { $0.name == "show_widget" }),
            let args = try? ToolArgs(json: call.arguments), let html = args.string("html") {
@@ -710,9 +712,9 @@ extension SmokeTest {
         // A quoted reply.
         if let last = doc.transcript.turns.last(where: { $0.role == .assistant && !$0.text.isEmpty }) {
             let passage = String(last.text.prefix(80))
-            model.quote(doc, passage, from: last)
+            model.chatsModel.quote(doc, passage, from: last)
             doc.draft = "Explain this part in one sentence."
-            model.send(doc)
+            model.chatsModel.send(doc)
             let r = await waitReply()
             say("quote \"\(clip(passage, 60))\" → \(clip(r?.text, 200))")
         }

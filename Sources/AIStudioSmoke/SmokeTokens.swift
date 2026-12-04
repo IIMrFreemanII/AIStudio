@@ -1,6 +1,7 @@
 import AIStudioAppCore
 import Foundation
 import Security
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-tokens`: the token file in a temporary folder (private permissions, removal, moving a token out of

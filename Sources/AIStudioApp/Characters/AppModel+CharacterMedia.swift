@@ -4,6 +4,7 @@ import LLMClient
 import MovieCore
 import NodesRemote
 import Characters
+import ChatKit
 
 /// The media in a character chat: the photos, voice messages, videos and video messages a reply's tags ask for, made
 /// on the chat's Cloud GPU server. A photo is SDXL or Chroma keeping the face of the chosen portrait; a voice message
@@ -107,7 +108,7 @@ extension AppModel {
             try? characterStore.saveMemory(m, for: c.id)
         }
         doc.transcript.update(turnID) { $0.media = media }
-        saveChat(doc)
+        chatsModel.saveChat(doc)
         let running = media.filter { $0.status == .running }.map(\.id)
         guard !running.isEmpty else { return }
         Task { @MainActor [weak self, weak doc] in
@@ -136,7 +137,7 @@ extension AppModel {
         t.media = [ChatMedia(kind: CharacterCore.MediaKind.motion.rawValue, prompt: "", status: .waiting,
                              estimateUSD: estimate, source: clip)]
         doc.transcript.append(t)
-        saveChat(doc)
+        chatsModel.saveChat(doc)
     }
 
     /// The user said yes to waiting media.
@@ -189,7 +190,7 @@ extension AppModel {
         t.speaker = c.id
         t.media = [media]
         doc.transcript.append(t)
-        saveChat(doc)
+        chatsModel.saveChat(doc)
         guard media.status == .running else { return }
         let newTurn = t.id
         Task { @MainActor [weak self, weak doc] in
@@ -204,7 +205,7 @@ extension AppModel {
             guard let i = t.media?.firstIndex(where: { $0.id == mediaID }) else { return }
             change(&t.media![i])
         }
-        saveChat(doc)
+        chatsModel.saveChat(doc)
     }
 
     /// Makes one request and puts it in the chat and the album. Every GPU job is charged to the character as it
@@ -231,7 +232,7 @@ extension AppModel {
             if kind != .voice { try CharacterArt.check(media.prompt) }
             let scene = scene(of: doc)
             let base = "\(kind.rawValue)-\(mediaID.uuidString.prefix(8).lowercased())"
-            let folder = chatStore.filesFolder(doc.id)
+            let folder = chatsModel.chatStore.filesFolder(doc.id)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file: URL
             switch kind {

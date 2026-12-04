@@ -2,13 +2,14 @@ import CharacterCore
 import MGDesign
 import SwiftUI
 import Characters
+import ChatKit
 
 /// A character chat's items in the chat header: who, the scene, and how they get along.
-struct CharacterHeaderItems: View {
+package struct CharacterHeaderItems: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
 
-    var body: some View {
+    package var body: some View {
         let people = model.characters(of: doc)
         let store = model.charactersModel.characterStore
         let scene = model.scene(of: doc)

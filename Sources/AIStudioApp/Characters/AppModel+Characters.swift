@@ -3,6 +3,7 @@ import CharacterCore
 import Foundation
 import LLMClient
 import Characters
+import ChatKit
 
 /// Character chats: the saved characters, and what makes a chat with them reply as one.
 extension AppModel {
@@ -15,7 +16,7 @@ extension AppModel {
     /// character that has a greeting, started by it.
     @discardableResult
     package func newCharacterChat(_ ids: [UUID], model key: LLMKey? = nil) -> ChatDocument {
-        let doc = newChat(model: key)
+        let doc = chatsModel.newChat(model: key)
         let people = ids.compactMap { charactersModel.character($0) }
         doc.transcript.characterIDs = ids
         doc.transcript.sceneID = Scenario.defaultID
@@ -38,9 +39,9 @@ extension AppModel {
             consider(doc.id, doc.transcript.updated)
         }
         for s in chatSummaries where s.character && !s.archived && !chats.contains(where: { $0.id == s.id }) {
-            if chatStore.load(s.id)?.characterIDs == [id] { consider(s.id, s.updated) }
+            if chatsModel.chatStore.load(s.id)?.characterIDs == [id] { consider(s.id, s.updated) }
         }
-        if let best { openChat(best.id) } else { newCharacterChat([id]) }
+        if let best { chatsModel.openChat(best.id) } else { newCharacterChat([id]) }
     }
 
     /// The chat's characters in `characterIDs` order (deleted ones are skipped).
@@ -55,7 +56,7 @@ extension AppModel {
 
     package func setScene(_ id: String?, for doc: ChatDocument) {
         doc.transcript.sceneID = id
-        saveChat(doc)
+        chatsModel.saveChat(doc)
     }
 
     // MARK: replying
@@ -117,7 +118,7 @@ extension AppModel {
                 self.characterReply(doc, key: key, client: client, add: { doc.transcript.append($0) }, speakers: rest)
             }
         }
-        runAgent(doc, key: key, client: client, setup: setup, add: add)
+        chatsModel.runAgent(doc, key: key, client: client, setup: setup, add: add)
     }
 
     /// The text of the user's latest message on the shown branch.
@@ -167,7 +168,7 @@ extension AppModel {
               let last = doc.transcript.turns.last(where: { $0.role == .user || $0.role == .assistant }) else { return }
         let when = last.ended ?? last.date
         guard CheckIn.due(hours: c.checkInHours, last: when, lastIsUser: last.role == .user, now: now) else { return }
-        lastChatModel = key
+        chatsModel.lastChatModel = key
         characterReply(doc, key: key, client: client, add: { doc.transcript.append($0) }, speakers: [c.id],
                        nudge: CheckIn.nudge(name: c.name, away: now.timeIntervalSince(when)))
     }

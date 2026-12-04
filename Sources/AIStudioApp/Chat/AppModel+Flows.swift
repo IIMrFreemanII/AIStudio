@@ -5,6 +5,8 @@ import Foundation
 import LLMClient
 import MGDesign
 import Observation
+import ChatKit
+import NodesRemote
 
 // Flows in the app: a FlowController runs one script for a chat (its live record is what the card and the panel
 // show), the model starts them and delivers their results to the chat, and AppFlowHost is what the `flow` tool calls.
@@ -175,7 +177,7 @@ extension AppModel {
     // MARK: limits and client
 
     /// Agents at a time and the most agents one run may start, from Settings (0: sized to the GPU's KV cache).
-    func flowLimits(for doc: ChatDocument) -> (concurrency: Int, maxAgents: Int) {
+    package func flowLimits(for doc: ChatDocument) -> (concurrency: Int, maxAgents: Int) {
         let d = UserDefaults.standard
         var concurrency = d.integer(forKey: "flowConcurrency")
         if concurrency <= 0 {
@@ -221,7 +223,7 @@ extension AppModel {
     /// exist) aren't run again.
     @discardableResult
     package func startFlow(script: String, meta: FlowMeta, args: JSONValue?, chatID: UUID, resumeFrom: String? = nil) throws -> FlowController {
-        guard let doc = chats.first(where: { $0.id == chatID }) ?? loadSession(chatID), let root = doc.projectURL else {
+        guard let doc = chats.first(where: { $0.id == chatID }) ?? chatsModel.loadSession(chatID), let root = doc.projectURL else {
             throw ToolError("Flows run in coding chats.")
         }
         guard let key = doc.modelKey else { throw ToolError("Choose a model for this chat.") }
@@ -237,7 +239,7 @@ extension AppModel {
                           concurrency: limits.concurrency, resumedFrom: resumeFrom)
         let runner = AgentFlowRunner(client: made.client.chat, model: key.modelID, root: root, flowName: meta.name, runID: run.id,
                                      codeGraph: codeGraphEnabled, reasoningEffort: doc.transcript.reasoningEffort,
-                                     inlineThinking: llm.model(key)?.reasoningParser == nil, contextLimit: contextLimit(for: key))
+                                     inlineThinking: llm.model(key)?.reasoningParser == nil, contextLimit: chatsModel.contextLimit(for: key))
         let controller = FlowController(run: run, chatID: chatID)
         controller.prepare(model: self, runner: runner, cache: cache, session: made.session)
         FlowRegistry.controllers[run.id] = controller
@@ -262,7 +264,7 @@ extension AppModel {
         let text = run.result ?? run.error ?? (run.status == .stopped ? "Stopped." : "No result.")
         let event = FlowEvent(runID: run.id, name: run.meta.name, status: run.status.rawValue, summary: String(text.prefix(4000)),
                               agents: run.agents.count, failed: run.failedAgents, branches: run.branches)
-        guard let doc = loadSession(c.chatID) else { return }
+        guard let doc = chatsModel.loadSession(c.chatID) else { return }
         if doc.isStreaming || doc.compacting {
             doc.pendingFlowEvents.append(event)
         } else {
@@ -272,7 +274,7 @@ extension AppModel {
 
     /// Adds the results to the chat (one turn each) and, when the agent spoke last, lets it carry on (at most 5 times
     /// in a row without the user).
-    func deliverFlow(_ events: [FlowEvent], to doc: ChatDocument) {
+    package func deliverFlow(_ events: [FlowEvent], to doc: ChatDocument) {
         let lastTurn = doc.transcript.turns.last
         let agentSpokeLast = lastTurn.map { ($0.role == .assistant || $0.role == .tool) && $0.error == nil } ?? false
         for e in events {
@@ -281,13 +283,13 @@ extension AppModel {
             doc.transcript.append(t)
         }
         doc.transcript.updated = Date()
-        saveChat(doc)
+        chatsModel.saveChat(doc)
         if agentSpokeLast, doc.autoContinues < 5 {
             doc.autoContinues += 1
-            reply(doc)
+            chatsModel.reply(doc)
         } else {
-            sessionChanged(doc)
-            unloadIfHidden(doc)
+            chatsModel.sessionChanged(doc)
+            chatsModel.unloadIfHidden(doc)
         }
     }
 
@@ -375,7 +377,7 @@ extension AppModel {
     // MARK: running a saved flow from the menu
 
     /// Confirms, then runs a saved flow and opens the panel.
-    func runSavedFlow(_ saved: SavedFlow, in doc: ChatDocument) {
+    package func runSavedFlow(_ saved: SavedFlow, in doc: ChatDocument) {
         guard let script = try? String(contentsOf: saved.url, encoding: .utf8) else { return }
         let limits = flowLimits(for: doc)
         presenter.alert("Run flow “\(saved.meta.name)”?",
@@ -411,7 +413,7 @@ extension AppModel {
 }
 
 /// What the `flow` tool of a coding chat talks to: the app, for the chat that owns it.
-final class AppFlowHost: FlowHost, @unchecked Sendable {
+package final class AppFlowHost: FlowHost, @unchecked Sendable {
     private weak var model: AppModel?
     private let chatID: UUID
 
@@ -420,7 +422,7 @@ final class AppFlowHost: FlowHost, @unchecked Sendable {
         self.chatID = chatID
     }
 
-    func start(script: String, meta: FlowMeta, args: JSONValue?, callID: String) async throws -> String {
+    package func start(script: String, meta: FlowMeta, args: JSONValue?, callID: String) async throws -> String {
         try await MainActor.run {
             guard let model else { throw ToolError("The app is gone.") }
             let c = try model.startFlow(script: script, meta: meta, args: args, chatID: chatID)
@@ -429,7 +431,7 @@ final class AppFlowHost: FlowHost, @unchecked Sendable {
         }
     }
 
-    func limits() async -> (concurrency: Int, maxAgents: Int) {
+    package func limits() async -> (concurrency: Int, maxAgents: Int) {
         await MainActor.run {
             guard let model, let doc = model.chats.first(where: { $0.id == chatID }) else { return (4, 30) }
             return model.flowLimits(for: doc)

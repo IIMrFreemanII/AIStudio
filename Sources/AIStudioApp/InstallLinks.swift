@@ -1,5 +1,6 @@
 import Foundation
 import NodesStandard
+import NodesRemote
 
 /// `--install-links <file> [--install-server <server id or name>]`: adds each link in the file to the real library
 /// and installs it on one GPU server, then waits until every item is installed or has failed. One item per line:

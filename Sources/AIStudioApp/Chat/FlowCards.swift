@@ -2,6 +2,7 @@ import Agent
 import LLMClient
 import MGDesign
 import SwiftUI
+import ChatKit
 
 enum FlowFormat {
     /// "42s", "3m 05s", "1h 02m".
@@ -78,13 +79,13 @@ struct FlowClock: View {
 }
 
 /// A finished (or running) `flow` call in the transcript: progress by phase, and what can be done with the run.
-struct FlowRunCard: View {
+package struct FlowRunCard: View {
     @Environment(AppModel.self) private var model
     let run: FlowController
 
     var doc: ChatDocument? { model.chats.first { $0.id == run.chatID } }
 
-    var body: some View {
+    package var body: some View {
         let r = run.run
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -164,7 +165,7 @@ struct FlowPhaseRow: View {
 }
 
 /// A flow result in the chat that started it: what happened, the result, and the branches with changes.
-struct FlowEventCard: View {
+package struct FlowEventCard: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
     let event: FlowEvent
@@ -174,7 +175,7 @@ struct FlowEventCard: View {
     var tint: Color { event.status == "failed" ? MG.destructive : event.status == "stopped" ? MG.secondaryLabel : MG.success }
     var icon: String { event.status == "failed" ? "xmark.octagon" : event.status == "stopped" ? "stop.circle" : "checkmark.circle" }
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: icon).foregroundStyle(tint)
@@ -215,12 +216,3 @@ struct FlowEventCard: View {
     }
 }
 
-extension ChatDocument {
-    /// The run a `flow` tool call started: remembered, else named in the call's result ("(run 1a2b3c4d)").
-    @MainActor func flowRunID(for call: ToolCall, result: ChatTurn?) -> String? {
-        if let id = flowRunByCall[call.id] { return id }
-        guard let t = result?.text, let r = t.range(of: "(run ") else { return nil }
-        let id = t[r.upperBound...].prefix { $0 != ")" }
-        return id.isEmpty ? nil : String(id)
-    }
-}

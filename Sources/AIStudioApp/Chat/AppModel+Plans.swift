@@ -3,12 +3,13 @@ import AppKit
 import Foundation
 import LLMClient
 import UniformTypeIdentifiers
+import ChatKit
 
 /// The agent's plans (its `exit_plan` calls), each also saved as a Markdown file in the chat's folder
 /// (`<chat>/plans/2026-11-13 0840 Add a file explorer.md`).
 extension AppModel {
     package func plansFolder(_ doc: ChatDocument) -> URL {
-        chatStore.filesFolder(doc.id).appendingPathComponent("plans", isDirectory: true)
+        chatsModel.chatStore.filesFolder(doc.id).appendingPathComponent("plans", isDirectory: true)
     }
 
     /// The plans shown in the Plans tab, oldest first: the transcript's, and one waiting for approval that isn't in
@@ -44,7 +45,7 @@ extension AppModel {
     }
 
     /// A plan arrived for approval: save it and show it in the Plans tab (coding chats).
-    func planProposed(_ doc: ChatDocument) {
+    package func planProposed(_ doc: ChatDocument) {
         guard doc.isCoding, let p = doc.plan else { return }
         savePlanFiles(doc)
         doc.selectedPlan = p.callID
@@ -77,10 +78,10 @@ extension AppModel {
         doc.mode = mode
         savePlanFiles(doc)
         doc.selectedPlan = callID
-        reply(doc)
+        chatsModel.reply(doc)
     }
 
-    func showPlan(_ doc: ChatDocument, _ callID: String) {
+    package func showPlan(_ doc: ChatDocument, _ callID: String) {
         doc.selectedPlan = callID
         showSidePanel(doc, .plans)
     }

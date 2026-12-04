@@ -3,6 +3,7 @@ import Agent
 import AppKit
 import LLMClient
 import SwiftUI
+import ChatKit
 
 extension AppModel {
     /// The Studio agent itself (the app holds it only as its `StudioAgentPort`).

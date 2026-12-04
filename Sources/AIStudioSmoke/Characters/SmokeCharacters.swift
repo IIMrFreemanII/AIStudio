@@ -6,6 +6,8 @@ import LLMClient
 import MovieCore
 import Characters
 import PromptStudio
+import ChatKit
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-characters <url>`: against a GPU server run with `AISTUDIO_FAKE_LLM=1`, checks the age guard, saving a
@@ -52,7 +54,7 @@ extension SmokeTest {
         let key = LLMKey(serverID: conn.id, modelID: mid)
 
         func send(_ doc: ChatDocument, _ text: String) async -> ChatTurn? {
-            model.sendText(doc, text)
+            model.chatsModel.sendText(doc, text)
             let start = Date()
             while doc.isStreaming, Date().timeIntervalSince(start) < 30 { try? await Task.sleep(nanoseconds: 50_000_000) }
             guard let reply = doc.transcript.turns.last, reply.role == .assistant else { return nil }
@@ -104,7 +106,7 @@ extension SmokeTest {
         let photo = photoTurn?.media?.first
         check(photo?.status == .done, "the photo is done (\(photo?.status.rawValue ?? "none") \(photo?.error ?? ""))")
         if let file = photo?.file {
-            let inChat = model.chatStore.filesFolder(doc.id).appendingPathComponent(file)
+            let inChat = model.chatsModel.chatStore.filesFolder(doc.id).appendingPathComponent(file)
             let inAlbum = model.charactersModel.characterStore.albumFolder(c.id).appendingPathComponent(file)
             check(FileManager.default.fileExists(atPath: inChat.path), "the photo is in the chat's files")
             check(FileManager.default.fileExists(atPath: inAlbum.path), "the photo is in the album folder")
@@ -274,7 +276,7 @@ extension SmokeTest {
         check(group.title == "\(c.name) and \(c2.name)" && group.transcript.turns.isEmpty, "a group chat is titled with both names (\(group.title)) and has no greeting")
         /// Sends and waits for the whole round (the next one answers once the previous reply wraps up).
         func round(_ doc: ChatDocument, _ text: String, replies: Int) async -> [ChatTurn] {
-            model.sendText(doc, text)
+            model.chatsModel.sendText(doc, text)
             let start = Date()
             func answers() -> [ChatTurn] {
                 let turns = doc.transcript.turns
@@ -317,7 +319,7 @@ extension SmokeTest {
         } else {
             check(false, "an album photo to reuse")
         }
-        model.deleteChat(group.id)
+        model.chatsModel.deleteChat(group.id)
         model.charactersModel.deleteCharacter(c2.id)
 
         // g7. The creator: a character picked from options gets a photo and a voice before it's saved; a cancelled
@@ -441,16 +443,16 @@ extension SmokeTest {
         }
 
         // h. Saved.
-        model.saveChat(doc)
-        check(model.chatStore.list().contains { $0.id == doc.id && $0.character }, "the chat is listed as a character chat")
-        let disk = model.chatStore.load(doc.id)
+        model.chatsModel.saveChat(doc)
+        check(model.chatsModel.chatStore.list().contains { $0.id == doc.id && $0.character }, "the chat is listed as a character chat")
+        let disk = model.chatsModel.chatStore.load(doc.id)
         check(disk?.characterIDs == [c.id] && disk?.sceneID == "dinner", "the saved chat keeps its character and scene")
 
         // i. Clean up.
-        model.deleteChat(doc.id)
+        model.chatsModel.deleteChat(doc.id)
         model.charactersModel.deleteCharacter(c.id)
         check(!model.characters.contains { $0.id == c.id } && model.charactersModel.characterStore.load(c.id) == nil
-              && model.chatStore.load(doc.id) == nil, "the chat and the character are deleted")
+              && model.chatsModel.chatStore.load(doc.id) == nil, "the chat and the character are deleted")
         say(ok ? "ok all passed" : "FAIL some checks failed")
         return ok
     }

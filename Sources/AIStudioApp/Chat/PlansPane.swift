@@ -2,6 +2,7 @@ import AppKit
 import LLMClient
 import MGDesign
 import SwiftUI
+import ChatKit
 
 /// The agent's plans in this chat, newest first, and the selected one (with Approve / Keep Planning while it waits).
 struct PlansPane: View {
@@ -152,30 +153,3 @@ enum PlanMenu {
     }
 }
 
-/// Approve (in a mode) or keep planning (with a note): the answer to a plan waiting for approval.
-struct PlanAnswerControls: View {
-    let doc: ChatDocument
-    @State private var note = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button("Approve, Auto-accept Edits") { doc.answerPlan(.approve(.acceptEdits)) }
-                    .buttonStyle(.mg(.prominent)).keyboardShortcut(.defaultAction)
-                Button("Approve, Ask Each Time") { doc.answerPlan(.approve(.ask)) }.buttonStyle(.mg(.bordered))
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 8) {
-                TextField("Note for the agent (optional)", text: $note)
-                    .textFieldStyle(.roundedBorder).font(.mgBody)
-                    .onSubmit { keepPlanning() }
-                Button("Keep Planning") { keepPlanning() }.buttonStyle(.mg(.bordered))
-            }
-        }
-    }
-
-    func keepPlanning() {
-        let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        doc.answerPlan(.keepPlanning(n.isEmpty ? nil : n))
-    }
-}

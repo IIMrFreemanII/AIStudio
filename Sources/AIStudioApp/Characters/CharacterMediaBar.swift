@@ -4,10 +4,11 @@ import MGDesign
 import MovieCore
 import SwiftUI
 import Characters
+import ChatKit
 
 /// Above the composer of a character chat: the media waiting for the user's OK (videos and video messages always,
 /// photos and voice messages over the automatic limit), one row each with Make It (Take It for a photo) and Skip.
-struct CharacterMediaBar: View {
+package struct CharacterMediaBar: View {
     let doc: ChatDocument
     @Environment(AppModel.self) private var model
 
@@ -42,7 +43,7 @@ struct CharacterMediaBar: View {
         return out
     }
 
-    var body: some View {
+    package var body: some View {
         let waiting = items
         let redo = redoable
         VStack(spacing: 0) {

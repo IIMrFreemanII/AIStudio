@@ -9,7 +9,7 @@ import NodesStandard
 
 /// A Mac running `aistudio-cli serve`: the whole graph runs there; inputs are uploaded once (by content hash) and
 /// results are downloaded into the same folders a local run would write.
-final class RemoteMLXBackend: ExecutionBackend, @unchecked Sendable {
+package final class RemoteMLXBackend: ExecutionBackend, @unchecked Sendable {
     let id: String
     let displayName: String
     let isRemote = true
@@ -237,5 +237,23 @@ final class RemoteMLXBackend: ExecutionBackend, @unchecked Sendable {
             return Int(name.dropFirst(prefix.count + 1).dropLast(ext.count + 1))
         }
         return dir.appendingPathComponent(String(format: "%@_%05d.%@", prefix, (used.max() ?? 0) + 1, ext))
+    }
+}
+
+extension RemoteMLXBackend: ConnectionBackend {
+    package func close() { client.close() }
+}
+
+extension ConnectionStore {
+    /// The backend for a connection (made on first use; one per connection for the app's lifetime).
+    package func backend(_ id: String) -> RemoteMLXBackend? {
+        if let b = backends[id] as? RemoteMLXBackend { return b }
+        guard let c = connection(id), c.kind == .aistudio, let url = c.url, let token = ConnectionToken.read(id) else {
+            return nil
+        }
+        let b = RemoteMLXBackend(id: id, name: c.name, endpoint: .init(baseURL: url, token: token), registry: registry,
+                                 hasher: hasher)
+        backends[id] = b
+        return b
     }
 }

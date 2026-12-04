@@ -9,6 +9,7 @@ import MLXDiffusionCore
 import MovieCore
 import NodesStandard
 import StudioAgent
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-welcome <url>`: the welcome page. When it shows (launch with nothing open, closing the last chat, movie
@@ -75,9 +76,9 @@ extension SmokeTest {
         var draftTurn = ChatTurn(role: .tool, text: "Try 1", toolCallID: "smoke-draft")
         draftTurn.images = ["draft-1.png"]
         chat.transcript.append(draftTurn)
-        picture(model.chatStore.filesFolder(chat.id).appendingPathComponent("draft-1.png"))
-        cleanup.append { model.chatStore.delete(chat.id, useTrash: false); model.reloadChats() }
-        model.closeChat(chat.id)
+        picture(model.chatsModel.chatStore.filesFolder(chat.id).appendingPathComponent("draft-1.png"))
+        cleanup.append { model.chatsModel.chatStore.delete(chat.id, useTrash: false); model.chatsModel.reloadChats() }
+        model.chatsModel.closeChat(chat.id)
         check(model.frontItem == .welcome, "closing the only chat shows the welcome page")
 
         let movie = model.moviesModel.newMovie()
@@ -147,13 +148,13 @@ extension SmokeTest {
                 model.openRecent(source)
             }
             check(model.chatViewer == nil && model.activeChatID == chat.id, "Go to Source opens the chat it was made in")
-            model.closeChat(chat.id)
+            model.chatsModel.closeChat(chat.id)
         }
 
         // 4. Opening recents, and closing each lands back on the page.
         if let c { model.openRecent(c.open) }
         check(model.activeChatID == chat.id, "a recent chat opens in front")
-        model.closeChat(chat.id)
+        model.chatsModel.closeChat(chat.id)
         if let m { model.openRecent(m.open) }
         check(model.activeMovieID == movie.id, "a recent movie opens in front")
         model.moviesModel.closeMovie(movie.id)
@@ -253,9 +254,9 @@ extension SmokeTest {
             }
         }
         guard let mid else { say("no language model on the fake server"); return false }
-        let savedChatModel = model.lastChatModel
-        cleanup.append { model.lastChatModel = savedChatModel }
-        model.lastChatModel = LLMKey(serverID: conn.id, modelID: mid)
+        let savedChatModel = model.chatsModel.lastChatModel
+        cleanup.append { model.chatsModel.lastChatModel = savedChatModel }
+        model.chatsModel.lastChatModel = LLMKey(serverID: conn.id, modelID: mid)
         model.showWelcome()
         await settle()
         let idea = "Make a picture of a red fox in the snow"
@@ -265,8 +266,8 @@ extension SmokeTest {
         check(model.studioAgent.panel.isVisible && studioChat?.transcript.turns.contains { $0.role == .user && $0.text == idea } == true,
               "the idea box opens the Studio Agent and sends the idea")
         if let studioChat {
-            model.stopReply(studioChat)
-            cleanup.append { model.chatStore.delete(studioChat.id, useTrash: false) }
+            model.chatsModel.stopReply(studioChat)
+            cleanup.append { model.chatsModel.chatStore.delete(studioChat.id, useTrash: false) }
         }
         model.closeStudioAgent()
         say(ok ? "PASS" : "FAILED")

@@ -32,7 +32,7 @@ extension SmokeTest {
 
         let doc = model.objects3D.newObject3D(name: argument("--object-name") ?? "Real run", brief: nil)
         guard let chat = doc.chat else { say("the object has no agent chat"); return false }
-        model.setModel(key, for: chat)
+        model.chatsModel.setModel(key, for: chat)
         say("object \(doc.id.uuidString.prefix(8)) at \(doc.folder.path), LLM \(id)")
 
         final class Seen { var printed = Set<UUID>(); var job = ""; var declined = false }
@@ -80,12 +80,12 @@ extension SmokeTest {
 
         for m in messages {
             say("\(stamp()) user: \(m)")
-            model.sendText(chat, m)
+            model.chatsModel.sendText(chat, m)
             let deadline = Date().addingTimeInterval(40 * 60)
             try? await Task.sleep(for: .milliseconds(300))
             while chat.isStreaming, Date() < deadline { try? await Task.sleep(for: .milliseconds(250)) }
             printTurns()
-            if chat.isStreaming { say("the reply is still running after 40 min: stopping it"); model.stopReply(chat); break }
+            if chat.isStreaming { say("the reply is still running after 40 min: stopping it"); model.chatsModel.stopReply(chat); break }
             if seen.declined { break }
         }
         try? await Task.sleep(for: .milliseconds(500))
@@ -125,7 +125,7 @@ extension SmokeTest {
                 try? fm.copyItem(at: doc.glbURL(v), to: out.appendingPathComponent("v\(v.number).glb"))
                 if let u = doc.usdzURL(v) { try? fm.copyItem(at: u, to: out.appendingPathComponent("v\(v.number).usdz")) }
             }
-            let files = model.chatStore.filesFolder(chat.id)
+            let files = model.chatsModel.chatStore.filesFolder(chat.id)
             var n = 0
             for t in chat.transcript.turns where t.role == .tool {
                 let name = chat.transcript.turns.flatMap(\.toolCalls).first { $0.id == t.toolCallID }?.name ?? "tool"
@@ -143,7 +143,7 @@ extension SmokeTest {
             say("outputs in \(out.path)")
         }
         model.objects3D.saveObject3D(doc)
-        if let c = doc.chat { model.saveChat(c) }
+        if let c = doc.chat { model.chatsModel.saveChat(c) }
         return doc.error == nil && !p.versions.isEmpty
     }
 }

@@ -1,6 +1,7 @@
 import Agent
 import Foundation
 import LLMClient
+import ChatKit
 
 /// The graph helper docked on workflow tabs: one chat per tab, made on first use and saved with the session.
 extension AppModel {
@@ -14,7 +15,7 @@ extension AppModel {
     package func ensureHelper(_ doc: WorkflowDocument) -> ChatDocument {
         if let c = existingHelper(doc) { return c }
         let chat: ChatDocument
-        if let id = doc.helperChatID, let t = chatStore.load(id) {
+        if let id = doc.helperChatID, let t = chatsModel.chatStore.load(id) {
             chat = ChatDocument(transcript: t)
         } else {
             let k = defaultChatModel
@@ -50,13 +51,13 @@ extension AppModel {
     package func closeHelper(of doc: WorkflowDocument) {
         guard let chat = existingHelper(doc) else { return }
         chat.task?.cancel()
-        saveChat(chat)
+        chatsModel.saveChat(chat)
         helperChats.removeAll { $0 === chat }
     }
 
     /// The model new chats start with: the last one used (if still there), else the first installed one.
     package var defaultChatModel: LLMKey? {
-        lastChatModel.flatMap { llm.model($0) != nil ? $0 : nil }
+        chatsModel.lastChatModel.flatMap { llm.model($0) != nil ? $0 : nil }
             ?? llm.models.first.map { LLMKey(serverID: $0.server.id, modelID: $0.model.id) }
     }
 }

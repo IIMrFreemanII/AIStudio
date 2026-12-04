@@ -4,6 +4,7 @@ import AIStudioLibrary
 import Foundation
 import LLMClient
 import Objects3D
+import ChatKit
 
 /// The Studio agent's 3D object tools: the object agent's own tools (Object3DTools), named object_…, acting on the
 /// 3D object in front, and object_create. One per reply, so what a tool keeps between calls (the pin looked at) lasts the reply.

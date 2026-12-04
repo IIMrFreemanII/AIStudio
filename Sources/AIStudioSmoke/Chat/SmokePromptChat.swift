@@ -8,6 +8,8 @@ import MovieCore
 import MLXDiffusionCore
 import NodesStandard
 import PromptStudio
+import ChatKit
+import NodesRemote
 
 extension SmokeTest {
     /// `--smoke-prompt-chat <url>`: a prompt chat against the fake GPU server (`AISTUDIO_FAKE_LLM=1
@@ -41,7 +43,7 @@ extension SmokeTest {
         }
         guard let mid else { say("no model"); return false }
         let key = LLMKey(serverID: conn.id, modelID: mid)
-        model.lastChatModel = key
+        model.chatsModel.lastChatModel = key
         let script = ScriptedPromptChat()
         model.promptChatClient = script
         defer { model.promptChatClient = nil }
@@ -62,7 +64,7 @@ extension SmokeTest {
 
         // A new prompt chat: its own kind, its own section in the sidebar.
         let doc = model.newPromptChat()
-        model.setModel(key, for: doc)
+        model.chatsModel.setModel(key, for: doc)
         check(doc.isPrompt && doc.isAgent && doc.mode == .acceptEdits && model.activeChatID == doc.id,
               "New Prompt Chat opens a prompt chat in front")
         doc.transcript.promptModel = PromptModel.sdxl.rawValue
@@ -73,7 +75,7 @@ extension SmokeTest {
         final class Seen { var cards: [CostEstimate] = []; var waiting = false; var pending = "" }
         func send(_ text: String, answers: [Bool], stop: Bool = false) async -> Seen {
             let seen = Seen()
-            model.sendText(doc, text)
+            model.chatsModel.sendText(doc, text)
             var left = answers
             let deadline = Date().addingTimeInterval(120)
             while doc.isStreaming, Date() < deadline {
@@ -82,7 +84,7 @@ extension SmokeTest {
                     seen.waiting = doc.status == .waiting
                     seen.pending = doc.pendingText ?? ""
                     if stop {
-                        model.stopReply(doc)
+                        model.chatsModel.stopReply(doc)
                     } else {
                         let run = left.isEmpty ? false : left.removeFirst()
                         say("cost card: \(g.estimate.title) ≈ \(CostEstimate.format(g.estimate.usd)) → \(run ? "Run" : "Cancel")")
@@ -98,7 +100,7 @@ extension SmokeTest {
             let ids = Set(doc.transcript.turns.flatMap(\.toolCalls).filter { $0.name == "draft" }.map(\.id))
             return doc.transcript.turns.filter { $0.role == .tool && ids.contains($0.toolCallID ?? "") }
         }
-        let folder = model.chatStore.filesFolder(doc.id)
+        let folder = model.chatsModel.chatStore.filesFolder(doc.id)
 
         // 1. A request: checklist, one draft behind its card, a verdict, a reply.
         var seen = await send("a red fox in the snow", answers: [true])
@@ -116,7 +118,7 @@ extension SmokeTest {
         check(script.systemPrompt.contains("The model is fixed: sdxl") && script.systemPrompt.contains("Drafts draw Smoke Chat Mia")
               && script.systemPrompt.contains("Every draft is landscape"), "the instructions carry the chat's settings")
         check(doc.transcript.turns.last?.text == "Try 1 passes.", "the reply ends with the agent's words")
-        model.reloadChats()
+        model.chatsModel.reloadChats()
         check(model.chatSummaries.first { $0.id == doc.id }?.prompt == true, "the saved chat is listed as a prompt chat")
 
         // 2. A change whose card is cancelled: nothing drawn, the agent told so.
@@ -128,7 +130,7 @@ extension SmokeTest {
         check(script.systemPrompt.contains("- Try 1: sdxl"), "the next reply's instructions list the tries so far")
 
         // 3. Reopened from disk: the tries come back and the numbers go on; a clip from try 1 plays in the chat.
-        guard let saved = model.chatStore.load(doc.id) else { check(false, "the chat was saved"); return false }
+        guard let saved = model.chatsModel.chatStore.load(doc.id) else { check(false, "the chat was saved"); return false }
         let reopened = ChatDocument(transcript: saved)
         check(reopened.promptState.tries.count == 1 && reopened.promptFixedModel == .sdxl && reopened.promptAspect == .landscape,
               "reopened, the chat has its try and settings")
@@ -277,7 +279,7 @@ extension SmokeTest {
             check(refined.transcript.promptLoRAs == [PromptLoRAPin(id: "smoke-grain", strength: 0.7)],
                   "the Builder's LoRAs are pinned in the new chat")
             check(refined.transcript.promptFineTune == "smoke-tune", "and its fine-tune")
-            model.deleteChat(refined.id)
+            model.chatsModel.deleteChat(refined.id)
         } else {
             check(false, "Refine in Chat opens a chat")
         }
@@ -309,7 +311,7 @@ extension SmokeTest {
             if let p = model.promptsModel.promptPreviews().first(where: { model.promptsModel.promptPreviewURL($0).path == t.file }) { model.promptsModel.deletePromptPreview(p) }
             else { try? FileManager.default.removeItem(atPath: t.file) }
         }
-        model.deleteChat(doc.id)
+        model.chatsModel.deleteChat(doc.id)
         say(ok ? "PASS" : "FAILED")
         return ok
     }

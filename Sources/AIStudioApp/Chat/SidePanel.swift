@@ -4,14 +4,15 @@ import AppKit
 import LLMClient
 import MGDesign
 import SwiftUI
+import ChatKit
 
 /// A coding chat's right-hand panel: the pane the rail picked (files, changes, plans, browser, terminal, or a flow's
 /// run). Each pane's own top row is its header; the rail (`SidePanelRail`) switches panes.
-struct CodingSidePanel: View {
+package struct CodingSidePanel: View {
     @Environment(AppModel.self) private var model
     @Bindable var doc: ChatDocument
 
-    var body: some View {
+    package var body: some View {
         VStack(spacing: 0) {  // not a Group: its modifiers would go on each pane, and the anchor leave with the old one
             switch doc.sidePanel {
             case .files: FilesPane(doc: doc)
@@ -103,13 +104,13 @@ extension SidePaneHeader where Actions == EmptyView {
 /// A coding chat's right edge: an icon per pane (with its count or a dot), a flow run's item while one is open, and
 /// show/hide at the bottom. On screen with the panel hidden too, so every pane is one click away; clicking the pane
 /// that's shown hides the panel.
-struct SidePanelRail: View {
+package struct SidePanelRail: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
 
     static let width: CGFloat = 40
 
-    var body: some View {
+    package var body: some View {
         let shown = model.sidePanelShown(doc)
         VStack(spacing: 2) {
             ForEach(SidePanel.allCases.filter { $0 != .flow }) { tab in

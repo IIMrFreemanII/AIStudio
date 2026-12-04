@@ -5,6 +5,7 @@ import LLMClient
 import MovieCore
 import MovieStudio
 import NodesRemote
+import ChatKit
 
 /// The app as Movie Studio's host: the library, front-most item, GPU servers and graph runs, the chat models that
 /// write, the full-window viewer and the 4K upscaler.

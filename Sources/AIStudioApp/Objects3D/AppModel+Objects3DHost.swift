@@ -6,6 +6,7 @@ import NodesRemote
 import Objects3D
 import PromptStudio
 import SwiftUI
+import ChatKit
 
 /// The app as the 3D objects feature's host: the library, graph runs and their costs, what's in front, and the
 /// object's agent chat (Object3DChat), which lives with the app's other chats.
@@ -32,13 +33,13 @@ extension AppModel: Objects3DHost {
 
     package func deleteAgentChat(_ doc: Object3DDocument?, chatID: UUID?) {
         if let doc, let chat = doc.chat {
-            stopReply(chat)
+            chatsModel.stopReply(chat)
             helperChats.removeAll { $0 === chat }
             doc.chat = nil
         }
         if let chatID {
-            chatStore.delete(chatID, useTrash: !Self.isAutomatedRun)
-            reloadChats()
+            chatsModel.chatStore.delete(chatID, useTrash: !Self.isAutomatedRun)
+            chatsModel.reloadChats()
         }
     }
 
@@ -60,7 +61,7 @@ extension AppModel: Objects3DHost {
     package func agentIsBusy(_ doc: Object3DDocument) -> Bool? { doc.chat.map(\.isStreaming) }
 
     package func askAgent(_ doc: Object3DDocument, _ text: String) {
-        if let chat = doc.chat { sendText(chat, text) }
+        if let chat = doc.chat { chatsModel.sendText(chat, text) }
     }
 }
 
@@ -79,5 +80,6 @@ extension View {
     package func environment(_ model: AppModel) -> some View {
         environment(Optional(model)).environment(Optional(model.objects3D)).environment(Optional(model.charactersModel))
             .environment(Optional(model.moviesModel)).environment(Optional(model.promptsModel))
+            .environment(Optional(model.chatsModel))
     }
 }

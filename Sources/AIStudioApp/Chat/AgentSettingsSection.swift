@@ -29,9 +29,9 @@ struct AgentSettingsSection: View {
                                 prompt: Text(keySaved ? "Saved — type to replace" : "Brave Search API key"))
                         .frame(maxWidth: 260)
                     Button("Save") {
-                        model.setSearchAPIKey(key)
+                        model.chatsModel.setSearchAPIKey(key)
                         key = ""
-                        keySaved = model.searchAPIKey != nil
+                        keySaved = model.chatsModel.searchAPIKey != nil
                     }
                     .buttonStyle(.mg(.bordered))
                     .disabled(key.isEmpty && !keySaved)
@@ -98,15 +98,15 @@ struct AgentSettingsSection: View {
                 ForEach(skills, id: \.name) { s in
                     Toggle(isOn: Binding(get: { !disabled.contains(s.name) }, set: { on in
                         if on { disabled.remove(s.name) } else { disabled.insert(s.name) }
-                        model.disabledSkills = disabled
+                        model.chatsModel.disabledSkills = disabled
                     })) {
                         Text("\(s.name) — \(s.description)").font(.mgFootnote).lineLimit(2)
                     }
                 }
                 HStack(spacing: 8) {
-                    Button("Show Folder") { model.showPersonalSkillsFolder() }.buttonStyle(.mg(.bordered))
+                    Button("Show Folder") { model.chatsModel.showPersonalSkillsFolder() }.buttonStyle(.mg(.bordered))
                     Button("New Skill…") {
-                        model.newPersonalSkill()
+                        model.chatsModel.newPersonalSkill()
                         reload()
                     }
                     .buttonStyle(.mg(.bordered))
@@ -116,7 +116,7 @@ struct AgentSettingsSection: View {
             Text("Skills are folders with a SKILL.md. Personal skills live here; a project's .claude/skills and .aistudio/skills are loaded in its coding chats. web_search uses Brave Search when a key is saved, else DuckDuckGo (no key needed, but it limits automated searches).")
         }
         .onAppear {
-            keySaved = model.searchAPIKey != nil
+            keySaved = model.chatsModel.searchAPIKey != nil
             graphifyPath = ProjectGraphs.findBinary()
             reload()
         }
@@ -139,7 +139,7 @@ struct AgentSettingsSection: View {
     }
 
     func reload() {
-        disabled = model.disabledSkills
+        disabled = model.chatsModel.disabledSkills
         skills = SkillStore.load(root: nil)
     }
 }
