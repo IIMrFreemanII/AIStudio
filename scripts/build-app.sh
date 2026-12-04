@@ -1,5 +1,6 @@
 #!/bin/zsh
 # Builds AIStudio.app into ./build. Usage: scripts/build-app.sh [Debug|Release]
+# AISTUDIO_APP=<path.app> builds elsewhere (e.g. while build/AIStudio.app is running).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CONFIG=${1:-Release}
@@ -7,7 +8,7 @@ DERIVED=.build/xcode
 xcodebuild build -scheme AIStudioApp -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
   -configuration "$CONFIG" -skipPackagePluginValidation -skipMacroValidation -quiet
 PRODUCTS="$DERIVED/Build/Products/$CONFIG"
-APP=build/AIStudio.app
+APP=${AISTUDIO_APP:-build/AIStudio.app}
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$PRODUCTS/AIStudioApp" "$APP/Contents/MacOS/AIStudio"

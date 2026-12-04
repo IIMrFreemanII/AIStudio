@@ -116,6 +116,8 @@ public enum ClaudeError: LocalizedError, Equatable {
     case notInstalled
     /// No token saved (Settings › Claude), or the CLI refused it.
     case notSignedIn
+    /// The installed `claude` is too old for these models (the version found, the one needed).
+    case outdated(found: String, needed: String)
     /// The subscription's usage limit was hit; when it resets, if the CLI said.
     case usageLimit(resetsAt: Date?)
     /// The CLI reported an error (its text).
@@ -129,6 +131,8 @@ public enum ClaudeError: LocalizedError, Equatable {
             return "Claude Code isn't installed: install the claude CLI (https://claude.com/claude-code), then try again."
         case .notSignedIn:
             return "Sign in to Claude first: Settings › Claude › Get a Token, then paste it there."
+        case .outdated(let found, let needed):
+            return "Claude Code \(found) is too old for Claude chats: they need \(needed) or newer. Run “claude update” in Terminal (or reinstall Claude Code), then try again."
         case .usageLimit(let at):
             let when = at.map { " It resets at " + DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) + "." } ?? ""
             return "Your Claude usage limit is reached.\(when) Switch this chat to another model, or wait."
@@ -194,6 +198,55 @@ public enum ClaudeCode {
 
     /// The binary that would be used, if any.
     public static var cli: URL? { launch.binary ?? ClaudeCLI.locate() }
+
+    /// The oldest `claude` that runs every listed model (Opus 5.5 needs 2.1.280; checked 4 Dec 2026).
+    public static let minimumVersion = "2.1.280"
+    nonisolated(unsafe) private static var checkedVersion: (binary: String, version: String?)?
+
+    /// The installed CLI's version ("2.1.337"), read once per binary (runs `claude --version`: not on the main thread).
+    public static func installedVersion() -> String? {
+        guard let binary = cli else { return nil }
+        lock.lock()
+        if let c = checkedVersion, c.binary == binary.path { lock.unlock(); return c.version }
+        let l = _launch
+        lock.unlock()
+        let v = ClaudeCLI.readVersion(binary, launch: l)
+        lock.lock(); checkedVersion = (binary.path, v); lock.unlock()
+        NotificationCenter.default.post(name: versionChecked, object: nil)
+        return v
+    }
+
+    /// Posted (on any thread) whenever the CLI's version has been read.
+    public static let versionChecked = Notification.Name("ClaudeCode.versionChecked")
+
+    /// `.outdated` when the installed CLI is older than `minimumVersion` (nil when it's fine or can't be told).
+    /// Reads the version if it hasn't been yet: not on the main thread.
+    public static func versionProblem() -> ClaudeError? {
+        problem(installedVersion())
+    }
+
+    /// The same from a version already read, without running anything (nil until `installedVersion` ran).
+    public static func cachedVersionProblem() -> ClaudeError? {
+        guard let binary = cli else { return nil }
+        lock.lock()
+        let c = checkedVersion
+        lock.unlock()
+        guard let c, c.binary == binary.path else { return nil }
+        return problem(c.version)
+    }
+
+    private static func problem(_ v: String?) -> ClaudeError? {
+        guard let v, ClaudeCLI.isOlder(v, than: minimumVersion) else { return nil }
+        return .outdated(found: v, needed: minimumVersion)
+    }
+
+    /// Tests: as if `binary --version` had printed `version`.
+    static func noteVersion(_ version: String?, for binary: URL) {
+        lock.lock(); checkedVersion = (binary.path, version); lock.unlock()
+    }
+
+    /// Reads the version again next time (the user may have updated the CLI).
+    public static func recheckVersion() { lock.lock(); checkedVersion = nil; lock.unlock() }
 
     nonisolated(unsafe) private static var _limit: ClaudeLimit?
     nonisolated(unsafe) private static var _onLimit: (@Sendable (ClaudeLimit) -> Void)?

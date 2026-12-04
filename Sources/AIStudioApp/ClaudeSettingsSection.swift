@@ -8,6 +8,7 @@ import SwiftUI
 struct ClaudeSettingsSection: View {
     @State private var cli: URL? = ClaudeCode.cli
     @State private var version: String?
+    @State private var outdated = false
     @State private var token = ""
     @State private var saved = SavedToken.claude.isSaved
 
@@ -17,7 +18,19 @@ struct ClaudeSettingsSection: View {
                 if let cli {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(cli.path).font(.mgFootnote).lineLimit(1).truncationMode(.middle)
-                        if let version { Text(version).font(.mgFootnote).foregroundStyle(MG.secondaryLabel) }
+                        if let version {
+                            Text(outdated ? "\(version): too old, Claude chats need \(ClaudeCode.minimumVersion) or newer"
+                                          : version)
+                                .font(.mgFootnote).foregroundStyle(outdated ? MG.warning : MG.secondaryLabel)
+                        }
+                        if outdated {
+                            HStack(spacing: 8) {
+                                Button("Update Claude Code…") { Self.openInTerminal(cli, "update", then: "Reopen Settings › Claude to check the new version.") }
+                                    .buttonStyle(.mg(.bordered))
+                                    .mgHelp("Opens Terminal and runs “claude update”")
+                                Button("Check Again") { Task { await check() } }.buttonStyle(.mg(.bordered))
+                            }
+                        }
                     }
                 } else {
                     HStack(spacing: 8) {
@@ -52,7 +65,9 @@ struct ClaudeSettingsSection: View {
                 }
             }
             MGFormRow("") {
-                Button("Get a Token…") { if let cli { Self.openSetupToken(cli) } }
+                Button("Get a Token…") {
+                    if let cli { Self.openInTerminal(cli, "setup-token", then: "Copy the token above into AIStudio › Settings › Claude.") }
+                }
                     .buttonStyle(.mg(.bordered))
                     .disabled(cli == nil)
                     .mgHelp("Opens Terminal and runs “claude setup-token”; paste the token it prints here")
@@ -60,37 +75,30 @@ struct ClaudeSettingsSection: View {
         } footer: {
             Text("Uses your Claude Pro or Max plan through Claude Code, running in the background. Claude chats keep their sessions in AIStudio's own folder, not in your Claude Code history. Claude uses only AIStudio's tools, and each chat's permission mode decides what runs. Helpers in a Claude chat use Haiku.")
         }
-        .task {
-            cli = ClaudeCode.cli
-            guard let cli else { return }
-            version = await Task.detached { Self.readVersion(cli) }.value
-        }
+        .task { await check() }
     }
 
-    /// The first line `<cli> --version` prints.
-    nonisolated static func readVersion(_ cli: URL) -> String? {
-        let p = Process()
-        p.executableURL = cli
-        p.arguments = ["--version"]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        let line = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).first
-        return line.map { String($0).trimmingCharacters(in: .whitespaces) }
+    /// Reads the CLI's version again (off the main thread) and whether it's too old.
+    private func check() async {
+        cli = ClaudeCode.cli
+        guard cli != nil else { version = nil; outdated = false; return }
+        let (v, problem) = await Task.detached { () -> (String?, Bool) in
+            ClaudeCode.recheckVersion()
+            return (ClaudeCode.installedVersion(), ClaudeCode.versionProblem() != nil)
+        }.value
+        version = v
+        outdated = problem
     }
 
-    /// A `.command` file that runs `setup-token` in Terminal.
-    static func openSetupToken(_ cli: URL) {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("aistudio-claude-setup-token.command")
+    /// A `.command` file that runs `claude <command>` in Terminal, then prints a hint.
+    static func openInTerminal(_ cli: URL, _ command: String, then hint: String) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("aistudio-claude-\(command).command")
         let quoted = cli.path.replacingOccurrences(of: "'", with: "'\\''")
         let script = """
         #!/bin/zsh
-        '\(quoted)' setup-token
+        '\(quoted)' \(command)
         echo
-        echo "Copy the token above into AIStudio › Settings › Claude."
+        echo "\(hint)"
         """
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)

@@ -97,6 +97,10 @@ package struct ChatHeader: View {
                     MGMenuItem.divider
                     MGMenuItem.header(limit)
                 }
+                if claude, llm.claudeCLIProblem != nil {
+                    MGMenuItem.divider
+                    MGMenuItem.header("Claude Code is too old: update it (claude update)")
+                }
                 if let key, !key.isClaude {
                     MGMenuItem.divider
                     // The live status (as the chip shows it): the polled one can still say cold while a reply waits
@@ -1376,8 +1380,11 @@ package struct ChatEmptyState: View {
                     }
                 }
             } else {
-                MGEmptyState(symbol: "bubble.left.and.text.bubble.right", title: doc.transcript.modelID ?? "New Chat",
-                             message: "Ask anything. The GPU starts with your first message and stops a few minutes after the last one.")
+                MGEmptyState(symbol: "bubble.left.and.text.bubble.right",
+                             title: doc.modelKey.flatMap { model.llm.model($0)?.name } ?? doc.transcript.modelID ?? "New Chat",
+                             message: doc.modelKey?.isClaude == true
+                                ? "Ask anything. Claude runs on your Claude plan: nothing to start, and no cost per reply."
+                                : "Ask anything. The GPU starts with your first message and stops a few minutes after the last one.")
             }
             Spacer()
         }
@@ -1423,6 +1430,9 @@ package struct ChatComposer: View {
             if let note = blind ? "This model can't see images or videos: they're left out of what it gets."
                 : (notice ?? doc.attachNote ?? ChatDictation.shared.problem(in: doc)) {
                 Label(note, systemImage: "exclamationmark.triangle").font(.mgFootnote).foregroundStyle(MG.warning)
+            }
+            if doc.modelKey?.isClaude == true, let problem = model.llm.claudeCLIProblem {
+                Label(problem, systemImage: "exclamationmark.triangle").font(.mgFootnote).foregroundStyle(MG.warning)
             }
             if doc.modelKey?.isClaude == true, let limit = model.llm.claudeLimit?.notice() {
                 Label(limit, systemImage: "gauge.with.dots.needle.67percent").font(.mgFootnote).foregroundStyle(MG.warning)

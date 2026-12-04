@@ -23,6 +23,22 @@ extension LLMCatalog {
     /// Looks for the CLI again (it may have been installed meanwhile).
     package static func recheckClaude() { cachedAvailable = nil }
 
+    /// Reads the installed CLI's version off the main thread and sets `claudeCLIProblem` (Claude chats show it before
+    /// you send anything, and the hub refuses to start an old CLI with the same words).
+    func checkClaudeCLI(again: Bool = false) {
+        guard Self.claudeAvailable else { claudeCLIProblem = nil; return }
+        Task.detached(priority: .utility) {
+            if again { ClaudeCode.recheckVersion() }
+            _ = ClaudeCode.installedVersion()  // posts versionChecked → claudeVersionChecked()
+        }
+    }
+
+    /// The version was read (here, by Settings › Claude's Check Again, …): show its problem, if any.
+    func claudeVersionChecked() {
+        let problem = ClaudeCode.cachedVersionProblem()?.localizedDescription
+        if claudeCLIProblem != problem { claudeCLIProblem = problem }
+    }
+
     /// Servers models can be installed on (Claude's list is fixed).
     package var gpuServers: [ServerConnection] { servers.filter { !ClaudeSource.isClaude($0.id) } }
 
