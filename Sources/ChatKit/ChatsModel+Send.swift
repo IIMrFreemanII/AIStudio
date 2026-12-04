@@ -1,5 +1,6 @@
 import Agent
 import AppKit
+import ClaudeEngine
 import Foundation
 import PDFKit
 import ImageIO
@@ -424,6 +425,8 @@ extension ChatsModel {
         for name in transcript.attachments where out[name] == nil && !unsent.contains(name) {
             let file = folder.appendingPathComponent(name)
             if ChatTurn.isVideo(name) {
+                // Claude can't watch videos: they stay in the chat but aren't sent.
+                if doc.modelKey.map(ClaudeSource.isClaude) == true { continue }
                 guard FileManager.default.fileExists(atPath: file.path) else { continue }
                 doc.engine = EngineStatus(state: "starting", phase: "Uploading video")
                 out[name] = try await client.uploadMedia(file) { [weak doc] sent, total, _ in
@@ -496,15 +499,17 @@ extension ChatsModel {
         if setup.coding {
             let efforts = llm.model(key)?.efforts ?? []
             let rules = UserDefaults.standard.string(forKey: "autoModeRules")
-            config.reviewer = AutoReviewer(client: client.chat, model: key.modelID,
-                                           reasoningEffort: efforts.contains("off") ? "off" : nil, extraRules: rules)
+            let claude = ClaudeSource.isClaude(key)
+            config.reviewer = AutoReviewer(client: client.chat, model: ClaudeSource.helperModel(for: key),
+                                           reasoningEffort: claude ? "low" : efforts.contains("off") ? "off" : nil,
+                                           extraRules: rules)
         }
         // The tool definitions sent with every request, for the context meter's estimate.
         let toolTokens = ((try? JSONEncoder().encode(config.tools.map(\.spec)))?.count ?? 0) / 4
         let ctx = ToolContext(root: setup.root)
         ctx.readRoots = setup.readRoots
         // Videos a tool sends the model (a recording, a clip draft) go up first; llama.cpp models can't watch them.
-        if vision, llm.model(key)?.engine != "llamacpp" {
+        if vision, llm.model(key)?.engine != "llamacpp", !ClaudeSource.isClaude(key) {
             ctx.uploadVideo = { url in try await client.uploadMedia(url) }
         }
         if setup.uiTools {
@@ -610,7 +615,7 @@ extension ChatsModel {
                 // A history that already fills most of the context: summarize all but the last message first.
                 if let limit, history.count >= 2, Double(Compactor.estimate(history)) > 0.75 * Double(limit),
                    let lastUser = sent.turns.last(where: { $0.role == .user && $0.summary != true }),
-                   let summary = try? await Compactor.summarize(client: client.chat, model: key.modelID,
+                   let summary = try? await Compactor.summarize(client: client.chat, model: ClaudeSource.helperModel(for: key),
                                                                 messages: [.system(system)] + history.dropLast(), limit: limit,
                                                                 system: setup.summarySystem ?? Compactor.summarySystem) {
                     var t = ChatTurn(role: .user, text: summary + "\n\n## The latest message\n" + lastUser.textForModel)

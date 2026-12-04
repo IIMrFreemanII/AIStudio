@@ -18,6 +18,8 @@ public struct OpenAIChatClient: Sendable {
     public var retryDelays: [Double] = [1, 2, 4, 8, 15]
     /// Moves the model to another GPU when its own doesn't come in time (nil: the stream waits).
     public var gpuWait: GPUWaitPolicy?
+    /// Another backend's stream in place of this server's (Claude through its CLI).
+    public var custom: (@Sendable (ChatRequest) -> AsyncThrowingStream<ChatEvent, Error>)?
 
     /// Thrown inside an attempt when its start has waited past `gpuWait.limit`: the attempt ends, the model moves to
     /// another GPU, and the request goes again.
@@ -29,7 +31,8 @@ public struct OpenAIChatClient: Sendable {
     /// same request: nothing was shown or run yet, and the server is still starting the model, so the reply would
     /// otherwise be lost and the GPU would start for nothing. A `Reconnecting` status shows meanwhile.
     public func stream(_ request: ChatRequest) -> AsyncThrowingStream<ChatEvent, Error> {
-        AsyncThrowingStream { continuation in
+        if let custom { return custom(request) }
+        return AsyncThrowingStream { continuation in
             let task = Task {
                 var lastStatus: EngineStatus?
                 var attempt = 0

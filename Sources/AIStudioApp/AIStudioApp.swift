@@ -1,4 +1,5 @@
 import AppKit
+import ClaudeEngine
 import MGDesign
 import NodesStandard
 import AIStudioLibrary
@@ -117,6 +118,7 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             AppDelegate.model?.saveSession()
         }
+        ClaudeCode.shutdown()
     }
 }
 
@@ -129,11 +131,27 @@ package struct AIStudioApp: App {
     /// The Prompt Builder window's own sheets (the Engine pane's cost sheet); without a host they never show.
     @State private var builderPresenter = MGPresenter()
 
+    /// How the `claude` CLI is launched for Claude models (before the model catalog first looks for the binary).
+    private static func configureClaude() {
+        let env = ProcessInfo.processInfo.environment
+        var launch = ClaudeLaunch.standard
+        launch.binary = env["AISTUDIO_CLAUDE_BIN"].map { URL(fileURLWithPath: $0) }
+        if ServerConnection.isAutomatedRun {  // smoke tests: a throwaway config folder
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("aistudio-claude-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+            launch.configDir = dir
+            launch.workDir = dir.appendingPathComponent("work", isDirectory: true)
+        }
+        launch.token = { SavedToken.claude.read() ?? env["AISTUDIO_CLAUDE_TOKEN"] }
+        ClaudeCode.configure(launch)
+    }
+
     package init() {
         // The UI test fixture is a standalone window with none of the app's state: it takes over before anything loads.
         if CommandLine.arguments.contains("--ui-fixture") { UIFixture.run() }
         // An install from before the rename keeps its folders and settings; this runs before either is read.
         LegacyMigration.run()
+        Self.configureClaude()
         // JetBrains Mono, the design system's typeface, before any view draws.
         MGFonts.register()
         let model = AppModel()

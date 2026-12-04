@@ -1,5 +1,6 @@
 import Agent
 import AppKit
+import ClaudeEngine
 import Foundation
 import LLMClient
 import NodesRemote
@@ -121,7 +122,7 @@ extension ChatsModel {
         doc.task = Task { @MainActor [weak self, weak doc] in
             guard let doc else { return }
             do {
-                let summary = try await Compactor.summarize(client: client.chat, model: key.modelID, messages: history,
+                let summary = try await Compactor.summarize(client: client.chat, model: ClaudeSource.helperModel(for: key), messages: history,
                                                             limit: limit)
                 try Task.checkCancellation()
                 var t = ChatTurn(role: .user, text: summary)
