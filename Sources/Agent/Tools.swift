@@ -142,10 +142,26 @@ public final class ToolContext: @unchecked Sendable {
         get { ToolCallScope.id ?? lock.withLock { _callID } }
         set { lock.withLock { _callID = newValue } }
     }
+    private var _effort: String?
+    private var _modeNote: PermissionMode?
     /// The permission mode now: the loop starts it from its config, and `exit_plan` changes it.
     public var mode: PermissionMode {
         get { lock.withLock { _mode } }
         set { lock.withLock { _mode = newValue } }
+    }
+    /// The thinking effort of the next request: the loop starts it from its config, the user may change it mid-reply.
+    public var reasoningEffort: String? {
+        get { lock.withLock { _effort } }
+        set { lock.withLock { _effort = newValue } }
+    }
+    /// The user switched the mode while a reply runs: later calls are decided by it, and the next request tells the
+    /// model (whose system prompt describes the old mode). Tools that change the mode (`exit_plan`) set `mode`.
+    public func userChangedMode(_ m: PermissionMode) {
+        lock.withLock { _mode = m; _modeNote = m }
+    }
+    /// The mode the user switched to since the last request, once.
+    func takeModeNote() -> PermissionMode? {
+        lock.withLock { defer { _modeNote = nil }; return _modeNote }
     }
 
     public struct Todo: Codable, Equatable, Sendable {

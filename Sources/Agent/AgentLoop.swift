@@ -57,6 +57,8 @@ public enum PermissionAnswer: Sendable, Equatable {
     case deny
     /// Allow, and the same kind from now on in this chat (all edits, or this command's prefix).
     case allowAlways
+    /// The user switched the permission mode while the card waited: decide the call again under the new mode.
+    case recheck
 }
 
 public enum AgentOutcome: Sendable, Equatable {
@@ -120,12 +122,18 @@ public enum AgentLoop {
         let byName = Dictionary(config.tools.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
         let blocks = BlockCounter()
         ctx.mode = config.mode
+        ctx.reasoningEffort = config.reasoningEffort
+        _ = ctx.takeModeNote()
         ctx.vision = config.vision
         for _ in 0..<config.maxSteps {
             try Task.checkCancellation()
+            // The user switched the mode mid-reply: the system prompt still describes the old one.
+            if let m = ctx.takeModeNote() {
+                messages.append(.user("(The user switched the permission mode just now. \(m.promptLine))"))
+            }
             var request = ChatRequest(model: config.model, messages: messages)
             request.tools = config.tools.filter { $0.name != "exit_plan" || ctx.mode == .plan }.map(\.spec)
-            request.reasoningEffort = config.reasoningEffort
+            request.reasoningEffort = ctx.reasoningEffort
             request.temperature = config.temperature
             request.topP = config.topP
             await events(.assistantStarted)
@@ -268,69 +276,75 @@ public enum AgentLoop {
         await events(.toolStarted(call: call, preview: preview))
         // Reads may also go to the skills' folders without asking.
         let inProject = preview.paths.allSatisfy(tool.effect == .read ? ctx.canRead : ctx.inProject)
-        var decision = PermissionEngine.decide(effect: tool.effect, inProject: inProject, command: preview.command,
-                                               domain: preview.domain, app: preview.app, mode: ctx.mode, rules: rules)
-        var reviewNote: String?
-        if decision == .review {
-            let risk = tool.effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
-            if review?.reviewer == nil {
-                decision = .ask
-                reviewNote = "Auto mode has no reviewer here, so you decide."
-            } else if let review, await review.blocks.count >= review.maxBlocks {
-                decision = .ask
-                reviewNote = "The reviewer blocked \(review.maxBlocks) actions in this reply, so you decide this one."
-            } else if let review, let reviewer = review.reviewer {
-                let verdict = await reviewer.review(ReviewRequest(
-                    userMessages: review.users, recentCalls: review.calls, project: ctx.root.path, tool: call.name,
-                    effect: tool.effect, title: preview.title, command: preview.command, paths: preview.paths.map(\.path),
-                    domain: preview.domain, app: preview.appName ?? preview.app, inProject: inProject, risk: risk))
-                if Task.isCancelled { return (ToolOutput("Stopped.", isError: true), .denied) }
-                switch verdict {
-                case .allow(let reason):
-                    await events(.reviewed(callID: call.id, allowed: true, reason: reason))
-                    decision = .allow
-                case .block(let reason):
-                    await review.blocks.add()
-                    await events(.reviewed(callID: call.id, allowed: false, reason: reason))
-                    let why = reason.hasSuffix(".") ? reason : reason + "."
-                    return (ToolOutput("Auto mode's reviewer blocked this: \(why) Don't retry it as is: take another way the user asked for, or ask the user.",
-                                       isError: true), .denied)
-                case .unsure(let why):
+        // Decided again when the user switches the mode while the call waits for their answer.
+        decide: while true {
+            var decision = PermissionEngine.decide(effect: tool.effect, inProject: inProject, command: preview.command,
+                                                   domain: preview.domain, app: preview.app, mode: ctx.mode, rules: rules)
+            var reviewNote: String?
+            if decision == .review {
+                let risk = tool.effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
+                if review?.reviewer == nil {
                     decision = .ask
-                    reviewNote = "The reviewer couldn't decide (\(why)), so you decide."
-                }
-            }
-        }
-        switch decision {
-        case .deny(let why):
-            return (ToolOutput(why, isError: true), .denied)
-        case .ask, .review:
-            let risk = tool.effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
-            let answer = await ask(PermissionRequest(call: call, preview: preview, effect: tool.effect, inProject: inProject,
-                                                     risk: risk, reviewNote: reviewNote))
-            if Task.isCancelled { return (ToolOutput("Stopped.", isError: true), .denied) }
-            switch answer {
-            case .deny:
-                return (ToolOutput("The user declined this \(call.name) call. Don't try it again; ask them what they'd like instead.",
-                                   isError: true), .denied)
-            case .allowAlways:
-                if tool.effect == .edit, inProject { rules.edits = true }
-                if tool.effect == .run { rules.runs = true }
-                if tool.effect == .network, let d = preview.domain?.lowercased(), !d.isEmpty, !rules.domains.contains(d) {
-                    rules.domains.append(d)
-                }
-                if tool.effect == .observe, let a = preview.app, !rules.observeApps.contains(a) { rules.observeApps.append(a) }
-                if tool.effect == .control, let a = preview.app, !rules.controlApps.contains(a) { rules.controlApps.append(a) }
-                if tool.effect == .execute, risk == nil, let cmd = preview.command {
-                    for prefix in AllowRules.prefixes(of: cmd) where !rules.commandPrefixes.contains(prefix) {
-                        rules.commandPrefixes.append(prefix)
+                    reviewNote = "Auto mode has no reviewer here, so you decide."
+                } else if let review, await review.blocks.count >= review.maxBlocks {
+                    decision = .ask
+                    reviewNote = "The reviewer blocked \(review.maxBlocks) actions in this reply, so you decide this one."
+                } else if let review, let reviewer = review.reviewer {
+                    let verdict = await reviewer.review(ReviewRequest(
+                        userMessages: review.users, recentCalls: review.calls, project: ctx.root.path, tool: call.name,
+                        effect: tool.effect, title: preview.title, command: preview.command, paths: preview.paths.map(\.path),
+                        domain: preview.domain, app: preview.appName ?? preview.app, inProject: inProject, risk: risk))
+                    if Task.isCancelled { return (ToolOutput("Stopped.", isError: true), .denied) }
+                    switch verdict {
+                    case .allow(let reason):
+                        await events(.reviewed(callID: call.id, allowed: true, reason: reason))
+                        decision = .allow
+                    case .block(let reason):
+                        await review.blocks.add()
+                        await events(.reviewed(callID: call.id, allowed: false, reason: reason))
+                        let why = reason.hasSuffix(".") ? reason : reason + "."
+                        return (ToolOutput("Auto mode's reviewer blocked this: \(why) Don't retry it as is: take another way the user asked for, or ask the user.",
+                                           isError: true), .denied)
+                    case .unsure(let why):
+                        decision = .ask
+                        reviewNote = "The reviewer couldn't decide (\(why)), so you decide."
                     }
                 }
-                await rulesChanged(rules)
+            }
+            switch decision {
+            case .deny(let why):
+                return (ToolOutput(why, isError: true), .denied)
+            case .ask, .review:
+                let risk = tool.effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
+                let answer = await ask(PermissionRequest(call: call, preview: preview, effect: tool.effect, inProject: inProject,
+                                                         risk: risk, reviewNote: reviewNote))
+                if Task.isCancelled { return (ToolOutput("Stopped.", isError: true), .denied) }
+                switch answer {
+                case .deny:
+                    return (ToolOutput("The user declined this \(call.name) call. Don't try it again; ask them what they'd like instead.",
+                                       isError: true), .denied)
+                case .allowAlways:
+                    if tool.effect == .edit, inProject { rules.edits = true }
+                    if tool.effect == .run { rules.runs = true }
+                    if tool.effect == .network, let d = preview.domain?.lowercased(), !d.isEmpty, !rules.domains.contains(d) {
+                        rules.domains.append(d)
+                    }
+                    if tool.effect == .observe, let a = preview.app, !rules.observeApps.contains(a) { rules.observeApps.append(a) }
+                    if tool.effect == .control, let a = preview.app, !rules.controlApps.contains(a) { rules.controlApps.append(a) }
+                    if tool.effect == .execute, risk == nil, let cmd = preview.command {
+                        for prefix in AllowRules.prefixes(of: cmd) where !rules.commandPrefixes.contains(prefix) {
+                            rules.commandPrefixes.append(prefix)
+                        }
+                    }
+                    await rulesChanged(rules)
+                case .allow:
+                    break
+                case .recheck:
+                    continue decide
+                }
             case .allow:
                 break
             }
-        case .allow:
             break
         }
         ctx.callID = call.id
@@ -341,6 +355,19 @@ public enum AgentLoop {
             return (ToolOutput("Stopped.", isError: true), .failed)
         } catch {
             return (ToolOutput("\(call.name) failed: \(error.localizedDescription)", isError: true), .failed)
+        }
+    }
+}
+
+extension PermissionMode {
+    /// What the system prompt says about this mode (and the note when the user switches to it mid-reply).
+    public var promptLine: String {
+        switch self {
+        case .plan: return "You are in plan mode: only read and search (web_fetch is allowed). Don't edit files or run commands. When the plan is ready, call exit_plan with it: the user approves it, or asks for changes."
+        case .ask: return "The user approves each edit and command, and may decline one: then ask what they want instead."
+        case .acceptEdits: return "Edits in the project are applied without asking; the user approves each command."
+        case .auto: return "Auto mode: your tool calls run without asking the user, but a reviewer checks risky ones (commands, the web, files outside the project) against what the user asked for. If one is blocked, don't retry it as is: take another way the user asked for, or ask the user."
+        case .bypass: return "Edits and commands run without asking. Edits can be rewound from the chat; what commands do can't."
         }
     }
 }
@@ -391,14 +418,7 @@ public enum ProjectContext {
             - The user approves each app once. Never type passwords, tokens or other secrets, and don't touch apps the task doesn't need. If a tool says a permission is missing, tell the user which one and stop.
             """
         }
-        let modeLine: String
-        switch mode {
-        case .plan: modeLine = "You are in plan mode: only read and search (web_fetch is allowed). Don't edit files or run commands. When the plan is ready, call exit_plan with it: the user approves it, or asks for changes."
-        case .ask: modeLine = "The user approves each edit and command, and may decline one: then ask what they want instead."
-        case .acceptEdits: modeLine = "Edits in the project are applied without asking; the user approves each command."
-        case .auto: modeLine = "Auto mode: your tool calls run without asking the user, but a reviewer checks risky ones (commands, the web, files outside the project) against what the user asked for. If one is blocked, don't retry it as is: take another way the user asked for, or ask the user."
-        case .bypass: modeLine = "Edits and commands run without asking. Edits can be rewound from the chat; what commands do can't."
-        }
+        let modeLine = mode.promptLine
         let day = ISO8601DateFormatter.string(from: date, timeZone: .current, formatOptions: [.withFullDate])
         return """
         You are a coding agent working in the user's project on their Mac. Use the tools to read, search, edit \

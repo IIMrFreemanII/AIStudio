@@ -492,7 +492,8 @@ extension ChatsModel {
         let limit = contextLimit(for: key)
         config.contextLimit = limit
         // Auto mode's reviewer: the chat's model with thinking off (when it can be switched off), coding chats only.
-        if setup.coding, doc.mode == .auto {
+        // Made in every mode: the user may switch to auto while the reply runs.
+        if setup.coding {
             let efforts = llm.model(key)?.efforts ?? []
             let rules = UserDefaults.standard.string(forKey: "autoModeRules")
             config.reviewer = AutoReviewer(client: client.chat, model: key.modelID,
@@ -611,6 +612,12 @@ extension ChatsModel {
                     }
                     history = [.user(ChatTurn.summaryPrefix + t.text)]
                 }
+                // The mode and effort as they are now (the user may have changed them while the system prompt and
+                // media were made), and from here on changes reach the loop through the context.
+                var config = config
+                config.mode = doc.mode
+                config.reasoningEffort = doc.reasoningEffort
+                doc.agentContext = ctx
                 let outcome = try await AgentLoop.run(
                     client: setup.chatOverride ?? client.chat, messages: [.system(system)] + history, config: config, context: ctx,
                     ask: { [weak self, weak doc] request in
@@ -625,7 +632,7 @@ extension ChatsModel {
                                 self?.sessionChanged(doc)
                             }
                         }
-                        if ui, answer != .deny {
+                        if ui, answer == .allow || answer == .allowAlways {
                             await MainActor.run {
                                 guard let doc else { return }
                                 let recording = request.call.name == "ui_record"
@@ -776,6 +783,7 @@ extension ChatsModel {
                     doc.transcript.update(t.id) { $0.toolStatus = "failed"; $0.text = "Stopped." }
                 }
             }
+            if doc.agentContext === ctx { doc.agentContext = nil }
             if doc.permission != nil { doc.answer(.deny) }
             if doc.question != nil { doc.answerQuestion(nil) }
             if doc.plan != nil { doc.answerPlan(.keepPlanning(nil)) }
