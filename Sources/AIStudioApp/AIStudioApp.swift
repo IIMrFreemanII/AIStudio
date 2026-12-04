@@ -408,7 +408,7 @@ struct AppCommands: Commands {
         }
         // The open workflows and recent chats, ⌘1–⌘9, as the sidebar has no tabs.
         CommandGroup(before: .windowList) {
-            Button("Studio Agent") { model.toggleStudioAgent() }
+            Button("Studio Agent") { model.studio.toggle() }
                 .keyboardShortcut("a", modifiers: [.command, .option])
             Toggle("Welcome", isOn: Binding(get: { model.welcomeInFront }, set: { _ in model.showWelcome() }))
                 .keyboardShortcut("0", modifiers: .command)

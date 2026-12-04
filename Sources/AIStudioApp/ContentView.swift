@@ -54,9 +54,9 @@ struct ContentView: View {
                 }
                 .buttonStyle(.mg(.icon))
                 .mgHelp(panelOpen ? "Hide the sidebar (⌃⌘S)" : "Show the sidebar (⌃⌘S)")
-                Button { model.toggleStudioAgent() } label: {
+                Button { model.studio.toggle() } label: {
                     StudioOrb(actor: .architect, state: model.studio.isWorking ? .working : .idle, size: 16, pace: model.studio.pace,
-                              talking: model.studio.cursor(.architect).isTalking)
+                              talking: model.studio.isTalking(.architect))
                         .frame(width: 22, height: 22)
                 }
                     .buttonStyle(.mg(.icon))

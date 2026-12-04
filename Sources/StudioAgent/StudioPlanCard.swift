@@ -1,17 +1,19 @@
+import AIStudioAppCore
 import Agent
 import MGDesign
+import StudioUI
 import SwiftUI
 
 /// The architect's plan at the top of the panel: while it waits on you, its tasks with Approve, Change… and Reject;
 /// once approved, a checklist whose rows show each task's worker, status, time and cost, and open to its steps.
-struct StudioPlanCard: View {
+package struct StudioPlanCard: View {
     @Environment(AppModel.self) private var model
-    let studio: StudioController
+    package let studio: StudioController
     @State private var note = ""
     @State private var changing = false
     @State private var folded = false
 
-    var body: some View {
+    package var body: some View {
         if let pending = studio.pendingPlan {
             card(pending.plan, waiting: true)
         } else if let plan = studio.plan {
@@ -19,7 +21,7 @@ struct StudioPlanCard: View {
         }
     }
 
-    func card(_ plan: StudioPlan, waiting: Bool) -> some View {
+    package func card(_ plan: StudioPlan, waiting: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 StudioOrb(actor: .architect, state: waiting ? .waiting : .idle, size: 18, pace: studio.pace, still: !waiting)
@@ -71,7 +73,7 @@ struct StudioPlanCard: View {
         .animation(.easeOut(duration: 0.2), value: waiting)
     }
 
-    func sendChange() {
+    package func sendChange() {
         let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty else { return }
         studio.answerPlan(.change(n))
@@ -82,14 +84,14 @@ struct StudioPlanCard: View {
 
 /// One task of the plan: its worker's icon (where the worker docks), title, status, time and cost; it opens to the
 /// worker's steps, and a step's click goes back to where it happened.
-struct StudioTaskRow: View {
-    let studio: StudioController
-    let task: StudioPlan.Task
-    let waiting: Bool
+package struct StudioTaskRow: View {
+    package let studio: StudioController
+    package let task: StudioPlan.Task
+    package let waiting: Bool
     @State private var open = false
     @State private var started: Date?
 
-    var body: some View {
+    package var body: some View {
         let actor = StudioActor.worker(task.worker)
         let steps = studio.workerSteps[task.id] ?? []
         VStack(alignment: .leading, spacing: 3) {
@@ -141,7 +143,7 @@ struct StudioTaskRow: View {
         .onChange(of: task.status) { _, s in if s == .running { started = Date() } }
     }
 
-    var state: StudioActorState {
+    package var state: StudioActorState {
         switch task.status {
         case .waiting: return .idle
         case .running: return studio.cursor(.worker(task.worker)).waiting != nil ? .waiting : .working
@@ -151,7 +153,7 @@ struct StudioTaskRow: View {
         }
     }
 
-    var detail: String {
+    package var detail: String {
         var parts: [String] = []
         if !task.paid.isEmpty {
             parts.append("Paid: " + task.paid.joined(separator: ", ") + (task.estimate.map { String(format: " (≈ $%.2f)", $0) } ?? ""))
@@ -161,7 +163,7 @@ struct StudioTaskRow: View {
         return parts.joined(separator: " · ")
     }
 
-    @ViewBuilder var statusLabel: some View {
+    @ViewBuilder package var statusLabel: some View {
         switch task.status {
         case .waiting: if !waiting { Text("Waiting").font(.mg(size: 11)).foregroundStyle(MG.tertiaryLabel) }
         case .running: MGSpinner().controlSize(.mini)
@@ -171,7 +173,7 @@ struct StudioTaskRow: View {
         }
     }
 
-    @ViewBuilder func stepIcon(_ status: String) -> some View {
+    @ViewBuilder package func stepIcon(_ status: String) -> some View {
         switch status {
         case "running": MGSpinner().controlSize(.mini)
         case "done": Image(systemName: "checkmark").foregroundStyle(MG.success).font(.system(size: 9, weight: .bold))

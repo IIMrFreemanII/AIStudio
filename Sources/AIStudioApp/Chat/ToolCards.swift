@@ -393,11 +393,13 @@ package struct DiffView: View {
 }
 
 /// "Allow this edit?" with Allow, Always allow, Deny.
-struct PermissionCard: View {
+package struct PermissionCard: View {
     let doc: ChatDocument
     let request: PermissionRequest
 
-    var body: some View {
+    package init(doc: ChatDocument, request: PermissionRequest) { self.doc = doc; self.request = request }
+
+    package var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(question).font(.mgCallout.weight(.medium))
             if !request.inProject {

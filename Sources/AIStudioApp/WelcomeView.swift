@@ -6,6 +6,7 @@ import MGDesign
 import MLXDiffusionCore
 import MovieCore
 import NodesStandard
+import StudioUI
 import SwiftUI
 import Viewer3D
 
@@ -563,7 +564,7 @@ extension AppModel {
 
     /// The welcome page's idea box: the Studio Agent's panel opens and the idea is sent as its next message.
     package func askStudioAgent(_ text: String) {
-        openStudioAgent()
+        studio.open(chatID: nil)
         guard let chat = studio.chat else { return }
         chat.draft = text
         send(chat)

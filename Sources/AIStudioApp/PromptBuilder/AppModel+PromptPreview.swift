@@ -26,7 +26,7 @@ package struct PromptPreviewShot: Codable, Identifiable, Equatable {
 extension AppModel {
     static let maxPromptPreviews = 60
 
-    var promptPreviewFolder: URL { library.root.appendingPathComponent("prompt-previews") }
+    package var promptPreviewFolder: URL { library.root.appendingPathComponent("prompt-previews") }
     private var promptPreviewIndex: URL { promptPreviewFolder.appendingPathComponent("index.json") }
 
     /// The saved previews, newest first.

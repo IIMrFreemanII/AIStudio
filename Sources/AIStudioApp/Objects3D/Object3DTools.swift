@@ -18,7 +18,7 @@ package enum Object3DTools {
     /// Pins looked at in this reply (resolve_pin answers for the version it was last looked at on).
     @MainActor private final class Focus { var pinVersion: Int? }
 
-    @MainActor static func tools(app: AppModel, doc: Object3DDocument, chat: ChatDocument) -> [any AgentTool] {
+    @MainActor package static func tools(app: AppModel, doc: Object3DDocument, chat: ChatDocument) -> [any AgentTool] {
         let focus = Focus()
         func obj(_ props: [String: LLMClient.JSONValue], _ required: [String] = []) -> LLMClient.JSONValue {
             .object(["type": .string("object"), "properties": .object(props), "required": .array(required.map { .string($0) })])

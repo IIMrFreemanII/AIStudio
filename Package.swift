@@ -441,10 +441,10 @@ let package = Package(
             dependencies: ["Viewer3D", "MGDesign", "MovieCore", "AIStudioLibrary", "GraphRuntime", "MLXDiffusionCore",
                            "NodesRemote", "Render3D", "Retopo", "RetopoIO"]
         ),
-        // App-wide views the feature libraries share: the cost sheet, the audio player.
+        // App-wide views the feature libraries share: the cost sheet, the audio player, the Studio agent's orb.
         .target(
             name: "StudioUI",
-            dependencies: ["MGDesign", "MovieCore", "MLXDiffusionCore"]
+            dependencies: ["MGDesign", "MovieCore", "MLXDiffusionCore", "Agent"]
         ),
         // The characters feature (gallery, editor, creator, portraits, voice samples, LoRA training) behind
         // CharactersHost, which the app implements. Character chats stay in the app.
@@ -497,12 +497,20 @@ let package = Package(
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
                              .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI")]
         ),
+        // The Studio agent (floating panel, architect and workers, the tools that drive the app), above the app: it
+        // reaches into every feature and shows the chat views, so the app holds it only as a `StudioAgentPort`, made
+        // by the factory `main.swift` sets.
+        .target(
+            name: "StudioAgent",
+            dependencies: ["AIStudioAppCore", "StudioUI", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
+                           "Objects3D", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote"]
+        ),
         // The `--smoke-…` and `--perf-chats` runs: they drive AppModel like the UI does, from outside the app module,
         // so editing a smoke test rebuilds only this module.
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "StudioAgent", "StudioUI", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
             ]
@@ -510,7 +518,7 @@ let package = Package(
         // The executable: hands the smoke runs to the app delegate and starts the app.
         .executableTarget(
             name: "AIStudioApp",
-            dependencies: ["AIStudioAppCore", "AIStudioSmoke"],
+            dependencies: ["AIStudioAppCore", "StudioAgent", "AIStudioSmoke"],
             path: "Sources/AIStudioAppMain"
         ),
         .testTarget(

@@ -189,7 +189,7 @@ private struct ChatFilesKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    var chatFiles: ChatFilesContext {
+    package var chatFiles: ChatFilesContext {
         get { self[ChatFilesKey.self] }
         set { self[ChatFilesKey.self] = newValue }
     }

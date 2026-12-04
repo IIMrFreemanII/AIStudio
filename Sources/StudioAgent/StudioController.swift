@@ -1,8 +1,10 @@
+import AIStudioAppCore
 import Agent
 import AppKit
 import MGDesign
 import MovieCore
 import MovieStudio
+import StudioUI
 import SwiftUI
 
 /// A place in the app the Studio agent works on, and goes back to when you click its step.
@@ -21,7 +23,7 @@ package struct StudioRevert {
 }
 
 /// The Studio agent's action was skipped (Step pace's Skip, or the reply stopped while it waited).
-struct StudioSkipped: Error {}
+package struct StudioSkipped: Error {}
 
 /// Which actor a Studio tool call belongs to: the architect, or the worker whose loop it runs in (set by the worker
 /// runner around its loop, so the tools need no actor argument). `prefix` keeps workers' call ids apart.
@@ -94,6 +96,8 @@ package final class StudioCursor: Identifiable {
 package final class StudioController {
     package let gate = StudioGate(pace: StudioPace(rawValue: UserDefaults.standard.string(forKey: "studioPace") ?? "") ?? .watchable)
     @ObservationIgnored package weak var model: AppModel?
+    /// The app that made it (the port's calls go there; `model` is set when the panel opens).
+    @ObservationIgnored package weak var app: AppModel?
 
     /// The panel's chat (nil until the panel is first opened).
     package var chat: ChatDocument?
@@ -134,7 +138,7 @@ package final class StudioController {
     }
 
     /// `actor`'s model just streamed some text: its orb talks for a moment.
-    func talked(_ actor: StudioActor) {
+    package func talked(_ actor: StudioActor) {
         let c = cursor(actor)
         let was = c.isTalking
         c.talkingUntil = Date().addingTimeInterval(0.4)
@@ -166,7 +170,7 @@ package final class StudioController {
     }
 
     /// A card the pointer is going to that's scrolled out of view: its page scrolls to it (`MoviePage`).
-    var scrollRequest: (target: String, id: UUID)?
+    package var scrollRequest: (target: String, id: UUID)?
 
     /// A step waiting on you (the cost sheet's Run): what the panel's hourglass row says. Clicks in the window don't
     /// pause the agent meanwhile. Set: the current actor's; read: the current actor's, else any actor's.
@@ -211,7 +215,7 @@ package final class StudioController {
         }
     }
 
-    var isWorking: Bool { chat?.isStreaming == true }
+    package var isWorking: Bool { chat?.isStreaming == true }
 
     // MARK: the main window
 
@@ -697,4 +701,16 @@ package enum StudioPlanAnswer: Equatable {
     case rejected
     /// The reply stopped while the card waited.
     case cancelled
+}
+
+extension StudioCursor {
+    /// Its echoes at `now` (the orb's drift after landing pulls them along).
+    package func echoes(at now: Date, drift: Bool) -> [StudioEcho] {
+        guard isTrailing(at: now), let last = trail.last else { return [] }
+        var offset = CGVector.zero
+        if !isFlying(at: now), let p = displayed(at: now, drift: drift) {
+            offset = CGVector(dx: p.x - last.flight.to.x, dy: p.y - last.flight.to.y)
+        }
+        return StudioTrail.echoes(trail, now: now.timeIntervalSinceReferenceDate, offset: offset)
+    }
 }

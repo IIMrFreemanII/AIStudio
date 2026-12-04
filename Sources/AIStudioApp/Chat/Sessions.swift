@@ -17,7 +17,7 @@ extension ChatTranscript {
     }
 
     /// Marks tool turns left "running" (the app quit mid-run) as stopped.
-    mutating func stopRunningTools() {
+    package mutating func stopRunningTools() {
         for t in nodes where t.role == .tool && t.toolStatus == "running" {
             update(t.id) { $0.toolStatus = "failed"; $0.text = "Stopped." }
         }

@@ -132,12 +132,14 @@ struct ChatView: View {
 
 // MARK: header
 
-struct ChatHeader: View {
+package struct ChatHeader: View {
     @Environment(AppModel.self) private var model
     let doc: ChatDocument
     var compact = false
 
-    var body: some View {
+    package init(doc: ChatDocument, compact: Bool = false) { self.doc = doc; self.compact = compact }
+
+    package var body: some View {
         if compact {
             twoRows
         } else {
@@ -380,8 +382,10 @@ package struct EngineChip: View {
 
 // MARK: transcript
 
-struct ChatTranscriptView: View {
+package struct ChatTranscriptView: View {
     let doc: ChatDocument
+
+    package init(doc: ChatDocument) { self.doc = doc }
     /// Keeps the newest text in view while a reply streams in. Scrolling up stops it (to read back without being pulled
     /// down on every update); scrolling back to the bottom, sending, or "Jump to Latest" starts it again.
     @State private var following = true
@@ -407,7 +411,7 @@ struct ChatTranscriptView: View {
     }
 
     // The body is split into pieces (each type-checked on its own): as one expression it cost ~1.9 s per compile.
-    var body: some View {
+    package var body: some View {
         ScrollViewReader { proxy in
             requestedScrolls(followStreaming(scrollArea, proxy), proxy)
                 .overlay(alignment: .bottom) {
@@ -953,7 +957,7 @@ struct ChatTurnView: View {
             case "todo_write": TodoUpdateRow(call: call)
             case "propose_session": SessionProposalCard(doc: doc, call: call, result: result)
             default:
-                if doc.isStudio { StudioStepRow(doc: doc, call: call, result: result) }
+                if doc.isStudio { model.studio.stepRow(doc: doc, call: call, result: result) }
                 else { ToolCard(doc: doc, call: call, result: result) }
             }
         }
@@ -1104,7 +1108,7 @@ struct BranchSwitcher: View {
 }
 
 /// Attached images and videos (thumbnails) and files (chips); click one to preview it.
-struct AttachmentStrip: View {
+package struct AttachmentStrip: View {
     @Environment(AppModel.self) private var model
     let images: [String]
     let files: [ChatFile]
@@ -1113,7 +1117,13 @@ struct AttachmentStrip: View {
     /// A character chat: "Have <name> Do This" on each video (their motion video copies its moves).
     var copyMoves: (name: String, action: (String) -> Void)? = nil
 
-    var body: some View {
+    package init(images: [String], files: [ChatFile], folder: URL, onRemove: ((String) -> Void)? = nil,
+                 copyMoves: (name: String, action: (String) -> Void)? = nil) {
+        self.images = images; self.files = files; self.folder = folder; self.onRemove = onRemove
+        self.copyMoves = copyMoves
+    }
+
+    package var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(Array(images.enumerated()), id: \.element) { i, name in
@@ -1483,17 +1493,20 @@ struct ChatEmptyState: View {
     }
 }
 
-struct ChatComposer: View {
+package struct ChatComposer: View {
     @Environment(AppModel.self) private var model
     @Bindable var doc: ChatDocument
     var inFront = true
+
+    package init(doc: ChatDocument, inFront: Bool = true) { self.doc = doc; self.inFront = inFront }
+
     @FocusState private var focused: Bool
     @State private var notice: String?
     /// The highlighted suggestion (↑/↓), and the draft the list was closed for (Esc).
     @State private var selected = 0
     @State private var dismissedFor: String?
 
-    var body: some View {
+    package var body: some View {
         let images = doc.pending.compactMap { if case .image(let n) = $0 { return n }; return nil }
         let files = doc.pending.compactMap { if case .file(let f) = $0 { return f }; return nil }
         let blind = !images.isEmpty && doc.modelKey.flatMap { model.llm.model($0) }.map { $0.vision != true } == true

@@ -55,7 +55,7 @@ extension AppModel {
     }
 
     /// The model new chats start with: the last one used (if still there), else the first installed one.
-    var defaultChatModel: LLMKey? {
+    package var defaultChatModel: LLMKey? {
         lastChatModel.flatMap { llm.model($0) != nil ? $0 : nil }
             ?? llm.models.first.map { LLMKey(serverID: $0.server.id, modelID: $0.model.id) }
     }

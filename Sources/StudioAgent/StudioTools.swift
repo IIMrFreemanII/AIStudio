@@ -1,3 +1,4 @@
+import AIStudioAppCore
 import AIStudioLibrary
 import AVFoundation
 import Agent
@@ -12,15 +13,15 @@ import NodesRemote
 
 /// A Studio agent tool: closures into its session, with the call id (for the step row's revisit and revert), skips
 /// turned into a note, and a reminder to look again when you used the window meanwhile.
-struct StudioTool: AgentTool {
-    let name: String
-    let effect: ToolEffect
-    let description: String
-    let parameters: LLMClient.JSONValue
-    let makePreview: @Sendable (ToolArgs) -> ToolPreview
-    let body: @Sendable (ToolArgs, String) async throws -> ToolOutput
+package struct StudioTool: AgentTool {
+    package let name: String
+    package let effect: ToolEffect
+    package let description: String
+    package let parameters: LLMClient.JSONValue
+    package let makePreview: @Sendable (ToolArgs) -> ToolPreview
+    package let body: @Sendable (ToolArgs, String) async throws -> ToolOutput
 
-    init(_ name: String, effect: ToolEffect = .studio, _ description: String, _ parameters: LLMClient.JSONValue,
+    package init(_ name: String, effect: ToolEffect = .studio, _ description: String, _ parameters: LLMClient.JSONValue,
          title: @escaping @Sendable (ToolArgs) -> String,
          run: @escaping @Sendable (ToolArgs, String) async throws -> ToolOutput) {
         self.name = name
@@ -31,15 +32,15 @@ struct StudioTool: AgentTool {
         body = run
     }
 
-    func preview(_ args: ToolArgs, _ ctx: ToolContext) throws -> ToolPreview { makePreview(args) }
+    package func preview(_ args: ToolArgs, _ ctx: ToolContext) throws -> ToolPreview { makePreview(args) }
 
-    func run(_ args: ToolArgs, _ ctx: ToolContext) async throws -> ToolOutput {
+    package func run(_ args: ToolArgs, _ ctx: ToolContext) async throws -> ToolOutput {
         // A worker's calls are "<its delegate call>/<call>", so step rows of different workers never share an id.
         let id = StudioActorScope.prefix + ctx.callID
         do {
             var out = try await StudioActorScope.$context.withValue(ctx) { try await body(args, id) }
             if await MainActor.run(body: { () -> Bool in
-                guard let s = AppDelegate.model?.studio, s.reread else { return false }
+                guard let s = AppDelegate.model?.studioAgent, s.reread else { return false }
                 s.reread = false
                 return true
             }) {
@@ -65,9 +66,9 @@ package final class StudioSession {
 
     package init(app: AppModel, vision: Bool) {
         self.app = app
-        studio = app.studio
+        studio = app.studioAgent
         self.vision = vision
-        prompts = StudioPromptHost(app: app, studio: app.studio)
+        prompts = StudioPromptHost(app: app, studio: app.studioAgent)
     }
 
     func appModel() throws -> AppModel {
@@ -1234,35 +1235,6 @@ package final class StudioSession {
     }
 }
 
-/// Pictures of a file for the model: an image, or frames of a clip.
-package enum MediaFrames {
-    static func isVideo(_ url: URL) -> Bool { ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) }
-
-    package static func image(_ url: URL) -> CGImage? {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(src, 0, nil)
-    }
-
-    /// Where a clip is sampled for a model to judge: the first frame, two in the middle and the last one, so a motion
-    /// that happens early (a head turn in the first few frames) shows as a change instead of four alike frames.
-    static let judgeFractions: [Double] = [0, 0.33, 0.67, 0.98]
-    static let judgeFractionsText = "the first frame, 33 %, 67 % and the end"
-
-    static func video(_ url: URL, at fractions: [Double]) async -> [CGImage] {
-        let asset = AVURLAsset(url: url)
-        guard let duration = try? await asset.load(.duration), duration.seconds > 0 else { return [] }
-        let gen = AVAssetImageGenerator(asset: asset)
-        gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: 1024, height: 1024)
-        var out: [CGImage] = []
-        for f in fractions {
-            let t = CMTime(seconds: duration.seconds * f, preferredTimescale: 600)
-            if let img = try? await gen.image(at: t).image { out.append(img) }
-        }
-        return out
-    }
-}
-
 extension Array {
-    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+    package subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
