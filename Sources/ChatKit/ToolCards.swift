@@ -37,7 +37,7 @@ package struct ToolCard: View {
     var fileTarget: (path: String, line: Int?)? {
         guard doc.isCoding, ["read_file", "edit_file", "write_file"].contains(call.name),
               let args = try? ToolArgs(json: call.arguments), let path = args.string("path"),
-              model.host.relativeProjectPath(doc, path) != nil else { return nil }
+              model.relativeProjectPath(doc, path) != nil else { return nil }
         return (path, call.name == "read_file" ? args.int("offset") : nil)
     }
 
@@ -98,7 +98,7 @@ package struct ToolCard: View {
             }
             .buttonStyle(.plain)
                 if call.name == "open_page", doc.isCoding, let url = pageURL {
-                    Button { model.host.openWebPage(doc, url) } label: {
+                    Button { model.openWebPage(doc, url) } label: {
                         Image(systemName: "globe")
                     }
                     .buttonStyle(.mg(.icon))
@@ -108,7 +108,7 @@ package struct ToolCard: View {
                     .accessibilityLabel("Show Page")
                 }
                 if let target = fileTarget {
-                    Button { model.host.showProjectFile(doc, path: target.path, line: target.line) } label: {
+                    Button { model.showProjectFile(doc, path: target.path, line: target.line) } label: {
                         Image(systemName: "eye")
                     }
                     .buttonStyle(.mg(.icon))
@@ -119,9 +119,9 @@ package struct ToolCard: View {
                 }
             }
             if call.name == "flow", status != "running", let id = doc.flowRunID(for: call, result: result),
-               let card = model.host.flowRunCard(id) {
+               let run = model.flowController(id) {
                 MGDivider()
-                card
+                FlowRunCard(run: run)
             } else if expanded {
                 MGDivider()
                 details.padding(10)
@@ -867,7 +867,7 @@ package struct PlanCard: View {
                     .font(.mgFootnote.weight(.semibold)).foregroundStyle(MG.accent)
                 Spacer(minLength: 0)
                 if doc.isCoding {
-                    Button { model.host.showPlan(doc, call.id) } label: {
+                    Button { model.showPlan(doc, call.id) } label: {
                         Label("Open in Plans", systemImage: "sidebar.right").font(.mgFootnote)
                     }
                     .buttonStyle(.mg(.borderless))

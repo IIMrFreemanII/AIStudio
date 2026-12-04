@@ -7,42 +7,6 @@ import Security
 import SwiftUI
 import NodesRemote
 
-/// A site's API token: the Hugging Face token (gated repos) and the Civitai API key (LoRA links), kept in
-/// `TokenFile`. The user enters it; the app never fills it. Thread-safe: LoRA downloads ask for it off the main thread.
-final class SavedToken: @unchecked Sendable {
-    static let huggingFace = SavedToken(key: "huggingface", keychain: "AIStudio.huggingface")
-    static let civitai = SavedToken(key: "civitai", keychain: "AIStudio.civitai")
-
-    let key: String
-    /// Where it was kept before (moved over when first read).
-    let keychain: KeychainItem
-
-    init(key: String, keychain service: String) {
-        self.key = key
-        keychain = KeychainItem(service: service)
-    }
-
-    func read() -> String? { TokenFile.get(key, keychain: keychain, persist: !AppModel.isAutomatedRun) }
-
-    /// Whether a token is saved (here, or still in the Keychain: that check never asks).
-    var isSaved: Bool { TokenFile.get(key) != nil || keychain.exists }
-
-    func save(_ token: String) {
-        if !AppModel.isAutomatedRun { keychain.delete() }
-        TokenFile.set(key, token, persist: !AppModel.isAutomatedRun)
-    }
-
-    func delete() { save("") }
-}
-
-/// The Hugging Face token (the name the rest of the app uses).
-enum HFToken {
-    static func read() -> String? { SavedToken.huggingFace.read() }
-    static var isSaved: Bool { SavedToken.huggingFace.isSaved }
-    static func save(_ token: String) { SavedToken.huggingFace.save(token) }
-    static func delete() { SavedToken.huggingFace.delete() }
-}
-
 /// Installed models: catalog downloads in the models folder, plus folders the user added.
 @MainActor @Observable
 package final class ModelStore {

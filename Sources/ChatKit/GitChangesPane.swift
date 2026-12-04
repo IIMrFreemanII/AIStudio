@@ -8,8 +8,8 @@ import ChatKit
 
 enum GitUI {
     /// Asks before pushing, then runs `then`.
-    @MainActor static func confirmPush(_ model: AppModel, branch: String, then: @escaping @MainActor () -> Void) {
-        model.presenter.alert("Push \(branch) to origin?", message: "This sends its commits to the remote.", actions: [
+    @MainActor static func confirmPush(_ model: ChatsModel, branch: String, then: @escaping @MainActor () -> Void) {
+        model.host.presenter.alert("Push \(branch) to origin?", message: "This sends its commits to the remote.", actions: [
             MGAlertAction(label: "Push") { then() },
             .cancel(),
         ])
@@ -31,7 +31,7 @@ enum GitUI {
 
 /// The branch chip in a coding chat's header: branch, what's ahead / behind / uncommitted, and the git actions.
 package struct GitBranchMenu: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     /// `.plain` inside the chat header's project group (the group draws the capsule).
     var kind: MGButtonKind = .bordered
@@ -57,7 +57,7 @@ package struct GitBranchMenu: View {
                     MGMenuItem.button("Open Pull Request #\(pr.number)", icon: "arrow.up.right.square") { model.openPullRequest(doc) }
                     if pr.state == "OPEN" {
                         MGMenuItem.button("Merge Pull Request…", icon: "arrow.triangle.merge") {
-                            model.presenter.alert("Merge pull request #\(pr.number)?", message: pr.title, actions: [
+                            model.host.presenter.alert("Merge pull request #\(pr.number)?", message: pr.title, actions: [
                                 MGAlertAction(label: "Squash and Merge") { Task { _ = await model.mergePullRequest(doc, method: .squash) } },
                                 MGAlertAction(label: "Rebase and Merge") { Task { _ = await model.mergePullRequest(doc, method: .rebase) } },
                                 MGAlertAction(label: "Create a Merge Commit") { Task { _ = await model.mergePullRequest(doc, method: .merge) } },
@@ -72,11 +72,11 @@ package struct GitBranchMenu: View {
                 }
                 if let w = doc.transcript.worktree {
                     MGMenuItem.divider
-                    MGMenuItem.button("Merge into \(w.base)…", icon: "arrow.triangle.merge") { model.chatsModel.mergeWorktree(doc) }
+                    MGMenuItem.button("Merge into \(w.base)…", icon: "arrow.triangle.merge") { model.mergeWorktree(doc) }
                     MGMenuItem.button("Show Worktree in Finder", icon: "folder") {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: w.path)])
                     }
-                    MGMenuItem.button("Remove Worktree…", icon: "trash") { model.chatsModel.removeWorktree(doc) }
+                    MGMenuItem.button("Remove Worktree…", icon: "trash") { model.removeWorktree(doc) }
                 }
             } label: {
                 HStack(spacing: 5) {
@@ -146,7 +146,7 @@ package struct PRPill: View {
 
 /// Changed files, the selected file's diff, the commit box and pull request actions of a coding chat.
 struct GitChangesPane: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     @Bindable var doc: ChatDocument
 
     private var scope: ChangesScope {
@@ -317,7 +317,7 @@ struct GitChangesPane: View {
 
 /// One changed file: status letter, name and folder, and the line counts.
 private struct ChangeRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     let git: GitState
     let change: GitChange
@@ -371,7 +371,7 @@ private struct ChangeRow: View {
                 MGMenuItem.divider
                 MGMenuItem.button("Revert File…", destructive: true) {
                     let isNew = change.kind == .untracked || change.kind == .added
-                    model.presenter.alert("Revert \(change.path)?",
+                    model.host.presenter.alert("Revert \(change.path)?",
                                           message: isNew ? "The new file is moved to the Trash." : "Its uncommitted changes are lost.",
                                           actions: [.destructive("Revert") { Task { _ = await model.revertFile(doc, change) } }, .cancel()])
                 }
@@ -420,13 +420,14 @@ private struct ChangeDiff: View {
 
 // MARK: create pull request
 
-struct CreatePRSheet: View {
-    @Environment(AppModel.self) private var model
+package struct CreatePRSheet: View {
+    @Environment(ChatsModel.self) private var model
     @Bindable var doc: ChatDocument
+    package init(doc: ChatDocument) { self.doc = doc }
 
     private var drafting: Bool { doc.prSheet?.drafting ?? false }
 
-    var body: some View {
+    package var body: some View {
         let modelName = doc.modelKey.flatMap { model.llm.model($0)?.name } ?? doc.transcript.modelID ?? "the model"
         let title = Binding(get: { doc.prSheet?.title ?? "" }, set: { doc.prSheet?.title = $0 })
         let text = Binding(get: { doc.prSheet?.body ?? "" }, set: { doc.prSheet?.body = $0 })
@@ -477,7 +478,7 @@ struct CreatePRSheet: View {
 
 /// A coding chat's project folder, branch, side panel and more, in the chat header (the mode is in the composer).
 struct CodingHeaderItems: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
 
     var body: some View {
@@ -528,7 +529,7 @@ struct CodingHeaderItems: View {
                 let task = doc.transcript.turns.contains { $0.role == .user && $0.sessionEvent == nil && $0.flowEvent == nil && $0.summary != true }
                 MGMenuItem.button(doc.isStreaming ? "Move Task to New Session" : "Continue Task in New Session",
                                   icon: "arrow.up.forward.square", enabled: task) {
-                    model.chatsModel.moveTaskToNewSession(doc)
+                    model.moveTaskToNewSession(doc)
                 }
                 MGMenuItem.menu("Run Flow", icon: "square.stack.3d.up") {
                     let saved = FlowStore.list(root: doc.projectURL)

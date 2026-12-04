@@ -3,7 +3,7 @@ import LLMClient
 import ChatKit
 
 /// A coding chat's terminals: opening and closing them, Add to Chat, and what `read_terminal` sees.
-extension AppModel {
+extension ChatsModel {
     /// Opens a terminal in the chat's project folder (its worktree for a worktree session) and shows it.
     @discardableResult
     package func newTerminal(_ doc: ChatDocument) -> TerminalSession? {
@@ -34,7 +34,7 @@ extension AppModel {
     }
 
     /// ⌃`: shows the terminal and puts the cursor in it; from the terminal, back to the composer.
-    func toggleTerminal(_ doc: ChatDocument) {
+    package func toggleTerminal(_ doc: ChatDocument) {
         guard doc.isCoding else { return }
         if doc.sidePanel == .terminal, let t = doc.activeTerminal,
            t.view.window?.firstResponder === t.view {
@@ -92,7 +92,7 @@ extension AppModel {
         var text = session.selection() ?? TerminalSession.withoutTrailingPrompt(session.text(lastLines: 100))
         let room = ChatQuote.maxLength - 2
         if text.count > room { text = "…" + String(text.suffix(room)) }
-        chatsModel.quote(doc, text, from: nil, source: "terminal output")
+        quote(doc, text, from: nil, source: "terminal output")
         doc.composerFocusRequest += 1
     }
 

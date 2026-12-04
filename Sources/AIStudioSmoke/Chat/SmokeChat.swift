@@ -430,19 +430,19 @@ extension SmokeTest {
         } else { say("not saved"); ok = false }
 
         // A plan written as text (no exit_plan): taken as the plan, approved, and the agent goes on.
-        if let last = doc.transcript.turns.last, model.canAdoptPlan(doc, last) {
+        if let last = doc.transcript.turns.last, model.chatsModel.canAdoptPlan(doc, last) {
             let before = doc.transcript.turns.count
-            model.adoptPlan(doc, last.id, mode: .acceptEdits)
+            model.chatsModel.adoptPlan(doc, last.id, mode: .acceptEdits)
             let start = Date()
             while doc.isStreaming, Date().timeIntervalSince(start) < 60 { try? await Task.sleep(nanoseconds: 100_000_000) }
             let plan = doc.transcript.plans.last
             if plan?.plan != last.text || plan?.detail != "Approved — Auto-accept Edits" { say("adopted plan: \(plan.map { "\($0.detail ?? "?")" } ?? "none")"); ok = false }
             if doc.mode != .acceptEdits { say("the mode didn't switch: \(doc.mode)"); ok = false }
-            if let p = plan, let file = model.planFile(doc, p.callID), !FileManager.default.fileExists(atPath: file.path) { say("no plan file"); ok = false }
+            if let p = plan, let file = model.chatsModel.planFile(doc, p.callID), !FileManager.default.fileExists(atPath: file.path) { say("no plan file"); ok = false }
             if doc.transcript.turns.count <= before + 1 || doc.transcript.turns.last?.error != nil {
                 say("no reply after adopting: \(doc.transcript.turns.last?.error ?? "no new turn")"); ok = false
             }
-            if model.canAdoptPlan(doc, doc.transcript.turns.last!) { say("still offered outside plan mode"); ok = false }
+            if model.chatsModel.canAdoptPlan(doc, doc.transcript.turns.last!) { say("still offered outside plan mode"); ok = false }
             say("adopt plan: \(ok ? "approved, saved, carried on" : "failed")")
         } else { say("a plan-mode text reply isn't offered as the plan"); ok = false }
         answerer.cancel()

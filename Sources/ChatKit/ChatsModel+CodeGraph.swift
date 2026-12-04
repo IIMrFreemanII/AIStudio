@@ -3,7 +3,7 @@ import Foundation
 import ChatKit
 
 /// The project map (graphify) for coding chats: the code_graph tool, keeping the graph current, and installing it.
-extension AppModel {
+extension ChatsModel {
     /// Coding chats get code_graph when the setting is on (the default) and graphify is installed.
     package var codeGraphEnabled: Bool {
         (UserDefaults.standard.object(forKey: "codeGraph") as? Bool ?? true) && ProjectGraphs.findBinary() != nil
@@ -11,7 +11,7 @@ extension AppModel {
 
     /// Brings the project's map up to date in the background (incremental: only changed files are parsed again), so
     /// the agent's first query doesn't wait and edits made outside the agent are picked up.
-    func refreshCodeGraph(_ doc: ChatDocument) {
+    package func refreshCodeGraph(_ doc: ChatDocument) {
         guard doc.isCoding, let root = doc.projectURL, codeGraphEnabled else { return }
         Task.detached(priority: .utility) {
             await ProjectGraphs.shared.markStale(root: root)

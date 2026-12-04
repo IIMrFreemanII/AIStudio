@@ -28,6 +28,7 @@ package struct ChatHeader: View {
                 HStack(spacing: 10) {
                     modelMenu
                     if doc.isCoding || doc.isCharacter || doc.isPrompt { Rectangle().fill(MG.separator).frame(width: 1, height: 16) }
+                    CodingHeaderItems(doc: doc)
                     model.host.featureHeaderItems(doc)
                     Spacer(minLength: 8)
                     cost
@@ -46,6 +47,7 @@ package struct ChatHeader: View {
                 Spacer(minLength: 4)
             }
             HStack(spacing: 8) {
+                CodingHeaderItems(doc: doc)
                 model.host.featureHeaderItems(doc)
                 Spacer(minLength: 4)
                 cost
@@ -104,7 +106,7 @@ package struct ChatHeader: View {
                     }
                 }
                 MGMenuItem.divider
-                MGMenuItem.button("Add a Model from a Link…", icon: "link") { model.host.requestAddModelFromLink() }
+                MGMenuItem.button("Add a Model from a Link…", icon: "link") { model.llmAddRequest = LLMAddRequest() }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "cpu").foregroundStyle(MG.secondaryLabel)
@@ -664,7 +666,7 @@ struct ChatTurnView: View {
     var body: some View {
         switch turn.role {
         case .user where turn.flowEvent != nil:
-            model.host.flowEventCard(doc, event: turn.flowEvent!)
+            FlowEventCard(doc: doc, event: turn.flowEvent!)
         case .user where turn.sessionEvent != nil:
             SessionEventCard(event: turn.sessionEvent!)
         case .user where turn.summary == true:
@@ -886,7 +888,7 @@ struct ChatTurnView: View {
                                        retry: !live && !doc.isStreaming && doc.transcript.turns.last?.id == turn.id)
                     }
                 }
-                if !live, model.host.canAdoptPlan(doc, turn) { AdoptPlanBar(doc: doc, turn: turn) }
+                if !live, model.canAdoptPlan(doc, turn) { AdoptPlanBar(doc: doc, turn: turn) }
                 let versions = doc.transcript.siblings(of: turn.id).count > 1
                 if !live, run != nil || versions {
                     HStack(spacing: 6) {
@@ -1338,7 +1340,7 @@ package struct ChatEmptyState: View {
             } else if model.llm.models.isEmpty {
                 MGEmptyState(symbol: "link", title: "No models yet",
                              message: "Add any model from Hugging Face by its link: it's downloaded to your GPU server, which picks the GPUs it needs.")
-                Button("Add a Model from a Link…") { model.host.requestAddModelFromLink() }.buttonStyle(.mg(.prominent))
+                Button("Add a Model from a Link…") { model.llmAddRequest = LLMAddRequest() }.buttonStyle(.mg(.prominent))
             } else if doc.isGraphHelper {
                 MGEmptyState(symbol: "wand.and.sparkles", title: "Graph Helper",
                              message: "It reads this workflow, changes it (one undo step per reply), runs it and looks at the results.")
@@ -1434,7 +1436,7 @@ package struct ChatComposer: View {
                             selected = 0
                             if dismissedFor != nil, dismissedFor != draft { dismissedFor = nil }
                             if doc.isCoding, doc.fileIndex == nil, ComposerSuggestions.mentionQuery(draft) != nil {
-                                model.host.refreshProjectFiles(doc)
+                                model.refreshProjectFiles(doc)
                             }
                         }
                     if doc.draft.isEmpty {
@@ -1588,11 +1590,11 @@ struct AdoptPlanBar: View {
                 .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            Button("Approve, Auto-accept Edits") { model.host.adoptPlan(doc, turn.id, mode: .acceptEdits) }
+            Button("Approve, Auto-accept Edits") { model.adoptPlan(doc, turn.id, mode: .acceptEdits) }
                 .buttonStyle(.mg(.prominent)).controlSize(.small)
                 .mgHelp("Use this reply as the plan: it's saved in Plans, and the agent carries it out, editing without asking")
                 .mgTestAnchor("adopt-plan")
-            Button("Ask Each Time") { model.host.adoptPlan(doc, turn.id, mode: .ask) }
+            Button("Ask Each Time") { model.adoptPlan(doc, turn.id, mode: .ask) }
                 .buttonStyle(.mg(.bordered)).controlSize(.small)
                 .mgHelp("Use this reply as the plan; the agent asks before each edit and command")
         }

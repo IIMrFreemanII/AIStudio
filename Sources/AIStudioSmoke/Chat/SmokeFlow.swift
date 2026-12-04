@@ -3,6 +3,7 @@ import Agent
 import Foundation
 import LLMClient
 import NodesRemote
+import ChatKit
 
 extension SmokeTest {
     /// `--smoke-flow <url>` (a server with `AISTUDIO_FAKE_LLM=1`): in a coding chat on a fresh git repository, "run a
@@ -58,7 +59,7 @@ extension SmokeTest {
         func finish(_ result: Bool) async -> Bool {
             answerer.cancel()
             for id in runIDs {
-                if let c = model.flowController(id) { c.stop() }
+                if let c = model.chatsModel.flowController(id) { c.stop() }
                 try? FileManager.default.removeItem(at: FlowRegistry.folder.appendingPathComponent(id + ".json"))
             }
             model.chatsModel.deleteChat(doc.id)
@@ -73,7 +74,7 @@ extension SmokeTest {
         doc.draft = "run a flow"
         model.chatsModel.send(doc)
         guard await wait(30, until: { !doc.flowRunByCall.isEmpty }),
-              let runID = doc.flowRunByCall.values.first, let flow = model.flowController(runID) else {
+              let runID = doc.flowRunByCall.values.first, let flow = model.chatsModel.flowController(runID) else {
             say("✗ no flow started (asked: \(asked), last: \(doc.transcript.turns.last?.text.prefix(200) ?? "none"))")
             return await finish(false)
         }
@@ -118,7 +119,7 @@ extension SmokeTest {
 
         // 3. Resume: every agent is reused from the finished run.
         do {
-            let again = try model.startFlow(script: run.script, meta: run.meta, args: run.args, chatID: doc.id, resumeFrom: runID)
+            let again = try model.chatsModel.startFlow(script: run.script, meta: run.meta, args: run.args, chatID: doc.id, resumeFrom: runID)
             runIDs.append(again.run.id)
             if await wait(30, until: { again.run.status != .running }) {
                 check(again.run.status == .done && again.run.agents.count == 5
@@ -138,7 +139,7 @@ extension SmokeTest {
         return 'finished'
         """
         do {
-            let s = try model.startFlow(script: slow, meta: try FlowScript.meta(slow), args: nil, chatID: doc.id)
+            let s = try model.chatsModel.startFlow(script: slow, meta: try FlowScript.meta(slow), args: nil, chatID: doc.id)
             runIDs.append(s.run.id)
             _ = await wait(10) { s.run.agents.count == 3 }
             try? await Task.sleep(nanoseconds: 1_000_000_000)

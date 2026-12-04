@@ -37,11 +37,11 @@ package final class FlowController: Identifiable {
     package var run: FlowRun
     let chatID: UUID
     /// The agent row open in the panel.
-    var expandedAgent: String?
+    package var expandedAgent: String?
     /// Loaded from disk: it can be looked at, not stopped.
     let readOnly: Bool
     @ObservationIgnored private(set) var runtime: FlowRuntime?
-    @ObservationIgnored private weak var model: AppModel?
+    @ObservationIgnored private weak var model: ChatsModel?
     @ObservationIgnored private var launch: Launch?
     @ObservationIgnored private var session: URLSession?
 
@@ -61,7 +61,7 @@ package final class FlowController: Identifiable {
         runID = run.id
     }
 
-    func prepare(model: AppModel, runner: any FlowAgentRunner, cache: [String: FlowAgentResult], session: URLSession?) {
+    func prepare(model: ChatsModel, runner: any FlowAgentRunner, cache: [String: FlowAgentResult], session: URLSession?) {
         self.model = model
         launch = Launch(runner: runner, cache: cache, session: session)
     }
@@ -173,7 +173,7 @@ package enum FlowRegistry {
     }
 }
 
-extension AppModel {
+extension ChatsModel {
     // MARK: limits and client
 
     /// Agents at a time and the most agents one run may start, from Settings (0: sized to the GPU's KV cache).
@@ -223,7 +223,7 @@ extension AppModel {
     /// exist) aren't run again.
     @discardableResult
     package func startFlow(script: String, meta: FlowMeta, args: JSONValue?, chatID: UUID, resumeFrom: String? = nil) throws -> FlowController {
-        guard let doc = chats.first(where: { $0.id == chatID }) ?? chatsModel.loadSession(chatID), let root = doc.projectURL else {
+        guard let doc = chats.first(where: { $0.id == chatID }) ?? loadSession(chatID), let root = doc.projectURL else {
             throw ToolError("Flows run in coding chats.")
         }
         guard let key = doc.modelKey else { throw ToolError("Choose a model for this chat.") }
@@ -239,7 +239,7 @@ extension AppModel {
                           concurrency: limits.concurrency, resumedFrom: resumeFrom)
         let runner = AgentFlowRunner(client: made.client.chat, model: key.modelID, root: root, flowName: meta.name, runID: run.id,
                                      codeGraph: codeGraphEnabled, reasoningEffort: doc.transcript.reasoningEffort,
-                                     inlineThinking: llm.model(key)?.reasoningParser == nil, contextLimit: chatsModel.contextLimit(for: key))
+                                     inlineThinking: llm.model(key)?.reasoningParser == nil, contextLimit: contextLimit(for: key))
         let controller = FlowController(run: run, chatID: chatID)
         controller.prepare(model: self, runner: runner, cache: cache, session: made.session)
         FlowRegistry.controllers[run.id] = controller
@@ -264,7 +264,7 @@ extension AppModel {
         let text = run.result ?? run.error ?? (run.status == .stopped ? "Stopped." : "No result.")
         let event = FlowEvent(runID: run.id, name: run.meta.name, status: run.status.rawValue, summary: String(text.prefix(4000)),
                               agents: run.agents.count, failed: run.failedAgents, branches: run.branches)
-        guard let doc = chatsModel.loadSession(c.chatID) else { return }
+        guard let doc = loadSession(c.chatID) else { return }
         if doc.isStreaming || doc.compacting {
             doc.pendingFlowEvents.append(event)
         } else {
@@ -283,13 +283,13 @@ extension AppModel {
             doc.transcript.append(t)
         }
         doc.transcript.updated = Date()
-        chatsModel.saveChat(doc)
+        saveChat(doc)
         if agentSpokeLast, doc.autoContinues < 5 {
             doc.autoContinues += 1
-            chatsModel.reply(doc)
+            reply(doc)
         } else {
-            chatsModel.sessionChanged(doc)
-            chatsModel.unloadIfHidden(doc)
+            sessionChanged(doc)
+            unloadIfHidden(doc)
         }
     }
 
@@ -298,15 +298,15 @@ extension AppModel {
     /// Asks, then merges an edit agent's branch into the chat's project (its checked-out branch).
     func mergeFlowBranch(_ branch: String, chat doc: ChatDocument) {
         guard let project = doc.projectURL else { return }
-        presenter.alert("Merge \(branch)?", message: "It merges into the branch checked out in \(project.lastPathComponent).", actions: [
+        host.presenter.alert("Merge \(branch)?", message: "It merges into the branch checked out in \(project.lastPathComponent).", actions: [
             MGAlertAction(label: "Merge") { [self] in
                 Task { @MainActor in
                     do {
                         let repo = await GitWorktree.repoRoot(project) ?? project
                         let out = try await GitWorktree.merge(branch: branch, into: repo)
-                        presenter.alert("Merged \(branch)", message: String(out.prefix(1000)), actions: [.cancel("OK")])
+                        host.presenter.alert("Merged \(branch)", message: String(out.prefix(1000)), actions: [.cancel("OK")])
                     } catch {
-                        presenter.alert("Couldn't merge", message: error.localizedDescription, actions: [.cancel("OK")])
+                        host.presenter.alert("Couldn't merge", message: error.localizedDescription, actions: [.cancel("OK")])
                     }
                     refreshGitSoon(doc)
                 }
@@ -320,7 +320,7 @@ extension AppModel {
         guard let project = doc.projectURL else { return }
         let branches = run.branches
         guard !branches.isEmpty else { return }
-        presenter.alert("Remove the worktrees of this flow?",
+        host.presenter.alert("Remove the worktrees of this flow?",
                         message: "Uncommitted changes in them are lost. Their branches (\(branches.joined(separator: ", "))) are kept.",
                         actions: [
             .destructive("Remove Worktrees") { [self] in
@@ -345,9 +345,9 @@ extension AppModel {
                         }
                     }
                     if !problems.isEmpty {
-                        presenter.alert("Couldn't remove all worktrees", message: problems.joined(separator: "\n"), actions: [.cancel("OK")])
+                        host.presenter.alert("Couldn't remove all worktrees", message: problems.joined(separator: "\n"), actions: [.cancel("OK")])
                     } else if removed == 0 {
-                        presenter.alert("No worktrees left", message: "They were already removed.", actions: [.cancel("OK")])
+                        host.presenter.alert("No worktrees left", message: "They were already removed.", actions: [.cancel("OK")])
                     }
                     refreshGitSoon(doc)
                 }
@@ -368,9 +368,9 @@ extension AppModel {
         if name.isEmpty { name = "flow-" + run.id }
         do {
             let url = try FlowStore.save(name, script: run.script, root: doc.projectURL, personal: personal)
-            presenter.alert("Flow saved", message: "\(url.path)\n\nThe agent knows it by the name “\(name)”.", actions: [.cancel("OK")])
+            host.presenter.alert("Flow saved", message: "\(url.path)\n\nThe agent knows it by the name “\(name)”.", actions: [.cancel("OK")])
         } catch {
-            presenter.alert("Couldn't save the flow", message: error.localizedDescription, actions: [.cancel("OK")])
+            host.presenter.alert("Couldn't save the flow", message: error.localizedDescription, actions: [.cancel("OK")])
         }
     }
 
@@ -380,7 +380,7 @@ extension AppModel {
     package func runSavedFlow(_ saved: SavedFlow, in doc: ChatDocument) {
         guard let script = try? String(contentsOf: saved.url, encoding: .utf8) else { return }
         let limits = flowLimits(for: doc)
-        presenter.alert("Run flow “\(saved.meta.name)”?",
+        host.presenter.alert("Run flow “\(saved.meta.name)”?",
                         message: saved.meta.description + "\nUp to \(limits.maxAgents) agents, \(limits.concurrency) at a time.",
                         actions: [
             MGAlertAction(label: "Run") { [self] in
@@ -388,7 +388,7 @@ extension AppModel {
                     let c = try startFlow(script: script, meta: saved.meta, args: nil, chatID: doc.id)
                     openFlowPanel(c.run.id, in: doc)
                 } catch {
-                    presenter.alert("Couldn't start the flow", message: error.localizedDescription, actions: [.cancel("OK")])
+                    host.presenter.alert("Couldn't start the flow", message: error.localizedDescription, actions: [.cancel("OK")])
                 }
             },
             .cancel(),
@@ -407,17 +407,17 @@ extension AppModel {
             let c = try startFlow(script: old.script, meta: old.meta, args: old.args, chatID: doc.id, resumeFrom: old.id)
             openFlowPanel(c.run.id, in: doc)
         } catch {
-            presenter.alert("Couldn't resume the flow", message: error.localizedDescription, actions: [.cancel("OK")])
+            host.presenter.alert("Couldn't resume the flow", message: error.localizedDescription, actions: [.cancel("OK")])
         }
     }
 }
 
 /// What the `flow` tool of a coding chat talks to: the app, for the chat that owns it.
 package final class AppFlowHost: FlowHost, @unchecked Sendable {
-    private weak var model: AppModel?
+    private weak var model: ChatsModel?
     private let chatID: UUID
 
-    init(model: AppModel, chatID: UUID) {
+    init(model: ChatsModel, chatID: UUID) {
         self.model = model
         self.chatID = chatID
     }

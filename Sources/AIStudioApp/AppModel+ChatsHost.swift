@@ -63,7 +63,7 @@ extension AppModel: ChatsHost {
         guard let root = doc.projectURL else { return }
         let skills = chatsModel.loadSkills(root: root)
         let inline = llm.model(key)?.reasoningParser == nil
-        let codeGraph = codeGraphEnabled
+        let codeGraph = chatsModel.codeGraphEnabled
         let graphTools: [any AgentTool] = codeGraph ? [CodeGraphTool()] : []
         let task = TaskTool(client: client.chat, model: key.modelID, tools: TaskTool.defaultTools + graphTools + [WebFetchTool()],
                             reasoningEffort: doc.transcript.reasoningEffort, inlineThinking: inline)
@@ -71,7 +71,7 @@ extension AppModel: ChatsHost {
             + SessionTools.all + [ReadTerminalTool()] + UITools.all
         tools.append(WebSearchTool(apiKey: chatsModel.searchAPIKey))  // DuckDuckGo without a key
         if !skills.isEmpty { tools.append(UseSkillTool(skills: skills)) }
-        let coAuthor = gitCoAuthorLine(for: doc)
+        let coAuthor = chatsModel.gitCoAuthorLine(for: doc)
         var setup = AgentSetup(tools: tools, root: root) {
             let map = codeGraph ? await ProjectGraphs.shared.hubs(root: root) : nil
             let base = await ProjectContext.systemPrompt(root: root, mode: doc.mode, coAuthor: coAuthor, projectMap: map,
@@ -107,16 +107,11 @@ extension AppModel: ChatsHost {
 
 extension AppModel {
     package func chatLeftFront(_ id: UUID) { leaveFront(.chat(id)) }
-
-    package func flowRunCard(_ runID: String) -> AnyView? {
-        flowController(runID).map { AnyView(FlowRunCard(run: $0)) }
-    }
 }
 
 extension AppModel {
     package func featureHeaderItems(_ doc: ChatDocument) -> AnyView {
         AnyView(Group {
-            CodingHeaderItems(doc: doc)
             if doc.isCharacter { CharacterHeaderItems(doc: doc) }
             if doc.isPrompt { PromptHeaderItems(doc: doc) }
         })
@@ -127,15 +122,6 @@ extension AppModel {
     package func helperWorkflowInfo(_ chat: ChatDocument) -> (graph: Graph, name: String)? {
         helperWorkflow(chat).map { ($0.graph, $0.name) }
     }
-    package func requestAddModelFromLink() { llmAddRequest = LLMAddRequest() }
     package func makeObject3D(fromPicture url: URL, title: String?) { _ = objects3D.makeObject3D(fromPicture: url, title: title) }
     package func openModelAsObject3D(_ url: URL, title: String?) { _ = objects3D.openModelAsObject3D(url, title: title) }
-}
-
-extension AppModel {
-    package func flowHost(chatID: UUID) -> any FlowHost { AppFlowHost(model: self, chatID: chatID) }
-}
-
-extension AppModel {
-    package func flowEventCard(_ doc: ChatDocument, event: FlowEvent) -> AnyView { AnyView(FlowEventCard(doc: doc, event: event)) }
 }

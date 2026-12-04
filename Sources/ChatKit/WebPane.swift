@@ -8,7 +8,7 @@ import ChatKit
 
 /// The Browser tab: back, forward, reload, the address, open in the default browser; the page under it.
 struct WebPane: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     @Bindable var doc: ChatDocument
     let page: ChatWebPage
     @State private var address = ""
@@ -130,7 +130,7 @@ private struct WebViewHost: NSViewRepresentable {
     }
 }
 
-extension AppModel {
+extension ChatsModel {
     /// The chat's web page (made the first time it's needed; the address it last showed is loaded again).
     func webPage(_ doc: ChatDocument) -> ChatWebPage {
         if let p = doc.webPage { return p }
@@ -138,7 +138,7 @@ extension AppModel {
         p.onNavigate = { [weak self, weak doc] url in
             guard let self, let doc, doc.transcript.browserURL != url.absoluteString else { return }
             doc.transcript.browserURL = url.absoluteString
-            self.chatsModel.saveChat(doc)
+            self.saveChat(doc)
         }
         doc.webPage = p
         if let s = doc.transcript.browserURL, let u = URL(string: s) { p.load(u) }
@@ -202,6 +202,6 @@ extension AppModel {
         doc.webPage?.view.removeFromSuperview()
         doc.webPage = nil
         doc.transcript.browserURL = nil
-        chatsModel.saveChat(doc)
+        saveChat(doc)
     }
 }

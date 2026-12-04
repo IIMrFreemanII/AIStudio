@@ -62,7 +62,7 @@ extension SmokeTest {
             return result
         }
 
-        check(model.codeGraphEnabled, "coding chats get code_graph")
+        check(model.chatsModel.codeGraphEnabled, "coding chats get code_graph")
         doc.draft = "map the project"
         model.chatsModel.send(doc)
         let start = Date()

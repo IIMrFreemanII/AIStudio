@@ -23,6 +23,9 @@ package final class ChatsModel {
     package var chatSummaries: [ChatSummary] = []
     /// A chat's attachment or media shown full-window (`ChatMediaViewer`).
     package var chatViewer: ChatViewerItem?
+    /// The Add a Model from a Link sheet (language models on a GPU server), and an installed model's settings sheet.
+    package var llmAddRequest: LLMAddRequest?
+    package var llmSettingsRequest: LLMSettingsRequest?
 
     /// Set by the app right after it makes this model (the app owns it, so the reference is weak).
     @ObservationIgnored package weak var host: (any ChatsHost)!
@@ -84,11 +87,11 @@ package protocol ChatsHost: AnyObject {
     // MARK: The app: its folders, connections and alerts, and what is in front.
     var library: LibraryPaths { get }
     var connections: ConnectionStore { get }
+    /// The chat in front (setting it brings that chat in front of a workflow, movie or 3D object).
+    var activeChatID: UUID? { get set }
     var persistSettings: Bool { get }
     /// The main window's alerts and sheets.
     var presenter: MGPresenter { get }
-    /// The chat in front (setting it brings that chat in front of a workflow, movie or 3D object).
-    var activeChatID: UUID? { get set }
     /// A chat closed or was deleted: what was in front before it comes back.
     func chatLeftFront(_ id: UUID)
     /// Opens a chat that lives with a feature (the Studio agent's panel, a 3D object, a docked prompt chat, a tab's
@@ -100,46 +103,11 @@ package protocol ChatsHost: AnyObject {
     var studio: any StudioAgentPort { get }
     var defaultChatModel: LLMKey? { get }
     var showServersPanel: Bool { get set }
-    /// Opens the Add a Model from a Link sheet.
-    func requestAddModelFromLink()
     func openRecent(_ open: WelcomeRecents.Open)
 
-    // MARK: A coding chat's workspace (git, files, terminals, the browser, plans), still in the app.
-    /// A coding, character or prompt chat's own items in the chat header (an empty view for other chats).
-    func featureHeaderItems(_ doc: ChatDocument) -> AnyView
-    func refreshGitSoon(_ doc: ChatDocument)
-    func openPRSheet(_ doc: ChatDocument)
-    func relativeProjectPath(_ doc: ChatDocument, _ path: String) -> String?
-    func refreshProjectFiles(_ doc: ChatDocument)
-    func showProjectFile(_ doc: ChatDocument, path: String, line: Int?)
-    func fileBuffer(_ doc: ChatDocument, _ rel: String) -> FileBuffer?
-    func closeOpenFiles(_ doc: ChatDocument)
-    func flushOpenFiles(_ doc: ChatDocument)
-    func closeTerminals(_ doc: ChatDocument)
-    func runInTerminal(_ doc: ChatDocument, _ command: String)
-    /// What a coding chat's `read_terminal` tool reads.
-    func terminalReport(_ doc: ChatDocument, which: String?, lines: Int) -> String?
-    func openWebPage(_ doc: ChatDocument, _ url: URL)
-    func agentOpenPage(_ doc: ChatDocument, _ url: URL, screenshot: Bool) async -> PageView
-    func sidePanelShown(_ doc: ChatDocument) -> Bool
-    func showPlan(_ doc: ChatDocument, _ callID: String)
-    func planProposed(_ doc: ChatDocument)
-    func adoptPlan(_ doc: ChatDocument, _ turnID: UUID, mode: PermissionMode)
-    func canAdoptPlan(_ doc: ChatDocument, _ turn: ChatTurn) -> Bool
-    func codeGraphToolFinished(_ doc: ChatDocument, callID: String)
-
-    // MARK: Flows (a coding chat's saved multi-agent runs).
-    /// What a coding chat's `flow` tool calls.
-    func flowHost(chatID: UUID) -> any FlowHost
-    func flowLimits(for doc: ChatDocument) -> (concurrency: Int, maxAgents: Int)
-    func deliverFlow(_ events: [FlowEvent], to doc: ChatDocument)
-    func runSavedFlow(_ saved: SavedFlow, in doc: ChatDocument)
-    /// A finished flow run's card in its `flow` tool call (nil: the run is gone).
-    func flowRunCard(_ runID: String) -> AnyView?
-    /// A flow's event in a coding chat's transcript (a run started, finished or failed).
-    func flowEventCard(_ doc: ChatDocument, event: FlowEvent) -> AnyView
-
     // MARK: The features chats reach: characters, prompt chats, 4K upscaling, 3D objects, the graph helper.
+    /// A character or prompt chat's own items in the chat header (an empty view for other chats).
+    func featureHeaderItems(_ doc: ChatDocument) -> AnyView
     var charactersModel: CharactersModel { get }
     var showCharacterGallery: Bool { get set }
     func motionCharacter(_ doc: ChatDocument) -> CharactersModel.Companion?
@@ -154,10 +122,6 @@ package protocol ChatsHost: AnyObject {
     /// The graph and name of a helper chat's workflow tab (nil: the tab is closed).
     func helperWorkflowInfo(_ chat: ChatDocument) -> (graph: Graph, name: String)?
     func undoHelperEdit(_ chat: ChatDocument)
-}
-
-extension ChatsHost {
-    func showProjectFile(_ doc: ChatDocument, path: String) { showProjectFile(doc, path: path, line: nil) }
 }
 
 extension ChatsHost {

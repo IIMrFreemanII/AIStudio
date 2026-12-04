@@ -94,7 +94,7 @@ extension ChatsModel {
                     doc.attachNote = "Couldn't restore the files: \(error.localizedDescription)"
                 }
                 // The Changes pane and branch chip show the restored files now, not at the next refresh.
-                self.host.refreshGitSoon(doc)
+                self.refreshGitSoon(doc)
             }
             if chat {
                 doc.draft = target.text

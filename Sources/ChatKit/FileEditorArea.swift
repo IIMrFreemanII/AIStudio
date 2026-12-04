@@ -6,10 +6,12 @@ import ChatKit
 /// The open files: a strip of tabs (with Widen and Expand), and the active file below it. In the Files pane under the
 /// tree, or, expanded, in place of the chat's transcript.
 package struct FileEditorArea: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     @Bindable var doc: ChatDocument
     var expanded = false
     @AppStorage("sidePanelWidths") private var paneWidths = ""
+
+    package init(doc: ChatDocument, expanded: Bool = false) { self.doc = doc; self.expanded = expanded }
 
     package var body: some View {
         VStack(spacing: 0) {

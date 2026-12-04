@@ -150,3 +150,39 @@ package enum LegacyKeychain {
         SecItemDelete(query(old, account) as CFDictionary)
     }
 }
+
+/// A site's API token: the Hugging Face token (gated repos) and the Civitai API key (LoRA links), kept in
+/// `TokenFile`. The user enters it; the app never fills it. Thread-safe: LoRA downloads ask for it off the main thread.
+package final class SavedToken: @unchecked Sendable {
+    package static let huggingFace = SavedToken(key: "huggingface", keychain: "AIStudio.huggingface")
+    package static let civitai = SavedToken(key: "civitai", keychain: "AIStudio.civitai")
+
+    package let key: String
+    /// Where it was kept before (moved over when first read).
+    package let keychain: KeychainItem
+
+    init(key: String, keychain service: String) {
+        self.key = key
+        keychain = KeychainItem(service: service)
+    }
+
+    package func read() -> String? { TokenFile.get(key, keychain: keychain, persist: !ServerConnection.isAutomatedRun) }
+
+    /// Whether a token is saved (here, or still in the Keychain: that check never asks).
+    package var isSaved: Bool { TokenFile.get(key) != nil || keychain.exists }
+
+    package func save(_ token: String) {
+        if !ServerConnection.isAutomatedRun { keychain.delete() }
+        TokenFile.set(key, token, persist: !ServerConnection.isAutomatedRun)
+    }
+
+    package func delete() { save("") }
+}
+
+/// The Hugging Face token (the name the rest of the app uses).
+package enum HFToken {
+    package static func read() -> String? { SavedToken.huggingFace.read() }
+    package static var isSaved: Bool { SavedToken.huggingFace.isSaved }
+    package static func save(_ token: String) { SavedToken.huggingFace.save(token) }
+    package static func delete() { SavedToken.huggingFace.delete() }
+}

@@ -4,6 +4,7 @@ import NodesStandard
 import AIStudioLibrary
 import SwiftUI
 import UniformTypeIdentifiers
+import NodesRemote
 
 package final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Launch-argument hooks from outside this module (the smoke tests), started after the app's setup.
@@ -101,7 +102,7 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
     package func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
             if let model = AppDelegate.model {
-                for doc in model.chats + model.helperChats { model.flushOpenFiles(doc) }
+                for doc in model.chats + model.helperChats { model.chatsModel.flushOpenFiles(doc) }
                 // A reply streaming in the background is stopped and saved (the tab's text stays).
                 for doc in model.chats + model.helperChats {
                     if doc.isStreaming || doc.permission != nil || doc.question != nil || doc.plan != nil {
@@ -111,7 +112,7 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 model.chats.forEach {
                     $0.jobs.stopAll()
-                    model.closeTerminals($0)
+                    model.chatsModel.closeTerminals($0)
                 }
             }
             AppDelegate.model?.saveSession()
@@ -357,33 +358,33 @@ struct AppCommands: Commands {
             Button("Open Result in Viewer") { model.openViewer() }
                 .keyboardShortcut("y")
                 .disabled(model.displayedResult == nil)
-            Button(model.activeChat.map(model.sidePanelShown) == true ? "Hide Side Panel" : "Show Side Panel") {
-                if let chat = model.activeChat { model.toggleSidePanel(chat) }
+            Button(model.activeChat.map(model.chatsModel.sidePanelShown) == true ? "Hide Side Panel" : "Show Side Panel") {
+                if let chat = model.activeChat { model.chatsModel.toggleSidePanel(chat) }
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
             .disabled(model.activeChat?.isCoding != true)
             Button(model.activeChat?.sidePanel == .files ? "Hide Files" : "Show Files") {
-                if let chat = model.activeChat { model.toggleSidePanel(chat, .files) }
+                if let chat = model.activeChat { model.chatsModel.toggleSidePanel(chat, .files) }
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
             .disabled(model.activeChat?.isCoding != true)
             Button(model.activeChat?.changesOpen == true ? "Hide Changes" : "Show Changes") {
-                if let chat = model.activeChat { model.toggleChanges(chat) }
+                if let chat = model.activeChat { model.chatsModel.toggleChanges(chat) }
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(model.activeChat?.isCoding != true)
             Button(model.activeChat?.sidePanel == .plans ? "Hide Plans" : "Show Plans") {
-                if let chat = model.activeChat { model.toggleSidePanel(chat, .plans) }
+                if let chat = model.activeChat { model.chatsModel.toggleSidePanel(chat, .plans) }
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(model.activeChat?.isCoding != true)
             Button(model.activeChat?.sidePanel == .web ? "Hide Browser" : "Show Browser") {
-                if let chat = model.activeChat { model.toggleSidePanel(chat, .web) }
+                if let chat = model.activeChat { model.chatsModel.toggleSidePanel(chat, .web) }
             }
             .keyboardShortcut("b", modifiers: [.command, .shift])
             .disabled(model.activeChat?.isCoding != true)
             Button("Terminal") {
-                if let chat = model.activeChat { model.toggleTerminal(chat) }
+                if let chat = model.activeChat { model.chatsModel.toggleTerminal(chat) }
             }
             .keyboardShortcut("`", modifiers: .control)
             .disabled(model.activeChat?.isCoding != true)

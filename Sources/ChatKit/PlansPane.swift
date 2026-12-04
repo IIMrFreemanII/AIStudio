@@ -6,7 +6,7 @@ import ChatKit
 
 /// The agent's plans in this chat, newest first, and the selected one (with Approve / Keep Planning while it waits).
 struct PlansPane: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     @Bindable var doc: ChatDocument
 
     var body: some View {
@@ -46,7 +46,7 @@ struct PlansPane: View {
 }
 
 private struct PlanRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     let plan: ChatPlan
     let selected: Bool
@@ -69,7 +69,7 @@ private struct PlanRow: View {
 }
 
 private struct PlanDetail: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     let plan: ChatPlan
 
@@ -132,7 +132,7 @@ enum PlanStatus {
 
 enum PlanMenu {
     @MainActor @MGMenuBuilder
-    static func items(_ model: AppModel, _ doc: ChatDocument, _ plan: ChatPlan) -> [MGMenuItem] {
+    static func items(_ model: ChatsModel, _ doc: ChatDocument, _ plan: ChatPlan) -> [MGMenuItem] {
         if let url = model.planFile(doc, plan.callID) {
             MGMenuItem.button("Open in Default App", icon: "arrow.up.forward.app") {
                 model.savePlanFiles(doc)

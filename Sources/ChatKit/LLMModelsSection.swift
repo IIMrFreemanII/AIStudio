@@ -11,11 +11,12 @@ package struct LLMAddRequest: Identifiable {
 }
 
 /// Asks for an installed model's settings sheet.
-struct LLMSettingsRequest: Identifiable {
-    let id = UUID()
+package struct LLMSettingsRequest: Identifiable {
+    package let id = UUID()
     var key: LLMKey
     /// Snapshots: the plan to show instead of asking the server.
     var preview: LLMPlan? = nil
+    package init(key: LLMKey, preview: LLMPlan? = nil) { self.key = key; self.preview = preview }
 }
 
 /// The user’s logins for model links, read only when they’re saved.
@@ -26,10 +27,11 @@ enum LinkLogins {
 }
 
 /// Servers panel section: the language models on the GPU servers, installs in progress, and Add from Link.
-struct LLMModelsSection: View {
-    @Environment(AppModel.self) private var model
+package struct LLMModelsSection: View {
+    package init() {}
+    @Environment(ChatsModel.self) private var model
 
-    var body: some View {
+    package var body: some View {
         let llm = model.llm
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -54,10 +56,10 @@ struct LLMModelsSection: View {
                                 busy: llm.pending[key] == .removing ? "Removing…" : nil,
                                 failure: llm.actionErrors[key], dismissFailure: { llm.actionErrors[key] = nil })
                         .contentShape(Rectangle())
-                        .onTapGesture { model.chatsModel.chat(with: key) }
+                        .onTapGesture { model.chat(with: key) }
                         .mgHelp("Chat with \(m.name)")
                         .mgContextMenu {
-                            MGMenuItem.button("New Chat", icon: "square.and.pencil") { model.chatsModel.newChat(model: key) }
+                            MGMenuItem.button("New Chat", icon: "square.and.pencil") { model.newChat(model: key) }
                             let idle = llm.pending[key] == nil
                             if let busy = llm.busyLabel(key), llm.pending[key] != .starting {
                                 MGMenuItem.button(busy, icon: "power", enabled: false) {}
@@ -88,7 +90,7 @@ struct LLMModelsSection: View {
     }
 
     func confirmRemove(_ key: LLMKey, _ m: LLMModel) {
-        model.presenter.alert("Remove \(m.name) from the server?",
+        model.host.presenter.alert("Remove \(m.name) from the server?",
                               message: "Its weights are deleted from the GPU server's volume; adding it again downloads them again.",
                               actions: [.destructive("Remove") { Task { await model.llm.remove(key) } }, .cancel()])
     }
@@ -175,8 +177,8 @@ struct InstallRow: View {
 
 /// Add a model from a link: look it up on the server (size, context, which GPUs it fits), pick the GPUs and context,
 /// install.
-struct LLMAddSheet: View {
-    @Environment(AppModel.self) private var model
+package struct LLMAddSheet: View {
+    @Environment(ChatsModel.self) private var model
     @Environment(\.mgDismiss) private var dismiss
     let request: LLMAddRequest
     @State private var serverID = ""
@@ -189,8 +191,9 @@ struct LLMAddSheet: View {
     @State private var name = ""
     @State private var modelID = ""
     @State private var quant: String?
+    package init(request: LLMAddRequest) { self.request = request }
 
-    var body: some View {
+    package var body: some View {
         let servers = model.llm.servers
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a Model from a Link").font(.mgHeadline)
@@ -347,8 +350,8 @@ struct LLMAddSheet: View {
 
 /// An installed model's GPUs and context: the options it fits, from the facts the server kept. Takes effect the next
 /// time it starts (a running one can restart now).
-struct LLMSettingsSheet: View {
-    @Environment(AppModel.self) private var model
+package struct LLMSettingsSheet: View {
+    @Environment(ChatsModel.self) private var model
     @Environment(\.mgDismiss) private var dismiss
     let request: LLMSettingsRequest
     var preview: LLMPlan? { request.preview }
@@ -369,6 +372,7 @@ struct LLMSettingsSheet: View {
     @State private var savedContext = 0
     /// GPU presets to try, in order, when the chosen GPU doesn't come within 2 min (kept by the app, not the server).
     @State private var fallbackList: [GPUPreset] = []
+    package init(request: LLMSettingsRequest) { self.request = request }
 
     /// Fast start needs one GPU: on several it shows (and saves) Standard.
     var fastStartAllowed: Bool { (option?.count ?? model.llm.model(request.key)?.count ?? 1) == 1 }
@@ -395,7 +399,7 @@ struct LLMSettingsSheet: View {
         model.llm.model(request.key)?.isVLLM != false && (option?.count ?? 1) == 1
     }
 
-    var body: some View {
+    package var body: some View {
         let m = model.llm.model(request.key)
         let st = model.llm.status(request.key)
         let running = st?.isActive == true

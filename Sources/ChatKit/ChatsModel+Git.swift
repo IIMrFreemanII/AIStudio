@@ -11,11 +11,11 @@ import ChatKit
     fileprivate static var ghCache: [String: (at: Date, ready: Bool)] = [:]
 }
 
-extension AppModel {
+extension ChatsModel {
     // MARK: setting
 
     /// The co-author trailer the agent and the Commit button add (nil: the setting is off).
-    func gitCoAuthorLine(for doc: ChatDocument) -> String? {
+    package func gitCoAuthorLine(for doc: ChatDocument) -> String? {
         guard UserDefaults.standard.object(forKey: "gitCoAuthor") as? Bool ?? true else { return nil }
         return Git.coAuthorLine(model: doc.transcript.modelID ?? "model")
     }
@@ -242,9 +242,9 @@ extension AppModel {
     }
 }
 
-extension AppModel {
+extension ChatsModel {
     /// Shows or hides the Changes pane (refreshing when it opens) and remembers it with the chat.
-    func toggleChanges(_ doc: ChatDocument) { toggleSidePanel(doc, .changes) }
+    package func toggleChanges(_ doc: ChatDocument) { toggleSidePanel(doc, .changes) }
 
     /// Shows a tab of the side panel, or closes the panel when it already shows that tab; remembered with the chat.
     package func toggleSidePanel(_ doc: ChatDocument, _ panel: SidePanel) {
@@ -273,7 +273,7 @@ extension AppModel {
         case .terminal: if doc.terminals.isEmpty { newTerminal(doc) }
         case .flow, nil: break
         }
-        chatsModel.saveChat(doc)
+        saveChat(doc)
     }
 
     /// Close Run: the Flow pane and its rail item go (the run itself goes on); the panel goes back to the pane shown
