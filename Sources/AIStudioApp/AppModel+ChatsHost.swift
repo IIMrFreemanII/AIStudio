@@ -1,5 +1,6 @@
 import Agent
 import AIStudioLibrary
+import CharacterChats
 import ChatKit
 import CodeEditing
 import Foundation
@@ -17,7 +18,7 @@ extension AppModel: ChatsHost {
             .character: { [unowned self] doc, key, client, add, sibling in
                 // A retry is the same character's reply again; a new message goes to whoever answers it.
                 let again = sibling.flatMap { doc.transcript.turn($0)?.speaker }.map { [$0] }
-                characterReply(doc, key: key, client: client, add: add, speakers: again)
+                chatsModel.characterReply(doc, key: key, client: client, add: add, speakers: again)
             },
             .coding: { [unowned self] doc, key, client, add, _ in codingReply(doc, key: key, client: client, add: add) },
             .studio: { [unowned self] doc, key, client, add, _ in studio.reply(doc, key: key, client: client, add: add) },
@@ -120,7 +121,11 @@ extension AppModel {
             if doc.isCharacter { CharacterMediaBar(doc: doc) }
         })
     }
-    package func chatShown(_ doc: ChatDocument) { characterChatShown(doc) }
+    package func chatShown(_ doc: ChatDocument) { chatsModel.characterChatShown(doc) }
+    package func motionCharacter(_ doc: ChatDocument) -> Companion? { chatsModel.motionCharacter(doc) }
+    package func requestMotion(_ doc: ChatDocument, clip: String, character c: Companion) {
+        chatsModel.requestMotion(doc, clip: clip, character: c)
+    }
 }
 
 extension AppModel {

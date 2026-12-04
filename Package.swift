@@ -481,12 +481,20 @@ let package = Package(
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
                              .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI")]
         ),
+        // Character chats: replies in character, group turns, check-ins, memory passes, and the photos, voice and
+        // video messages replies ask for. Above ChatKit and Characters (both sit under the prompt tools and chats).
+        .target(
+            name: "CharacterChats",
+            dependencies: ["ChatKit", "Characters", "CharacterCore", "MGDesign", "StudioUI", "MovieCore", "Agent", "LLMClient",
+                           "AIStudioLibrary", "NodesRemote", "NodesStandard"]
+        ),
         // The app itself, as a library so the smoke tests can sit beside it (the folder keeps its name).
         .target(
             name: "AIStudioAppCore",
             dependencies: [
                 "MGDesign",
                 "ChatKit",
+                "CharacterChats",
                 "Viewer3D",
                 "Objects3D",
                 "StudioUI",
@@ -530,7 +538,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "ChatKit", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "ChatKit", "CharacterChats", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
             ]

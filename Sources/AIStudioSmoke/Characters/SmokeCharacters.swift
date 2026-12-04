@@ -8,6 +8,7 @@ import Characters
 import PromptStudio
 import ChatKit
 import NodesRemote
+import CharacterChats
 
 extension SmokeTest {
     /// `--smoke-characters <url>`: against a GPU server run with `AISTUDIO_FAKE_LLM=1`, checks the age guard, saving a
@@ -21,7 +22,7 @@ extension SmokeTest {
             if good { say("ok \(what)") } else { say("FAIL \(what)"); ok = false }
         }
 
-        model.characterAutoMediaUSD = 1.0  // fake prices never gate the photo (in memory only in smoke runs)
+        model.chatsModel.characterAutoMediaUSD = 1.0  // fake prices never gate the photo (in memory only in smoke runs)
         let conn = ServerConnection(name: "Smoke GPU", kind: .gpu, baseURL: url)
         model.connections.save(conn, token: "smoke")
         await model.connections.test(conn.id)
@@ -75,12 +76,12 @@ extension SmokeTest {
               "\(c.name) is saved and listed")
 
         // c. A chat with it.
-        let doc = model.newCharacterChat([c.id], model: key)
+        let doc = model.chatsModel.newCharacterChat([c.id], model: key)
         let first = doc.transcript.turns.first
         check(doc.isCharacter && doc.title == c.name && doc.transcript.sceneID == Scenario.defaultID
               && first?.role == .assistant && first?.text == c.greeting && first?.speaker == c.id,
               "a new chat with \(c.name) starts with her greeting")
-        check(model.characters(of: doc).map(\.id) == [c.id], "the chat's characters")
+        check(model.chatsModel.characters(of: doc).map(\.id) == [c.id], "the chat's characters")
 
         // d. Her own prompt: the fake engine reads her name from it.
         let who = await send(doc, "who are you")
@@ -136,8 +137,8 @@ extension SmokeTest {
         check(memory.turnsSinceUpdate == 0, "the counter is back to 0 (\(memory.turnsSinceUpdate))")
 
         // g. A scene.
-        model.setScene("dinner", for: doc)
-        check(model.scene(of: doc)?.id == "dinner", "the scene is the dinner date")
+        model.chatsModel.setScene("dinner", for: doc)
+        check(model.chatsModel.scene(of: doc)?.id == "dinner", "the scene is the dinner date")
         let after = await send(doc, "how is the food")
         check(after?.error == nil && after?.text == "You said: how is the food", "a reply in the new scene")
 
@@ -216,34 +217,34 @@ extension SmokeTest {
         let waiting = await settled(videoTurn)
         check(waiting?.kind == "video" && waiting?.status == .waiting && waiting?.estimateUSD != nil,
               "a video waits for the OK with its price (\(describe(waiting)))")
-        if let t = videoTurn, let m = waiting { model.approveMedia(doc, turnID: t.id, mediaID: m.id) }
+        if let t = videoTurn, let m = waiting { model.chatsModel.approveMedia(doc, turnID: t.id, mediaID: m.id) }
         let video = await settled(videoTurn, [.done, .failed])
         check(video?.status == .done && video?.file?.hasSuffix(".mp4") == true, "the approved video is made (\(describe(video)))")
         let talkTurn = await send(doc, "say it on camera")
         let talkWaiting = await settled(talkTurn)
         check(talkWaiting?.kind == "talk" && talkWaiting?.status == .waiting, "a video message waits for the OK (\(describe(talkWaiting)))")
-        if let t = talkTurn, let m = talkWaiting { model.approveMedia(doc, turnID: t.id, mediaID: m.id) }
+        if let t = talkTurn, let m = talkWaiting { model.chatsModel.approveMedia(doc, turnID: t.id, mediaID: m.id) }
         let talk = await settled(talkTurn, [.done, .failed])
         check(talk?.status == .done && talk?.file?.hasSuffix(".mp4") == true, "the video message is made (\(describe(talk)))")
         let skippedTurn = await send(doc, "send a video")
-        if let t = skippedTurn, let m = await settled(skippedTurn) { model.skipMedia(doc, turnID: t.id, mediaID: m.id) }
+        if let t = skippedTurn, let m = await settled(skippedTurn) { model.chatsModel.skipMedia(doc, turnID: t.id, mediaID: m.id) }
         check(skippedTurn.flatMap { doc.transcript.turn($0.id) }?.media?.first?.status == .skipped, "a skipped video stays skipped")
         // g3b. Motion: "Have her do this" on a clip, and a video asked for after sending one, copy its moves.
         if let clip = video?.file, let her = model.charactersModel.character(c.id) {
-            check(model.motionCharacter(doc) != nil, "she can copy a clip's moves")
-            model.requestMotion(doc, clip: clip, character: her)
+            check(model.chatsModel.motionCharacter(doc) != nil, "she can copy a clip's moves")
+            model.chatsModel.requestMotion(doc, clip: clip, character: her)
             let motionTurn = doc.transcript.turns.last
             let motionWaiting = await settled(motionTurn)
             check(motionWaiting?.kind == "motion" && motionWaiting?.status == .waiting && motionWaiting?.source == clip
                   && motionWaiting?.estimateUSD != nil, "the clip's motion video waits for the OK with its price (\(describe(motionWaiting)))")
-            if let t = motionTurn, let m = motionWaiting { model.approveMedia(doc, turnID: t.id, mediaID: m.id) }
+            if let t = motionTurn, let m = motionWaiting { model.chatsModel.approveMedia(doc, turnID: t.id, mediaID: m.id) }
             let motion = await settled(motionTurn, [.done, .failed])
             check(motion?.status == .done && motion?.file?.hasSuffix(".mp4") == true, "the motion video is made (\(describe(motion)))")
             doc.pending = [.image(clip)]
             let askedTurn = await send(doc, "send a video")
             let asked = await settled(askedTurn)
             check(asked?.kind == "motion" && asked?.source == clip, "a video asked for after a clip copies it (\(describe(asked)))")
-            if let t = askedTurn, let m = asked { model.skipMedia(doc, turnID: t.id, mediaID: m.id) }
+            if let t = askedTurn, let m = asked { model.chatsModel.skipMedia(doc, turnID: t.id, mediaID: m.id) }
         } else {
             check(false, "the motion step needs the approved video")
         }
@@ -258,21 +259,21 @@ extension SmokeTest {
             doc.transcript.update(last.id) { $0.date = past; $0.ended = past }
         }
         let beforeCheckIn = doc.transcript.turns.count
-        model.characterCheckInIfDue(doc)
+        model.chatsModel.characterCheckInIfDue(doc)
         let checkInStart = Date()
         while doc.isStreaming, Date().timeIntervalSince(checkInStart) < 30 { try? await Task.sleep(nanoseconds: 50_000_000) }
         let checkIn = doc.transcript.turns.last
         check(doc.transcript.turns.count == beforeCheckIn + 1 && checkIn?.speaker == c.id && checkIn?.error == nil
               && checkIn?.text.contains("About 9 hours since your last messages") == true,
               "after 9 hours away she writes first, from the check-in note (\(checkIn?.text.prefix(60) ?? "none"))")
-        model.characterCheckInIfDue(doc)
+        model.chatsModel.characterCheckInIfDue(doc)
         check(!doc.isStreaming && doc.transcript.turns.count == beforeCheckIn + 1, "she doesn't write first twice in a row")
 
         // g5. A group chat: everyone answers in turn, each from their own prompt, seeing the others' lines; a message
         // that names one of them gets only that one.
         let c2 = CharacterTemplates.make(CharacterTemplates.all[1])
         check(model.charactersModel.saveCharacter(c2).isEmpty, "\(c2.name) is saved")
-        let group = model.newCharacterChat([c.id, c2.id], model: key)
+        let group = model.chatsModel.newCharacterChat([c.id, c2.id], model: key)
         check(group.title == "\(c.name) and \(c2.name)" && group.transcript.turns.isEmpty, "a group chat is titled with both names (\(group.title)) and has no greeting")
         /// Sends and waits for the whole round (the next one answers once the previous reply wraps up).
         func round(_ doc: ChatDocument, _ text: String, replies: Int) async -> [ChatTurn] {
@@ -311,7 +312,7 @@ extension SmokeTest {
 
         // g6. An album photo's look comes back as the scene of your chat with her (the group, in front).
         if let photo = model.charactersModel.characterStore.memory(c.id).album.first(where: { $0.kind == .photo }) {
-            model.reuseAlbumLook(photo, characterID: c.id)
+            model.chatsModel.reuseAlbumLook(photo, characterID: c.id)
             let id = "album-\(photo.id.uuidString)"
             let scene = model.charactersModel.characterStore.scenarios().first { $0.id == id }
             check(scene?.outfit == photo.prompt.trimmingCharacters(in: .whitespacesAndNewlines) && group.transcript.sceneID == id,
@@ -375,7 +376,7 @@ extension SmokeTest {
               && CharacterOptions.intimateCategories.allSatisfy { rolled.traits[$0] == nil },
               "Surprise Me picks every core option, no 18+ ones, and a name (\(rolled.name), \(rolled.age))")
         do {
-            let (details, _) = try await model.writeCharacterDetails(rolled, newName: true)
+            let (details, _) = try await model.chatsModel.writeCharacterDetails(rolled, newName: true)
             let written = details.apply(to: rolled, name: true)
             check(written.name == "Juno" && written.greeting.hasPrefix("Hey!") && written.likes.contains("vinyl")
                   && AgeGuard.problems(written).isEmpty, "the chat model writes their name, story and first message")

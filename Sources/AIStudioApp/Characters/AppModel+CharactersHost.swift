@@ -1,6 +1,8 @@
 import AIStudioLibrary
 import CharacterCore
+import CharacterChats
 import Characters
+import ChatKit
 import Foundation
 import MovieCore
 import NodesRemote
@@ -9,6 +11,9 @@ import NodesStandard
 /// The app as the characters feature's host: the library, GPU servers and graph runs, the Models library's LoRAs,
 /// and the chat model that writes character details.
 extension AppModel: CharactersHost {
+    /// `Character` would collide with Swift's own.
+    package typealias Companion = CharacterCore.Character
+
     /// The saved characters' folders and a character by id (the feature's; for chats, movies and agents).
     package var characterStore: CharacterStore { charactersModel.characterStore }
     package func character(_ id: UUID) -> Companion? { charactersModel.character(id) }
@@ -32,14 +37,16 @@ extension AppModel: CharactersHost {
 
     package var loraLibrary: (any CharacterLoRALibrary)? { store?.library }
 
-    package func startCharacterChat(_ ids: [UUID]) { newCharacterChat(ids) }
+    package func startCharacterChat(_ ids: [UUID]) { chatsModel.newCharacterChat(ids) }
+    package func chat(withCharacter id: UUID) { chatsModel.chat(withCharacter: id) }
+    package func reuseAlbumLook(_ item: AlbumItem, characterID: UUID) { chatsModel.reuseAlbumLook(item, characterID: characterID) }
 
     package var hasChatModel: Bool { defaultChatModel != nil }
 
     package func writeDetails(_ c: CharacterCore.Character, newName: Bool, progress: @escaping @MainActor (String) -> Void)
         async throws -> (details: CharacterDetails, cost: Double)
     {
-        try await writeCharacterDetails(c, newName: newName, progress: progress)
+        try await chatsModel.writeCharacterDetails(c, newName: newName, progress: progress)
     }
 }
 

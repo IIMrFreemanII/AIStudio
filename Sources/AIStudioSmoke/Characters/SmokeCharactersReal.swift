@@ -8,6 +8,7 @@ import Characters
 import PromptStudio
 import ChatKit
 import NodesRemote
+import CharacterChats
 
 extension SmokeTest {
     /// `--smoke-characters-real <model id>` (+ `--smoke-real-out <folder>`, `--smoke-real-portraits <n>`, default 4):
@@ -73,7 +74,7 @@ extension SmokeTest {
         guard llm.model(key)?.installed == true else { say("FAIL \(modelID) isn't installed on \(conn.name)"); return false }
         if CommandLine.arguments.contains("--smoke-real-details") { return await realDetails(model, key: key, say: say) }
         // Photos and voice run without asking (the run's setting only, kept in memory); videos are approved below.
-        model.characterAutoMediaUSD = 1.0
+        model.chatsModel.characterAutoMediaUSD = 1.0
         if CommandLine.arguments.contains("--smoke-real-group") { return await realGroup(model, key: key, say: say) }
 
         var c = CharacterTemplates.make(CharacterTemplates.all[0])
@@ -127,7 +128,7 @@ extension SmokeTest {
                 let t = doc.transcript.turn(turnID)
                 for m in t?.media ?? [] where m.status == .waiting {
                     say("approving the \(m.kind) (about \(m.estimateUSD.map { String(format: "$%.3f", $0) } ?? "?"))")
-                    model.approveMedia(doc, turnID: turnID, mediaID: m.id)
+                    model.chatsModel.approveMedia(doc, turnID: turnID, mediaID: m.id)
                 }
                 if let media = t?.media, media.allSatisfy({ ![.running, .waiting].contains($0.status) }) { return t }
                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -135,7 +136,7 @@ extension SmokeTest {
             return doc.transcript.turn(turnID)
         }
 
-        let doc = model.newCharacterChat([c.id], model: key)
+        let doc = model.chatsModel.newCharacterChat([c.id], model: key)
         say("greeting: \(doc.transcript.turns.first?.text ?? "")")
 
         let allLines = [
@@ -290,7 +291,7 @@ extension SmokeTest {
             say("  backstory: \(rolled.fullBackstory) | habits: \(rolled.habits) | likes: \(rolled.fullLikes)")
             let start = Date()
             do {
-                let (d, cost) = try await model.writeCharacterDetails(rolled, newName: true, model: key) { say("  model: \($0)") }
+                let (d, cost) = try await model.chatsModel.writeCharacterDetails(rolled, newName: true, model: key) { say("  model: \($0)") }
                 total += cost
                 let c = d.apply(to: rolled, name: true)
                 say("  took \(Int(Date().timeIntervalSince(start))) s, $\(String(format: "%.3f", cost))")
@@ -517,20 +518,20 @@ extension SmokeTest {
                 say("stills spent $\(String(format: "%.3f", spent))")
                 return ok
             }
-            let doc = model.newCharacterChat([c.id])
+            let doc = model.chatsModel.newCharacterChat([c.id])
             defer { model.chatsModel.deleteChat(doc.id) }
             let folder = model.chatsModel.chatStore.filesFolder(doc.id)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: clip, to: folder.appendingPathComponent("clip.mp4"))
             doc.transcript.append(ChatTurn(role: .user, text: "can you do this?", images: ["clip.mp4"]))
-            check(model.motionCharacter(doc) != nil, "the server makes motion videos for \(c.name)")
-            model.requestMotion(doc, clip: "clip.mp4", character: c)
+            check(model.chatsModel.motionCharacter(doc) != nil, "the server makes motion videos for \(c.name)")
+            model.chatsModel.requestMotion(doc, clip: "clip.mp4", character: c)
             guard let turn = doc.transcript.turns.last, let waiting = turn.media?.first, waiting.status == .waiting else {
                 say("FAIL no waiting motion video"); return false
             }
             say("estimate $\(String(format: "%.3f", waiting.estimateUSD ?? 0))")
             let start = Date()
-            model.approveMedia(doc, turnID: turn.id, mediaID: waiting.id)
+            model.chatsModel.approveMedia(doc, turnID: turn.id, mediaID: waiting.id)
             var media = waiting
             while Date().timeIntervalSince(start) < 1800 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -697,7 +698,7 @@ extension SmokeTest {
         }
         func name(_ id: UUID?) -> String { id.flatMap { model.charactersModel.character($0)?.name } ?? "?" }
 
-        let group = model.newCharacterChat([a.id, b.id], model: key)
+        let group = model.chatsModel.newCharacterChat([a.id, b.id], model: key)
         let rounds: [(String, [UUID])] = [
             ("Hi you two! I'm so glad we could all chat. What are you both up to this evening?", [a.id, b.id]),
             ("\(b.name), what do you do for work? I don't think you've told me.", [b.id]),
@@ -725,7 +726,7 @@ extension SmokeTest {
         }
 
         // Writing first, one to one.
-        let solo = model.newCharacterChat([a.id], model: key)
+        let solo = model.chatsModel.newCharacterChat([a.id], model: key)
         let since = solo.transcript.turns.count + 1
         model.chatsModel.sendText(solo, "I'm off to bed, talk tomorrow? I have a big presentation in the morning.")
         let night = await wait(solo, replies: 1, since: since)
@@ -735,7 +736,7 @@ extension SmokeTest {
             solo.transcript.update(last.id) { $0.date = past; $0.ended = past }
         }
         let before = solo.transcript.turns.count
-        model.characterCheckInIfDue(solo)
+        model.chatsModel.characterCheckInIfDue(solo)
         let first = await wait(solo, replies: 1, since: before)
         say("\(a.name) writes first: \(first.first?.text ?? "none")\(first.first?.error.map { " [error: \($0)]" } ?? "")")
         check(first.count == 1 && first.first?.speaker == a.id && first.first?.error == nil
