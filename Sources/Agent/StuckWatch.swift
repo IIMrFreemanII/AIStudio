@@ -8,19 +8,35 @@ public struct StuckWatch: Sendable {
     public static let repeatLimit = 3
     /// Steps without a change to an unfinished to-do list that earn a note.
     public static let stallSteps = 20
+    /// The same tool failing this many times in a row (whatever its message) earns a note: an edit_file whose
+    /// old_text never matches says so without the word "error".
+    public static let failLimit = 3
 
     private var errorCounts: [String: Int] = [:]
     private var warnedErrors: Set<String> = []
     private var lastTodos: [ToolContext.Todo]?
     private var stepsSinceTodoChange = 0
     private var warnedStall = false
+    private var failStreak: [String: Int] = [:]
+    private var warnedTools: Set<String> = []
 
     public init() {}
 
     /// Takes one step's tool results and the to-do list after them; returns the notes to give the model (most often
     /// none).
-    public mutating func record(outputs: [String], todos: [ToolContext.Todo]) -> [String] {
+    public mutating func record(outputs: [String], todos: [ToolContext.Todo],
+                                failures: [(tool: String, failed: Bool)] = []) -> [String] {
         var notes: [String] = []
+        for f in failures {
+            failStreak[f.tool] = f.failed ? failStreak[f.tool, default: 0] + 1 : 0
+        }
+        if let tool = failStreak.filter({ $0.value >= Self.failLimit && !warnedTools.contains($0.key) }).keys.sorted().first {
+            warnedTools.insert(tool)
+            let tip = tool == "edit_file"
+                ? " Read the file again and copy old_text exactly from it (whitespace included), or rewrite the file with write_file."
+                : " Change the approach instead of retrying it."
+            notes.append("(Note from AIStudio, not from the user: \(tool) has failed \(failStreak[tool]!) times in a row.\(tip))")
+        }
         var repeated: String?
         for output in outputs {
             for line in Set(Self.errorLines(output)) {

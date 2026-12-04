@@ -100,3 +100,22 @@ import Testing
         #expect(await graphs.hubs(root: root) == "")
     }
 }
+
+@Suite struct StuckWatchFailureTests {
+    @Test func aToolFailingThreeTimesInARowEarnsOneNote() {
+        var w = StuckWatch()
+        let miss = "old_text wasn't found in Sources/Model.swift"
+        #expect(w.record(outputs: [miss], todos: [], failures: [("edit_file", true)]).isEmpty)
+        #expect(w.record(outputs: [miss], todos: [], failures: [("edit_file", true)]).isEmpty)
+        let notes = w.record(outputs: [miss], todos: [], failures: [("edit_file", true)])
+        #expect(notes.count == 1 && notes[0].contains("edit_file has failed 3 times") && notes[0].contains("write_file"))
+        #expect(w.record(outputs: [miss], todos: [], failures: [("edit_file", true)]).isEmpty)  // once
+    }
+
+    @Test func aSuccessResetsTheStreak() {
+        var w = StuckWatch()
+        for ok in [false, false, true, false, false] {
+            #expect(w.record(outputs: ["x"], todos: [], failures: [("run_command", !ok)]).isEmpty)
+        }
+    }
+}

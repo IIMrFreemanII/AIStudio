@@ -1385,3 +1385,27 @@ def test_fake_character_chat_replies(client):
     who = [{"role": "system", "content": "You are Mia, a 27-year-old woman. Be kind."},
            {"role": "user", "content": "Who are you?"}]
     assert text_of(who) == "I'm Mia."
+
+
+def test_a_volume_reload_gap_doesnt_lose_a_model(llm, tmp_path, monkeypatch):
+    """A manifest read can find nothing while the Volume reloads: the last good read stands in (it answered
+    "no model X" to chats mid-reply)."""
+    from aistudio_gpu.llm import store as store_mod
+    root = tmp_path / "models"
+    store_mod.write(root, {"id": "m1", "name": "m1"})
+    complete = store_mod.weights_dir(root, "m1") / ".complete"
+    complete.parent.mkdir(parents=True, exist_ok=True)
+    complete.write_text("")
+    assert llm.manifest("m1")["id"] == "m1"
+    assert llm._installed("m1")["id"] == "m1"
+    monkeypatch.setattr(store_mod, "read", lambda r, mid: None)
+    monkeypatch.setattr(store_mod, "installed", lambda r, mid: False)
+    assert llm.manifest("m1")["id"] == "m1"
+    assert llm._installed("m1")["id"] == "m1"
+    # Models never seen are still unknown, and one never seen installed is still installing.
+    with pytest.raises(LookupError):
+        llm.manifest("m2")
+    monkeypatch.undo()
+    store_mod.write(root, {"id": "m3", "name": "m3"})
+    with pytest.raises(LookupError, match="still installing"):
+        llm._installed("m3")

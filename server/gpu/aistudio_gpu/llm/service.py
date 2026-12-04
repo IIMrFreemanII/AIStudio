@@ -94,6 +94,11 @@ class LLMService:
         self.warmed: dict[str, float] = {}
         # The job API's uploads (create_app sets it): where ``upload:`` media are. The engines read the same folder.
         self.files = None
+        # The last manifest read for each model, and the models seen fully installed: a read can find nothing for
+        # a moment while the Volume reloads (writes from other containers), which answered "no model X" to chats
+        # and auto mode's reviewer mid-reply. Removing a model forgets it.
+        self._known: dict[str, dict] = {}
+        self._seen_installed: set[str] = set()
 
     # MARK: hooks a deployment implements
 
@@ -228,7 +233,10 @@ class LLMService:
     def manifest(self, mid: str) -> dict:
         m = store.read(self.models_root, mid)
         if m is None:
+            if mid in self._known:  # a read during a Volume reload: the model is still there
+                return self._known[mid]
             raise LookupError(f"no model {mid}")
+        self._known[mid] = m
         return m
 
     async def plan(self, mid: str, context: int | None = None) -> dict:
@@ -257,6 +265,7 @@ class LLMService:
                 raise ValueError(f"{m['context']} tokens of context don't fit on {m['count']}× {m['gpu']} "
                                  f"(at most {o['maxContext']})")
         store.write(self.models_root, m)
+        self._known[mid] = m
         if before.get("loadFormat") == "processed" and m.get("loadFormat") != "processed":
             # Fast start turned off: its copy of the weights (as big as the checkpoint) goes.
             shutil.rmtree(store.processed_dir(self.models_root, mid), ignore_errors=True)
@@ -272,6 +281,8 @@ class LLMService:
         if (await self._engine_state(mid, m)).get("state") in ACTIVE:
             await self._engine_stop(mid, m)
         removed = store.remove(self.models_root, mid)
+        self._known.pop(mid, None)
+        self._seen_installed.discard(mid)
         await self._commit()
         return removed
 
@@ -326,7 +337,9 @@ class LLMService:
 
     def _installed(self, mid: str) -> dict:
         m = self.manifest(mid)
-        if not store.installed(self.models_root, mid):
+        if store.installed(self.models_root, mid):
+            self._seen_installed.add(mid)
+        elif mid not in self._seen_installed:  # not a Volume reload hiding a model that was installed
             raise LookupError(f"{mid} is still installing")
         return m
 

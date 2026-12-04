@@ -1433,6 +1433,7 @@ package struct ChatComposer: View {
                         .font(.mgBody)
                         .scrollContentBackground(.hidden)
                         .focused($focused)
+                        .accessibilityLabel("Message")
                         .frame(minHeight: 40, maxHeight: 180)
                         .fixedSize(horizontal: false, vertical: true)
                         .onKeyPress(phases: [.down, .repeat]) { handleKey($0) }
@@ -1451,6 +1452,9 @@ package struct ChatComposer: View {
                             .font(.mgBody).foregroundStyle(MG.placeholder).lineLimit(1).truncationMode(.tail)
                             .padding(.leading, 5).padding(.top, 1)
                             .allowsHitTesting(false)
+                            // Not an element of its own: accessibility (VoiceOver, automation that types into the
+                            // field) reaches the editor under it instead of a label it can't type into.
+                            .accessibilityHidden(true)
                     }
                 }
                 .padding(8)

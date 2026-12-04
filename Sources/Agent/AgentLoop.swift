@@ -227,7 +227,10 @@ public enum AgentLoop {
                 messages.append(ChatMessage(role: .tool, parts: [.text(output.text)], toolCallID: call.id))
             }
             // Going round in circles (the same error again and again, a to-do step that doesn't move): say so once.
-            let notes = watch.record(outputs: results.compactMap { $0?.output.text }, todos: ctx.todos)
+            let notes = watch.record(outputs: results.compactMap { $0?.output.text }, todos: ctx.todos,
+                                     failures: calls.indices.compactMap { k in
+                                         results[k].map { (calls[k].name, $0.status == .failed) }
+                                     })
             // Tool messages are text only in the OpenAI API: images follow as a user message.
             if !images.isEmpty || !videos.isEmpty {
                 let what = videos.isEmpty ? "images" : images.isEmpty ? "videos" : "images and videos"
