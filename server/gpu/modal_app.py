@@ -231,6 +231,10 @@ vllm_base = (modal.Image.from_registry(CUDA_BASE, add_python="3.12").entrypoint(
                    "TORCHINDUCTOR_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/inductor",
                    "TRITON_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/triton",
                    "FLASHINFER_WORKSPACE_BASE": f"{LLM_ROOT}/llm/.cache/flashinfer",
+                   # TileLang's kernels and CuTe DSL's (which caches under XDG_CACHE_HOME) were compiled again at every
+                   # start into the container's home folder: ≈2 min of DeepSeek V4.1's warm-up on a B200.
+                   "TILELANG_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/tilelang",
+                   "XDG_CACHE_HOME": f"{LLM_ROOT}/llm/.cache/xdg",
                    # vLLM's CUDA 13 wheels bring NVRTC 13 (nvidia-cuda-nvrtc). Its builtins library sits beside them,
                    # off the loader's path, and the kernels some models compile at load time need it: DeepSeek V4.1's
                    # FP8 weight repacking (humming) failed with "failed to open libnvrtc-builtins.so.13.0". CUDA 12
@@ -249,7 +253,9 @@ vllm_qwen4_image = (modal.Image.from_registry(QWEN4_VLLM_IMAGE, add_python="3.12
                     .env({**env, "VLLM_CACHE_ROOT": f"{LLM_ROOT}/llm/.cache/vllm-qwen4",
                           "TORCHINDUCTOR_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/inductor-qwen4",
                           "TRITON_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/triton-qwen4",
-                          "FLASHINFER_WORKSPACE_BASE": f"{LLM_ROOT}/llm/.cache/flashinfer-qwen4"})
+                          "FLASHINFER_WORKSPACE_BASE": f"{LLM_ROOT}/llm/.cache/flashinfer-qwen4",
+                          "TILELANG_CACHE_DIR": f"{LLM_ROOT}/llm/.cache/tilelang-qwen4",
+                          "XDG_CACHE_HOME": f"{LLM_ROOT}/llm/.cache/xdg-qwen4"})
                     .add_local_python_source("aistudio_gpu"))
 # The same, for GPU memory snapshots: sleep/wake endpoints on, and inductor compiling in one thread (Modal's advice
 # for snapshots that include torch.compile). Local code goes last: Modal refuses build steps after it.

@@ -3,6 +3,7 @@ Face (httpx.MockTransport) and the fake engine (no GPU, no vLLM)."""
 
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 
@@ -297,6 +298,23 @@ def test_phases_from_vllm_log():
         ("Loading weights", 0.61)
     assert phase_of("flashinfer.jit: Building JIT module fused_moe_90; this can take several minutes") == \
         ("Building GPU kernels", None)
+
+
+def test_warmup_and_tuning_phases():
+    # From the first DeepSeek V4.1 start on 2× B200: minutes of these came after the KV cache line.
+    assert phase_of("INFO [kernel_warmup.py:179] JIT kernel warmup starting.") == ("Warming up kernels", None)
+    assert phase_of("JIT kernel warmup (216 compile keys):  93%|█████████▎| 13/14") == ("Warming up kernels", 0.93)
+    assert phase_of("[TileLang:tilelang.jit.kernel:INFO] (kernel.py:129): TileLang begins to compile kernel "
+                    "`mhc_fused_tilelang` with `out_idx=None`") == ("Building GPU kernels", None)
+    assert phase_of("INFO [kernel_warmup.py:496] Using FlashInfer autotune cache file: /models/llm/.cache/x.json") \
+        == ("Tuning GPU kernels", None)
+    assert phase_of("[AutoTuner]: Tuning mxfp8_gemm:  23%|██▎       | 5/22 [01:25<05:05, 18.00s/profile]") == \
+        ("Tuning GPU kernels", 0.23)
+    assert phase_of("INFO [flashinfer_sparse_mla_warmup.py:328] Warming up DeepSeek V4 sparse MLA attention for "
+                    "mixed tokens=16.") == ("Warming up kernels", None)
+    # Lines that must keep their phases.
+    assert phase_of("INFO [gpu_worker.py:772] Available KV cache memory: 7.28 GiB")[0] == "Allocating KV cache"
+    assert phase_of("Capturing CUDA graphs (PIECEWISE):  25%|██▌       | 1/4")[0] == "Capturing CUDA graphs"
 
 
 def test_engine_phases_dont_go_back_to_starting():
@@ -1367,6 +1385,45 @@ def test_vllm_command_for_deepseek_v41(tmp_path):
     # Other models still draft with MTP.
     qwen = vllm_command({"id": "q", "count": 1, "context": 8192, "engineArgs": [], "mtpLayers": 1}, tmp_path, 8000)
     assert json.loads(qwen[qwen.index("--speculative-config") + 1])["method"] == "mtp"
+
+
+def test_dspark_reads_only_its_shards(tmp_path):
+    from aistudio_gpu.llm.engine import dspark_draft_dir
+
+    weights = tmp_path / "llm" / "dsv41" / "weights"
+    weights.mkdir(parents=True)
+    weight_map = {"layers.0.attn.wq_a.weight": "model-00001-of-00003.safetensors",
+                  "mtp.0.attn.wq_a.weight": "model-00002-of-00003.safetensors",
+                  "mtp.2.ffn.w1.weight": "model-00003-of-00003.safetensors",
+                  "embed.weight": "model-00003-of-00003.safetensors"}
+    (weights / "model.safetensors.index.json").write_text(json.dumps({"metadata": {}, "weight_map": weight_map}))
+    for name in set(weight_map.values()) | {"config.json", "tokenizer.json", "chat_template.jinja"}:
+        (weights / name).write_text(name)
+
+    m = {"id": "dsv41", "gpu": "B200", "count": 2, "context": 131072, "experts": 384, "modelType": "deepseek_v41",
+         "mtpLayers": 3, **guess(dsv41_facts())}
+    spec = json.loads((cmd := vllm_command(m, weights, 8000))[cmd.index("--speculative-config") + 1])
+    draft = weights.parent / "dspark"
+    assert spec == {"method": "dspark", "num_speculative_tokens": 5, "model": str(draft)}
+    index = json.loads((draft / "model.safetensors.index.json").read_text())["weight_map"]
+    assert index == {"mtp.0.attn.wq_a.weight": "model-00002-of-00003.safetensors",
+                     "mtp.2.ffn.w1.weight": "model-00003-of-00003.safetensors"}
+    # Relative links to the draft shards and the small files only; the first shard isn't read.
+    assert sorted(p.name for p in draft.iterdir()) == sorted(
+        ["model-00002-of-00003.safetensors", "model-00003-of-00003.safetensors", "config.json", "tokenizer.json",
+         "chat_template.jinja", "model.safetensors.index.json"])
+    assert os.readlink(draft / "config.json") == "../weights/config.json"
+    assert (draft / "model-00003-of-00003.safetensors").read_text() == "model-00003-of-00003.safetensors"
+    # Made once: a second start keeps it as is.
+    stamp = (draft / "model.safetensors.index.json").stat().st_mtime_ns
+    assert dspark_draft_dir(weights) == draft
+    assert (draft / "model.safetensors.index.json").stat().st_mtime_ns == stamp
+    # No index, no draft tensors: vLLM reads the checkpoint as before.
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert dspark_draft_dir(plain) is None
+    (plain / "model.safetensors.index.json").write_text(json.dumps({"weight_map": {"x.weight": "a.safetensors"}}))
+    assert dspark_draft_dir(plain) is None
 
 
 def test_fake_character_chat_replies(client):

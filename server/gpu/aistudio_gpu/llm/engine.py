@@ -34,6 +34,12 @@ PHASES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"server is listening|main: model loaded", re.I), "Starting server"),
     (re.compile(r"llama_context|llama_kv_cache", re.I), "Allocating KV cache"),
     (re.compile(r"flashinfer\.jit: Building|Building JIT module", re.I), "Building GPU kernels"),
+    # After the KV cache line, vLLM tunes and compiles kernels for minutes on a model's first start on a GPU type
+    # (DeepSeek V4.1 on B200: ≈8 min of FlashInfer autotune, 54 TileLang kernels); without these the app showed
+    # "Allocating KV cache" all that time. The autotune lines go first: "kernel_warmup.py … autotune cache file".
+    (re.compile(r"autotun|\[AutoTuner\]", re.I), "Tuning GPU kernels"),
+    (re.compile(r"TileLang begins to compile|Parallel Compiling", re.I), "Building GPU kernels"),
+    (re.compile(r"JIT kernel warmup|Warming up .*attention", re.I), "Warming up kernels"),
     (re.compile(r"torch\.compile|Compiling a graph|Dynamo bytecode", re.I), "Compiling"),
     (re.compile(r"Capturing CUDA graph|CUDA graphs", re.I), "Capturing CUDA graphs"),
     # Not just "KV cache": vLLM's config lines ("Using fp8 data type to store kv cache") come before the weights.
@@ -105,6 +111,45 @@ def speculative(manifest: dict) -> dict:
     if is_qwen4(manifest):
         return {"method": "mtp", "num_speculative_tokens": QWEN4_DRAFT_TOKENS, "index_share_for_mtp_iteration": True}
     return {"method": "mtp", "num_speculative_tokens": MTP_TOKENS}
+
+
+INDEX = "model.safetensors.index.json"
+DRAFT_PREFIX = "mtp."  # DeepSeek V4.1's DSpark weights, inside the target checkpoint
+
+
+def dspark_draft_dir(weights: Path) -> Path | None:
+    """A folder beside ``weights`` that holds only DeepSeek V4.1's DSpark draft weights, for vLLM's
+    ``--speculative-config`` ``model``: links to the checkpoint's small files (config, tokenizer, template), links to
+    the few shards with ``mtp.*`` tensors, and an index of those tensors alone. vLLM loads a draft from the files its
+    index names; pointed at the full checkpoint, DSpark read all 48 shards (475 GiB, 145 s on a B200 start) for 97
+    tensors in 3 of them. Made once (relative links survive on the Modal Volume); None when the checkpoint has no
+    index or no draft tensors, or the folder can't be written, and vLLM then reads the checkpoint as before."""
+    try:
+        weight_map = json.loads((weights / INDEX).read_text())["weight_map"]
+    except (OSError, ValueError, KeyError):
+        return None
+    draft = {name: file for name, file in weight_map.items() if name.startswith(DRAFT_PREFIX)}
+    if not draft:
+        return None
+    out = weights.parent / "dspark"
+    index = json.dumps({"metadata": {}, "weight_map": draft}, indent=1, sort_keys=True)
+    links = sorted(set(draft.values())) + sorted(
+        p.name for p in weights.iterdir() if p.is_file() and not p.name.endswith(".safetensors") and p.name != INDEX)
+    try:
+        if (out / INDEX).is_file() and (out / INDEX).read_text() == index and all((out / n).exists() for n in links):
+            return out
+        out.mkdir(exist_ok=True)
+        for name in links:
+            link = out / name
+            if link.is_symlink() or link.exists():
+                link.unlink()
+            link.symlink_to(os.path.relpath(weights / name, out))  # relative: the Volume's mount point differs
+        tmp = out / (INDEX + ".tmp")
+        tmp.write_text(index)
+        tmp.replace(out / INDEX)
+    except OSError:
+        return None
+    return out
 
 
 def mtp_on(manifest: dict) -> bool:
@@ -187,7 +232,10 @@ def vllm_command(manifest: dict, weights: Path, port: int, host: str = "127.0.0.
     if "mtpLayers" not in manifest:
         manifest = {**manifest, "mtpLayers": store.mtp_layers(weights)}
     if mtp_on(manifest):
-        cmd += ["--speculative-config", json.dumps(speculative(manifest))]
+        spec = speculative(manifest)
+        if is_dsv41(manifest) and (draft := dspark_draft_dir(weights)):
+            spec["model"] = str(draft)
+        cmd += ["--speculative-config", json.dumps(spec)]
     if is_dsv41(manifest) and manifest.get("gpu") == "B200" and not _has(extra, "--attention-config"):
         # Blackwell's sparse-MLA kernels for V4.1 (vLLM's recipe); on Hopper vLLM picks the backend itself.
         cmd += ["--attention-config", json.dumps(DSV41_B200_ATTENTION)]
