@@ -66,6 +66,7 @@ final class ClaudeProcess: @unchecked Sendable {
 
     /// Writes one line (a newline is added). Silently dropped once the process is gone.
     func send(_ line: String) {
+        RawLog.write("> " + line)
         let data = Data((line + "\n").utf8)
         let handle = stdinPipe.fileHandleForWriting
         writeQueue.async { [weak self] in

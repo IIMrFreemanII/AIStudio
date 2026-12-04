@@ -20,7 +20,13 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
-        if CommandLine.arguments.contains("--smoke-claude") {
+        if CommandLine.arguments.contains("--smoke-claude-real") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = await SmokeTest.runClaudeReal(AppDelegate.model!)
+                exit(ok ? 0 : 1)
+            }
+        } else if CommandLine.arguments.contains("--smoke-claude") {
             Task { @MainActor in
                 await SmokeTest.waitForModel()
                 let ok = await SmokeTest.runClaude(AppDelegate.model!)
