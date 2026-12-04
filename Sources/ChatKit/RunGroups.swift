@@ -1,6 +1,8 @@
 import Agent
 import Foundation
 import LLMClient
+import MGDesign
+import SwiftUI
 
 /// Folding an agent run's work: a run (the replies between two of your messages) with tool calls shows its thinking,
 /// the text between its steps and its tool calls as one summary row, opened into a timeline on a click; while it works,
@@ -39,6 +41,27 @@ package struct RunFolding {
 }
 
 /// A run's header row.
+/// A folded run's media: the videos and 3D models its tool calls saved (files in the chat's folder), shown under
+/// the run's header so they can be played without opening the fold.
+package struct RunMediaInfo {
+    package let files: [String]
+}
+
+extension RunFolding {
+    /// The videos and 3D models (a glb, or a usdz without one) the run's unpinned calls saved, in order.
+    func media(_ run: [ChatTurn]) -> [String] {
+        var out: [String] = []
+        for s in run {
+            for call in s.toolCalls where !pinned(call) {
+                let files = results[call.id]?.toolFiles ?? []
+                let models = Set(ToolCard.modelFiles(files))
+                out += files.filter { models.contains($0) || PreviewKind.videoExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+            }
+        }
+        return out
+    }
+}
+
 package struct RunHeaderInfo {
     let key: String
     let summary: RunSummary
@@ -145,5 +168,42 @@ package struct RunSummary: Equatable {
     static func clock(_ s: Double) -> String {
         let t = max(0, Int(s))
         return "\(t / 60):\(String(format: "%02d", t % 60))"
+    }
+}
+
+/// A folded run's videos and 3D models (`RunMediaInfo`), under its header: the same cards as on the calls, so a
+/// recording or a turntable plays without opening the fold.
+struct RunMediaView: View {
+    @Environment(ChatsModel.self) private var model
+    let doc: ChatDocument
+    let files: [String]
+
+    var body: some View {
+        let folder = model.chatStore.filesFolder(doc.id)
+        let models = ToolCard.modelFiles(files)
+        let clips = files.filter { !models.contains($0) }
+        let clipURLs = clips.map { folder.appendingPathComponent($0) }
+        let clipTitles = clips.indices.map { Self.clipTitle(clips[$0]) + (clips.count > 1 ? " \($0 + 1)" : "") }
+        let modelURLs = models.map { folder.appendingPathComponent($0) }
+        let modelTitles = models.map { ToolCard.model3DTitle($0) }
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(clips.enumerated()), id: \.element) { i, name in
+                if FileManager.default.fileExists(atPath: clipURLs[i].path) {
+                    ChatVideoCard(url: clipURLs[i], title: clipTitles[i], siblings: clipURLs, siblingTitles: clipTitles,
+                                  height: 240)
+                        .mgTestAnchor("run-video:\(name)")
+                }
+            }
+            ForEach(Array(models.enumerated()), id: \.element) { i, name in
+                ChatModel3DCard(url: modelURLs[i], title: modelTitles[i], siblings: modelURLs,
+                                siblingTitles: modelTitles, height: 240)
+                    .mgTestAnchor("run-model3d:\(name)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    static func clipTitle(_ name: String) -> String {
+        name.localizedCaseInsensitiveContains("turntable") ? "Turntable" : "Recording"
     }
 }
