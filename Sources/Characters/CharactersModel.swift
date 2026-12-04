@@ -83,6 +83,7 @@ package protocol CharactersHost: AnyObject {
 /// The Models library as the characters feature sees it.
 @MainActor
 package protocol CharacterLoRALibrary: AnyObject {
+    var items: [LibraryEntry] { get }
     func item(_ id: String) -> LibraryEntry?
     func models(for family: String) -> [LibraryEntry]
     func loras(for family: String?) -> [LibraryEntry]

@@ -5,28 +5,32 @@ import LLMClient
 import MGDesign
 import SwiftUI
 import UniformTypeIdentifiers
-import Characters
-import ChatKit
 
 /// A chat tab: the model and its GPU at the top, the conversation, and the message field.
-struct ChatView: View {
-    @Environment(AppModel.self) private var model
+package struct ChatView: View {
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     /// Docked next to the graph (the graph helper): a narrower, two-row header.
     var compact = false
-    /// False while kept built but hidden behind the chat in front (see `AppModel.keptChats`).
+    /// False while kept built but hidden behind the chat in front (see the app's `keptChats`).
     var inFront = true
     /// Each side pane's width (`SidePanelWidths`), as JSON: a terminal or a page wants more room than Plans.
     @AppStorage("sidePanelWidths") private var paneWidths = ""
+
+    package init(doc: ChatDocument, compact: Bool = false, inFront: Bool = true) {
+        self.doc = doc
+        self.compact = compact
+        self.inFront = inFront
+    }
 
     /// Coding chats: a suggested ```bash command's Run button runs it in the chat's terminal.
     private var runCommand: (@MainActor (String) -> Void)? {
         guard doc.isCoding else { return nil }
         let model = model, doc = doc
-        return { command in model.chatsModel.runInTerminal(doc, command) }
+        return { command in model.runInTerminal(doc, command) }
     }
 
-    var body: some View {
+    package var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 ChatHeader(doc: doc, compact: compact)
@@ -51,7 +55,7 @@ struct ChatView: View {
                 }
                 if let kind = doc.uiAccessNeeded { UIAccessCard(doc: doc, kind: kind) }
                 if let gate = doc.costGate { CostGateCard(doc: doc, gate: gate).id(gate.id) }
-                if doc.isCharacter { CharacterMediaBar(doc: doc) }
+                model.host.featureComposerBar(doc)
                 ChatComposer(doc: doc, inFront: inFront)
             }
             .frame(maxWidth: .infinity)
@@ -69,10 +73,10 @@ struct ChatView: View {
         }
         .background(MG.windowBackground)
         .environment(\.openURL, OpenURLAction { url in
-            model.chatsModel.openChatLink(url, in: doc) ? .handled : .systemAction
+            model.openChatLink(url, in: doc) ? .handled : .systemAction
         })
         .environment(\.chatFiles, ChatFilesContext(index: doc.isCoding ? doc.fileIndex : nil,
-                                                   folder: model.chatsModel.chatStore.filesFolder(doc.id), root: doc.projectURL))
+                                                   folder: model.chatStore.filesFolder(doc.id), root: doc.projectURL))
         .environment(\.chatRunCommand, runCommand)
         .onAppear { ChatQuoting.visibleChats += 1 }
         .onDisappear { ChatQuoting.visibleChats -= 1 }
@@ -81,48 +85,48 @@ struct ChatView: View {
             // Several chats may be on screen (a tab and a docked helper): the one holding the passage takes it, else
             // the one in front.
             let holds = doc.transcript.turns.contains { $0.text.contains(text) || ($0.toolDetail ?? "").contains(text) }
-            if holds || (model.activeChat === doc && !compact) { model.chatsModel.quoteSelection(doc, text) }
+            if holds || (model.activeChat === doc && !compact) { model.quoteSelection(doc, text) }
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     guard let url else { return }
-                    Task { @MainActor in model.chatsModel.attach([url], to: doc) }
+                    Task { @MainActor in model.attach([url], to: doc) }
                 }
             }
             return !providers.isEmpty
         }
         .task { await model.llm.refreshAll() }
         .task(id: doc.id) {
-            model.chatsModel.refreshGitSoon(doc)
-            model.chatsModel.refreshCodeGraph(doc)
-            model.chatsModel.refreshProjectFiles(doc)  // also for links to files in replies
-            if inFront { model.characterChatShown(doc) }
+            model.refreshGitSoon(doc)
+            model.refreshCodeGraph(doc)
+            model.refreshProjectFiles(doc)  // also for links to files in replies
+            if inFront { model.host.chatShown(doc) }
         }
         .onChange(of: inFront) { _, on in
             // Back in front (it was kept built): as a fresh view would, look at the repository again.
             if on {
-                model.chatsModel.refreshGitSoon(doc)
-                model.chatsModel.refreshCodeGraph(doc)
-                model.chatsModel.refreshProjectFiles(doc)
-                model.characterChatShown(doc)
+                model.refreshGitSoon(doc)
+                model.refreshCodeGraph(doc)
+                model.refreshProjectFiles(doc)
+                model.host.chatShown(doc)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard inFront || compact else { return }
-            model.chatsModel.refreshGitSoon(doc)
-            model.chatsModel.refreshCodeGraph(doc)  // picks up edits made in other apps
-            model.chatsModel.refreshProjectFiles(doc)
-            model.chatsModel.checkOpenFiles(doc)
+            model.refreshGitSoon(doc)
+            model.refreshCodeGraph(doc)  // picks up edits made in other apps
+            model.refreshProjectFiles(doc)
+            model.checkOpenFiles(doc)
             doc.filesRevision += 1
-            if inFront { model.characterChatShown(doc) }
+            if inFront { model.host.chatShown(doc) }
         }
         .task(id: doc.git?.pr.map { "\($0.number)-\($0.pending)" }) {
             // Checks are running: look again every 30 seconds.
             while (doc.git?.pr?.pending ?? 0) > 0 {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 if Task.isCancelled { break }
-                await model.chatsModel.refreshGit(doc)
+                await model.refreshGit(doc)
             }
         }
         .mgSheet("create-pr-\(doc.id)", item: Binding(get: { doc.prSheet }, set: { doc.prSheet = $0 })) { _ in

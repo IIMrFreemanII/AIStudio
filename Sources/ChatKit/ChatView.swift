@@ -30,6 +30,7 @@ package struct ChatHeader: View {
                     if doc.isCoding || doc.isCharacter || doc.isPrompt { Rectangle().fill(MG.separator).frame(width: 1, height: 16) }
                     CodingHeaderItems(doc: doc)
                     model.host.featureHeaderItems(doc)
+                    if doc.isPrompt { PromptHeaderItems(doc: doc) }
                     Spacer(minLength: 8)
                     cost
                 }
@@ -49,6 +50,7 @@ package struct ChatHeader: View {
             HStack(spacing: 8) {
                 CodingHeaderItems(doc: doc)
                 model.host.featureHeaderItems(doc)
+                if doc.isPrompt { PromptHeaderItems(doc: doc) }
                 Spacer(minLength: 4)
                 cost
             }

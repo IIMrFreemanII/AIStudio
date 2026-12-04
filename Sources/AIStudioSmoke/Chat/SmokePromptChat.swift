@@ -206,7 +206,7 @@ extension SmokeTest {
             try? FileManager.default.removeItem(at: loraFile)
         }
         doc.transcript.promptLoRAs = [PromptLoRAPin(id: "smoke-grain", strength: 0.6), PromptLoRAPin(id: "smoke-glow")]
-        let pinHost = ChatPromptHost(app: model, doc: doc)
+        let pinHost = ChatPromptHost(chats: model.chatsModel, doc: doc)
         let chosen = PromptTools.draftLoRAs(pinHost, ToolArgs(["loras": [["id": "smoke-extra", "strength": 1.0]]]), model: .sdxl)
         check(chosen.loras.map(\.id) == ["smoke-grain", "smoke-extra"] && chosen.loras.first?.strength == 0.6
               && chosen.pinned == ["Smoke Grain"] && chosen.skipped.first?.contains("Smoke Glow") == true,
@@ -248,7 +248,7 @@ extension SmokeTest {
         check(PromptTools.fineTuneFits(tune, .sdxl) && !PromptTools.fineTuneFits(pony, .sdxl) && PromptTools.fineTuneFits(pony, .sdxlPony)
               && !PromptTools.fineTuneFits(tune, .flux), "an SDXL fine-tune runs on sdxl, a Pony one only on sdxlPony")
         doc.transcript.promptFineTune = "smoke-tune"
-        let tuneHost = ChatPromptHost(app: model, doc: doc)
+        let tuneHost = ChatPromptHost(chats: model.chatsModel, doc: doc)
         let over = PromptTools.draftVariant(tuneHost, ToolArgs(["variant": "smoke-other"]), model: .sdxl)
         let off = PromptTools.draftVariant(tuneHost, ToolArgs(["variant": ""]), model: .flux)
         check(over.variant == "smoke-tune" && over.note.contains("in place of smoke-other") && off.variant.isEmpty

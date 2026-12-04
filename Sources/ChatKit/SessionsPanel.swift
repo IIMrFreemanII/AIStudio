@@ -179,7 +179,7 @@ package struct SessionsPanel: View {
                 MGMenuItem.divider
                 MGMenuItem.button("New Chat", icon: "bubble.left") { _ = model.newChat() }
                 MGMenuItem.button("New Character Chat…", icon: "heart") { model.host.showCharacterGallery = true }
-                MGMenuItem.button("New Prompt Chat", icon: "wand.and.stars") { model.host.newPromptChat() }
+                MGMenuItem.button("New Prompt Chat", icon: "wand.and.stars") { model.newPromptChat() }
             } label: {
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).frame(height: 30)
             }
