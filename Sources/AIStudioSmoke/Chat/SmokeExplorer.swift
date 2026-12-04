@@ -270,6 +270,18 @@ extension SmokeTest {
             check(s.status == .done && s.actions == 3 && s.kinds == ["read 1", "edited 1", "ran 1"]
                   && s.added == 2 && s.removed == 1 && s.failed == 1,
                   "the header counts what the run did (\(s.kinds), +\(s.added) −\(s.removed), \(s.failed) failed)")
+            // A folded run shows the videos and 3D models its calls saved, outside the fold; a pinned card's stay on it.
+            var withMedia = results
+            withMedia["f2"]?.toolFiles = ["recording-1.mp4", "notes.txt", "chest-v1.glb", "chest-v1.usdz"]
+            withMedia["f3"]?.toolFiles = ["pinned.mp4"]
+            func mediaRows(open: Set<String>) -> [[String]] {
+                TranscriptRow.rows(shown, live: nil, bare: runs.bare,
+                                   folding: RunFolding(open: open, results: withMedia, streaming: false))
+                    .compactMap { if case .runMedia(let m) = $0.part { m.files } else { nil } }
+            }
+            check(mediaRows(open: []) == [["recording-1.mp4", "chest-v1.glb"]],
+                  "a folded run shows its recording and 3D model outside (\(mediaRows(open: [])))")
+            check(mediaRows(open: [key]).isEmpty, "opened, they're on their calls in the timeline")
             var stopped = a3
             stopped.error = "Stopped"
             stopped.ended = a1.date.addingTimeInterval(25)

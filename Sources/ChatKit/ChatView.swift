@@ -565,6 +565,8 @@ package enum TurnPart {
     case liveBox(LiveRunInfo)
     /// A card that stays outside the fold (a question, a plan, a widget, a permission request).
     case pinned(ToolCall)
+    /// A folded run's videos and 3D models, playable without opening it.
+    case runMedia(RunMediaInfo)
     /// An opened run's steps, on its timeline rail: a reply's thinking, its text, its tool calls.
     case groupHead, groupProse, groupCalls
 }
@@ -632,6 +634,11 @@ package struct TranscriptRow: Identifiable {
             }
             for s in run {
                 for call in s.toolCalls where f.pinned(call) { emit(s, .pinned(call), "pin:\(call.id)", gap: 10) }
+            }
+            // Opened, the cards are on their calls in the timeline.
+            if !open {
+                let media = f.media(run)
+                if !media.isEmpty { emit(run[0], .runMedia(RunMediaInfo(files: media)), "media", gap: 10) }
             }
             if finalOutside {
                 let segs = segments(final)
@@ -776,6 +783,8 @@ struct ChatTurnView: View {
                 LiveRunBox(doc: doc, info: info, results: results)
             case .pinned(let call):
                 card(call)
+            case .runMedia(let info):
+                RunMediaView(doc: doc, files: info.files)
             default:
                 assistantPart
                     .mgContextMenu {
@@ -837,7 +846,7 @@ struct ChatTurnView: View {
                 }
             }
             .runRail()
-        case .runHeader, .liveBox, .pinned:
+        case .runHeader, .liveBox, .pinned, .runMedia:
             EmptyView()  // drawn in `body`
         }
     }
