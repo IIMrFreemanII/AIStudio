@@ -529,9 +529,15 @@ package final class LLMCatalog {
     /// The models of sessions that are working or waiting: kept warm whether or not the user is around.
     @ObservationIgnored package var working: () -> Set<LLMKey> = { [] }
 
+    /// The Claude subscription's usage-limit state from the CLI's last reply (Claude chats warn when it is close).
+    package var claudeLimit: ClaudeLimit? = ClaudeCode.limit
+
     package init(connections: ConnectionStore) {
         self.connections = connections
         listings[ClaudeSource.serverID] = LLMListing(models: ClaudeSource.listingModels())
+        ClaudeCode.onLimit = { [weak self] limit in
+            Task { @MainActor in if self?.claudeLimit != limit { self?.claudeLimit = limit } }
+        }
     }
 
     package func client(_ serverID: String) -> LLMServerClient? {

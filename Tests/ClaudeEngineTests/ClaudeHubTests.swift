@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import ClaudeEngine
 import LLMClient
@@ -140,6 +141,35 @@ struct ClaudeHubTests {
         }
     }
 
+    @Test func lateResultDoesNotEndTheNextReply() async throws {
+        let dir = try Self.installFake()
+        defer { ClaudeCode.shutdown() }
+        var messages: [ChatMessage] = [.user("LATE")]
+        var request = ChatRequest(model: "claude-haiku-5-5", messages: messages)
+        request.tools = [Self.echoTool]
+        let first = try await Self.run(request)
+        #expect(first.text == "Echo: LATE")
+        messages += [.assistant(first.text), .user("again")]
+        request.messages = messages
+        let second = try await Self.run(request)
+        #expect(second.text == "Echo: again")
+        #expect(second.finish == "stop")
+        #expect(Self.starts(dir) == 1)
+    }
+
+    @Test func limitWarningIsReported() async throws {
+        _ = try Self.installFake()
+        defer { ClaudeCode.shutdown(); ClaudeCode.onLimit = nil }
+        let seen = Mutex<[ClaudeLimit]>([])
+        ClaudeCode.onLimit = { l in seen.withLock { $0.append(l) } }
+        let step = try await Self.run(ChatRequest(model: "claude-haiku-5-5", messages: [.user("WARN")]))
+        #expect(step.text == "Echo: WARN")
+        let expected = ClaudeLimit(status: "allowed_warning", resetsAt: Date(timeIntervalSince1970: 1_796_590_800),
+                                   window: "seven_day", used: 0.88)
+        #expect(ClaudeCode.limit == expected)
+        #expect(seen.withLock { $0 } == [expected])
+    }
+
     @Test func stoppingEndsTheProcess() async throws {
         _ = try Self.installFake()
         defer { ClaudeCode.shutdown() }
@@ -229,6 +259,8 @@ struct ClaudeHubTests {
         if "LIMIT" in text:
             out({"type": "result", "subtype": "success", "is_error": True, "result": "Claude AI usage limit reached|1733338800"})
             continue
+        if "WARN" in text:
+            out({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_warning", "resetsAt": 1796590800, "rateLimitType": "seven_day", "utilization": 0.88}})
         if "SLOW" in text:
             time.sleep(30)
         if "USE_TOOL" in text and mcp:
@@ -237,6 +269,8 @@ struct ClaudeHubTests {
             message("Tool said: " + said)
         else:
             message("Echo: " + text[:40])
+        if "LATE" in text:
+            time.sleep(0.4)  # the result line comes after the next request is already listening
         out({"type": "result", "subtype": "success", "is_error": False, "result": "ok"})
     """#
 }

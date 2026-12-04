@@ -54,6 +54,63 @@ public struct ClaudeModelInfo: Sendable, Equatable {
     public let name: String
 }
 
+/// The subscription's usage-limit state, as the CLI reported it with its last reply (`rate_limit_event`).
+public struct ClaudeLimit: Sendable, Equatable {
+    /// "allowed", "allowed_warning" (close to the limit) or "rejected" (reached).
+    public var status: String
+    /// When the window resets.
+    public var resetsAt: Date?
+    /// The window the state is about: "five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", …
+    public var window: String?
+    /// How much of the window is used, 0…1.
+    public var used: Double?
+
+    public init(status: String, resetsAt: Date? = nil, window: String? = nil, used: Double? = nil) {
+        self.status = status
+        self.resetsAt = resetsAt
+        self.window = window
+        self.used = used
+    }
+
+    /// The window in words: "5-hour", "weekly", "weekly Opus", …
+    public var windowName: String {
+        switch window {
+        case "five_hour": return "5-hour"
+        case "seven_day": return "weekly"
+        case "seven_day_opus": return "weekly Opus"
+        case "seven_day_sonnet": return "weekly Sonnet"
+        case let w?: return w.replacingOccurrences(of: "_", with: " ")
+        case nil: return "usage"
+        }
+    }
+
+    /// The note Claude chats show, or nil when the limit is far (status "allowed").
+    /// "Claude's weekly limit is 88% used. It resets Sat 09:00."
+    public func notice(now: Date = Date()) -> String? {
+        let reset = resetsAt.map { " It resets " + Self.when($0, now: now) + "." } ?? ""
+        switch status {
+        case "allowed_warning":
+            let pct = used.map { " \(Int(($0 * 100).rounded()))%" } ?? " nearly"
+            return "Claude's \(windowName) limit is\(pct) used.\(reset)"
+        case "rejected":
+            return "Claude's \(windowName) limit is reached.\(reset)"
+        default:
+            return nil
+        }
+    }
+
+    /// "at 14:00" within a day, "Sat 09:00" further off.
+    static func when(_ date: Date, now: Date) -> String {
+        let f = DateFormatter()
+        if date.timeIntervalSince(now) < 20 * 3600 {
+            f.setLocalizedDateFormatFromTemplate("jmm")
+            return "at " + f.string(from: date)
+        }
+        f.setLocalizedDateFormatFromTemplate("EEEjmm")
+        return f.string(from: date)
+    }
+}
+
 public enum ClaudeError: LocalizedError, Equatable {
     /// No `claude` binary was found.
     case notInstalled
@@ -137,4 +194,27 @@ public enum ClaudeCode {
 
     /// The binary that would be used, if any.
     public static var cli: URL? { launch.binary ?? ClaudeCLI.locate() }
+
+    nonisolated(unsafe) private static var _limit: ClaudeLimit?
+    nonisolated(unsafe) private static var _onLimit: (@Sendable (ClaudeLimit) -> Void)?
+
+    /// The usage-limit state the CLI reported last (nil until a reply came back).
+    public static var limit: ClaudeLimit? {
+        lock.lock(); defer { lock.unlock() }
+        return _limit
+    }
+
+    /// Called (on the hub's thread) whenever the CLI reports the usage-limit state, with every reply.
+    public static var onLimit: (@Sendable (ClaudeLimit) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return _onLimit }
+        set { lock.lock(); _onLimit = newValue; lock.unlock() }
+    }
+
+    static func report(_ limit: ClaudeLimit) {
+        lock.lock()
+        _limit = limit
+        let handler = _onLimit
+        lock.unlock()
+        handler?(limit)
+    }
 }

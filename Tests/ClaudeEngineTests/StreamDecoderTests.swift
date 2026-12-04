@@ -93,11 +93,27 @@ struct StreamDecoderTests {
 
     @Test func rateLimitEvent() {
         let s = #"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1733338800}}"#
-        #expect(decodeAll([s]) == [.rateLimit(status: "allowed_warning", resetsAt: Date(timeIntervalSince1970: 1733338800))])
+        #expect(decodeAll([s]) == [.rateLimit(ClaudeLimit(status: "allowed_warning", resetsAt: Date(timeIntervalSince1970: 1733338800)))])
         let ms = #"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1733338800000}}"#
-        #expect(decodeAll([ms]) == [.rateLimit(status: "rejected", resetsAt: Date(timeIntervalSince1970: 1733338800))])
+        #expect(decodeAll([ms]) == [.rateLimit(ClaudeLimit(status: "rejected", resetsAt: Date(timeIntervalSince1970: 1733338800)))])
         let none = #"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}"#
-        #expect(decodeAll([none]) == [.rateLimit(status: "allowed", resetsAt: nil)])
+        #expect(decodeAll([none]) == [.rateLimit(ClaudeLimit(status: "allowed"))])
+        // The shape the real CLI sent (2026-12-04): the window and how much of it is used.
+        let real = #"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1796590800,"rateLimitType":"seven_day","utilization":0.88,"isUsingOverage":false,"surpassedThreshold":0.75,"unifiedWindows":{"five_hour":{"utilization":0.28,"resetsAt":1796416800},"seven_day":{"utilization":0.88,"resetsAt":1796590800}}},"uuid":"u","session_id":"s"}"#
+        #expect(decodeAll([real]) == [.rateLimit(ClaudeLimit(status: "allowed_warning", resetsAt: Date(timeIntervalSince1970: 1796590800),
+                                                             window: "seven_day", used: 0.88))])
+    }
+
+    @Test func limitNotice() {
+        let now = Date(timeIntervalSince1970: 1_796_400_000)
+        let weekly = ClaudeLimit(status: "allowed_warning", resetsAt: now.addingTimeInterval(2 * 86400), window: "seven_day", used: 0.88)
+        let text = weekly.notice(now: now)
+        #expect(text?.hasPrefix("Claude's weekly limit is 88% used. It resets ") == true)
+        #expect(text?.contains(" at ") == false)  // days away: the weekday, not "at"
+        let soon = ClaudeLimit(status: "rejected", resetsAt: now.addingTimeInterval(3600), window: "five_hour")
+        #expect(soon.notice(now: now)?.hasPrefix("Claude's 5-hour limit is reached. It resets at ") == true)
+        #expect(ClaudeLimit(status: "allowed_warning").notice(now: now) == "Claude's usage limit is nearly used.")
+        #expect(ClaudeLimit(status: "allowed", window: "seven_day", used: 0.4).notice(now: now) == nil)
     }
 
     @Test func resultUsageLimit() {

@@ -41,7 +41,8 @@ struct StreamDecoder {
             guard let info = obj["rate_limit_info"] as? [String: Any] else { return [] }
             let status = info["status"] as? String ?? ""
             let reset = Self.number(info["resetsAt"]).map(Self.date(fromEpoch:))
-            return [.rateLimit(status: status, resetsAt: reset)]
+            return [.rateLimit(ClaudeLimit(status: status, resetsAt: reset, window: info["rateLimitType"] as? String,
+                                           used: Self.number(info["utilization"])))]
         case "result": return decodeResult(obj)
         default: return []
         }
