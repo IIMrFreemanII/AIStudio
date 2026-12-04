@@ -6,7 +6,7 @@ import ChatKit
 
 /// The right-hand pane of a coding chat while a flow run is open: every agent by phase, live.
 struct FlowPanel: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     let run: FlowController
 
@@ -123,7 +123,7 @@ private struct FlowResultBox: View {
 
 /// One agent: the summary line, and (clicked) every step, the final text or JSON, and the error.
 struct FlowAgentRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let run: FlowController
     let agent: FlowAgentRecord
     let finished: Bool

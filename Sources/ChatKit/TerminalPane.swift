@@ -6,7 +6,7 @@ import ChatKit
 /// The side panel's Terminal tab: the chat's terminals as tabs (+ for another), Add to Chat and Clear, and the shown
 /// terminal under them. A shell that exited leaves its text and a Restart button.
 struct TerminalPane: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
 
     var body: some View {

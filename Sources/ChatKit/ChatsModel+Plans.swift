@@ -7,9 +7,9 @@ import ChatKit
 
 /// The agent's plans (its `exit_plan` calls), each also saved as a Markdown file in the chat's folder
 /// (`<chat>/plans/2026-11-13 0840 Add a file explorer.md`).
-extension AppModel {
+extension ChatsModel {
     package func plansFolder(_ doc: ChatDocument) -> URL {
-        chatsModel.chatStore.filesFolder(doc.id).appendingPathComponent("plans", isDirectory: true)
+        chatStore.filesFolder(doc.id).appendingPathComponent("plans", isDirectory: true)
     }
 
     /// The plans shown in the Plans tab, oldest first: the transcript's, and one waiting for approval that isn't in
@@ -78,7 +78,7 @@ extension AppModel {
         doc.mode = mode
         savePlanFiles(doc)
         doc.selectedPlan = callID
-        chatsModel.reply(doc)
+        reply(doc)
     }
 
     package func showPlan(_ doc: ChatDocument, _ callID: String) {

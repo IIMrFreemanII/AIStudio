@@ -80,7 +80,7 @@ extension ChatsModel {
                 doc.transcript.title = url.lastPathComponent
                 doc.transcript.worktree = SessionWorktree(repo: repo.path, path: made.path.path, branch: made.branch,
                                                           base: base ?? "HEAD")
-                host.refreshGitSoon(doc)
+                refreshGitSoon(doc)
             } catch {
                 let doc = newCodingChat(project: url)
                 doc.attachNote = "Couldn't make a worktree: \(error.localizedDescription)"
@@ -116,13 +116,13 @@ extension ChatsModel {
         guard let doc = chats.first(where: { $0.id == id }) else { return }
         doc.isRecent = false
         host.chatLeftFront(id)
-        host.flushOpenFiles(doc)
+        flushOpenFiles(doc)
         saveChat(doc)
         if !doc.isBusy {
-            host.closeOpenFiles(doc)
+            closeOpenFiles(doc)
             doc.task?.cancel()
             doc.jobs.stopAll()
-            host.closeTerminals(doc)
+            closeTerminals(doc)
             chats.removeAll { $0 === doc }
         }
     }
@@ -131,7 +131,7 @@ extension ChatsModel {
     package func unloadIfHidden(_ doc: ChatDocument) {
         guard !doc.isRecent, !doc.isBusy, !doc.compacting, doc.task == nil, activeChatID != doc.id,
               doc.terminals.isEmpty else { return }  // a shell running in a terminal keeps its chat
-        host.closeOpenFiles(doc)
+        closeOpenFiles(doc)
         saveChat(doc)
         chats.removeAll { $0 === doc }
     }
@@ -140,7 +140,7 @@ extension ChatsModel {
         if let doc = chats.first(where: { $0.id == id }) {
             stopReply(doc)
             doc.jobs.stopAll()
-            host.closeTerminals(doc)
+            closeTerminals(doc)
             doc.isRecent = false
             host.chatLeftFront(id)
             chats.removeAll { $0.id == id }
@@ -179,7 +179,7 @@ extension ChatsModel {
     package func send(_ doc: ChatDocument) {
         // Dictation's later words would otherwise fill the emptied composer again.
         if ChatDictation.shared.isOn(doc) { ChatDictation.shared.stop() }
-        host.flushOpenFiles(doc)
+        flushOpenFiles(doc)
         let text = doc.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         // A question card is open: what's typed answers it ("Other" for each question), and the reply goes on.
         if let q = doc.question {
@@ -270,8 +270,8 @@ extension ChatsModel {
     func showQuoted(_ doc: ChatDocument, _ quote: ChatQuote) {
         // A file's lines: the file in the Files tab with them selected.
         if let path = quote.path, let start = quote.startLine {
-            host.showProjectFile(doc, path: path, line: start)
-            host.fileBuffer(doc, path)?.reveal(lines: start...max(start, quote.endLine ?? start))
+            showProjectFile(doc, path: path, line: start)
+            fileBuffer(doc, path)?.reveal(lines: start...max(start, quote.endLine ?? start))
             return
         }
         guard let id = quote.turnID, doc.transcript.turn(id) != nil else { return }
@@ -515,8 +515,8 @@ extension ChatsModel {
             ctx.turnID = sent.turns.last { $0.role == .user && $0.summary != true }?.id
             ctx.jobs = doc.jobs
             ctx.sessions = AppSessionHost(model: self, parent: doc.id, depth: doc.transcript.depth ?? 0)
-            ctx.flows = host.flowHost(chatID: doc.id)
-            ctx.flowLimits = host.flowLimits(for: doc)
+            ctx.flows = AppFlowHost(model: self, chatID: doc.id)
+            ctx.flowLimits = flowLimits(for: doc)
             if !doc.jobsObserved {
                 doc.jobsObserved = true
                 doc.jobs.onChange = { [weak self, weak doc] in
@@ -538,18 +538,18 @@ extension ChatsModel {
                     doc.plan = PendingPlan(callID: callID, plan: plan)
                     doc.planAnswer = cont
                     self?.sessionChanged(doc)
-                    self?.host.planProposed(doc)
+                    self?.planProposed(doc)
                 }
             }
         }
         ctx.openPage = { [weak self, weak doc] _, url, screenshot in
             guard let self, let doc else { return PageView(url: url.absoluteString, error: "the chat was closed") }
-            return await self.host.agentOpenPage(doc, url, screenshot: screenshot)
+            return await self.agentOpenPage(doc, url, screenshot: screenshot)
         }
         ctx.readTerminal = { [weak self, weak doc] which, lines in
             await MainActor.run {
                 guard let self, let doc else { return nil }
-                return self.host.terminalReport(doc, which: which, lines: lines)
+                return self.terminalReport(doc, which: which, lines: lines)
             }
         }
         ctx.onOutput = { [weak doc] id, chunk in
@@ -711,8 +711,8 @@ extension ChatsModel {
                             case .toolFinished(let id, let output, let status):
                                 doc.readStamps = ctx.reads
                                 if doc.isCoding {
-                                    self?.host.refreshGitSoon(doc)
-                                    self?.host.codeGraphToolFinished(doc, callID: id)
+                                    self?.refreshGitSoon(doc)
+                                    self?.codeGraphToolFinished(doc, callID: id)
                                 }
                                 let shots = setup.uiTools || setup.saveImages ? self?.saveToolImages(output, doc: doc) : nil
                                 if let t = doc.transcript.turns.last(where: { $0.toolCallID == id }) {

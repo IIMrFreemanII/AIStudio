@@ -377,9 +377,15 @@ package final class AppModel {
     /// The Add from Link / Add File sheet, opened from a LoRA node's menu.
     var libraryRequest: LibraryAddRequest?
     /// The Add a Model from a Link sheet (language models on a GPU server).
-    var llmAddRequest: LLMAddRequest?
+    var llmAddRequest: LLMAddRequest? {
+        get { chatsModel.llmAddRequest }
+        set { chatsModel.llmAddRequest = newValue }
+    }
     /// An installed model's GPUs and context sheet.
-    var llmSettingsRequest: LLMSettingsRequest?
+    var llmSettingsRequest: LLMSettingsRequest? {
+        get { chatsModel.llmSettingsRequest }
+        set { chatsModel.llmSettingsRequest = newValue }
+    }
 
     // MARK: library
 

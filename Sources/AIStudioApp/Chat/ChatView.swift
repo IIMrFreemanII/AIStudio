@@ -23,7 +23,7 @@ struct ChatView: View {
     private var runCommand: (@MainActor (String) -> Void)? {
         guard doc.isCoding else { return nil }
         let model = model, doc = doc
-        return { command in model.runInTerminal(doc, command) }
+        return { command in model.chatsModel.runInTerminal(doc, command) }
     }
 
     var body: some View {
@@ -69,7 +69,7 @@ struct ChatView: View {
         }
         .background(MG.windowBackground)
         .environment(\.openURL, OpenURLAction { url in
-            model.openChatLink(url, in: doc) ? .handled : .systemAction
+            model.chatsModel.openChatLink(url, in: doc) ? .handled : .systemAction
         })
         .environment(\.chatFiles, ChatFilesContext(index: doc.isCoding ? doc.fileIndex : nil,
                                                    folder: model.chatsModel.chatStore.filesFolder(doc.id), root: doc.projectURL))
@@ -94,26 +94,26 @@ struct ChatView: View {
         }
         .task { await model.llm.refreshAll() }
         .task(id: doc.id) {
-            model.refreshGitSoon(doc)
-            model.refreshCodeGraph(doc)
-            model.refreshProjectFiles(doc)  // also for links to files in replies
+            model.chatsModel.refreshGitSoon(doc)
+            model.chatsModel.refreshCodeGraph(doc)
+            model.chatsModel.refreshProjectFiles(doc)  // also for links to files in replies
             if inFront { model.characterChatShown(doc) }
         }
         .onChange(of: inFront) { _, on in
             // Back in front (it was kept built): as a fresh view would, look at the repository again.
             if on {
-                model.refreshGitSoon(doc)
-                model.refreshCodeGraph(doc)
-                model.refreshProjectFiles(doc)
+                model.chatsModel.refreshGitSoon(doc)
+                model.chatsModel.refreshCodeGraph(doc)
+                model.chatsModel.refreshProjectFiles(doc)
                 model.characterChatShown(doc)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard inFront || compact else { return }
-            model.refreshGitSoon(doc)
-            model.refreshCodeGraph(doc)  // picks up edits made in other apps
-            model.refreshProjectFiles(doc)
-            model.checkOpenFiles(doc)
+            model.chatsModel.refreshGitSoon(doc)
+            model.chatsModel.refreshCodeGraph(doc)  // picks up edits made in other apps
+            model.chatsModel.refreshProjectFiles(doc)
+            model.chatsModel.checkOpenFiles(doc)
             doc.filesRevision += 1
             if inFront { model.characterChatShown(doc) }
         }
@@ -122,7 +122,7 @@ struct ChatView: View {
             while (doc.git?.pr?.pending ?? 0) > 0 {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 if Task.isCancelled { break }
-                await model.refreshGit(doc)
+                await model.chatsModel.refreshGit(doc)
             }
         }
         .mgSheet("create-pr-\(doc.id)", item: Binding(get: { doc.prSheet }, set: { doc.prSheet = $0 })) { _ in

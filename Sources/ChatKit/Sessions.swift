@@ -99,7 +99,7 @@ extension ChatsModel {
         child.transcript.append(ChatTurn(role: .user, text: spec.prompt + note))
         saveChat(child)
         if show { activeChatID = child.id }
-        host.refreshGitSoon(child)
+        refreshGitSoon(child)
         reply(child)
         // No reply could start (no model): nothing will end it, so report now.
         if !child.isStreaming { sessionRunEnded(child) }
@@ -161,7 +161,7 @@ extension ChatsModel {
     /// Called at the end of every agent run: delivers the reports queued for this session, and reports this session's
     /// result to the one that started it.
     func sessionRunEnded(_ doc: ChatDocument) {
-        host.refreshGitSoon(doc)
+        refreshGitSoon(doc)
         // The user's queued message goes first (after this chat's own report to its parent, below); session reports
         // and flow results wait for the reply it starts.
         let queuedGoes = doc.queued != nil && doc.transcript.turns.last?.error == nil
@@ -175,7 +175,7 @@ extension ChatsModel {
         if !queuedGoes, !doc.pendingFlowEvents.isEmpty, !doc.isStreaming, !doc.compacting {
             let events = doc.pendingFlowEvents
             doc.pendingFlowEvents = []
-            host.deliverFlow(events, to: doc)
+            deliverFlow(events, to: doc)
         }
         guard (doc.transcript.depth ?? 0) > 0, let parentID = doc.transcript.parentID else { return }
         let last = doc.transcript.turns.last
@@ -232,7 +232,7 @@ extension ChatsModel {
             chats.append(copy)
             activeChatID = copy.id
             saveChat(copy)
-            host.refreshGitSoon(copy)
+            refreshGitSoon(copy)
         }
         guard let w = source else {
             if t.projectPath != nil { copy.attachNote = "This fork works in the same folder as “\(sourceTitle)”." }
@@ -340,7 +340,7 @@ extension ChatsModel {
         if let d = chats.first(where: { $0.id == id }) {
             stopReply(d)
             d.jobs.stopAll()
-            host.closeTerminals(d)  // a shell in the worktree would keep it busy
+            closeTerminals(d)  // a shell in the worktree would keep it busy
         }
         let repo = URL(fileURLWithPath: w.repo)
         let unmerged = await GitWorktree.unmergedCommits(branch: w.branch, base: w.base, repo: repo)
@@ -352,7 +352,7 @@ extension ChatsModel {
             return false
         }
         changeSession(id) { $0.worktree = nil; $0.projectPath = w.repo }
-        if let d = chats.first(where: { $0.id == id }) { host.refreshGitSoon(d) }
+        if let d = chats.first(where: { $0.id == id }) { refreshGitSoon(d) }
         return true
     }
 
@@ -374,7 +374,7 @@ extension ChatsModel {
                     } catch {
                         host.presenter.alert("Couldn't merge", message: error.localizedDescription, actions: [.cancel("OK")])
                     }
-                    host.refreshGitSoon(doc)
+                    refreshGitSoon(doc)
                 }
             },
             .cancel(),

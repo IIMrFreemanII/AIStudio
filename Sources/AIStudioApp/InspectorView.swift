@@ -8,6 +8,7 @@ import AIStudioLibrary
 import NodesRemote
 import NodesStandard
 import SwiftUI
+import ChatKit
 
 /// Bindings onto literal node inputs, with undo.
 @MainActor

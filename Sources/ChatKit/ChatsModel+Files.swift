@@ -9,7 +9,7 @@ import ChatKit
 
 /// The side panel's Files tab: the project's files (what `list_files` sees: git's tracked and untracked files without
 /// ignored ones), a previewed file, and links to files in replies.
-extension AppModel {
+extension ChatsModel {
     /// Lists the project's files again (a listing in progress runs once more when it ends).
     package func refreshProjectFiles(_ doc: ChatDocument) {
         guard doc.isCoding, let root = doc.projectURL else { return }
@@ -117,7 +117,7 @@ extension AppModel {
     package func flushOpenFiles(_ doc: ChatDocument) { doc.openFiles.all.forEach { $0.save() } }
 
     /// Looks at the disk for every open file (the app became active, the agent ran a tool).
-    func checkOpenFiles(_ doc: ChatDocument) { doc.openFiles.all.forEach { $0.checkDisk() } }
+    package func checkOpenFiles(_ doc: ChatDocument) { doc.openFiles.all.forEach { $0.checkDisk() } }
 
     /// Saves and closes every buffer when the chat is unloaded; the tabs stay.
     package func closeOpenFiles(_ doc: ChatDocument) { doc.openFiles.removeAll() }
@@ -127,7 +127,7 @@ extension AppModel {
         let tabs = doc.openFiles.list.tabs
         doc.transcript.openFiles = tabs.isEmpty ? nil : tabs
         doc.transcript.activeFile = doc.openFiles.list.active
-        chatsModel.saveChat(doc)
+        saveChat(doc)
     }
 
     /// A path as the project's relative path, when it's inside the project.

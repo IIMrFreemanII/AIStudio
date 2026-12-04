@@ -80,7 +80,7 @@ struct FlowClock: View {
 
 /// A finished (or running) `flow` call in the transcript: progress by phase, and what can be done with the run.
 package struct FlowRunCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let run: FlowController
 
     var doc: ChatDocument? { model.chats.first { $0.id == run.chatID } }
@@ -131,7 +131,7 @@ package struct FlowRunCard: View {
         }
         actions.append(MGAlertAction(label: "Personal") { model.saveFlow(r, personal: true, chat: doc) })
         actions.append(.cancel())
-        model.presenter.alert("Save “\(r.meta.name)” as a flow?",
+        model.host.presenter.alert("Save “\(r.meta.name)” as a flow?",
                               message: "Project flows live in .aistudio/flows and go with the repository; personal ones are for all projects.",
                               actions: actions)
     }
@@ -166,7 +166,7 @@ struct FlowPhaseRow: View {
 
 /// A flow result in the chat that started it: what happened, the result, and the branches with changes.
 package struct FlowEventCard: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     let event: FlowEvent
     @State private var expanded = false

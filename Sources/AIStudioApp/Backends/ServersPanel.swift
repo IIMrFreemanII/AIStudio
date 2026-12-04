@@ -3,6 +3,7 @@ import AIStudioProtocol
 import MGDesign
 import NodesRemote
 import SwiftUI
+import ChatKit
 
 /// Rail panel: the servers this app can send work to.
 struct ServersPanel: View {

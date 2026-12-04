@@ -3,6 +3,7 @@ import Agent
 import Foundation
 import LLMClient
 import NodesRemote
+import ChatKit
 
 extension SmokeTest {
     /// `--smoke-git <url>` (a server with `AISTUDIO_FAKE_LLM=1`): a coding chat in a fresh git repository creates
@@ -78,14 +79,14 @@ extension SmokeTest {
         check(doc.git?.ghReady == false, "no remote: pull requests aren't offered")
 
         // Reverting: the new file goes; a tracked file gets its content back.
-        check(await model.revertFile(doc, made), "revert hello.txt")
+        check(await model.chatsModel.revertFile(doc, made), "revert hello.txt")
         check(!FileManager.default.fileExists(atPath: repo.appendingPathComponent("hello.txt").path), "hello.txt is gone")
         let readme = repo.appendingPathComponent("README.md")
         try? "# Changed\n".write(to: readme, atomically: true, encoding: .utf8)
-        await model.refreshGit(doc)
+        await model.chatsModel.refreshGit(doc)
         if let change = doc.git?.status.files.first(where: { $0.path == "README.md" }) {
             check(change.kind == .modified, "README.md is modified")
-            check(await model.revertFile(doc, change), "revert README.md")
+            check(await model.chatsModel.revertFile(doc, change), "revert README.md")
             check((try? String(contentsOf: readme, encoding: .utf8)) == "# Smoke\n", "README.md is back to its committed text")
         } else {
             fail("README.md isn't listed after changing it")
@@ -94,12 +95,12 @@ extension SmokeTest {
 
         // Write it again, draft the message, commit.
         try? "hi from the agent\n".write(to: repo.appendingPathComponent("hello.txt"), atomically: true, encoding: .utf8)
-        await model.refreshGit(doc)
+        await model.chatsModel.refreshGit(doc)
         check(hello() != nil, "hello.txt is listed again")
-        await model.draftCommitMessage(doc)
+        await model.chatsModel.draftCommitMessage(doc)
         check(doc.commitDraft == "Add hello.txt\n\nCreates hello.txt with a greeting from the agent.",
               "the model drafted the commit message (\(doc.commitDraft.prefix(60)))")
-        check(await model.commit(doc, push: false), "commit")
+        check(await model.chatsModel.commit(doc, push: false), "commit")
         check(doc.git?.status.files.isEmpty == true, "the status is clean after committing")
         check(doc.commitDraft.isEmpty, "the commit box is cleared")
         let message = await ShellRunner().run("git log -1 --format=%B", cwd: repo).output
@@ -110,10 +111,10 @@ extension SmokeTest {
         // Unticked files stay out of the commit.
         try? "one\n".write(to: repo.appendingPathComponent("one.txt"), atomically: true, encoding: .utf8)
         try? "two\n".write(to: repo.appendingPathComponent("two.txt"), atomically: true, encoding: .utf8)
-        await model.refreshGit(doc)
+        await model.chatsModel.refreshGit(doc)
         doc.commitExcluded = ["two.txt"]
         doc.commitDraft = "Add one.txt"
-        check(await model.commit(doc, push: false), "commit with two.txt unticked")
+        check(await model.chatsModel.commit(doc, push: false), "commit with two.txt unticked")
         let committed = await ShellRunner().run("git show --name-only --format= HEAD", cwd: repo).output
             .trimmingCharacters(in: .whitespacesAndNewlines)
         check(committed == "one.txt", "only the ticked file went in (\(committed))")
@@ -121,7 +122,7 @@ extension SmokeTest {
               "the unticked file is still uncommitted, and still unticked")
         doc.commitExcluded = ["two.txt"]
         doc.commitDraft = "Nothing"
-        check(await model.commit(doc, push: false) == false && doc.gitError == "Tick at least one file to commit.",
+        check(await model.chatsModel.commit(doc, push: false) == false && doc.gitError == "Tick at least one file to commit.",
               "with every file unticked there's nothing to commit")
         doc.gitError = nil
         return finish(ok)

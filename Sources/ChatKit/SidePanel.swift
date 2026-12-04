@@ -9,8 +9,9 @@ import ChatKit
 /// A coding chat's right-hand panel: the pane the rail picked (files, changes, plans, browser, terminal, or a flow's
 /// run). Each pane's own top row is its header; the rail (`SidePanelRail`) switches panes.
 package struct CodingSidePanel: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     @Bindable var doc: ChatDocument
+    package init(doc: ChatDocument) { self.doc = doc }
 
     package var body: some View {
         VStack(spacing: 0) {  // not a Group: its modifiers would go on each pane, and the anchor leave with the old one
@@ -39,7 +40,7 @@ package struct CodingSidePanel: View {
 /// Each side pane's width, kept as JSON in one setting (`[pane: points]`). Until resized, a pane gets its default
 /// (Changes and Flow start from the widths the single panel and the flow panel had).
 package enum SidePanelWidths {
-    static let range: ClosedRange<Double> = 300...1000
+    package static let range: ClosedRange<Double> = 300...1000
 
     package static func defaultWidth(_ pane: SidePanel) -> Double {
         let d = UserDefaults.standard
@@ -105,8 +106,9 @@ extension SidePaneHeader where Actions == EmptyView {
 /// show/hide at the bottom. On screen with the panel hidden too, so every pane is one click away; clicking the pane
 /// that's shown hides the panel.
 package struct SidePanelRail: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
+    package init(doc: ChatDocument) { self.doc = doc }
 
     static let width: CGFloat = 40
 
@@ -231,7 +233,7 @@ private struct SidePanelRailItem: View {
 /// The project's files as a tree (what the agent's `list_files` sees: without git-ignored files), a filter, and the
 /// selected file's preview below.
 struct FilesPane: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     @Bindable var doc: ChatDocument
     /// The row the keyboard moves (a file or a folder).
     @State private var cursor: String?
@@ -387,7 +389,7 @@ struct GitMarks {
 }
 
 struct FileTreeRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     let row: FileTree.Row
     let mark: (letter: String, tint: Color)?
