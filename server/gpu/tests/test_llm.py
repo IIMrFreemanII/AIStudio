@@ -312,7 +312,10 @@ def test_warmup_and_tuning_phases():
         ("Tuning GPU kernels", 0.23)
     assert phase_of("INFO [flashinfer_sparse_mla_warmup.py:328] Warming up DeepSeek V4 sparse MLA attention for "
                     "mixed tokens=16.") == ("Warming up kernels", None)
-    # Lines that must keep their phases.
+    # Lines that must keep their phases. The engine's config line names FlashInfer's autotune long before it runs.
+    assert phase_of("INFO [core.py:139] Initializing a V1 LLM engine (v0.33.0) with config: model='/m', "
+                    "enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False")[0] == \
+        "Starting engine"
     assert phase_of("INFO [gpu_worker.py:772] Available KV cache memory: 7.28 GiB")[0] == "Allocating KV cache"
     assert phase_of("Capturing CUDA graphs (PIECEWISE):  25%|██▌       | 1/4")[0] == "Capturing CUDA graphs"
 
