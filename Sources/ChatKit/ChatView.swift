@@ -1,6 +1,7 @@
 import AIStudioLibrary
 import Agent
 import AppKit
+import ClaudeEngine
 import LLMClient
 import MGDesign
 import SwiftUI
@@ -91,6 +92,10 @@ package struct ChatHeader: View {
                             }
                         }
                     }
+                }
+                if claude, let limit = llm.claudeLimit?.notice() {
+                    MGMenuItem.divider
+                    MGMenuItem.header(limit)
                 }
                 if let key, !key.isClaude {
                     MGMenuItem.divider
@@ -1418,6 +1423,10 @@ package struct ChatComposer: View {
             if let note = blind ? "This model can't see images or videos: they're left out of what it gets."
                 : (notice ?? doc.attachNote ?? ChatDictation.shared.problem(in: doc)) {
                 Label(note, systemImage: "exclamationmark.triangle").font(.mgFootnote).foregroundStyle(MG.warning)
+            }
+            if doc.modelKey?.isClaude == true, let limit = model.llm.claudeLimit?.notice() {
+                Label(limit, systemImage: "gauge.with.dots.needle.67percent").font(.mgFootnote).foregroundStyle(MG.warning)
+                    .mgHelp("From your Claude plan's usage, as Claude Code reported it with the last reply")
             }
             if doc.rewindTarget != nil { RewindCard(doc: doc) }
             if let q = doc.replyTo {

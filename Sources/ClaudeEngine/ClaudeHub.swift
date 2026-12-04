@@ -213,6 +213,9 @@ final class Session: @unchecked Sendable {
     private var decoder = StreamDecoder()
     private var toolsAllowed = true
     private var limitResetsAt: Date?
+    /// Turns whose reply already ended at its `message_stop` and whose `result` line hasn't come yet. That line comes
+    /// a moment later and must not end the next request, which may already be listening.
+    private var resultOwed = false
 
     // The current model message.
     private var callIndex = 0
@@ -306,6 +309,7 @@ final class Session: @unchecked Sendable {
             sink = nil
             ticket = nil
             state = .idle
+            resultOwed = false
             return out
         }
         MCPServer.shared.unregister(key: key)
@@ -483,9 +487,11 @@ final class Session: @unchecked Sendable {
         case .initialized:
             break
         case .content(let t):
+            resultOwed = false  // the CLI writes a turn's result before it reads the next message
             if firstToken == nil { firstToken = Date() }
             emit.append(.content(t))
         case .reasoning(let t):
+            resultOwed = false
             if firstToken == nil { firstToken = Date() }
             emit.append(.reasoning(t))
         case .toolCall(let id, let name, let arguments):
@@ -522,6 +528,7 @@ final class Session: @unchecked Sendable {
             } else {
                 consumed.append("a:text")
                 state = .idle
+                resultOwed = true
                 emit.append(.finish(reason: stop == "max_tokens" ? "length" : "stop"))
             }
             finishWith = .some(nil)
@@ -529,10 +536,16 @@ final class Session: @unchecked Sendable {
             if attempt >= 2, sink != nil {
                 emit.append(.status(EngineStatus(state: "loading", phase: "Claude is busy: retrying (\(attempt))")))
             }
-        case .rateLimit(let status, let resetsAt):
-            if status == "rejected" { limitResetsAt = resetsAt }
+        case .rateLimit(let limit):
+            if limit.status == "rejected" { limitResetsAt = limit.resetsAt }
+            ClaudeCode.report(limit)
         case .compacted:
             break
+        case .turnEnd(_, _, _, _) where resultOwed:
+            // The late `result` of a reply that already ended: the turn is over, whatever is listening now isn't it.
+            resultOwed = false
+            lastUsed = Date()
+            if !persist, sink == nil { endSession = true }  // a helper's one-shot: done
         case .turnEnd(let isError, let text, let isUsageLimit, let resetsAt):
             if sink != nil {
                 if isUsageLimit {

@@ -68,6 +68,11 @@ extension SmokeTest {
         say("second reply: \(again?.text ?? again?.error ?? "none")")
         expect(again?.text == "Echo: again", "the follow-up is answered")
         expect(starts() == 1, "one CLI process for the chat (\(starts()) started)")
+        // The weekly-limit warning the CLI sent with that reply reaches the chat's notice.
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        let notice = model.chatsModel.llm.claudeLimit?.notice()
+        say("limit notice: \(notice ?? "none")")
+        expect(notice?.hasPrefix("Claude's weekly limit is 88% used.") == true, "the weekly-limit notice shows")
 
         // Stop mid-reply: the stream ends, the process goes.
         doc.draft = "SLOW"
@@ -136,6 +141,8 @@ extension SmokeTest {
             message("Tool said: " + said[:80])
         else:
             message("Echo: " + text[:40])
+        if "again" in text:
+            out({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_warning", "resetsAt": 1796590800, "rateLimitType": "seven_day", "utilization": 0.88}})
         out({"type": "result", "subtype": "success", "is_error": False, "result": "ok"})
     """#
 }

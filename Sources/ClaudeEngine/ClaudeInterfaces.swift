@@ -16,8 +16,9 @@ enum CLIEvent: Equatable, Sendable {
     case messageEnd(stopReason: String, promptTokens: Int?, completionTokens: Int?)
     /// `system/api_retry`: the CLI is retrying a failed API request.
     case retrying(attempt: Int, status: Int?)
-    /// `rate_limit_event`: the subscription's limit state ("allowed", "allowed_warning", "rejected") and its reset.
-    case rateLimit(status: String, resetsAt: Date?)
+    /// `rate_limit_event`: the subscription's limit state ("allowed", "allowed_warning", "rejected"), its reset, the
+    /// window it is about ("five_hour", "seven_day", …) and how much of it is used (0…1), when the CLI said.
+    case rateLimit(ClaudeLimit)
     /// `system/compact_boundary`: the CLI compacted its context.
     case compacted
     /// `result`: the turn ended. `isUsageLimit` when the text says the usage limit was hit (`resetsAt` if it gave one).

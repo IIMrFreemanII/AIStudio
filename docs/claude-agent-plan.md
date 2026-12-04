@@ -27,8 +27,11 @@ compaction and every feature run unchanged on Claude, and no `ToolGate` split wa
   Helpers use Haiku: the reviewer, summaries, commit/PR drafts, task subagents, Studio workers, character memory and
   the character writer. Video attachments are not sent to Claude. Characters are SFW only while the 18+ options are on.
   Movie Studio skips the cost sheet for Claude. Settings › Claude has the CLI status, the token field and Get a Token….
+- **Usage limit notice**: the CLI sends a `rate_limit_event` with every reply (status, window, utilization, reset).
+  When it says `allowed_warning` or `rejected`, Claude chats show it above the composer and in the model menu, e.g.
+  "Claude's weekly limit is 88% used. It resets Sun 23:00." Tokens are still the only usage figures; no dollars.
 - **Tests**:
-  - `ClaudeEngineTests` (38): decoder, transcript, MCP server, and the hub end to end against a fake `claude` script.
+  - `ClaudeEngineTests` (41): decoder, transcript, MCP server, and the hub end to end against a fake `claude` script.
   - `--smoke-claude`: a coding chat through the fake CLI covering the permission card, the write, a second turn on the
     same process, and Stop.
 
