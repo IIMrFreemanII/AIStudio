@@ -237,6 +237,10 @@ async def _inspect_hf(ref: ModelRef, tokens: dict, client: httpx.AsyncClient, sy
     f = facts_from_config(ref, meta, config, weights, template)
     f.download = [{"name": n, "size": b} for n, b in sorted(names.items())
                   if "/" not in n and (n in weights or any(fnmatch(n, p) for p in SIDE_FILES))]
+    if f.model_type.lower().startswith(QWEN4_TYPES):
+        f.download = with_qwen4_code(f.download)
+        f.notes.append("Its tokenizer is code (run with --trust-remote-code): Qwen's own files, pinned by hash, "
+                       "are installed in place of the repo's")
     text_config = config.get("text_config") or config
     tables = NGRAM_TENSOR if text_config.get("ngram_vocab_size_base") else \
         ENGRAM_TENSOR if text_config.get("engram_num_embeddings") else None
@@ -316,6 +320,29 @@ def _params(v) -> int | None:
     if not m:
         return None
     return int(float(m.group(1)) * (1e9 if m.group(2).upper() == "B" else 1e6))
+
+
+# Qwen4's tokenizer and processor are Python files the engine runs (--trust-remote-code). Fine-tunes copy them; an
+# install takes Qwen's own, pinned by revision and SHA-256 (Qwen/Qwen4-35B-A3B, 2026-12-04; the FP8 repo and
+# OpenUncensored's have the same bytes), so no other publisher's code runs on the server.
+QWEN4_TYPES = ("qwen4_moe",)
+QWEN4_CODE_REPO = "Qwen/Qwen4-35B-A3B"
+QWEN4_CODE_REVISION = "849378c8db0d4537b7c6731738147378729d8920"
+QWEN4_CODE = {
+    "encoding_qwen4.py": (32745, "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7"),
+    "processing_qwen4.py": (31336, "8dc71255f89c3011b1b5ff58fc273b924c758a7cc08b80655a319d41b582bef8"),
+    "qwen4_detector.py": (7781, "c2d6667ed07497bda43030ad7e5b971d5248dd36a1e95f85fa2d80c8f42c3e05"),
+    "tokenization_qwen4.py": (14766, "ce4252e2cbc736892abbb28b20270c3aa72246c42699367d926de1128e6eaa18"),
+}
+
+
+def with_qwen4_code(download: list[dict]) -> list[dict]:
+    """``download`` without the repo's own Python files, plus Qwen's pinned ones (fetched by URL, hash-checked)."""
+    out = [d for d in download if not d["name"].endswith(".py")]
+    for name, (size, sha) in QWEN4_CODE.items():
+        out.append({"name": name, "size": size, "sha256": sha,
+                    "url": f"{endpoint()}/{QWEN4_CODE_REPO}/resolve/{QWEN4_CODE_REVISION}/{name}"})
+    return sorted(out, key=lambda d: d["name"])
 
 
 INDEX = "model.safetensors.index.json"
