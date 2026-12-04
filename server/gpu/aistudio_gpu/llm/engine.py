@@ -36,8 +36,10 @@ PHASES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"flashinfer\.jit: Building|Building JIT module", re.I), "Building GPU kernels"),
     # After the KV cache line, vLLM tunes and compiles kernels for minutes on a model's first start on a GPU type
     # (DeepSeek V4.1 on B200: ≈8 min of FlashInfer autotune, 54 TileLang kernels); without these the app showed
-    # "Allocating KV cache" all that time. The autotune lines go first: "kernel_warmup.py … autotune cache file".
-    (re.compile(r"autotun|\[AutoTuner\]", re.I), "Tuning GPU kernels"),
+    # "Allocating KV cache" all that time. The autotune lines go first: "kernel_warmup.py … autotune cache file". Not
+    # any "autotune": the engine's config line ("enable_flashinfer_autotune=True") comes before the weights.
+    (re.compile(r"Autotuning process starts|Running FlashInfer autotune|autotune cache file|\[AutoTuner\]", re.I),
+     "Tuning GPU kernels"),
     (re.compile(r"TileLang begins to compile|Parallel Compiling", re.I), "Building GPU kernels"),
     (re.compile(r"JIT kernel warmup|Warming up .*attention", re.I), "Warming up kernels"),
     (re.compile(r"torch\.compile|Compiling a graph|Dynamo bytecode", re.I), "Compiling"),
