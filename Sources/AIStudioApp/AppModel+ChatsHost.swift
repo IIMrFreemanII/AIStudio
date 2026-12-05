@@ -78,13 +78,9 @@ extension AppModel: ChatsHost {
         let skills = chatsModel.loadSkills(root: root)
         let inline = llm.model(key)?.reasoningParser == nil
         let codeGraph = chatsModel.codeGraphEnabled
-        let graphTools: [any AgentTool] = codeGraph ? [CodeGraphTool()] : []
-        let task = TaskTool(client: client.chat, model: ClaudeSource.helperModel(for: key), tools: TaskTool.defaultTools + graphTools + [WebFetchTool()],
-                            reasoningEffort: doc.transcript.reasoningEffort, inlineThinking: inline)
-        var tools: [any AgentTool] = CodingTools.all + graphTools + [WebFetchTool(), OpenPageTool(), ExitPlanTool(), task, FlowTool()]
-            + SessionTools.all + [ReadTerminalTool()] + UITools.all
-        tools.append(WebSearchTool(apiKey: chatsModel.searchAPIKey))  // DuckDuckGo without a key
-        if !skills.isEmpty { tools.append(UseSkillTool(skills: skills)) }
+        let tools = Self.codingTools(client: client.chat, model: ClaudeSource.helperModel(for: key), codeGraph: codeGraph,
+                                     searchKey: chatsModel.searchAPIKey, skills: skills,
+                                     reasoningEffort: doc.transcript.reasoningEffort, inlineThinking: inline)
         let coAuthor = chatsModel.gitCoAuthorLine(for: doc)
         var setup = AgentSetup(tools: tools, root: root) {
             let map = codeGraph ? await ProjectGraphs.shared.hubs(root: root) : nil
@@ -96,7 +92,21 @@ extension AppModel: ChatsHost {
         setup.readRoots = skills.map(\.folder)
         setup.coding = true
         setup.uiTools = true
+        setup.deferred = CodingDeferral.groups
         chatsModel.runAgent(doc, key: key, client: client, setup: setup, add: add)
+    }
+
+    /// A coding chat's tools. Only the specs matter for the client and model (the task tool's subagents use them).
+    package static func codingTools(client: any ChatStreaming, model: String, codeGraph: Bool, searchKey: String?, skills: [Skill],
+                                    reasoningEffort: String?, inlineThinking: Bool) -> [any AgentTool] {
+        let graphTools: [any AgentTool] = codeGraph ? [CodeGraphTool()] : []
+        let task = TaskTool(client: client, model: model, tools: TaskTool.defaultTools + graphTools + [WebFetchTool()],
+                            reasoningEffort: reasoningEffort, inlineThinking: inlineThinking)
+        var tools: [any AgentTool] = CodingTools.all + graphTools + [WebFetchTool(), OpenPageTool(), ExitPlanTool(), task, FlowTool()]
+            + SessionTools.all + [ReadTerminalTool()] + UITools.all
+        tools.append(WebSearchTool(apiKey: searchKey))  // DuckDuckGo without a key
+        if !skills.isEmpty { tools.append(UseSkillTool(skills: skills)) }
+        return tools
     }
 
     /// A workflow tab's graph helper: the graph tools on its workflow.
@@ -117,6 +127,18 @@ extension AppModel: ChatsHost {
         }
         chatsModel.runAgent(doc, key: key, client: client, setup: setup, add: add)
     }
+}
+
+/// The coding chat's rarely used tools, sent as stubs and loaded with `tool_search`.
+package enum CodingDeferral {
+    package static let groups = [
+        ToolGroup(name: "ui", summary: "drive other Mac apps (look, click, type, record)",
+                  tools: ["ui_apps", "ui_elements", "ui_click", "ui_type", "ui_key", "ui_scroll", "ui_drag", "ui_screenshot", "ui_record"]),
+        ToolGroup(name: "sessions", summary: "start and talk to other sessions",
+                  tools: ["start_session", "propose_session", "send_to_session", "list_sessions", "hand_off"]),
+        ToolGroup(name: "web", summary: "search the web and read pages", tools: ["web_search", "web_fetch", "open_page"]),
+        ToolGroup(name: "more", summary: "other tools", tools: ["read_terminal", "show_widget", "flow"]),
+    ]
 }
 
 extension AppModel {

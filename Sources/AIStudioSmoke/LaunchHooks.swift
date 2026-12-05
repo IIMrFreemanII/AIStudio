@@ -6,6 +6,13 @@ extension SmokeTest {
     /// its own exit code. Called by the app delegate after its setup.
     @MainActor package static func startLaunchHooks() {
         if CommandLine.arguments.contains("--smoke-tokens") { exit(SmokeTest.runTokens() ? 0 : 1) }
+        if CommandLine.arguments.contains("--tool-budget") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = SmokeTest.runToolBudget(AppDelegate.model!)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-gpu") {
             Task { @MainActor in
                 await SmokeTest.waitForModel()

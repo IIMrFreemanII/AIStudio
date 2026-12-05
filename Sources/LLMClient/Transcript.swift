@@ -390,6 +390,8 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
     public var brief: String?
     /// 0 or nil for a top-level session, the parent's depth + 1 for children.
     public var depth: Int?
+    /// Deferred tools whose parameters the model loaded with `tool_search` (sorted names; nil: none).
+    public var loadedTools: [String]?
     /// Every turn, in the order they were made.
     public private(set) var nodes: [ChatTurn]
     public var activeLeaf: UUID?
@@ -654,7 +656,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         case choices, turns, projectPath, permissionMode, allowEdits, allowCommands, graphHelper, studioAgent, characterIDs, sceneID, allowRuns, allowDomains
         case allowObserveApps, allowControlApps
         case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL, showAllSteps
-        case openFiles, activeFile
+        case openFiles, activeFile, loadedTools
         case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptFineTune, promptState, object3D
     }
 
@@ -701,6 +703,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         browserURL = try c.decodeIfPresent(String.self, forKey: .browserURL)
         showAllSteps = try c.decodeIfPresent(Bool.self, forKey: .showAllSteps)
         brief = try c.decodeIfPresent(String.self, forKey: .brief)
+        loadedTools = try c.decodeIfPresent([String].self, forKey: .loadedTools)
         depth = try c.decodeIfPresent(Int.self, forKey: .depth)
         if let nodes = try c.decodeIfPresent([ChatTurn].self, forKey: .nodes) {
             self.nodes = nodes
@@ -755,6 +758,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(browserURL, forKey: .browserURL)
         try c.encodeIfPresent(showAllSteps, forKey: .showAllSteps)
         try c.encodeIfPresent(brief, forKey: .brief)
+        try c.encodeIfPresent(loadedTools, forKey: .loadedTools)
         try c.encodeIfPresent(depth, forKey: .depth)
         try c.encode(nodes, forKey: .nodes)
         try c.encodeIfPresent(activeLeaf, forKey: .activeLeaf)

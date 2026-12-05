@@ -138,6 +138,21 @@ public final class ToolContext: @unchecked Sendable {
     /// Uploads a local video for a model that takes video and returns the URL to send (nil: the model doesn't).
     public var uploadVideo: (@Sendable (URL) async throws -> String)?
     private var _callID = ""
+    private var _deferred: Set<String> = []
+    private var _loaded: Set<String> = []
+    /// Names of the tools sent as stubs in this run (the loop sets it from its config).
+    public var deferred: Set<String> {
+        get { lock.withLock { _deferred } }
+        set { lock.withLock { _deferred = newValue } }
+    }
+    /// Deferred tools whose parameters the model has loaded in this chat.
+    public var loadedTools: Set<String> {
+        get { lock.withLock { _loaded } }
+        set { lock.withLock { _loaded = newValue } }
+    }
+    public func markLoaded(_ names: [String]) { lock.withLock { _loaded.formUnion(names) } }
+    /// Forgets what was loaded (the schemas left with the old messages).
+    public func resetLoadedTools() { lock.withLock { _loaded = [] } }
     private var _mode = PermissionMode.ask
     /// The call being run. Calls run at the same time (`task`) each see their own, through `ToolCallScope`.
     public var callID: String {
