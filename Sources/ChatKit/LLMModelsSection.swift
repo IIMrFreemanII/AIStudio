@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import LLMClient
 import MGDesign
 import SwiftUI
@@ -75,7 +76,7 @@ package struct LLMModelsSection: View {
                                 MGMenuItem.button("Start", icon: "play") { Task { await llm.warm(key) } }
                             }
                             if !key.isClaude {
-                                MGMenuItem.button("GPUs and Context…", icon: "slider.horizontal.3", enabled: idle) {
+                                MGMenuItem.button(LocalMacSource.isLocal(key.serverID) ? "Context…" : "GPUs and Context…", icon: "slider.horizontal.3", enabled: idle) {
                                     model.llmSettingsRequest = LLMSettingsRequest(key: key)
                                 }
                                 MGMenuItem.divider
@@ -198,6 +199,11 @@ package struct LLMAddSheet: View {
     @State private var name = ""
     @State private var modelID = ""
     @State private var quant: String?
+    /// This Mac: the .gguf the user picked, and the vision projector that goes with it.
+    @State private var pickedModel: URL?
+    @State private var projector: URL?
+    @State private var choosing: Chooser?
+    enum Chooser: Identifiable { case model, projector; var id: Self { self } }
     package init(request: LLMAddRequest) { self.request = request }
 
     package var body: some View {
@@ -214,7 +220,8 @@ package struct LLMAddSheet: View {
                 }
                 MGFormRow("Link") {
                     HStack {
-                        TextField("Link", text: $link, prompt: Text("Qwen/Qwen3.8-Flash-Next-FP8 or a Civitai link"))
+                        TextField("Link", text: $link, prompt: Text(local ? "A Hugging Face GGUF link, or choose a .gguf file on this Mac"
+                                                                    : "Qwen/Qwen3.8-Flash-Next-FP8 or a Civitai link"))
                             .frame(width: 300)
                             .onSubmit { Task { await lookUp() } }
                             .onChange(of: link) { _, _ in quant = nil }
@@ -222,6 +229,7 @@ package struct LLMAddSheet: View {
                             .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || busy)
                     }
                 }
+                if local { localFileRows }
             }
             if let f = found {
                 details(f)
@@ -263,6 +271,46 @@ package struct LLMAddSheet: View {
         .padding(20)
         .frame(width: 560)
         .onAppear { serverID = request.serverID ?? servers.first?.id ?? "" }
+        .fileImporter(isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
+                      allowedContentTypes: [UTType(filenameExtension: "gguf") ?? .data]) { result in
+            let which = choosing
+            choosing = nil
+            guard case .success(let url) = result else { return }
+            if which == .model {
+                pickedModel = url
+                projector = GGUFLink.siblingProjector(of: url)
+            } else {
+                projector = url
+            }
+            relink()
+        }
+    }
+
+    var local: Bool { LocalMacSource.isLocal(serverID) }
+
+    @ViewBuilder var localFileRows: some View {
+        MGFormRow("File") {
+            HStack {
+                Button("Choose GGUF File…") { choosing = .model }.disabled(busy)
+                if let pickedModel { Text(pickedModel.lastPathComponent).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1) }
+            }
+        }
+        if pickedModel != nil {
+            MGFormRow("Vision projector") {
+                HStack {
+                    Text(projector?.lastPathComponent ?? "none").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
+                    Button(projector == nil ? "Choose Projector…" : "Choose Another…") { choosing = .projector }.disabled(busy)
+                    if projector != nil { Button("Remove") { projector = nil; relink() }.disabled(busy) }
+                }
+            }
+        }
+    }
+
+    /// The link for the picked file and projector, looked up like a pasted one.
+    func relink() {
+        guard let pickedModel else { return }
+        link = GGUFLink.make(model: pickedModel, mmproj: projector)
+        Task { await lookUp() }
     }
 
     @ViewBuilder
@@ -282,7 +330,8 @@ package struct LLMAddSheet: View {
                 Text(n).font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
             }
             if f.plan.recommended == nil {
-                Text("It doesn't fit on 8 GPUs of any kind. Try a quantized version (FP8, AWQ).")
+                Text(local ? (f.plan.options.first?.note ?? "It doesn't fit on this Mac.")
+                     : "It doesn't fit on 8 GPUs of any kind. Try a quantized version (FP8, AWQ).")
                     .font(.mgFootnote).foregroundStyle(MG.destructive)
             }
         }
@@ -428,7 +477,7 @@ package struct LLMSettingsSheet: View {
                         }
                     }
                 }
-                fallbackSection(plan)
+                if !LocalMacSource.isLocal(request.key.serverID) { fallbackSection(plan) }
                 if hiddenSmaller(plan) {
                     Text("Smaller GPUs can't hold \(contextLabel(context)) of context.")
                         .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
