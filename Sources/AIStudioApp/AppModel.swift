@@ -477,6 +477,8 @@ package final class AppModel {
         installMacCopyHook()
         if restoreSession ?? (persistSettings && !Self.isAutomatedRun) { restoreTabs() }
         chatsModel.restoreOpenChats()
+        // Scheduled prompts and wake-ups saved in earlier sessions fire from launch (not only once a sheet is open).
+        if persistSettings { chatsModel.startScheduler() }
         moviesModel.restoreOpenMovies()
         objects3D.restoreOpenObjects()
         // Nothing came back (no chats or movies, only a blank workflow): the welcome page instead of that blank graph.

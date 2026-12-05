@@ -258,6 +258,8 @@ package final class ChatDocument: Identifiable {
 
     /// The Memory pane is open for this chat (`/memory`).
     package var memoryPaneOpen = false
+    /// The Scheduled Prompts sheet is open for this chat (`/schedule`).
+    package var schedulePaneOpen = false
 
     package var isCoding: Bool { transcript.projectPath != nil }
     /// Which kind of agent chat this is, for the skills it can use (nil: not a skill-using chat).

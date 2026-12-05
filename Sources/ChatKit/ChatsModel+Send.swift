@@ -194,6 +194,11 @@ extension ChatsModel {
             doc.memoryPaneOpen = true
             return
         }
+        if text == "/schedule", doc.isCoding || doc.isStudio {
+            doc.draft = ""
+            doc.schedulePaneOpen = true
+            return
+        }
         if text == "/compact", !doc.transcript.turns.isEmpty {
             doc.draft = ""
             compact(doc)
@@ -594,6 +599,14 @@ extension ChatsModel {
                         doc.runningJobs = doc.jobs.running.map(\.id)
                         if doc.runningJobs.isEmpty, !doc.isStreaming { self?.unloadIfHidden(doc) }
                     }
+                }
+            }
+        }
+        if doc.isCoding || doc.isStudio {
+            ctx.scheduleWake = { [weak self, weak doc] wake in
+                Task { @MainActor in
+                    guard let self, let doc else { return }
+                    self.addWakeup(wake, to: doc)
                 }
             }
         }
