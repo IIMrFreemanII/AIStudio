@@ -328,7 +328,7 @@ package struct StudioStepRow: View {
     package var body: some View {
         let studio = model.studioAgent
         let status = doc.toolStatus(result)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
                 icon(status).frame(width: 14)
                 Text(result?.toolTitle ?? call.name).font(.mgFootnote).foregroundStyle(status == "denied" ? MG.secondaryLabel : MG.label)
@@ -349,6 +349,18 @@ package struct StudioStepRow: View {
             .contentShape(Rectangle())
             .onTapGesture { studio.revisit(call.id) }
             .mgHelp(studio.revisits[call.id] != nil ? "Show where this happened" : "")
+            // Its short result under it, as the other agent chats' steps ("Saved", the error).
+            if !open, let result, status != "running",
+               let line = StepSummary.result(name: call.name, arguments: call.arguments, status: status,
+                                             text: result.text, detail: result.toolDetail) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "arrow.turn.down.right").font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(MG.tertiaryLabel)
+                    Text(line).font(.mgFootnote).lineLimit(2)
+                        .foregroundStyle(status == "failed" ? MG.destructive : MG.secondaryLabel)
+                }
+                .padding(.leading, 21)
+            }
             if let request = doc.permission, request.call.id == call.id {
                 PermissionCard(doc: doc, request: request)
                     .padding(10)
