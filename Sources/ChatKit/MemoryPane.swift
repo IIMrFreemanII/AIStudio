@@ -27,7 +27,7 @@ package struct MemoryPane: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Memory").font(.mgHeadline)
-                    Text("Remembered \(scope).").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+                    Text(scope.prefix(1).uppercased() + scope.dropFirst() + ".").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
                 }
                 Spacer()
                 Button("Show in Finder") { ChatsModel.showMemoryFolder(store) }.buttonStyle(.mg(.bordered))
