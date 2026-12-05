@@ -158,6 +158,9 @@ llm_state = modal.Dict.from_name("aistudio-gpu-llm", create_if_missing=True)
 # LLM installs in progress (id → state; "id:cancel" → True), written by `import_llm`.
 llm_installs = modal.Dict.from_name("aistudio-gpu-llm-installs", create_if_missing=True)
 
+# LLM Mac copies in progress (id → state; "id:cancel" → True), written by `gguf_copy_llm`.
+llm_ggufs = modal.Dict.from_name("aistudio-gpu-llm-ggufs", create_if_missing=True)
+
 SERVER_DEPS = ["fastapi==0.162.2", "httpx==0.28.1", "numpy==2.5.4", "pillow", "imageio-ffmpeg"]
 TORCH_DEPS = ["torch==2.15.0", "diffusers==0.42.1", "transformers==5.22.2", "accelerate==1.15.0", "peft==0.21.2",
               "sentencepiece", "ftfy", "safetensors", "huggingface_hub"]
@@ -185,6 +188,20 @@ front_image = (modal.Image.debian_slim(python_version="3.12").uv_pip_install(*SE
 # Downloads LLMs onto the volume (no torch needed).
 llm_import_image = (modal.Image.debian_slim(python_version="3.12").uv_pip_install(*SERVER_DEPS, "huggingface_hub")
                     .env(env).add_local_python_source("aistudio_gpu"))
+# "Make Mac copy": llama.cpp (CPU build of llama-quantize, the converter's Python requirements) for llm/gguf_copy.py.
+# The commit is the one of scripts/build-llama.sh (llm/gguf_copy.py keeps the same pin; duplicated: importing it needs
+# the aistudio_gpu package, which this module already imports, but the image is defined before the app code runs).
+LLAMA_SHA = "8b8de44c287ae2390adbb7a6d7e251f514602c43"
+gguf_image = (modal.Image.debian_slim(python_version="3.12").apt_install("build-essential", "cmake", "curl")
+              .run_commands(
+                  f"mkdir -p /llama && curl -sSL https://codeload.github.com/ggml-org/llama.cpp/tar.gz/{LLAMA_SHA}"
+                  " | tar xz --strip-components 1 -C /llama",
+                  "cd /llama && cmake -B build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF"
+                  " -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 16 --target llama-quantize",
+                  "pip install -r /llama/requirements/requirements-convert_hf_to_gguf.txt huggingface_hub",
+                  "pip install -e /llama/gguf-py")
+              .env({**env, "AISTUDIO_LLAMA_DIR": "/llama", "HF_HUB_OFFLINE": "0"})
+              .add_local_python_source("aistudio_gpu"))
 # llm-compressor, for the NVFP4 versions of installed LLMs (llm/quantize.py); it pins its own torch and transformers.
 # fla-core: the fast kernels for Qwen3.5/3.8's linear-attention layers during calibration; torchvision: Qwen-VL's
 # processors.
@@ -1829,6 +1846,43 @@ def import_llm(manifest: dict, files: list, tokens: dict):
             pass
 
 
+@app.function(image=gguf_image, cpu=16, memory=65536, ephemeral_disk=600 * 1024, volumes=LLM_VOLUMES,
+              timeout=5 * 60 * 60, single_use_containers=True,
+              secrets=[modal.Secret.from_name(n) for n in (HF_SECRET,) if n])
+def gguf_copy_llm(model: str):
+    """Converts an installed LLM to a Q4_K_M GGUF (+ projector) on CPUs (llm/gguf_copy.py) into ``<models>/gguf/<id>``
+    on the Volume, then commits it. The app downloads the files through the front desk."""
+    import time
+
+    from aistudio_gpu.llm import gguf_copy
+
+    llm_volume.reload()
+    started = time.monotonic()
+    last = {"t": 0.0, "cancel": False}
+
+    def progress(p: dict):
+        llm_ggufs[model] = {**(llm_ggufs.get(model) or {}), **p}
+
+    def cancelled() -> bool:
+        if time.monotonic() - last["t"] > 2:
+            last["t"] = time.monotonic()
+            last["cancel"] = bool(llm_ggufs.get(model + ":cancel"))
+        return last["cancel"]
+
+    try:
+        llm_ggufs.pop(model + ":cancel", None)
+        gguf_copy.run(LLM_ROOT, model, Path("/llama"), Path("/tmp/gguf-work"), progress, cancelled)
+        progress({"usd": round(gguf_copy.usd_for(time.monotonic() - started), 4)})
+    except BaseException as e:  # noqa: BLE001
+        progress({"state": "cancelled" if isinstance(e, InterruptedError) else "failed",
+                  "error": f"{type(e).__name__}: {e}"})
+    finally:
+        try:
+            llm_volume.commit()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 QUANT_SECRETS = [modal.Secret.from_name(n) for n in (HF_SECRET,) if n]  # the calibration set comes from the Hub
 
 
@@ -1924,6 +1978,7 @@ def _llm_service():
             super().__init__(LLM_ROOT)
             self._reloaded = 0.0
             self._installs_cache: dict = {}
+            self._ggufs_cache: dict = {}
 
         def _obj(self, m: dict):
             return _llm_obj(m)
@@ -1956,6 +2011,10 @@ def _llm_service():
                     pass
             try:
                 self._installs_cache = {k: v async for k, v in llm_installs.items.aio()}
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                self._ggufs_cache = {k: v async for k, v in llm_ggufs.items.aio()}
             except Exception:  # noqa: BLE001
                 pass
 
@@ -2058,6 +2117,26 @@ def _llm_service():
             llm_installs[mid + ":cancel"] = True
             llm_installs.pop(mid, None)
             self._installs_cache.pop(mid, None)
+
+        # Mac copies run in `gguf_copy_llm` (a CPU container); the Dict is the state.
+
+        def _gguf_states(self):
+            return {k: v for k, v in self._ggufs_cache.items() if not k.endswith(":cancel")}
+
+        async def _start_gguf(self, mid, manifest):
+            await llm_ggufs.pop.aio(mid + ":cancel", None)
+            state = {"state": "starting"}
+            await llm_ggufs.put.aio(mid, state)
+            self._ggufs_cache[mid] = state
+            await gguf_copy_llm.spawn.aio(mid)
+            return state
+
+        async def _cancel_gguf(self, mid):
+            if self._ggufs_cache.get(mid, {}).get("state") in ("starting", "running"):
+                await llm_ggufs.put.aio(mid + ":cancel", True)
+            else:
+                await llm_ggufs.pop.aio(mid, None)
+                self._ggufs_cache.pop(mid, None)
 
     return ModalLLMService()
 

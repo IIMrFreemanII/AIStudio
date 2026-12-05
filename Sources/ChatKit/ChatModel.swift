@@ -512,6 +512,10 @@ package final class LLMCatalog {
     @ObservationIgnored package var switchTasks: [LLMKey: Task<String?, Never>] = [:]
     @ObservationIgnored package var lastSwitch: [LLMKey: Date] = [:]
     package var refreshing: Set<String> = []
+    /// "Make Mac Copy…": a model on a GPU server converted to GGUF, downloaded and installed on This Mac.
+    @ObservationIgnored package lazy var macCopies = MacCopies(catalog: self)
+    /// Set by the app: shows a cost sheet for the offer (nil: the offer just runs).
+    @ObservationIgnored package var presentMacCopyOffer: (@MainActor (MacCopyOffer) -> Void)?
     /// What the user asked a model's server to do and it hasn't finished: one at a time per model. Menus show it
     /// greyed out ("Starting…"), and polls don't overwrite the status while it runs.
     package var pending: [LLMKey: LLMAction] = [:]

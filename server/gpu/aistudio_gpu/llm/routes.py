@@ -13,6 +13,13 @@
     GET    /v1/llm/models/{id}/plan     its GPU options again (to change GPUs or context) and the current choice
     GET    /v1/llm/models/{id}/status   {state: cold|starting|loading|ready|failed, phase, progress, uptime, gpu,
                                          count, usdPerSecond, costUSD, …}
+    GET    /v1/llm/models/{id}/gguf/plan  what "Make Mac copy" would do: {possible, reason, note, sourceBytes,
+                                         estimatedBytes, cpuBytes, minutes, usd, quant, asIs}
+    POST   /v1/llm/models/{id}/gguf     starts the GGUF conversion (a GGUF model: done at once, asIs; a finished copy is returned as done unless {"force": true}) → state (202)
+    GET    /v1/llm/models/{id}/gguf     {state: none|starting|running|done|failed|cancelled, phase, progress, error,
+                                         files: [{name, size}], usd?}
+    DELETE /v1/llm/models/{id}/gguf     cancels a running conversion, else deletes the finished copy → state
+    GET    /v1/llm/models/{id}/gguf/files/{name}  a file of the copy (Range, ETag; resumable)
     GET    /v1/llm/oai/v1/models        OpenAI's model list (installed models)
     POST   /v1/llm/oai/v1/chat/completions  OpenAI chat completions (streamed as SSE; see proxy.py). Images and
                                          videos can be uploads (PUT /v1/files first): {"type": "video_url",
@@ -25,6 +32,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+from ..ranged import ranged_file_response
 
 from .facts import LinkError
 from .service import LLMService
@@ -97,6 +106,31 @@ def llm_router(service: LLMService) -> APIRouter:
     @r.get("/models/{mid}/status")
     async def status(mid: str):
         return await guarded(service.status(mid))
+
+    @r.get("/models/{mid}/gguf/plan")
+    async def gguf_plan(mid: str):
+        return await guarded(service.gguf_plan(mid))
+
+    @r.post("/models/{mid}/gguf", status_code=202)
+    async def gguf_start(mid: str, request: Request):
+        body = await request.json() if await request.body() else {}
+        return await guarded(service.gguf_start(mid, force=bool(body.get("force"))))
+
+    @r.get("/models/{mid}/gguf")
+    async def gguf_state(mid: str):
+        return await guarded(service.gguf_state(mid))
+
+    @r.delete("/models/{mid}/gguf")
+    async def gguf_cancel(mid: str):
+        return await guarded(service.gguf_cancel(mid))
+
+    @r.get("/models/{mid}/gguf/files/{name}")
+    async def gguf_file(mid: str, name: str, request: Request):
+        async def find():
+            await service.gguf_refresh()
+            return service.gguf_file(mid, name)
+
+        return ranged_file_response(request, await guarded(find()))
 
     @r.get("/oai/v1/models")
     async def oai_models():

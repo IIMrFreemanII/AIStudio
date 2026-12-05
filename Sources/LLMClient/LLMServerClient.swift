@@ -294,6 +294,45 @@ public struct LLMInstallRequest: Encodable, Sendable {
     }
 }
 
+/// `GET v1/llm/models/{id}/gguf/plan`: what "Make Mac Copy" would do on the server.
+package struct GGUFCopyPlan: Codable, Sendable, Equatable {
+    package var possible: Bool
+    package var reason: String?
+    package var note: String?
+    package var sourceBytes: Int64?
+    package var estimatedBytes: Int64?
+    package var cpuBytes: Int64?
+    package var minutes: Double?
+    package var usd: Double?
+    package var quant: String?
+    /// The model already is a GGUF: its own files are downloaded, nothing is converted.
+    package var asIs: Bool?
+}
+
+package struct GGUFCopyFile: Codable, Sendable, Equatable {
+    package var name: String
+    package var size: Int64
+    package init(name: String, size: Int64) { self.name = name; self.size = size }
+}
+
+/// A conversion's state: `none|starting|running|done|failed|cancelled`.
+package struct GGUFCopyState: Codable, Sendable, Equatable {
+    package var state: String
+    package var phase: String?
+    package var progress: Double?
+    package var error: String?
+    package var files: [GGUFCopyFile]?
+    package var usd: Double?
+    package var asIs: Bool?
+    package var cancelling: Bool?
+
+    package init(state: String, phase: String? = nil, progress: Double? = nil, error: String? = nil,
+                 files: [GGUFCopyFile]? = nil, usd: Double? = nil, asIs: Bool? = nil, cancelling: Bool? = nil) {
+        self.state = state; self.phase = phase; self.progress = progress; self.error = error
+        self.files = files; self.usd = usd; self.asIs = asIs; self.cancelling = cancelling
+    }
+}
+
 /// The GPU server's LLM routes (`v1/llm/…`): installs, warmth and status. Chats go through ``OpenAIChatClient``.
 public struct LLMServerClient: Sendable {
     public let http: HTTPService
@@ -375,6 +414,39 @@ public struct LLMServerClient: Sendable {
     }
     public func stop(_ id: String) async throws -> LLMStatus { try await send("v1/llm/models/\(id)/stop", method: "POST", body: nil as String?) }
     public func status(_ id: String) async throws -> LLMStatus { try await send("v1/llm/models/\(id)/status", method: "GET", body: nil as String?) }
+
+    // MARK: Mac copy (GGUF)
+
+    package func ggufPlan(_ id: String) async throws -> GGUFCopyPlan {
+        try await send("v1/llm/models/\(id)/gguf/plan", method: "GET", body: nil as String?)
+    }
+
+    package func ggufStart(_ id: String, force: Bool = false) async throws -> GGUFCopyState {
+        let body: [String: JSONValue] = force ? ["force": .bool(true)] : [:]
+        return try await send("v1/llm/models/\(id)/gguf", method: "POST", body: body)
+    }
+
+    package func ggufState(_ id: String) async throws -> GGUFCopyState {
+        try await send("v1/llm/models/\(id)/gguf", method: "GET", body: nil as String?)
+    }
+
+    /// Cancels a running conversion, else deletes the finished copy.
+    package func ggufCancel(_ id: String) async throws -> GGUFCopyState {
+        try await send("v1/llm/models/\(id)/gguf", method: "DELETE", body: nil as String?)
+    }
+
+    /// The request for one file of the copy (full URL, bearer token); the download adds `Range`.
+    package func ggufFileRequest(_ id: String, name: String) -> URLRequest {
+        var segment = CharacterSet.urlPathAllowed
+        segment.remove(charactersIn: "/")
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: segment) ?? s }
+        var r = http.request("v1/llm/models", method: "GET")
+        if let url = r.url, var c = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            c.percentEncodedPath += "/\(enc(id))/gguf/files/\(enc(name))"
+            r.url = c.url ?? url
+        }
+        return r
+    }
 
     static func check(_ response: URLResponse, _ data: Data) throws {
         guard let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) else { return }

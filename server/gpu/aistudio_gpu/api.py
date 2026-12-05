@@ -39,11 +39,11 @@ from .fetch import Fetcher
 from .variants import Imports
 from .files import FileStore, HashMismatch, OffsetMismatch, is_name
 from .jobs import TERMINAL, JobManager, ModelsMissing
+from .ranged import ranged_file_response
 from .wire import Kind
 
 UPLOAD_OFFSET = "X-Upload-Offset"
 CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
-RANGE = re.compile(r"bytes=(\d*)-(\d*)$")
 
 
 def create_app(manager: JobManager, token: str | None = None, fetcher: Fetcher | None = None,
@@ -227,38 +227,7 @@ def create_app(manager: JobManager, token: str | None = None, fetcher: Fetcher |
         if job.result is None:
             raise HTTPException(409 if job.state not in TERMINAL else 404, f"job is {job.state}")
         r = job.result
-        headers = {"ETag": f'"{r.etag}"', "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
-        start, end = 0, r.size - 1
-        status = 200
-        range_header = request.headers.get("range")
-        if_range = request.headers.get("if-range")
-        if range_header and (if_range is None or if_range.strip('"') == r.etag):
-            m = RANGE.match(range_header.strip())
-            if not m or (m.group(1) == "" and m.group(2) == ""):
-                raise HTTPException(416, "bad range", headers={"Content-Range": f"bytes */{r.size}"})
-            if m.group(1) == "":  # suffix: last N bytes
-                start = max(0, r.size - int(m.group(2)))
-            else:
-                start = int(m.group(1))
-                end = min(int(m.group(2)), r.size - 1) if m.group(2) else r.size - 1
-            if start > end or start >= r.size:
-                raise HTTPException(416, "range not satisfiable", headers={"Content-Range": f"bytes */{r.size}"})
-            status = 206
-            headers["Content-Range"] = f"bytes {start}-{end}/{r.size}"
-        headers["Content-Length"] = str(end - start + 1)
-
-        def chunks():
-            with open(r.path, "rb") as f:
-                f.seek(start)
-                left = end - start + 1
-                while left > 0:
-                    block = f.read(min(1 << 20, left))
-                    if not block:
-                        break
-                    left -= len(block)
-                    yield block
-
-        return StreamingResponse(chunks(), status_code=status, media_type=r.content_type, headers=headers)
+        return ranged_file_response(request, r.path, r.etag, r.content_type, r.size)
 
     @app.websocket("/v1/jobs/{job_id}/events")
     async def events(ws: WebSocket, job_id: str, after: int = 0):
