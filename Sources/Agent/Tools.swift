@@ -139,6 +139,8 @@ public final class ToolContext: @unchecked Sendable {
     public var vision = false
     /// Uploads a local video for a model that takes video and returns the URL to send (nil: the model doesn't).
     public var uploadVideo: (@Sendable (URL) async throws -> String)?
+    /// Files a wake-up (`wake_me`): the chat gets a message at that time (nil: this chat can't be woken).
+    public var scheduleWake: (@Sendable (Wakeup) -> Void)?
     private var _hooks: HookSet?
     /// The chat's hooks (nil: none run).
     public var hooks: HookSet? {
@@ -653,8 +655,8 @@ public struct TodoWriteTool: AgentTool {
 /// The coding agent's tools.
 public enum CodingTools {
     public static let all: [any AgentTool] = [ReadFileTool(), ListFilesTool(), SearchTool(), EditFileTool(),
-                                              WriteFileTool(), RunCommandTool(), CommandOutputTool(), StopCommandTool(),
-                                              TodoWriteTool()]
+                                              WriteFileTool(), RunCommandTool(), CommandOutputTool(), WaitForOutputTool(), WakeMeTool(),
+                                              StopCommandTool(), TodoWriteTool()]
 }
 
 // MARK: helpers

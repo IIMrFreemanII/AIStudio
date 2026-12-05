@@ -394,6 +394,8 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
     public var loadedTools: [String]?
     /// What the SessionStart hooks printed when the chat began: part of the system message on every reply.
     public var hookContext: String?
+    /// Wake-ups the agent asked for (`wake_me`): the chat gets a message with the note when one is due (nil: none).
+    public var wakeups: [Wakeup]?
     /// Every turn, in the order they were made.
     public private(set) var nodes: [ChatTurn]
     public var activeLeaf: UUID?
@@ -658,7 +660,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         case choices, turns, projectPath, permissionMode, allowEdits, allowCommands, graphHelper, studioAgent, characterIDs, sceneID, allowRuns, allowDomains
         case allowObserveApps, allowControlApps
         case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL, showAllSteps
-        case openFiles, activeFile, loadedTools, hookContext
+        case openFiles, activeFile, loadedTools, hookContext, wakeups
         case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptFineTune, promptState, object3D
     }
 
@@ -707,6 +709,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         brief = try c.decodeIfPresent(String.self, forKey: .brief)
         loadedTools = try c.decodeIfPresent([String].self, forKey: .loadedTools)
         hookContext = try c.decodeIfPresent(String.self, forKey: .hookContext)
+        wakeups = try c.decodeIfPresent([Wakeup].self, forKey: .wakeups)
         depth = try c.decodeIfPresent(Int.self, forKey: .depth)
         if let nodes = try c.decodeIfPresent([ChatTurn].self, forKey: .nodes) {
             self.nodes = nodes
@@ -763,6 +766,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(brief, forKey: .brief)
         try c.encodeIfPresent(loadedTools, forKey: .loadedTools)
         try c.encodeIfPresent(hookContext, forKey: .hookContext)
+        try c.encodeIfPresent((wakeups ?? []).isEmpty ? nil : wakeups, forKey: .wakeups)
         try c.encodeIfPresent(depth, forKey: .depth)
         try c.encode(nodes, forKey: .nodes)
         try c.encodeIfPresent(activeLeaf, forKey: .activeLeaf)
@@ -778,5 +782,19 @@ public struct PromptLoRAPin: Codable, Equatable, Hashable, Sendable {
     public init(id: String, strength: Double = 0.8) {
         self.id = id
         self.strength = strength
+    }
+}
+
+
+/// A message the agent asked its chat to get later (`wake_me`). Lives in LLMClient because the transcript stores it.
+public struct Wakeup: Codable, Equatable, Sendable {
+    public var id: UUID
+    public var at: Date
+    public var note: String
+
+    public init(id: UUID = UUID(), at: Date, note: String) {
+        self.id = id
+        self.at = at
+        self.note = note
     }
 }

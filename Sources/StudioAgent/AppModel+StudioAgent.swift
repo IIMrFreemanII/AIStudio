@@ -99,6 +99,7 @@ extension AppModel {
         workers.memory = memory
         let objects = StudioObjectTools(app: self, chat: doc)
         var studioTools = StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false) + objects.tools(session)
+        studioTools.append(WakeMeTool())
         if !skills.isEmpty { studioTools.append(UseSkillTool(skills: skills)) }
         if let memory { studioTools += MemoryStore.tools(memory) }
         var setup = AgentSetup(tools: studioTools,
