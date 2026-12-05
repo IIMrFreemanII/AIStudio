@@ -38,6 +38,9 @@ package final class ChatsModel {
     /// Set by the app right after it makes this model (the app owns it, so the reference is weak).
     @ObservationIgnored package weak var host: (any ChatsHost)!
 
+    /// Connections to the MCP servers agents use (shared by all chats).
+    @ObservationIgnored package let mcpHub = MCPHub()
+
     /// The reply of each kind of chat but the plain one (character, coding, Studio, 3D object, prompt, graph helper).
     @ObservationIgnored package var replyHandlers: [ChatKind: ReplyHandler] = [:]
 

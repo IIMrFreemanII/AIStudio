@@ -1397,6 +1397,9 @@ package struct ChatComposer: View {
     /// The highlighted suggestion (↑/↓), and the draft the list was closed for (Esc).
     @State private var selected = 0
     @State private var dismissedFor: String?
+    /// The project's MCP servers wait for trust: "Not Now" hides the bar for this chat view; `trustTick` redraws after "Trust".
+    @State private var mcpDismissed = false
+    @State private var trustTick = 0
 
     package var body: some View {
         let images = doc.pending.compactMap { if case .image(let n) = $0 { return n }; return nil }
@@ -1432,6 +1435,13 @@ package struct ChatComposer: View {
                     .mgHelp("From your Claude plan's usage, as Claude Code reported it with the last reply")
             }
             if doc.rewindTarget != nil { RewindCard(doc: doc) }
+            if doc.isCoding, !mcpDismissed, trustTick >= 0, let root = doc.projectURL {
+                let waiting = model.mcpServers(for: doc).untrusted
+                if !waiting.isEmpty {
+                    MCPTrustBar(names: waiting.map(\.name), onTrust: { model.mcpTrust.trust(root); trustTick += 1 },
+                                onDismiss: { mcpDismissed = true })
+                }
+            }
             if let q = doc.replyTo {
                 QuoteBlock(quote: q, onTap: { model.showQuoted(doc, q) }, onRemove: { doc.replyTo = nil })
             }
@@ -2033,5 +2043,28 @@ struct ReplyErrorCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: MGRadius.lg, style: .continuous).fill(MG.destructive.opacity(0.08)))
         .mgTestAnchor("reply-error")
+    }
+}
+
+/// Above the composer: the project's `.mcp.json` wants to start MCP servers and waits for the user's trust.
+struct MCPTrustBar: View {
+    let names: [String]
+    let onTrust: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Label("This project's .mcp.json wants to start MCP servers: \(names.joined(separator: ", ")).",
+                  systemImage: "exclamationmark.triangle")
+                .font(.mgFootnote).foregroundStyle(MG.warning).lineLimit(2)
+            Spacer(minLength: 0)
+            Button("Trust", action: onTrust).buttonStyle(.mg(.bordered)).controlSize(.small)
+                .mgHelp("Let this project's MCP servers run: they can run programs on this Mac")
+            Button("Not Now", action: onDismiss).buttonStyle(.mg(.bordered)).controlSize(.small)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(MG.fill))
+        .mgTestAnchor("mcp-trust-bar")
     }
 }

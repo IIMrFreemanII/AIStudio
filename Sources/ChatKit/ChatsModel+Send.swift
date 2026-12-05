@@ -511,21 +511,29 @@ extension ChatsModel {
                                            extraRules: rules)
         }
         // Rarely used tools go as stubs, with `tool_search` to load them (the Claude CLI defers its MCP tools itself).
-        var deferredSection = ""
-        if !setup.deferred.isEmpty, callsTools, !ClaudeSource.isClaude(key) {
+        // Returns the system prompt's section on them.
+        func deferTools(_ config: inout AgentConfig, groups all: [ToolGroup]) -> String {
+            guard !all.isEmpty, callsTools, !ClaudeSource.isClaude(key) else { return "" }
             let have = Set(config.tools.map(\.name))
-            let groups = setup.deferred.map { ToolGroup(name: $0.name, summary: $0.summary, tools: $0.tools.filter(have.contains)) }
+            let groups = all.map { ToolGroup(name: $0.name, summary: $0.summary, tools: $0.tools.filter(have.contains)) }
                 .filter { !$0.tools.isEmpty }
             let names = Set(groups.flatMap(\.tools))
-            if !names.isEmpty {
-                let specs = config.tools.filter { names.contains($0.name) }.map(\.spec)
-                config.tools.append(ToolSearchTool(deferred: specs, groups: groups))
-                config.deferredTools = names
-                if !setup.character { deferredSection = ToolDeferral.promptSection(groups) }
-            }
+            guard !names.isEmpty else { return "" }
+            let specs = config.tools.filter { names.contains($0.name) }.map(\.spec)
+            config.tools.append(ToolSearchTool(deferred: specs, groups: groups))
+            config.deferredTools = names
+            return setup.character ? "" : ToolDeferral.promptSection(groups)
         }
         // The tool definitions sent with every request (stubs for deferred tools), for the context meter's estimate.
-        let toolTokens = ((try? JSONEncoder().encode(config.tools.map { config.deferredTools.contains($0.name) ? ToolDeferral.stub($0.spec) : $0.spec }))?.count ?? 0) / 4
+        func tokens(_ config: AgentConfig) -> Int {
+            ((try? JSONEncoder().encode(config.tools.map { config.deferredTools.contains($0.name) ? ToolDeferral.stub($0.spec) : $0.spec }))?.count ?? 0) / 4
+        }
+        let withoutDeferral = config
+        let deferredSection = deferTools(&config, groups: setup.deferred)
+        let toolTokens = tokens(config)
+        // MCP servers' tools (connected in the reply's task, which may wait for them).
+        let mcp = callsTools && !setup.character ? mcpServers(for: doc) : (usable: [], untrusted: [], errors: [:])
+        let mcpRoot = doc.projectURL ?? setup.root
         let ctx = ToolContext(root: setup.root)
         ctx.loadedTools = Set(doc.transcript.loadedTools ?? [])
         ctx.readRoots = setup.readRoots
@@ -622,6 +630,19 @@ extension ChatsModel {
         doc.task = Task { @MainActor [weak self, weak doc] in
             guard let doc else { return }
             @MainActor func publish() { st.publish(into: doc) }
+            // Tools from MCP servers join the agent's tools and deferred groups.
+            var config = config
+            var deferredSection = deferredSection
+            var toolTokens = toolTokens
+            if !mcp.usable.isEmpty, let hub = self?.mcpHub {
+                let (extra, groups) = await hub.tools(for: mcp.usable, root: mcpRoot)
+                if !extra.isEmpty {
+                    config = withoutDeferral
+                    config.tools += extra
+                    deferredSection = deferTools(&config, groups: setup.deferred + groups)
+                    toolTokens = tokens(config)
+                }
+            }
             // One system message: the chat's own prompt, the agent's, and the chat features.
             let own = await setup.system()
             let system = setup.character ? own : plain ? ChatPrompt.system(user: sent.systemPrompt, tools: callsTools)
