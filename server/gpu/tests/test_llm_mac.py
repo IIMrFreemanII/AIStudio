@@ -290,6 +290,36 @@ def test_llama_command_on_the_mac(tmp_path, monkeypatch):
     assert "-ot" not in llama_command(mac_manifest(gpu="H100"), tmp_path, 9999)
 
 
+def fake_ffmpeg(tmp_path: Path, monkeypatch, *bins: str) -> Path:
+    d = tmp_path / "ffbin"
+    d.mkdir(exist_ok=True)
+    for b in bins:
+        (d / b).write_text("#!/bin/sh\n")
+        (d / b).chmod(0o755)
+    monkeypatch.setenv("AISTUDIO_FFMPEG_DIR", str(d))
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    return d
+
+
+def test_llama_video_needs_the_mac_a_projector_and_ffmpeg_with_ffprobe(tmp_path, monkeypatch):
+    d = fake_ffmpeg(tmp_path, monkeypatch, "ffmpeg", "ffprobe")
+    assert engine.video_ffmpeg_dir() == d
+    assert engine.llama_video(mac_manifest(mmproj="p.gguf"))
+    assert not engine.llama_video(mac_manifest())  # no projector
+    assert not engine.llama_video(mac_manifest(mmproj="p.gguf", gpu="H100"))  # the Modal image's older build
+    cmd = llama_command(mac_manifest(mmproj="p.gguf"), tmp_path, 9999, media="/up")
+    assert cmd[cmd.index("--media-path") + 1] == "/up" and cmd[cmd.index("--video-ffmpeg-dir") + 1] == str(d)
+    assert "--media-path" not in llama_command(mac_manifest(mmproj="p.gguf"), tmp_path, 9999)
+    assert "--media-path" not in llama_command(mac_manifest(), tmp_path, 9999, media="/up")
+
+
+def test_llama_video_is_off_without_ffprobe(tmp_path, monkeypatch):
+    fake_ffmpeg(tmp_path, monkeypatch, "ffmpeg")  # imageio-ffmpeg's bundle has no ffprobe
+    monkeypatch.setattr(engine.os, "access", lambda p, mode: str(p).startswith(str(tmp_path)) and Path(p).exists())
+    assert engine.video_ffmpeg_dir() is None
+    assert not engine.llama_video(mac_manifest(mmproj="p.gguf"))
+
+
 def test_llama_server_path(monkeypatch):
     monkeypatch.setenv("AISTUDIO_LLAMA_SERVER", "/opt/llama/bin/llama-server")
     assert llama_server_path() == "/opt/llama/bin/llama-server"
