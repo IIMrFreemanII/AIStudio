@@ -40,6 +40,13 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
+        if let gguf = SmokeTest.argument("--smoke-local-real") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = await SmokeTest.runLocalReal(AppDelegate.model!, gguf: gguf)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-agent") {
             Task { @MainActor in
                 await SmokeTest.waitForModel()
