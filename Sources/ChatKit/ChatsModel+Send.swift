@@ -504,9 +504,24 @@ extension ChatsModel {
                                            reasoningEffort: claude ? "low" : efforts.contains("off") ? "off" : nil,
                                            extraRules: rules)
         }
-        // The tool definitions sent with every request, for the context meter's estimate.
-        let toolTokens = ((try? JSONEncoder().encode(config.tools.map(\.spec)))?.count ?? 0) / 4
+        // Rarely used tools go as stubs, with `tool_search` to load them (the Claude CLI defers its MCP tools itself).
+        var deferredSection = ""
+        if !setup.deferred.isEmpty, callsTools, !ClaudeSource.isClaude(key) {
+            let have = Set(config.tools.map(\.name))
+            let groups = setup.deferred.map { ToolGroup(name: $0.name, summary: $0.summary, tools: $0.tools.filter(have.contains)) }
+                .filter { !$0.tools.isEmpty }
+            let names = Set(groups.flatMap(\.tools))
+            if !names.isEmpty {
+                let specs = config.tools.filter { names.contains($0.name) }.map(\.spec)
+                config.tools.append(ToolSearchTool(deferred: specs, groups: groups))
+                config.deferredTools = names
+                if !setup.character { deferredSection = ToolDeferral.promptSection(groups) }
+            }
+        }
+        // The tool definitions sent with every request (stubs for deferred tools), for the context meter's estimate.
+        let toolTokens = ((try? JSONEncoder().encode(config.tools.map { config.deferredTools.contains($0.name) ? ToolDeferral.stub($0.spec) : $0.spec }))?.count ?? 0) / 4
         let ctx = ToolContext(root: setup.root)
+        ctx.loadedTools = Set(doc.transcript.loadedTools ?? [])
         ctx.readRoots = setup.readRoots
         // Videos a tool sends the model (a recording, a clip draft) go up first; llama.cpp models can't watch them.
         if vision, llm.model(key)?.engine != "llamacpp", !ClaudeSource.isClaude(key) {
@@ -604,7 +619,7 @@ extension ChatsModel {
             // One system message: the chat's own prompt, the agent's, and the chat features.
             let own = await setup.system()
             let system = setup.character ? own : plain ? ChatPrompt.system(user: sent.systemPrompt, tools: callsTools)
-                : [sent.systemPrompt ?? "", own, ChatPrompt.section(tools: callsTools)]
+                : [sent.systemPrompt ?? "", own, ChatPrompt.section(tools: callsTools), deferredSection]
                     .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
             doc.contextOverhead = TokenEstimate.text(system) + toolTokens
             do {
@@ -803,6 +818,7 @@ extension ChatsModel {
                     doc.transcript.update(t.id) { $0.toolStatus = "failed"; $0.text = "Stopped." }
                 }
             }
+            doc.transcript.loadedTools = ctx.loadedTools.isEmpty ? nil : ctx.loadedTools.sorted()
             if doc.agentContext === ctx { doc.agentContext = nil }
             if doc.permission != nil { doc.answer(.deny) }
             if doc.question != nil { doc.answerQuestion(nil) }
@@ -936,6 +952,8 @@ package struct AgentSetup {
     package var others: (ChatTurn) -> String? = { _ in nil }
     /// A note for the model after the history, not kept in the chat (a character writing first).
     package var nudge: String?
+    /// Groups of tools sent as stubs, loaded with `tool_search` (empty: every tool is sent in full).
+    package var deferred: [ToolGroup] = []
 
     package init(tools: [any AgentTool], root: URL, system: @escaping @MainActor () async -> String) {
         self.tools = tools

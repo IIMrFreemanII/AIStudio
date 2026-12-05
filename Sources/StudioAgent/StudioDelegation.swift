@@ -38,6 +38,8 @@ package final class StudioWorkers {
     let vision: Bool
     /// Sends a video to the LLM server for the model to watch (clip drafts); nil when it can't.
     let uploadVideo: (@Sendable (URL) async throws -> String)?
+    /// Rarely used tools go as stubs with `tool_search` (off for the Claude CLI, which defers its tools itself).
+    package var deferTools = true
     /// Each task's last brief and report, for a retry with the architect's feedback.
     private var history: [String: [ChatMessage]] = [:]
 
@@ -125,13 +127,26 @@ package final class StudioWorkers {
         if feedback == nil { studio.workerSteps[id] = [] }
         await studio.handOff(to: actor, task: id)
 
+        // Rarely used tools go as stubs, like the architect's.
+        let toolList = tools()
+        let groups = (deferTools ? StudioDeferral.groups(toolNames: toolList.map(\.name)) : [])
+            .map { g in ToolGroup(name: g.name, summary: g.summary, tools: g.tools.filter { n in toolList.contains { $0.name == n } }) }
+            .filter { !$0.tools.isEmpty }
+        let deferredNames = Set(groups.flatMap(\.tools))
+        var workerTools = toolList
+        var deferralSection = ""
+        if !deferredNames.isEmpty {
+            workerTools.append(ToolSearchTool(deferred: toolList.filter { deferredNames.contains($0.name) }.map(\.spec), groups: groups))
+            deferralSection = "\n\n" + ToolDeferral.promptSection(groups)
+        }
         var messages: [ChatMessage]
         if let feedback, let before = history[id] {
             messages = before + [.user("The architect checked your work and wants it redone: \(feedback)\nFix it, then report again.")]
         } else {
-            messages = [.system(Self.workerPrompt(actor, task: task, app: session.app, vision: vision)), .user(task.brief)]
+            messages = [.system(Self.workerPrompt(actor, task: task, app: session.app, vision: vision) + deferralSection), .user(task.brief)]
         }
-        var config = AgentConfig(model: model, tools: tools(), mode: .acceptEdits)
+        var config = AgentConfig(model: model, tools: workerTools, mode: .acceptEdits)
+        config.deferredTools = deferredNames
         config.maxSteps = 30
         config.reasoningEffort = effort
         config.inlineThinking = inlineThinking

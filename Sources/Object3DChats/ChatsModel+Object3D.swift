@@ -60,6 +60,7 @@ extension ChatsModel {
             Object3DTools.systemPrompt(doc)
         }
         setup.saveImages = true
+        setup.deferred = Object3DDeferral.groups
         setup.chatOverride = object3DChatClient
         setup.finished = { [weak self, weak chat, weak doc, weak objects] in
             if let chat { self?.saveChat(chat) }
@@ -67,6 +68,16 @@ extension ChatsModel {
         }
         runAgent(chat, key: key, client: client, setup: setup, add: add)
     }
+}
+
+/// The object chat's rarely used tools, sent as stubs and loaded with `tool_search`.
+package enum Object3DDeferral {
+    package static let groups = [
+        ToolGroup(name: "views", summary: "multi-view input", tools: ["make_views", "use_as_view", "remove_view", "set_multi_view"]),
+        ToolGroup(name: "topology", summary: "quad remesh and loops", tools: ["remesh", "find_loops", "clear_detail", "clear_loops"]),
+        ToolGroup(name: "render", summary: "views, cameras and renders", tools: ["set_view", "set_camera", "render_still", "render_turntable"]),
+        ToolGroup(name: "pins", summary: "pins and versions", tools: ["look_at_pin", "resolve_pin", "show_version"]),
+    ]
 }
 
 extension Object3DDocument {

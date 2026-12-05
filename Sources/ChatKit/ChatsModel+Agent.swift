@@ -129,6 +129,7 @@ extension ChatsModel {
                 t.summary = true
                 doc.transcript.append(t)
                 doc.instructionTracker.reset()
+                doc.transcript.loadedTools = nil  // the schemas left with the old messages
             } catch is CancellationError {
                 // Stopped: nothing changes.
             } catch {

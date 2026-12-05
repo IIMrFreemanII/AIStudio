@@ -96,6 +96,8 @@ public struct AgentConfig: Sendable {
     public var topP: Double?
     /// The compaction summary's instructions (nil: `Compactor.summarySystem`, written for coding chats).
     public var summarySystem: String?
+    /// Tools sent as stubs; the model loads their parameters with `tool_search`.
+    public var deferredTools: Set<String> = []
 
     public init(model: String, tools: [any AgentTool] = CodingTools.all, mode: PermissionMode = .ask,
                 rules: AllowRules = AllowRules()) {
@@ -127,6 +129,7 @@ public enum AgentLoop {
         ctx.reasoningEffort = config.reasoningEffort
         _ = ctx.takeModeNote()
         ctx.vision = config.vision
+        ctx.deferred = config.deferredTools
         var watch = StuckWatch()
         for step in 0..<config.maxSteps {
             try Task.checkCancellation()
@@ -142,7 +145,8 @@ public enum AgentLoop {
                 }
             }
             var request = ChatRequest(model: config.model, messages: messages)
-            request.tools = config.tools.filter { $0.name != "exit_plan" || ctx.mode == .plan }.map(\.spec)
+            request.tools = config.tools.filter { $0.name != "exit_plan" || ctx.mode == .plan }
+                .map { config.deferredTools.contains($0.name) ? ToolDeferral.stub($0.spec) : $0.spec }
             request.reasoningEffort = ctx.reasoningEffort
             request.temperature = config.temperature
             request.topP = config.topP
@@ -246,6 +250,7 @@ public enum AgentLoop {
                 if Double(used) > threshold {
                     let before = Compactor.estimate(messages)
                     messages = Compactor.trim(messages)
+                    ctx.resetLoadedTools()  // the schemas left with the old messages
                     // The server's token count is the better measure; trimming only takes off what it saved.
                     let usedAfterTrim = used - max(0, before - Compactor.estimate(messages))
                     if Double(usedAfterTrim) > threshold {
@@ -307,6 +312,15 @@ public enum AgentLoop {
         do { args = try ToolArgs(json: call.arguments) } catch {
             await events(.toolStarted(call: call, preview: ToolPreview(kind: .read, title: call.name)))
             return (ToolOutput("\(error.localizedDescription)", isError: true), .failed)
+        }
+        if ctx.deferred.contains(call.name) {
+            let missing = ToolDeferral.requiredKeys(tool.parameters).filter { args.raw[$0] == nil }
+            ctx.markLoaded([call.name])
+            if !missing.isEmpty {
+                await events(.toolStarted(call: call, preview: ToolPreview(kind: .read, title: call.name)))
+                return (ToolOutput("\(call.name) is a deferred tool; missing \(missing.joined(separator: ", ")): its parameters are now loaded:\n<functions>\n\(ToolDeferral.json(tool.spec))\n</functions>\nCall it again with them.",
+                                   isError: true), .failed)
+            }
         }
         let preview: ToolPreview
         do { preview = try tool.preview(args, ctx) } catch {

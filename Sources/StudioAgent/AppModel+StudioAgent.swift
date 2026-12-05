@@ -91,12 +91,15 @@ extension AppModel {
         let workers = StudioWorkers(session: session, client: studioWorkerClient ?? client.chat, model: ClaudeSource.helperModel(for: key), effort: effort,
                                     inlineThinking: llm.model(key)?.reasoningParser == nil, vision: vision,
                                     uploadVideo: upload)
+        workers.deferTools = !ClaudeSource.isClaude(key)
         let objects = StudioObjectTools(app: self, chat: doc)
-        var setup = AgentSetup(tools: StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false) + objects.tools(session),
+        let studioTools = StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false) + objects.tools(session)
+        var setup = AgentSetup(tools: studioTools,
                                root: library.root) { [weak self] in
             self.map { StudioTools.systemPrompt($0, vision: vision) } ?? ""
         }
         setup.saveImages = true
+        setup.deferred = StudioDeferral.groups(toolNames: studioTools.map(\.name))
         setup.finished = { [weak self, weak doc] in
             session.finish()
             self?.studioAgent.replyEnded()
@@ -108,6 +111,23 @@ extension AppModel {
 
     // MARK: workflow runs on the cloud GPU
 
+}
+
+/// The Studio agent's rarely used tools, sent as stubs and loaded with `tool_search` (workers use the same groups).
+package enum StudioDeferral {
+    /// `toolNames`: the agent's tools, for the `object_` group (every `object_` tool but `object_create`).
+    package static func groups(toolNames: [String]) -> [ToolGroup] {
+        [
+            ToolGroup(name: "object", summary: "make and work on 3D objects (object_create stays loaded)",
+                      tools: toolNames.filter { $0.hasPrefix("object_") && $0 != "object_create" }),
+            ToolGroup(name: "prompt", summary: "write and check prompts with drafts",
+                      tools: ["set_checklist", "draft_models", "model_rules", "write_prompt", "draft", "verdict"]),
+            ToolGroup(name: "app", summary: "click and type in the window when no other tool does the step",
+                      tools: ["app_look", "app_click", "app_type", "app_key", "app_scroll"]),
+            ToolGroup(name: "more", summary: "less common studio tools",
+                      tools: ["movie_delete_take", "movie_export", "upscale", "get_errors", "list_models"]),
+        ]
+    }
 }
 
 /// The Studio agent's tools and its system prompt.
