@@ -128,6 +128,7 @@ extension ChatsModel {
                 var t = ChatTurn(role: .user, text: summary)
                 t.summary = true
                 doc.transcript.append(t)
+                doc.instructionTracker.reset()
             } catch is CancellationError {
                 // Stopped: nothing changes.
             } catch {

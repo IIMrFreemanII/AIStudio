@@ -257,6 +257,7 @@ public enum AgentLoop {
                             if let first = messages.first, first.role == .system { fresh.append(first) }
                             fresh.append(.user(ChatTurn.summaryPrefix + summary + "\n\nContinue the task from where it left off."))
                             messages = fresh
+                            ctx.instructions?.reset()  // the folder files the model had went with the old messages
                             await events(.compacted(summary: summary))
                         } catch is CancellationError {
                             throw CancellationError()
@@ -415,7 +416,8 @@ extension PermissionMode {
 public enum ProjectContext {
     public static func systemPrompt(root: URL, mode: PermissionMode, date: Date = Date(),
                                      coAuthor: String? = nil, projectMap: String? = nil,
-                                     flows: String? = nil, uiTools: Bool = false) async -> String {
+                                     flows: String? = nil, uiTools: Bool = false,
+                                     userFiles: [URL] = InstructionFiles.userFiles()) async -> String {
         let git = await ShellRunner().run("git status --short --branch 2>/dev/null | head -40", cwd: root, timeout: 10)
         let isRepo = git.status == 0 && !git.output.isEmpty
         var gitInfo = "Not a git repository."
@@ -428,12 +430,11 @@ public enum ProjectContext {
             let trailer = coAuthor.map { "End each commit message with a blank line and this line: \($0). " } ?? ""
             gitRules = "Git: commit only when the user asks. Before committing, look at git status, git diff and git log, and write a message in the repository's style: a short summary line, then why. Don't commit secrets or unrelated files. If you're on the default branch and the user hasn't said otherwise, create a branch first. \(trailer)Never force-push, skip hooks (--no-verify), amend commits that were pushed, or change git config. Push or open a pull request only when asked; for a pull request use gh pr create with a short title and a body with a summary and a test plan.\n\n"
         }
-        var instructions = ""
-        for name in ["AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md"] {
-            if let text = try? String(contentsOf: root.appendingPathComponent(name), encoding: .utf8) {
-                instructions = "\n\n# Project instructions (\(name))\n\n" + String(text.prefix(20_000))
-                break
-            }
+        let files = InstructionFiles.load(root: root, user: userFiles)
+        let section = InstructionFiles.promptSection(files)
+        var instructions = section.isEmpty ? "" : "\n\n" + section
+        if !files.isEmpty {
+            instructions += "\n\nA folder's own AGENTS.md or CLAUDE.md comes with the first read_file of a file in it; follow it for work there."
         }
         var mapInfo = ""
         if let projectMap {

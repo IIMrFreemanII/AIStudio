@@ -517,6 +517,7 @@ extension ChatsModel {
             ctx.ui = doc.uiDriver
         }
         if setup.coding {
+            ctx.instructions = doc.instructionTracker
             ctx.checkpoints = checkpoints(for: doc)
             ctx.turnID = sent.turns.last { $0.role == .user && $0.summary != true }?.id
             ctx.jobs = doc.jobs

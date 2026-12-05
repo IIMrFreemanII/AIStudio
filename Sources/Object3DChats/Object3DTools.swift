@@ -988,6 +988,6 @@ package enum Object3DTools {
 
         Now:
         \(stateText(doc))
-        """
+        """ + InstructionFiles.appSection()
     }
 }

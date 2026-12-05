@@ -292,6 +292,6 @@ package enum StudioTools {
 
         The app now:
         \(state)
-        """
+        """ + InstructionFiles.appSection()
     }
 }
