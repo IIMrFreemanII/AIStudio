@@ -27,7 +27,7 @@ from ..tasks import GPU_PRICES
 from . import facts as facts_mod
 from . import install as install_mod
 from . import coldstart, gguf_copy, profiles, proxy, sizing, store
-from .engine import EngineError, EngineProcess, FakeEngine, fake_enabled, free_port
+from .engine import EngineError, EngineProcess, FakeEngine, fake_enabled, free_port, llama_video
 
 IDLE = float(os.environ.get("AISTUDIO_LLM_IDLE", "180"))
 LEASE = float(os.environ.get("AISTUDIO_LLM_LEASE", "1800"))
@@ -489,11 +489,17 @@ class LLMService:
             for part in content:
                 kind = part.get("type") if isinstance(part, dict) else None
                 if kind in MEDIA_PARTS:
-                    if kind == "video_url" and (not m.get("vision") or m.get("engine") == "llamacpp"):
-                        raise ValueError(f"{m.get('name') or m['id']} can't watch videos")
+                    llama = m.get("engine") == "llamacpp"
+                    if kind == "video_url" and (not m.get("vision") or (llama and not llama_video(m))):
+                        why = (" here: install ffmpeg (brew install ffmpeg)" if llama and m.get("mmproj")
+                               and m.get("gpu") == sizing.MAC_GPU else "")
+                        raise ValueError(f"{m.get('name') or m['id']} can't watch videos{why}")
                     url = (part.get(kind) or {}).get("url") if isinstance(part.get(kind), dict) else None
                     if isinstance(url, str) and url.startswith(UPLOAD):
-                        part = {**part, kind: {**part[kind], "url": self._upload_url(url[len(UPLOAD):])}}
+                        name = url[len(UPLOAD):]
+                        resolved = self._upload_url(name)
+                        # llama.cpp reads local media only relative to its --media-path (the uploads folder).
+                        part = {**part, kind: {**part[kind], "url": f"file://{name}" if llama and llama_video(m) else resolved}}
                 parts.append(part)
             out.append({**msg, "content": parts})
         return out

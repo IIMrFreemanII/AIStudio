@@ -837,14 +837,31 @@ def test_chat_videos_are_uploads_the_engine_reads_from_disk(client, tmp_path, mo
     assert bad.status_code == 400
 
 
-def test_models_without_vision_or_on_llamacpp_refuse_videos(llm, tmp_path):
+def test_models_without_vision_or_on_modal_llamacpp_refuse_videos(llm, tmp_path):
     llm.files = FileStore(tmp_path / "uploads")
-    for m in ({"id": "text", "vision": False}, {"id": "gguf", "vision": True, "engine": "llamacpp"}):
-        with pytest.raises(ValueError, match="can't watch videos"):
+    for m in ({"id": "text", "vision": False}, {"id": "gguf", "vision": True, "engine": "llamacpp", "gpu": "L40S",
+                                                 "mmproj": "p.gguf"}):
+        with pytest.raises(ValueError, match="can't watch videos$"):
             llm.resolve_uploads(m, video_message("a" * 64 + ".mp4"))
     plain = [{"role": "user", "content": "hi"}, {"role": "user", "content": [
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]}]
     assert llm.resolve_uploads({"id": "text", "vision": False}, plain) == plain
+
+
+def test_llamacpp_on_the_mac_gets_videos_relative_to_its_media_path(llm, tmp_path, monkeypatch):
+    from aistudio_gpu.llm import engine as engine_mod
+
+    llm.files = FileStore(tmp_path / "uploads")
+    name = "c" * 64 + ".mp4"
+    llm.files.path(name).parent.mkdir(parents=True, exist_ok=True)
+    llm.files.path(name).write_bytes(b"x")
+    m = {"id": "q4", "vision": True, "engine": "llamacpp", "gpu": "Mac", "mmproj": "p.gguf", "name": "Q4"}
+    monkeypatch.setattr(engine_mod, "video_ffmpeg_dir", lambda: tmp_path)
+    msgs = llm.resolve_uploads(m, video_message(name))
+    assert msgs[0]["content"][0] == {"type": "video_url", "video_url": {"url": f"file://{name}"}}
+    monkeypatch.setattr(engine_mod, "video_ffmpeg_dir", lambda: None)
+    with pytest.raises(ValueError, match="Q4 can't watch videos here: install ffmpeg"):
+        llm.resolve_uploads(m, video_message(name))
 
 
 def chat_tools():

@@ -257,6 +257,28 @@ def llama_server_path() -> str:
     return str(installed) if installed.exists() else "llama-server"
 
 
+def video_ffmpeg_dir() -> Path | None:
+    """The folder with both ``ffmpeg`` and ``ffprobe``, which llama.cpp's video input runs: AISTUDIO_FFMPEG_DIR, else
+    PATH, else Homebrew's (an app-launched server's PATH often lacks it). None when there is none."""
+    import shutil
+
+    dirs = [os.environ.get("AISTUDIO_FFMPEG_DIR")]
+    if found := shutil.which("ffprobe"):
+        dirs.append(str(Path(found).parent))
+    dirs += ["/opt/homebrew/bin", "/usr/local/bin"]
+    for d in filter(None, dirs):
+        if all(os.access(Path(d) / b, os.X_OK) for b in ("ffmpeg", "ffprobe")):
+            return Path(d)
+    return None
+
+
+def llama_video(manifest: dict) -> bool:
+    """Whether a llama.cpp model watches videos: on This Mac (the pinned build reads them through ffmpeg; the Modal
+    image's build is older), with a projector, and with ffmpeg and ffprobe here."""
+    return (manifest.get("engine") == "llamacpp" and bool(manifest.get("mmproj"))
+            and manifest.get("gpu") == sizing.MAC_GPU and video_ffmpeg_dir() is not None)
+
+
 def free_port() -> int:
     import socket
 
@@ -265,10 +287,12 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def llama_command(manifest: dict, weights: Path, port: int, host: str = "127.0.0.1") -> list[str]:
+def llama_command(manifest: dict, weights: Path, port: int, host: str = "127.0.0.1",
+                  media: str | None = None) -> list[str]:
     """llama.cpp's server for a GGUF model: every layer on the GPUs (split by layer across several), one slot with
     the whole context, tool calls through the model's own chat template, drafts from the file's MTP layers when it
-    has them."""
+    has them. With ``media`` (the uploads folder) a model that watches videos (``llama_video``) reads them from
+    there, as ``file://<name>``."""
     n = int(manifest.get("count") or 1)
     cmd = [llama_server_path(), "-m", str(weights / manifest["ggufFile"]), "--alias", manifest["id"], "--host", host,
            "--port", str(port), "-c", str(int(manifest["context"])), "-np", "1", "-ngl", "999", "--jinja",
@@ -284,6 +308,8 @@ def llama_command(manifest: dict, weights: Path, port: int, host: str = "127.0.0
         cmd += ["-lm", "none", "-lzm", "off", "-fa", "on"]
         if int((manifest.get("facts") or {}).get("cpu_bytes") or 0) > 0:
             cmd += ["-ot", "per_layer_token_embd=CPU"]
+        if media and llama_video(manifest):
+            cmd += ["--media-path", media, "--video-ffmpeg-dir", str(video_ffmpeg_dir())]
     if "mtpLayers" not in manifest:
         manifest = {**manifest, "mtpLayers": store.gguf_mtp_layers(weights / manifest["ggufFile"])}
     if mtp_on(manifest):
@@ -347,7 +373,7 @@ def command(manifest: dict, weights: Path, port: int, media: str | None = None,
         config.write_text(json.dumps(edge0_config(manifest, pack, weights), indent=2))
         return edge0_command(manifest, config, port)
     if manifest.get("engine") == "llamacpp":
-        return llama_command(manifest, weights, port)
+        return llama_command(manifest, weights, port, media=media)
     return vllm_command(manifest, weights, port, media=media, kv_bytes=kv_bytes)
 
 
