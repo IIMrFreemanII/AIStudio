@@ -54,7 +54,9 @@ def guess(f: Facts) -> dict:
     if f.engine == "llamacpp":
         # llama.cpp reads tool calls through the model's own chat template (--jinja); "llama.cpp" marks that its
         # reasoning format splits out <think> blocks.
-        return {"toolParser": "llama.cpp", "reasoningParser": "llama.cpp" if "<think>" in f.chat_template else None,
+        qwen4 = "reasoning_effort" in f.chat_template and "xhigh" in f.chat_template  # Qwen4's template
+        return {"toolParser": "llama.cpp",
+                "reasoningParser": "qwen4" if qwen4 else "llama.cpp" if "<think>" in f.chat_template else None,
                 "engineArgs": []}
     mt = f.model_type.lower()
     tool, reasoning, args = None, None, []
@@ -172,7 +174,10 @@ def apply_effort(body: dict, m: dict) -> dict:
     if m.get("reasoningParser") == "qwen4":
         if effort in _QWEN4_EFFORT:  # an unknown level: the model's default
             kwargs = dict(body.get("chat_template_kwargs") or {})
-            kwargs.pop("enable_thinking", None)
+            if m.get("engine") == "llamacpp":  # llama-server sends enable_thinking=true unless told: say it
+                kwargs["enable_thinking"] = effort != "off"
+            else:
+                kwargs.pop("enable_thinking", None)
             kwargs["reasoning_effort"] = _QWEN4_EFFORT[effort]
             body["chat_template_kwargs"] = kwargs
             if effort == "off":

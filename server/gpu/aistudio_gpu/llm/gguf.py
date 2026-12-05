@@ -62,15 +62,14 @@ def _value(f: BinaryIO, t: int, keep_arrays: bool):
     raise GGUFError(f"unknown value type {t} in the header")
 
 
-def metadata(f: BinaryIO, small_arrays: int = 64) -> dict:
-    """The header's key/value pairs. Arrays are kept only when short (per-layer values); long ones (the vocabulary)
-    are skipped."""
+def _parse(f: BinaryIO, small_arrays: int = 64) -> tuple[dict, int]:
+    """The header's key/value pairs and the tensor count; the file is left at the first tensor info."""
     if _read(f, 4) != MAGIC:
         raise GGUFError("not a GGUF file")
     (version,) = struct.unpack("<I", _read(f, 4))
     if version < 2:
         raise GGUFError(f"GGUF version {version} is too old")
-    _tensors, count = struct.unpack("<QQ", _read(f, 16))
+    tensors, count = struct.unpack("<QQ", _read(f, 16))
     out: dict = {"_version": version}
     for _ in range(count):
         key = _string(f)
@@ -83,7 +82,50 @@ def metadata(f: BinaryIO, small_arrays: int = 64) -> dict:
             out[key] = _value(f, t, keep_arrays=n <= small_arrays)
         else:
             out[key] = _value(f, t, keep_arrays=False)
+    return out, tensors
+
+
+def metadata(f: BinaryIO, small_arrays: int = 64) -> dict:
+    """The header's key/value pairs. Arrays are kept only when short (per-layer values); long ones (the vocabulary)
+    are skipped."""
+    return _parse(f, small_arrays)[0]
+
+
+# Tensors kept in CPU memory on a Mac (llama.cpp ``-ot per_layer_token_embd=CPU``): Qwen4's n-gram table.
+CPU_TENSORS = ("per_layer_token_embd.weight",)
+
+
+def tensor_sizes(f: BinaryIO, file_size: int | None) -> dict[str, int]:
+    """Bytes of each tensor in the file, from the tensor infos after the metadata (a tensor ends where the next, by
+    offset, begins; the last one at the end of the file, left out when ``file_size`` is None)."""
+    f.seek(0)
+    meta, count = _parse(f)
+    if count > 1 << 20:
+        raise GGUFError("implausible tensor count in the header")
+    infos = []
+    for _ in range(count):
+        name = _string(f)
+        (dims,) = struct.unpack("<I", _read(f, 4))
+        if dims > 8:
+            raise GGUFError("implausible tensor dimensions in the header")
+        _read(f, 8 * dims)
+        (_type,) = struct.unpack("<I", _read(f, 4))
+        (offset,) = struct.unpack("<Q", _read(f, 8))
+        infos.append((offset, name))
+    align = int(meta.get("general.alignment") or 32)
+    data_start = -(-f.tell() // align) * align
+    infos.sort()
+    out: dict[str, int] = {}
+    for i, (offset, name) in enumerate(infos):
+        if i + 1 < len(infos):
+            out[name] = infos[i + 1][0] - offset
+        elif file_size is not None:
+            out[name] = file_size - data_start - offset
     return out
+
+
+def cpu_bytes(sizes: dict[str, int]) -> int:
+    return sum(sizes.get(n, 0) for n in CPU_TENSORS)
 
 
 def quant_of(name: str) -> str | None:

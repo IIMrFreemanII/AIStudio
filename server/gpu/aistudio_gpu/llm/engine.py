@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 
-from . import store
+from . import sizing, store
 
 Status = Callable[[str, "float | None"], None]  # (phase, progress 0…1 or None)
 
@@ -156,8 +156,11 @@ def dspark_draft_dir(weights: Path) -> Path | None:
 
 def mtp_on(manifest: dict) -> bool:
     """Whether a start drafts with the model's MTP layers: it has them, the model's "mtp" setting isn't off, and its
-    engine arguments don't set their own speculative decoding (Edge0's engine always drafts, on its own)."""
+    engine arguments don't set their own speculative decoding (Edge0's engine always drafts, on its own). On this
+    Mac drafting is off unless the model's "mtp" setting is true (it was slower on prose)."""
     extra = list(manifest.get("engineArgs") or [])
+    if manifest.get("gpu") == sizing.MAC_GPU and manifest.get("mtp") is not True:
+        return False
     if not (MTP_TOKENS and manifest.get("mtpLayers") and manifest.get("mtp", True) is not False):
         return False
     if manifest.get("engine") == "llamacpp":
@@ -246,12 +249,28 @@ def vllm_command(manifest: dict, weights: Path, port: int, host: str = "127.0.0.
     return cmd + extra
 
 
+def llama_server_path() -> str:
+    """The llama-server to run: AISTUDIO_LLAMA_SERVER, else the app's installed copy, else the one on PATH."""
+    if env := os.environ.get("AISTUDIO_LLAMA_SERVER"):
+        return env
+    installed = Path.home() / "Library/Application Support/AIStudio/llama.cpp/current/bin/llama-server"
+    return str(installed) if installed.exists() else "llama-server"
+
+
+def free_port() -> int:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 def llama_command(manifest: dict, weights: Path, port: int, host: str = "127.0.0.1") -> list[str]:
     """llama.cpp's server for a GGUF model: every layer on the GPUs (split by layer across several), one slot with
     the whole context, tool calls through the model's own chat template, drafts from the file's MTP layers when it
     has them."""
     n = int(manifest.get("count") or 1)
-    cmd = ["llama-server", "-m", str(weights / manifest["ggufFile"]), "--alias", manifest["id"], "--host", host,
+    cmd = [llama_server_path(), "-m", str(weights / manifest["ggufFile"]), "--alias", manifest["id"], "--host", host,
            "--port", str(port), "-c", str(int(manifest["context"])), "-np", "1", "-ngl", "999", "--jinja",
            "--no-webui"]
     if manifest.get("reasoningParser"):
@@ -260,6 +279,11 @@ def llama_command(manifest: dict, weights: Path, port: int, host: str = "127.0.0
         cmd += ["--mmproj", str(weights / manifest["mmproj"])]
     if n > 1:
         cmd += ["--split-mode", "layer"]
+    if manifest.get("gpu") == sizing.MAC_GPU:
+        # Everything resident (no lazy or paged weights); the n-gram table, when the model has one, stays in CPU memory.
+        cmd += ["-lm", "none", "-lzm", "off", "-fa", "on"]
+        if int((manifest.get("facts") or {}).get("cpu_bytes") or 0) > 0:
+            cmd += ["-ot", "per_layer_token_embd=CPU"]
     if "mtpLayers" not in manifest:
         manifest = {**manifest, "mtpLayers": store.gguf_mtp_layers(weights / manifest["ggufFile"])}
     if mtp_on(manifest):

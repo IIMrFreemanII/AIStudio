@@ -24,7 +24,7 @@ from ..tasks import GPU_PRICES
 from . import facts as facts_mod
 from . import install as install_mod
 from . import coldstart, profiles, proxy, sizing, store
-from .engine import EngineError, EngineProcess, FakeEngine, fake_enabled
+from .engine import EngineError, EngineProcess, FakeEngine, fake_enabled, free_port
 
 IDLE = float(os.environ.get("AISTUDIO_LLM_IDLE", "180"))
 LEASE = float(os.environ.get("AISTUDIO_LLM_LEASE", "1800"))
@@ -85,10 +85,13 @@ def check_window(context, native: int | None) -> None:
 
 class LLMService:
     billed = True  # the Modal prices apply (a GPU box is paid for by the hour, not by these)
+    allows_local_files = False  # file:// links read this machine's disk: only a server that runs here may
 
     def __init__(self, models_root: Path, http: Callable[[], httpx.AsyncClient] | None = None,
-                 idle: float = IDLE, lease: float = LEASE, sync_http: Callable[[], httpx.Client] | None = None):
+                 idle: float = IDLE, lease: float = LEASE, sync_http: Callable[[], httpx.Client] | None = None,
+                 host: sizing.MacHost | None = None):
         self.models_root, self._http, self.idle, self.lease = models_root, http, idle, lease
+        self.host = host  # this Mac (sizing plans for it alone) or None
         self._sync_http = sync_http
         self.last_chat: dict[str, float] = {}
         self.warmed: dict[str, float] = {}
@@ -157,6 +160,8 @@ class LLMService:
         if fake_enabled() and str(link).startswith("fake/"):
             return fake_facts(str(link))
         ref = facts_mod.parse_link(link)
+        if isinstance(ref, facts_mod.LocalRef) and not self.allows_local_files:
+            raise facts_mod.LinkError("file links work only with a server on this Mac")
         client = self._http() if self._http else None
         try:
             return await facts_mod.inspect(ref, tokens, client, self._sync_http, quant)
@@ -173,7 +178,7 @@ class LLMService:
     async def inspect(self, body: dict) -> dict:
         f = await self._facts(str(body["url"]), self._tokens(body), body.get("quant"))
         profile = profiles.guess(f)
-        plan = sizing.plan(f, body.get("context"), profiles.kv_dtype_bytes(profile["engineArgs"]))
+        plan = sizing.plan(f, body.get("context"), profiles.kv_dtype_bytes(profile["engineArgs"]), host=self.host)
         await self._reload()
         return {"facts": f.public(), "profile": profile, "plan": plan, "suggestedId": self._free_id(f.repo),
                 "name": f.repo.split("/")[-1]}
@@ -199,7 +204,7 @@ class LLMService:
             if k in body:
                 profile[k] = body[k]
         check_window(body.get("context"), f.native_context)
-        plan = sizing.plan(f, body.get("context"), profiles.kv_dtype_bytes(profile["engineArgs"]))
+        plan = sizing.plan(f, body.get("context"), profiles.kv_dtype_bytes(profile["engineArgs"]), host=self.host)
         gpu, count = body.get("gpu"), body.get("count")
         option = None
         if gpu:
@@ -228,7 +233,10 @@ class LLMService:
         models = []
         for m in store.listing(self.models_root):
             models.append({**m, "efforts": profiles.efforts(m), "status": await self.status(m["id"], m)})
-        return {"models": models, "installs": {k: v for k, v in self._installs().items() if v.get("state") != "done"}}
+        out = {"models": models, "installs": {k: v for k, v in self._installs().items() if v.get("state") != "done"}}
+        if self.host:
+            out["host"] = self.host.public()
+        return out
 
     def manifest(self, mid: str) -> dict:
         m = store.read(self.models_root, mid)
@@ -246,7 +254,8 @@ class LLMService:
         if not m.get("facts"):
             raise ValueError(f"{mid} was installed before GPU plans were kept; remove and add it again to change it")
         f = facts_mod.Facts(**m["facts"])
-        p = sizing.plan(f, context or m.get("context"), profiles.kv_dtype_bytes(m.get("engineArgs") or []))
+        p = sizing.plan(f, context or m.get("context"), profiles.kv_dtype_bytes(m.get("engineArgs") or []),
+                        host=self.host)
         return {**p, "current": {"gpu": m["gpu"], "count": m["count"], "context": m["context"]}}
 
     async def update(self, mid: str, changes: dict) -> dict:
@@ -257,7 +266,7 @@ class LLMService:
             if "context" in changes:
                 check_window(m["context"], int(m["facts"].get("native_context") or 0) or None)
             p = sizing.plan(facts_mod.Facts(**m["facts"]), m["context"],
-                            profiles.kv_dtype_bytes(m.get("engineArgs") or []))
+                            profiles.kv_dtype_bytes(m.get("engineArgs") or []), host=self.host)
             o = next((o for o in p["options"] if o["gpu"] == m["gpu"] and o["count"] == m["count"]), None)
             if o is None or not o["fits"]:
                 raise ValueError(f"{mid} doesn't fit on {m['count']}× {m['gpu']}")
@@ -467,20 +476,27 @@ def fake_fetch(repo: str, revision: str, name: str, dest: Path, token: str | Non
     (dest / name).write_bytes(b"{}" if name.endswith(".json") else b"\0" * 8)
 
 
+def local_engine(manifest: dict, models_root: Path, on_status) -> EngineProcess:
+    """An engine on a free port of this machine (not the fixed 8000)."""
+    return EngineProcess(manifest, models_root, on_status, port=free_port())
+
+
 class LocalLLMService(LLMService):
     """Engines as processes on this machine, one model at a time (the GPUs are this machine's). Installs run in
     threads. With ``AISTUDIO_FAKE_LLM=1`` the engine is ``FakeEngine`` and ``fake/…`` links install instantly."""
 
     billed = False
+    allows_local_files = True
 
     def __init__(self, models_root: Path, http=None, fetch: install_mod.FetchFile | None = None,
                  engine_factory=None, idle: float = IDLE, lease: float = LEASE, billed: bool | None = None,
-                 sync_http=None, fetch_url: install_mod.FetchURL | None = None):
-        super().__init__(models_root, http, idle, lease, sync_http)
+                 sync_http=None, fetch_url: install_mod.FetchURL | None = None,
+                 host: sizing.MacHost | None = None):
+        super().__init__(models_root, http, idle, lease, sync_http, host)
         if billed is not None:
             self.billed = billed
         self.fetch, self.fetch_url = fetch, fetch_url
-        self.engine_factory = engine_factory or (FakeEngine if fake_enabled() else EngineProcess)
+        self.engine_factory = engine_factory or (FakeEngine if fake_enabled() else local_engine)
         self.states: dict[str, dict] = {}
         self.engine: tuple[str, object] | None = None
         self.activity: dict[str, float] = {}
