@@ -328,15 +328,16 @@ public enum AgentLoop {
             return (ToolOutput("\(call.name): \(error.localizedDescription)", isError: true), .failed)
         }
         await events(.toolStarted(call: call, preview: preview))
+        let effect = preview.effect ?? tool.effect
         // Reads may also go to the skills' folders without asking.
-        let inProject = preview.paths.allSatisfy(tool.effect == .read ? ctx.canRead : ctx.inProject)
+        let inProject = preview.paths.allSatisfy(effect == .read ? ctx.canRead : ctx.inProject)
         // Decided again when the user switches the mode while the call waits for their answer.
         decide: while true {
-            var decision = PermissionEngine.decide(effect: tool.effect, inProject: inProject, command: preview.command,
+            var decision = PermissionEngine.decide(effect: effect, inProject: inProject, command: preview.command,
                                                    domain: preview.domain, app: preview.app, mode: ctx.mode, rules: rules)
             var reviewNote: String?
             if decision == .review {
-                let risk = tool.effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
+                let risk = effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
                 if review?.reviewer == nil {
                     decision = .ask
                     reviewNote = "Auto mode has no reviewer here, so you decide."
@@ -346,7 +347,7 @@ public enum AgentLoop {
                 } else if let review, let reviewer = review.reviewer {
                     let verdict = await reviewer.review(ReviewRequest(
                         userMessages: review.users, recentCalls: review.calls, project: ctx.root.path, tool: call.name,
-                        effect: tool.effect, title: preview.title, command: preview.command, paths: preview.paths.map(\.path),
+                        effect: effect, title: preview.title, command: preview.command, paths: preview.paths.map(\.path),
                         domain: preview.domain, app: preview.appName ?? preview.app, inProject: inProject, risk: risk))
                     if Task.isCancelled { return (ToolOutput("Stopped.", isError: true), .denied) }
                     switch verdict {
@@ -369,8 +370,8 @@ public enum AgentLoop {
             case .deny(let why):
                 return (ToolOutput(why, isError: true), .denied)
             case .ask, .review:
-                let risk = tool.effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
-                let answer = await ask(PermissionRequest(call: call, preview: preview, effect: tool.effect, inProject: inProject,
+                let risk = effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
+                let answer = await ask(PermissionRequest(call: call, preview: preview, effect: effect, inProject: inProject,
                                                          risk: risk, reviewNote: reviewNote))
                 if Task.isCancelled { return (ToolOutput("Stopped.", isError: true), .denied) }
                 switch answer {
@@ -378,14 +379,14 @@ public enum AgentLoop {
                     return (ToolOutput("The user declined this \(call.name) call. Don't try it again; ask them what they'd like instead.",
                                        isError: true), .denied)
                 case .allowAlways:
-                    if tool.effect == .edit, inProject { rules.edits = true }
-                    if tool.effect == .run { rules.runs = true }
-                    if tool.effect == .network, let d = preview.domain?.lowercased(), !d.isEmpty, !rules.domains.contains(d) {
+                    if effect == .edit, inProject { rules.edits = true }
+                    if effect == .run { rules.runs = true }
+                    if effect == .network, let d = preview.domain?.lowercased(), !d.isEmpty, !rules.domains.contains(d) {
                         rules.domains.append(d)
                     }
-                    if tool.effect == .observe, let a = preview.app, !rules.observeApps.contains(a) { rules.observeApps.append(a) }
-                    if tool.effect == .control, let a = preview.app, !rules.controlApps.contains(a) { rules.controlApps.append(a) }
-                    if tool.effect == .execute, risk == nil, let cmd = preview.command {
+                    if effect == .observe, let a = preview.app, !rules.observeApps.contains(a) { rules.observeApps.append(a) }
+                    if effect == .control, let a = preview.app, !rules.controlApps.contains(a) { rules.controlApps.append(a) }
+                    if effect == .execute, risk == nil, let cmd = preview.command {
                         for prefix in AllowRules.prefixes(of: cmd) where !rules.commandPrefixes.contains(prefix) {
                             rules.commandPrefixes.append(prefix)
                         }
