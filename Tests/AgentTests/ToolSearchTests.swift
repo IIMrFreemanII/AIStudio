@@ -31,10 +31,19 @@ struct ToolSearchTests {
         #expect(s.name == "t")
         #expect(s.description.hasPrefix(String(repeating: "word ", count: 23)))
         #expect(s.description.contains("…"))
-        #expect(s.description.hasSuffix("[Deferred: call tool_search with \"select:t\" to get its parameters.]"))
+        #expect(s.description.hasSuffix("[Deferred: call tool_search with \"select:t\" to see what its parameters mean.]"))
         let first = ToolDeferral.stub(sample[0])
         #expect(first.description.hasPrefix("Click at a point in another app. [Deferred:"))
-        #expect(first.parameters == .object(["type": .string("object"), "properties": .object([:]), "additionalProperties": .bool(true)]))
+        // Names, types and required stay (llama.cpp drops arguments its schema doesn't list); descriptions go.
+        #expect(first.parameters == .object(["type": .string("object"), "properties": .object(["x": .object(["type": .string("string")])]),
+                                             "required": .array([.string("app")])]))
+        let rich = ToolSpec(name: "r", description: "R.", parameters: .object([
+            "type": .string("object"),
+            "properties": .object(["mode": .object(["type": .string("string"), "enum": .array([.string("a")]), "description": .string("long")]),
+                                   "any": .object(["description": .string("no type")])]),
+        ]))
+        #expect(ToolDeferral.stub(rich).parameters == .object(["type": .string("object"), "properties": .object([
+            "mode": .object(["type": .string("string")]), "any": .object([:])])]))
     }
 
     @Test func promptSectionListsGroups() {

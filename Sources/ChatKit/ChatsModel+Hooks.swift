@@ -21,10 +21,13 @@ extension ChatsModel {
     /// The hooks of a chat: the app's for every agent chat, the project's for a coding chat once its hook files are
     /// trusted. Nil when hooks are off, in automated runs, for a chat that isn't an agent chat, or when there are none.
     package func hookSet(for doc: ChatDocument) -> HookSet? {
-        guard hooksEnabled, !Self.isAutomatedRun, let kind = doc.agentKind else { return nil }
+        let only = SmokeConfig.projectOnly
+        guard only || (hooksEnabled && !Self.isAutomatedRun), let kind = doc.agentKind else { return nil }
         let root = kind == .coding ? doc.projectURL : nil
         let includeProject = root.map { hookTrust.isTrusted($0) } ?? false
-        let loaded = HookSet.load(root: root, includeProject: includeProject)
+        // Smoke runs (projectOnly) read the project's files and not the user's app-level settings.json.
+        let loaded = only ? HookSet.load(root: root, app: URL(fileURLWithPath: "/nonexistent/aistudio-settings.json"), includeProject: includeProject)
+            : HookSet.load(root: root, includeProject: includeProject)
         guard !loaded.hooks.isEmpty else { return nil }
         return HookSet(commands: loaded.hooks, root: root, sessionID: doc.id.uuidString)
     }

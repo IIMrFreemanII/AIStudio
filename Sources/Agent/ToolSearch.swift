@@ -24,10 +24,27 @@ public enum ToolDeferral {
         if let r = line.range(of: ". ") { first = String(line[..<r.lowerBound]) + "." }
         first = first.trimmingCharacters(in: .whitespaces)
         if first.count > 120 { first = String(first.prefix(119)) + "…" }
-        let text = first + " [Deferred: call tool_search with \"select:\(spec.name)\" to get its parameters.]"
-        return ToolSpec(name: spec.name, description: text,
-                        parameters: .object(["type": .string("object"), "properties": .object([:]),
-                                             "additionalProperties": .bool(true)]))
+        let text = first + " [Deferred: call tool_search with \"select:\(spec.name)\" to see what its parameters mean.]"
+        return ToolSpec(name: spec.name, description: text, parameters: slimSchema(spec.parameters))
+    }
+
+    /// The parameters' names, top-level types and `required`, without descriptions, enums or nested schemas. The
+    /// names must stay: llama.cpp's tool-call parsers keep only the arguments the request's schema lists (with an
+    /// empty schema Qwen4's `text` argument arrived as `{}`).
+    static func slimSchema(_ parameters: JSONValue) -> JSONValue {
+        var props: [String: JSONValue] = [:]
+        var out: [String: JSONValue] = ["type": .string("object")]
+        if case .object(let o) = parameters {
+            if case .object(let p)? = o["properties"] {
+                for (name, value) in p {
+                    if case .object(let field) = value, let type = field["type"] { props[name] = .object(["type": type]) }
+                    else { props[name] = .object([:]) }
+                }
+            }
+            if let required = o["required"] { out["required"] = required }
+        }
+        out["properties"] = .object(props)
+        return .object(out)
     }
 
     /// The system prompt section ("" when there are no groups or they name no tools).
