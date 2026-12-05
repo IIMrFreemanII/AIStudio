@@ -107,6 +107,7 @@ package struct AgentSettingsSection: View {
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
             }
             MCPSettingsSection()
+            HooksSettingsSection()
             VStack(alignment: .leading, spacing: 6) {
                 Text("Skills").font(.mgCallout)
                 if skills.isEmpty {

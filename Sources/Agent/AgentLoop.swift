@@ -114,6 +114,8 @@ public struct AgentConfig: Sendable {
 public enum AgentLoop {
     /// Tools whose consecutive calls in one message run at the same time: research subagents and Studio workers.
     public static let parallelTools: Set<String> = ["task", "delegate"]
+    /// How many times in one run a Stop hook may send the agent back to work.
+    static let maxStopContinuations = 3
 
     public static func run(client: any ChatStreaming, messages initial: [ChatMessage], config: AgentConfig,
                            context ctx: ToolContext,
@@ -131,6 +133,8 @@ public enum AgentLoop {
         ctx.vision = config.vision
         ctx.deferred = config.deferredTools
         var watch = StuckWatch()
+        // Stop hooks that sent the agent back to work in this run (at most `maxStopContinuations`).
+        var stopContinuations = 0
         for step in 0..<config.maxSteps {
             try Task.checkCancellation()
             // The user switched the mode mid-reply: the system prompt still describes the old one.
@@ -162,7 +166,19 @@ public enum AgentLoop {
             let calls = acc.tools.calls
             await events(.assistantFinished(content: acc.content, reasoning: acc.reasoning, toolCalls: calls))
             messages.append(ChatMessage(role: .assistant, parts: [.text(acc.content)], toolCalls: calls))
-            if calls.isEmpty { return .finished }
+            if calls.isEmpty {
+                guard let hooks = ctx.hooks else { return .finished }
+                if hooks.state.takeStop() != nil { return .finished }
+                guard stopContinuations < maxStopContinuations else { return .finished }
+                let results = await hooks.run(.stop, input: ["stop_hook_active": stopContinuations > 0,
+                                                             "permission_mode": ctx.mode.rawValue])
+                let d = HookDecision.combine(results, event: .stop)
+                if d.stopReason != nil { return .finished }
+                guard let reason = d.block else { return .finished }
+                stopContinuations += 1
+                messages.append(.user("A Stop hook says: \(reason)"))
+                continue
+            }
             // What auto mode's reviewer sees: the user's words and the agent's calls, not tool results.
             let history = ReviewRequest.history(messages)
             let review = ReviewScope(reviewer: config.reviewer, users: history.users, calls: history.calls,
@@ -242,6 +258,8 @@ public enum AgentLoop {
                                             + images.map { .image(url: $0) } + videos.map { .video(url: $0) }))
             }
             for note in notes { messages.append(.user(note)) }
+            // A hook said the reply should end.
+            if ctx.hooks?.state.takeStop() != nil { return .finished }
 
             if let limit = config.contextLimit {
                 let used = (acc.promptTokens ?? Compactor.estimate(Array(messages[..<(appendedFrom - 1)])))
@@ -331,10 +349,29 @@ public enum AgentLoop {
         let effect = preview.effect ?? tool.effect
         // Reads may also go to the skills' folders without asking.
         let inProject = preview.paths.allSatisfy(effect == .read ? ctx.canRead : ctx.inProject)
+        // PreToolUse hooks: block the call, let it skip the permission decision, or make the user answer.
+        var hookAllow = false
+        var hookAsk = false
+        if let hooks = ctx.hooks {
+            let results = await hooks.run(.preToolUse, tool: call.name,
+                                          input: ["tool_input": args.raw, "permission_mode": ctx.mode.rawValue])
+            let d = HookDecision.combine(results, event: .preToolUse)
+            if let why = d.stopReason { hooks.state.requestStop(why) }
+            if let why = d.block {
+                return (ToolOutput("A hook blocked this call: \(why)", isError: true), .denied)
+            }
+            hookAllow = d.permission == .allow
+            hookAsk = d.permission == .ask
+        }
         // Decided again when the user switches the mode while the call waits for their answer.
         decide: while true {
             var decision = PermissionEngine.decide(effect: effect, inProject: inProject, command: preview.command,
                                                    domain: preview.domain, app: preview.app, mode: ctx.mode, rules: rules)
+            if hookAllow, !(ctx.mode == .plan && effect != .read && effect != .network) {
+                decision = .allow
+            } else if hookAsk {
+                if case .deny = decision {} else { decision = .ask }
+            }
             var reviewNote: String?
             if decision == .review {
                 let risk = effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
@@ -403,14 +440,27 @@ public enum AgentLoop {
             break
         }
         ctx.callID = call.id
+        var result: (ToolOutput, ToolStatus)
         do {
             let out = try await tool.run(args, ctx)
-            return (out, out.isError ? .failed : .done)
+            result = (out, out.isError ? .failed : .done)
         } catch is CancellationError {
             return (ToolOutput("Stopped.", isError: true), .failed)
         } catch {
-            return (ToolOutput("\(call.name) failed: \(error.localizedDescription)", isError: true), .failed)
+            result = (ToolOutput("\(call.name) failed: \(error.localizedDescription)", isError: true), .failed)
         }
+        // PostToolUse hooks: their feedback and context follow the tool's output.
+        if let hooks = ctx.hooks, !Task.isCancelled {
+            let response: [String: Any] = ["output": result.0.text, "is_error": result.0.isError]
+            let results = await hooks.run(.postToolUse, tool: call.name,
+                                          input: ["tool_input": args.raw, "tool_response": response,
+                                                  "permission_mode": ctx.mode.rawValue])
+            let d = HookDecision.combine(results, event: .postToolUse)
+            if let why = d.stopReason { hooks.state.requestStop(why) }
+            if let why = d.block { result.0.text += "\n\nHook feedback: \(why)" }
+            if let c = d.context { result.0.text += "\n\n\(c)" }
+        }
+        return result
     }
 }
 
