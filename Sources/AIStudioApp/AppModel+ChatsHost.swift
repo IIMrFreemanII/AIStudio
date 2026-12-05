@@ -79,9 +79,40 @@ extension AppModel: ChatsHost {
         let inline = llm.model(key)?.reasoningParser == nil
         let codeGraph = chatsModel.codeGraphEnabled
         let memory = chatsModel.memoryStore(for: doc)
+        let definitions = SubagentTypes.load(root: root)
+        // Installed models a subagent type may name, found by id or display name (Claude only in a Claude chat).
+        var known: [String: (client: any ChatStreaming, model: String)] = [:]
+        var clients: [String: any ChatStreaming] = [:]
+        for (server, m) in llm.models where !ClaudeSource.isClaude(server.id) || ClaudeSource.isClaude(key) {
+            guard let c = clients[server.id] ?? llm.client(server.id)?.chat else { continue }
+            clients[server.id] = c
+            for k in [m.id.lowercased(), m.name.lowercased()] where known[k] == nil { known[k] = (c, m.id) }
+        }
+        let models = known
+        let limit = chatsModel.contextLimit(for: key)
         var tools = Self.codingTools(client: client.chat, model: ClaudeSource.helperModel(for: key), codeGraph: codeGraph,
                                      searchKey: chatsModel.searchAPIKey, skills: skills,
-                                     reasoningEffort: doc.transcript.reasoningEffort, inlineThinking: inline)
+                                     reasoningEffort: doc.transcript.reasoningEffort, inlineThinking: inline,
+                                     definitions: definitions,
+                                     resolveModel: { models[$0.trimmingCharacters(in: .whitespaces).lowercased()] },
+                                     editRunner: { def, prompt, effort, client, model, ctx in
+            let run = "task-" + UUID().uuidString.prefix(8).lowercased()
+            let runner = AgentFlowRunner(client: client, model: model, root: ctx.root, flowName: "task", runID: run,
+                                         codeGraph: codeGraph, reasoningEffort: effort, inlineThinking: inline, contextLimit: limit)
+            let parent = ctx.callID
+            let onOutput = ctx.onOutput
+            let steps = StepLog()
+            let spec = FlowAgentSpec(id: run, label: def.name, prompt: def.prompt + "\n\n" + prompt, mode: .edit, effort: effort)
+            let result = try await runner.run(spec) { e in
+                if case .step(let title) = e {
+                    steps.add("• \(title)")
+                    onOutput?(parent, "• \(title)\n")
+                }
+            }
+            let tail = result.branch.map { "\n\nBranch: \($0)" } ?? "\n\nIt changed nothing."
+            let done = steps.values
+            return ToolOutput(result.text + tail, detail: done.isEmpty ? nil : done.joined(separator: "\n"))
+        })
         if let memory { tools += MemoryStore.tools(memory) }
         let coAuthor = chatsModel.gitCoAuthorLine(for: doc)
         var setup = AgentSetup(tools: tools, root: root) {
@@ -90,6 +121,7 @@ extension AppModel: ChatsHost {
                                                             flows: FlowStore.promptSection(FlowStore.list(root: root)), uiTools: true)
             let section = SkillStore.promptSection(skills)
             var prompt = section.isEmpty ? base : base + "\n\n" + section
+            prompt += "\n\n" + SubagentTypes.promptSection(definitions)
             if let memory { prompt += "\n\n" + MemoryStore.promptSection(memory, scope: memory.scope) }
             return prompt
         }
@@ -102,10 +134,14 @@ extension AppModel: ChatsHost {
 
     /// A coding chat's tools. Only the specs matter for the client and model (the task tool's subagents use them).
     package static func codingTools(client: any ChatStreaming, model: String, codeGraph: Bool, searchKey: String?, skills: [Skill],
-                                    reasoningEffort: String?, inlineThinking: Bool) -> [any AgentTool] {
+                                    reasoningEffort: String?, inlineThinking: Bool,
+                                    definitions: [AgentDefinition] = SubagentTypes.builtIns,
+                                    resolveModel: TaskTool.ModelResolver? = nil,
+                                    editRunner: TaskTool.EditRunner? = nil) -> [any AgentTool] {
         let graphTools: [any AgentTool] = codeGraph ? [CodeGraphTool()] : []
         let task = TaskTool(client: client, model: model, tools: TaskTool.defaultTools + graphTools + [WebFetchTool()],
-                            reasoningEffort: reasoningEffort, inlineThinking: inlineThinking)
+                            reasoningEffort: reasoningEffort, inlineThinking: inlineThinking,
+                            definitions: definitions, resolveModel: resolveModel, editRunner: editRunner)
         var tools: [any AgentTool] = CodingTools.all + graphTools + [WebFetchTool(), OpenPageTool(), ExitPlanTool(), task, FlowTool()]
             + SessionTools.all + [ReadTerminalTool()] + UITools.all
         tools.append(WebSearchTool(apiKey: searchKey))  // DuckDuckGo without a key
@@ -131,6 +167,14 @@ extension AppModel: ChatsHost {
         }
         chatsModel.runAgent(doc, key: key, client: client, setup: setup, add: add)
     }
+}
+
+/// The step titles an edit subagent has sent so far (written from the runner's event callback).
+private final class StepLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [String] = []
+    func add(_ s: String) { lock.withLock { list.append(s) } }
+    var values: [String] { lock.withLock { list } }
 }
 
 /// The coding chat's rarely used tools, sent as stubs and loaded with `tool_search`.

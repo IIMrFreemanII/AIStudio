@@ -61,6 +61,8 @@ public struct ToolPreview: Equatable, Sendable {
     /// The app an `.observe` or `.control` call acts on (`UIApp.ruleKey`, for the rules) and its name (for the card).
     public var app: String?
     public var appName: String?
+    /// Decides the call's permission in place of the tool's own effect (a task tool that starts an edit agent).
+    public var effect: ToolEffect?
 
     public init(kind: Kind, title: String, detail: String? = nil, paths: [URL] = [], command: String? = nil) {
         self.kind = kind

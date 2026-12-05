@@ -97,34 +97,9 @@ public enum SkillStore {
     /// A `SKILL.md`: frontmatter between two `---` lines, then the instructions. Nil when it has no frontmatter or
     /// no description.
     public static func parse(_ text: String, folder: URL, source: Skill.Source) -> Skill? {
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return nil }
-        var fields: [String: String] = [:]
-        var i = 1
-        while i < end {
-            let line = lines[i]
-            i += 1
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty || trimmed.hasPrefix("#") || line.first == " " || line.first == "\t" { continue }
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
-            var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if [">", ">-", "|", "|-"].contains(value) {
-                var block: [String] = []
-                while i < end, lines[i].first == " " || lines[i].first == "\t" || lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
-                    let t = lines[i].trimmingCharacters(in: .whitespaces)
-                    if !t.isEmpty { block.append(t) }
-                    i += 1
-                }
-                value = block.joined(separator: value.hasPrefix(">") ? " " : "\n")
-            } else if value.count >= 2, let f = value.first, f == "\"" || f == "'", value.last == f {
-                value = String(value.dropFirst().dropLast())
-            }
-            fields[key] = value
-        }
+        guard let (fields, body) = Frontmatter.parse(text) else { return nil }
         guard let description = fields["description"], !description.isEmpty else { return nil }
         let name = fields["name"].flatMap { $0.isEmpty ? nil : $0 } ?? folder.lastPathComponent
-        let body = lines[(end + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         return Skill(name: name, description: description, folder: folder, body: body,
                      userInvocable: fields["user-invocable"] != "false",
                      modelInvocable: fields["disable-model-invocation"] != "true", source: source,
@@ -197,5 +172,39 @@ public struct UseSkillTool: AgentTool {
         var out = "Skill folder: \(skill.folder.path)\n(Paths in the skill are relative to this folder: read its files with read_file, run its scripts with run_command.)\n\n\(skill.body)"
         if let a = args.string("args"), !a.isEmpty { out += "\n\nArguments: \(a)" }
         return ToolOutput(out)
+    }
+}
+
+/// The `---` frontmatter of a skill or agent file and the text after it.
+enum Frontmatter {
+    /// The fields (block scalars joined, quotes dropped) and the trimmed body; nil without frontmatter.
+    static func parse(_ text: String) -> (fields: [String: String], body: String)? {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return nil }
+        var fields: [String: String] = [:]
+        var i = 1
+        while i < end {
+            let line = lines[i]
+            i += 1
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") || line.first == " " || line.first == "\t" { continue }
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
+            var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if [">", ">-", "|", "|-"].contains(value) {
+                var block: [String] = []
+                while i < end, lines[i].first == " " || lines[i].first == "\t" || lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
+                    let t = lines[i].trimmingCharacters(in: .whitespaces)
+                    if !t.isEmpty { block.append(t) }
+                    i += 1
+                }
+                value = block.joined(separator: value.hasPrefix(">") ? " " : "\n")
+            } else if value.count >= 2, let f = value.first, f == "\"" || f == "'", value.last == f {
+                value = String(value.dropFirst().dropLast())
+            }
+            fields[key] = value
+        }
+        let body = lines[(end + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return (fields, body)
     }
 }
