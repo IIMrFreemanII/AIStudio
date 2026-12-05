@@ -50,6 +50,14 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
             case .direct: return nil
             }
         }
+        // This Mac: the local server for llama.cpp models, started when uv, its sources and llama.cpp are all here
+        // (cheap: no model loads until a chat asks for one). Otherwise the first refresh of This Mac starts it.
+        MainActor.assumeIsolated {
+            let local = LocalServer.shared
+            if !ServerConnection.isAutomatedRun, local.available, local.llamaServer != nil {
+                Task { await local.start() }
+            }
+        }
         // Smoke tests (AIStudioSmoke), set by the executable before launch.
         AppDelegate.launchHooks?()
         if let file = SmokeTest.argument("--install-links") {
@@ -119,6 +127,7 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
             AppDelegate.model?.saveSession()
         }
         ClaudeCode.shutdown()
+        MainActor.assumeIsolated { LocalServer.shared.stop() }
     }
 }
 

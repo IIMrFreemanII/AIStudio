@@ -296,7 +296,8 @@ package struct LLMAddSheet: View {
             let cheapest = options.filter(\.fits).map(\.usdPerHour).min() ?? o.usdPerHour
             tag = o.usdPerHour <= cheapest ? " (cheapest)" : " (recommended)"
         }
-        return String(format: "%@ · $%.2f/h · up to %dk", o.label, o.usdPerHour, o.maxContext / 1024)
+        let price = o.usdPerHour > 0 ? String(format: " · $%.2f/h", o.usdPerHour) : ""  // local models are free
+        return String(format: "%@%@ · up to %dk", o.label, price, o.maxContext / 1024)
             + tag + ((o.note ?? "").isEmpty ? "" : " · \(o.note!)")
     }
 
@@ -528,7 +529,9 @@ package struct LLMSettingsSheet: View {
                     HStack(spacing: 6) {
                         Text("\(i + 1). Try \(p.label)").font(.mgCallout)
                         if let o = plan.options.first(where: { GPUPreset($0) == p }) {
-                            Text(String(format: "$%.2f/h", o.usdPerHour)).font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+                            if o.usdPerHour > 0 {
+                                Text(String(format: "$%.2f/h", o.usdPerHour)).font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+                            }
                             if o.maxContext < context {
                                 Text("too small for \(contextLabel(context))").font(.mgFootnote).foregroundStyle(MG.warning)
                             }
@@ -578,7 +581,7 @@ package struct LLMSettingsSheet: View {
         // A menu item is one short line: a note's verdict ("slower" of "experts stream from host memory: slower"),
         // the whole note under the picker.
         let note = (o.note ?? "").split(separator: ":").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        return String(format: "%@ · $%.2f/h", o.label, o.usdPerHour) + (note.isEmpty ? "" : " · \(note)")
+        return (o.usdPerHour > 0 ? String(format: "%@ · $%.2f/h", o.label, o.usdPerHour) : o.label) + (note.isEmpty ? "" : " · \(note)")
     }
 
     /// Options that fit the model but can't hold the context (left out of the picker, which can't disable items).

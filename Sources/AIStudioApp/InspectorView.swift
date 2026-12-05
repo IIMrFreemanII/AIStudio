@@ -398,6 +398,7 @@ struct SettingsView: View {
             }
             AgentSettingsSection()
             ClaudeSettingsSection()
+            ThisMacSettingsSection()
             MGSection("Prompt Styles") {
                 StylesEditor()
             }

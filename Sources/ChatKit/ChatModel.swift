@@ -550,13 +550,19 @@ package final class LLMCatalog {
 
     package func client(_ serverID: String) -> LLMServerClient? {
         if ClaudeSource.isClaude(serverID) { return Self.claudeAvailable ? claudeClient() : nil }
+        if LocalMacSource.isLocal(serverID) {
+            guard let url = LocalServer.shared.baseURL, let token = LocalServer.shared.token else { return nil }
+            return LLMServerClient(baseURL: url, token: token)
+        }
         guard let c = connections.connection(serverID), c.kind == .gpu, let url = c.url else { return nil }
         var client = LLMServerClient(baseURL: url, token: ConnectionToken.read(serverID) ?? "")
         client.gpuWait = gpuWaitPolicy(serverID)
         return client
     }
 
-    package var servers: [ServerConnection] { connections.gpuServers + (Self.claudeAvailable ? [.claude] : []) }
+    package var servers: [ServerConnection] {
+        connections.gpuServers + (LocalServer.shared.available ? [.thisMac] : []) + (Self.claudeAvailable ? [.claude] : [])
+    }
 
     /// Installed models, server by server.
     package var models: [(server: ServerConnection, model: LLMModel)] {
@@ -591,6 +597,14 @@ package final class LLMCatalog {
             errors[serverID] = nil
             return
         }
+        if LocalMacSource.isLocal(serverID) {
+            refreshing.insert(serverID)
+            defer { refreshing.remove(serverID) }
+            do { _ = try await LocalServer.shared.ensureRunning() } catch {
+                errors[serverID] = error.localizedDescription
+                return
+            }
+        }
         guard let client = client(serverID) else { return }
         refreshing.insert(serverID)
         defer { refreshing.remove(serverID) }
@@ -609,7 +623,11 @@ package final class LLMCatalog {
     }
 
     package func refreshAll() async {
-        for s in servers { await refresh(s.id) }
+        for s in servers {
+            // Smoke runs end with exit(), which would leave a server started here behind: they start it themselves.
+            if LocalMacSource.isLocal(s.id), ServerConnection.isAutomatedRun, LocalServer.shared.state == .stopped { continue }
+            await refresh(s.id)
+        }
     }
 
     package func refreshStatus(_ key: LLMKey) async {

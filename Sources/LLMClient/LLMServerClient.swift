@@ -40,7 +40,7 @@ public struct LLMModel: Codable, Identifiable, Equatable, Sendable {
     /// Has MTP layers it can draft with, under a switch (vLLM, and llama.cpp for "MTP" GGUF files; Edge0's engine
     /// always drafts).
     public var hasMTP: Bool { (mtpLayers ?? 0) > 0 && engine != "edge0" }
-    public var gpuLabel: String { count > 1 ? "\(count)× \(gpu)" : gpu }
+    public var gpuLabel: String { gpu == "Mac" ? "This Mac" : count > 1 ? "\(count)× \(gpu)" : gpu }
 
 }
 
@@ -153,6 +153,31 @@ public struct LLMInstallState: Codable, Equatable, Sendable {
 public struct LLMListing: Codable, Equatable, Sendable {
     public var models: [LLMModel]
     public var installs: [String: LLMInstallState]
+    /// The machine the server runs on (the local server reports it; nil from other servers).
+    public var host: LLMHost?
+
+    public init(models: [LLMModel], installs: [String: LLMInstallState], host: LLMHost? = nil) {
+        self.models = models
+        self.installs = installs
+        self.host = host
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        models = try c.decode([LLMModel].self, forKey: .models)
+        installs = try c.decode([String: LLMInstallState].self, forKey: .installs)
+        host = try? c.decodeIfPresent(LLMHost.self, forKey: .host)
+    }
+}
+
+/// The machine a local server runs on.
+public struct LLMHost: Codable, Sendable, Equatable {
+    public var name: String
+    public var memoryGB: Double
+    public var gpuGB: Double
+    public init(name: String, memoryGB: Double, gpuGB: Double) {
+        self.name = name; self.memoryGB = memoryGB; self.gpuGB = gpuGB
+    }
 }
 
 extension LLMListing {
@@ -172,7 +197,7 @@ public struct GPUOption: Codable, Equatable, Hashable, Sendable {
     public var kvPerTokenKB: Double?
     public var note: String?
 
-    public var label: String { count > 1 ? "\(count)× \(gpu)" : gpu }
+    public var label: String { gpu == "Mac" ? "This Mac" : count > 1 ? "\(count)× \(gpu)" : gpu }
 }
 
 /// What a link points at, and how the server would run it (`POST v1/llm/inspect`).

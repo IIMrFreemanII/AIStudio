@@ -33,6 +33,13 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
+        if CommandLine.arguments.contains("--smoke-local-llm") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = await SmokeTest.runLocalLLM(AppDelegate.model!)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-agent") {
             Task { @MainActor in
                 await SmokeTest.waitForModel()

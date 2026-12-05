@@ -193,7 +193,15 @@ extension ChatsModel {
 
     /// A client for one run: its own URLSession, so many agents don't queue behind the app's other requests.
     private func flowClient(_ serverID: String, concurrency: Int) -> (client: LLMServerClient, session: URLSession)? {
-        guard let c = llm.connections.connection(serverID), c.kind == .gpu, let url = c.url else { return nil }
+        let url: URL
+        let token: String
+        if LocalMacSource.isLocal(serverID) {
+            guard let u = LocalServer.shared.baseURL, let t = LocalServer.shared.token else { return nil }
+            (url, token) = (u, t)
+        } else {
+            guard let c = llm.connections.connection(serverID), c.kind == .gpu, let u = c.url else { return nil }
+            (url, token) = (u, ConnectionToken.read(serverID) ?? "")
+        }
         let cfg = URLSessionConfiguration.default
         cfg.httpMaximumConnectionsPerHost = max(6, concurrency + 2)
         cfg.timeoutIntervalForRequest = 60
@@ -201,7 +209,7 @@ extension ChatsModel {
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.urlCache = nil
         let session = URLSession(configuration: cfg)
-        let http = HTTPService(baseURL: url, token: ConnectionToken.read(serverID) ?? "", session: session)
+        let http = HTTPService(baseURL: url, token: token, session: session)
         return (LLMServerClient(http: http), session)
     }
 
