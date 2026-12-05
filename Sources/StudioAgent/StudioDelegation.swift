@@ -40,6 +40,8 @@ package final class StudioWorkers {
     let uploadVideo: (@Sendable (URL) async throws -> String)?
     /// Rarely used tools go as stubs with `tool_search` (off for the Claude CLI, which defers its tools itself).
     package var deferTools = true
+    /// The Studio skills workers can load with use_skill.
+    package var skills: [Skill] = []
     /// Each task's last brief and report, for a retry with the architect's feedback.
     private var history: [String: [ChatMessage]] = [:]
 
@@ -135,6 +137,9 @@ package final class StudioWorkers {
         let deferredNames = Set(groups.flatMap(\.tools))
         var workerTools = toolList
         var deferralSection = ""
+        let skills = self.skills
+        if !skills.isEmpty { workerTools.append(UseSkillTool(skills: skills)) }
+        let skillSection = SkillStore.promptSection(skills)
         if !deferredNames.isEmpty {
             workerTools.append(ToolSearchTool(deferred: toolList.filter { deferredNames.contains($0.name) }.map(\.spec), groups: groups))
             deferralSection = "\n\n" + ToolDeferral.promptSection(groups)
@@ -143,7 +148,8 @@ package final class StudioWorkers {
         if let feedback, let before = history[id] {
             messages = before + [.user("The architect checked your work and wants it redone: \(feedback)\nFix it, then report again.")]
         } else {
-            messages = [.system(Self.workerPrompt(actor, task: task, app: session.app, vision: vision) + deferralSection), .user(task.brief)]
+            messages = [.system(Self.workerPrompt(actor, task: task, app: session.app, vision: vision) + deferralSection
+                                        + (skillSection.isEmpty ? "" : "\n\n" + skillSection)), .user(task.brief)]
         }
         var config = AgentConfig(model: model, tools: workerTools, mode: .acceptEdits)
         config.deferredTools = deferredNames
@@ -152,6 +158,7 @@ package final class StudioWorkers {
         config.inlineThinking = inlineThinking
         config.vision = vision
         let context = ToolContext(root: session.app?.library.root ?? FileManager.default.temporaryDirectory)
+        context.readRoots += skills.map(\.folder)
         context.uploadVideo = uploadVideo
         let report = WorkerReport()
         let prefix = callID + "/"

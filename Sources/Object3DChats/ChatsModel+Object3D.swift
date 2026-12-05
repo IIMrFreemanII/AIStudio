@@ -56,9 +56,15 @@ extension ChatsModel {
             add(t)
             return
         }
-        var setup = AgentSetup(tools: Object3DTools.tools(objects: objects, doc: doc, chat: chat), root: objects.objectStore.folder(doc.id)) {
-            Object3DTools.systemPrompt(doc)
+        let skills = loadSkills(root: nil, agent: .object)
+        var tools = Object3DTools.tools(objects: objects, doc: doc, chat: chat)
+        if !skills.isEmpty { tools.append(UseSkillTool(skills: skills)) }
+        var setup = AgentSetup(tools: tools, root: objects.objectStore.folder(doc.id)) {
+            let base = Object3DTools.systemPrompt(doc)
+            let section = SkillStore.promptSection(skills)
+            return section.isEmpty ? base : base + "\n\n" + section
         }
+        setup.readRoots += skills.map(\.folder)
         setup.saveImages = true
         setup.deferred = Object3DDeferral.groups
         setup.chatOverride = object3DChatClient

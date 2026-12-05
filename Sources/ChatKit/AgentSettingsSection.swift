@@ -101,7 +101,7 @@ package struct AgentSettingsSection: View {
                         if on { disabled.remove(s.name) } else { disabled.insert(s.name) }
                         model.disabledSkills = disabled
                     })) {
-                        Text("\(s.name) — \(s.description)").font(.mgFootnote).lineLimit(2)
+                        Text("\(s.name)\(Self.agentsCaption(s)) — \(s.description)").font(.mgFootnote).lineLimit(2)
                     }
                 }
                 HStack(spacing: 8) {
@@ -114,7 +114,7 @@ package struct AgentSettingsSection: View {
                 }
             }
         } footer: {
-            Text("Skills are folders with a SKILL.md. Personal skills live here; a project's .claude/skills and .aistudio/skills are loaded in its coding chats. web_search uses Brave Search when a key is saved, else DuckDuckGo (no key needed, but it limits automated searches).")
+            Text("Skills are folders with a SKILL.md. They can be for coding chats, the Studio agent, 3D object chats and prompt chats (frontmatter agents: studio, object, prompt, coding; without it, coding only). Personal skills live here; ~/.claude/skills is read too; a project's .claude/skills and .aistudio/skills are loaded in its coding chats. web_search uses Brave Search when a key is saved, else DuckDuckGo (no key needed, but it limits automated searches).")
         }
         .onAppear {
             keySaved = model.searchAPIKey != nil
@@ -137,6 +137,15 @@ package struct AgentSettingsSection: View {
             },
             .cancel(),
         ])
+    }
+
+    /// " (Studio, 3D)" for a skill that isn't coding-only, else "".
+    static func agentsCaption(_ s: Skill) -> String {
+        guard s.agents != [.coding] else { return "" }
+        let names = AgentKind.allCases.filter { s.agents.contains($0) }.map { k -> String in
+            switch k { case .coding: "Coding"; case .studio: "Studio"; case .object: "3D"; case .prompt: "Prompts" }
+        }
+        return " (\(names.joined(separator: ", ")))"
     }
 
     func reload() {

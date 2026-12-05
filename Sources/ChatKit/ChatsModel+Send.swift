@@ -211,8 +211,9 @@ extension ChatsModel {
         }, files: files.isEmpty ? nil : files)
         turn.quote = doc.replyTo
         turn.context = widgetContext(doc)
-        // A coding chat's `/skill args`: the typed text stays, the model also gets the skill's instructions.
-        if let root = doc.projectURL, let expansion = SkillStore.expand(text, skills: loadSkills(root: root)) {
+        // `/skill args` in an agent chat: the typed text stays, the model also gets the skill's instructions.
+        if let kind = doc.agentKind,
+           let expansion = SkillStore.expand(text, skills: loadSkills(root: doc.projectURL, agent: kind)) {
             turn.context = [turn.context, expansion].compactMap { $0 }.joined(separator: "\n\n")
         }
         doc.transcript.append(turn)

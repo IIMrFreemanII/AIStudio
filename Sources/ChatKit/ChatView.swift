@@ -1521,9 +1521,11 @@ package struct ChatComposer: View {
 
     /// The skills for a "/" draft, or the project files for an "@word" being typed at the end (coding chats).
     var suggestions: [ComposerSuggestion] {
-        guard doc.isCoding, doc.draft != dismissedFor, doc.question == nil else { return [] }
-        if doc.draft.hasPrefix("/") { return ComposerSuggestions.slash(doc.draft, skills: model.loadSkills(root: doc.projectURL)) }
-        if let q = ComposerSuggestions.mentionQuery(doc.draft), let index = doc.fileIndex {
+        guard let kind = doc.agentKind, doc.draft != dismissedFor, doc.question == nil else { return [] }
+        if doc.draft.hasPrefix("/") {
+            return ComposerSuggestions.slash(doc.draft, skills: model.loadSkills(root: doc.projectURL, agent: kind))
+        }
+        if doc.isCoding, let q = ComposerSuggestions.mentionQuery(doc.draft), let index = doc.fileIndex {
             return index.matches(q).map { ComposerSuggestion(file: $0, draft: ComposerSuggestions.accept(mention: $0, in: doc.draft)) }
         }
         return []
