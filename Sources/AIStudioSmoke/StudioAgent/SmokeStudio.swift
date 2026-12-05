@@ -51,7 +51,10 @@ extension SmokeTest {
 
         // GPU fallback: a model whose GPU doesn't come moves to the next preset in its list, then goes back.
         let key = LLMKey(serverID: conn.id, modelID: mid)
-        if let m0 = llm.model(key) {
+        if let m0 = llm.model(key), m0.gpu == "Mac" {
+            // A server on a Mac sizes models for this Mac only: there's no other GPU preset to move to.
+            check(false, "the GPU fallback needs a cloud-sized server: start the fake server with AISTUDIO_LLM_SIZING=cloud")
+        } else if let m0 = llm.model(key) {
             let other = GPUPreset(gpu: m0.gpu == "H100" ? "L40S" : "H100", count: 1)
             llm.setFallbacks([other], for: key)
             let label = await llm.switchGPU(key)

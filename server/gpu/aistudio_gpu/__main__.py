@@ -69,7 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     from .llm import sizing
     from .llm.service import IDLE
 
-    host = sizing.mac_host()
+    # On a Mac, models are sized for this Mac (llama.cpp, one "Mac" GPU option). AISTUDIO_LLM_SIZING=cloud sizes them as a
+    # cloud GPU server does instead: the fake server in the GPU-fallback smokes needs H100/L40S presets to switch between.
+    host = None if os.environ.get("AISTUDIO_LLM_SIZING") == "cloud" else sizing.mac_host()
     idle = float(os.environ.get("AISTUDIO_LLM_IDLE", "300" if host else IDLE))
     args.data.mkdir(parents=True, exist_ok=True)
     llm = LocalLLMService(args.models.resolve(), host=host, idle=idle, pid_file=args.data / "llm-engine.pid")
