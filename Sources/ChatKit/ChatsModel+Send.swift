@@ -205,8 +205,37 @@ extension ChatsModel {
             doc.draft = ""
             return
         }
-        guard !text.isEmpty || !doc.pending.isEmpty, !doc.isStreaming, !doc.compacting, doc.preparingVideos == 0 else { return }
+        guard !text.isEmpty || !doc.pending.isEmpty, !doc.isStreaming, !doc.compacting, doc.preparingVideos == 0,
+              !Self.hookSubmitting.contains(doc.id) else { return }
         doc.draft = ""
+        // UserPromptSubmit hooks run first (only then does sending wait): one may block the message or add context.
+        if let hooks = hookSet(for: doc), !hooks.matching(.userPromptSubmit, tool: nil).isEmpty {
+            Self.hookSubmitting.insert(doc.id)
+            Task { @MainActor [weak self, weak doc] in
+                let results = await hooks.run(.userPromptSubmit, input: ["prompt": text, "permission_mode": doc?.mode.rawValue ?? ""])
+                guard let self, let doc else { return }
+                Self.hookSubmitting.remove(doc.id)
+                let d = HookDecision.combine(results, event: .userPromptSubmit)
+                if let why = d.block {
+                    doc.draft = doc.draft.isEmpty ? text : text + "\n\n" + doc.draft
+                    var t = ChatTurn(role: .assistant, text: "")
+                    t.error = "A hook blocked this message: \(why)"
+                    doc.transcript.append(t)
+                    return
+                }
+                self.completeSend(doc, text: text, hookContext: d.context)
+            }
+            return
+        }
+        completeSend(doc, text: text, hookContext: nil)
+    }
+
+    /// Adds the user's turn (the draft's text and attachments) and starts the reply.
+    private func completeSend(_ doc: ChatDocument, text: String, hookContext: String?) {
+        guard !doc.isStreaming, !doc.compacting else {
+            doc.draft = doc.draft.isEmpty ? text : text + "\n\n" + doc.draft
+            return
+        }
         if doc.transcript.turns.isEmpty, !doc.isCharacter {
             doc.transcript.title = ChatTranscript.title(from: text.isEmpty ? doc.pending.first?.name ?? "" : text)
         }
@@ -220,6 +249,9 @@ extension ChatsModel {
         if let kind = doc.agentKind,
            let expansion = SkillStore.expand(text, skills: loadSkills(root: doc.projectURL, agent: kind)) {
             turn.context = [turn.context, expansion].compactMap { $0 }.joined(separator: "\n\n")
+        }
+        if let hookContext, !hookContext.isEmpty {
+            turn.context = [turn.context, hookContext].compactMap { $0 }.joined(separator: "\n\n")
         }
         doc.transcript.append(turn)
         doc.pending = []
@@ -535,6 +567,7 @@ extension ChatsModel {
         let mcp = callsTools && !setup.character ? mcpServers(for: doc) : (usable: [], untrusted: [], errors: [:])
         let mcpRoot = doc.projectURL ?? setup.root
         let ctx = ToolContext(root: setup.root)
+        ctx.hooks = hookSet(for: doc)
         ctx.loadedTools = Set(doc.transcript.loadedTools ?? [])
         ctx.readRoots = setup.readRoots
         // Videos a tool sends the model (a recording, a clip draft) go up first; llama.cpp models can't watch them.
@@ -643,10 +676,16 @@ extension ChatsModel {
                     toolTokens = tokens(config)
                 }
             }
+            // SessionStart hooks: at the chat's first reply; what they print stays in the system message.
+            if let hooks = ctx.hooks, !sent.turns.contains(where: { $0.role == .assistant }) {
+                let results = await hooks.run(.sessionStart, input: ["source": "startup", "permission_mode": doc.mode.rawValue])
+                doc.transcript.hookContext = HookDecision.combine(results, event: .sessionStart).context
+            }
+            let hookSection = doc.transcript.hookContext.map { "# Session start hooks\n\n" + $0 } ?? ""
             // One system message: the chat's own prompt, the agent's, and the chat features.
             let own = await setup.system()
             let system = setup.character ? own : plain ? ChatPrompt.system(user: sent.systemPrompt, tools: callsTools)
-                : [sent.systemPrompt ?? "", own, ChatPrompt.section(tools: callsTools), deferredSection]
+                : [sent.systemPrompt ?? "", own, ChatPrompt.section(tools: callsTools), deferredSection, hookSection]
                     .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
             doc.contextOverhead = TokenEstimate.text(system) + toolTokens
             do {

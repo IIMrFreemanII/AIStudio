@@ -139,6 +139,12 @@ public final class ToolContext: @unchecked Sendable {
     public var vision = false
     /// Uploads a local video for a model that takes video and returns the URL to send (nil: the model doesn't).
     public var uploadVideo: (@Sendable (URL) async throws -> String)?
+    private var _hooks: HookSet?
+    /// The chat's hooks (nil: none run).
+    public var hooks: HookSet? {
+        get { lock.withLock { _hooks } }
+        set { lock.withLock { _hooks = newValue } }
+    }
     private var _callID = ""
     private var _deferred: Set<String> = []
     private var _loaded: Set<String> = []
