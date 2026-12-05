@@ -257,6 +257,14 @@ package final class ChatDocument: Identifiable {
     package var selectedPlan: String?
 
     package var isCoding: Bool { transcript.projectPath != nil }
+    /// Which kind of agent chat this is, for the skills it can use (nil: not a skill-using chat).
+    package var agentKind: AgentKind? {
+        if isCoding { return .coding }
+        if isStudio { return .studio }
+        if isObject3D { return .object }
+        if isPrompt { return .prompt }
+        return nil
+    }
     /// A graph helper: its tools work on a workflow tab (`workflowID`, else the active one).
     package var isGraphHelper: Bool { transcript.graphHelper == true }
     /// Uses tools (and so permission modes).

@@ -75,7 +75,7 @@ extension AppModel: ChatsHost {
         if doc.transcript.reasoningEffort == nil, let e = Self.codingEffortDefault(llm.model(key)?.efforts ?? []) {
             doc.reasoningEffort = e
         }
-        let skills = chatsModel.loadSkills(root: root)
+        let skills = chatsModel.loadSkills(root: root, agent: .coding)
         let inline = llm.model(key)?.reasoningParser == nil
         let codeGraph = chatsModel.codeGraphEnabled
         let tools = Self.codingTools(client: client.chat, model: ClaudeSource.helperModel(for: key), codeGraph: codeGraph,

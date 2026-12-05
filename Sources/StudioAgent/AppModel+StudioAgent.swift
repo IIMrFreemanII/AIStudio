@@ -92,12 +92,19 @@ extension AppModel {
                                     inlineThinking: llm.model(key)?.reasoningParser == nil, vision: vision,
                                     uploadVideo: upload)
         workers.deferTools = !ClaudeSource.isClaude(key)
+        BundledSkills.install([(name: Self.object3DSkillName, text: Self.object3DSkillText())])
+        let skills = chatsModel.loadSkills(root: nil, agent: .studio)
+        workers.skills = skills
         let objects = StudioObjectTools(app: self, chat: doc)
-        let studioTools = StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false) + objects.tools(session)
+        var studioTools = StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false) + objects.tools(session)
+        if !skills.isEmpty { studioTools.append(UseSkillTool(skills: skills)) }
         var setup = AgentSetup(tools: studioTools,
                                root: library.root) { [weak self] in
-            self.map { StudioTools.systemPrompt($0, vision: vision) } ?? ""
+            let base = self.map { StudioTools.systemPrompt($0, vision: vision) } ?? ""
+            let section = SkillStore.promptSection(skills)
+            return section.isEmpty ? base : base + "\n\n" + section
         }
+        setup.readRoots += skills.map(\.folder)
         setup.saveImages = true
         setup.deferred = StudioDeferral.groups(toolNames: studioTools.map(\.name))
         setup.finished = { [weak self, weak doc] in
@@ -107,6 +114,23 @@ extension AppModel {
         }
         studioAgent.gate.reset()
         chatsModel.runAgent(doc, key: key, client: client, setup: setup, add: add)
+    }
+
+    /// The bundled skill that carries the 3D how-to (kept out of the system prompt).
+    static let object3DSkillName = "object-3d-workflow"
+
+    /// Its SKILL.md.
+    static func object3DSkillText() -> String {
+        """
+        ---
+        name: \(object3DSkillName)
+        description: How 3D object work goes with the object_ tools — brief, concepts, model, judge, fixes, multi-view, game prep, quad remesh and loops, renders. Load it before 3D object work beyond object_create.
+        agents: studio
+        ---
+        # 3D object work
+
+        \(Object3DTools.guide("object_"))
+        """
     }
 
     // MARK: workflow runs on the cloud GPU
@@ -294,8 +318,8 @@ package enum StudioTools {
         3D objects (a model for a game or a film prop): object_create makes one — from a description, a picture to model \
         from (such as a generation's file), or a GLB — and brings it to the front. The object_… tools work on the 3D \
         object in front; studio_open what: object brings another one forward. Each object also has its own agent chat \
-        in its workspace; you use the same tools. How the work goes:
-        \(Object3DTools.guide("object_"))
+        in its workspace; you use the same tools. \
+        Before 3D work beyond object_create (concepts, models, fixes, remesh, renders), load the object-3d-workflow skill with use_skill and follow it.
 
         You're the architect, with up to \(StudioPlan.maxWorkers) workers (the same model, thinking less, each with its own pointer):
         - A job with two or more parts that can go on side by side (keyframes for different shots, reviewing many \

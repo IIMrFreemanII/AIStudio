@@ -1,9 +1,12 @@
 import Foundation
 import LLMClient
 
+/// The kinds of agent chat that can use skills.
+public enum AgentKind: String, Sendable, CaseIterable { case coding, studio, object, prompt }
+
 /// A skill: a folder with a `SKILL.md` (frontmatter, then instructions) and maybe other files beside it.
 public struct Skill: Equatable, Sendable {
-    public enum Source: String, Sendable { case personal, claude, project }
+    public enum Source: String, Sendable { case personal, claude, project, bundled, claudeUser }
     public var name: String
     public var description: String
     public var folder: URL
@@ -14,9 +17,12 @@ public struct Skill: Equatable, Sendable {
     /// The model may load it with `use_skill`, and it is listed in the system prompt.
     public var modelInvocable: Bool
     public var source: Source
+    /// The agent kinds that can use it (frontmatter `agents:`; default coding only).
+    public var agents: Set<AgentKind>
 
     public init(name: String, description: String, folder: URL, body: String, userInvocable: Bool = true,
-                modelInvocable: Bool = true, source: Source) {
+                modelInvocable: Bool = true, source: Source, agents: Set<AgentKind> = [.coding]) {
+        self.agents = agents
         self.name = name
         self.description = description
         self.folder = folder
@@ -35,9 +41,16 @@ public enum SkillStore {
         return base.appendingPathComponent("AIStudio/skills", isDirectory: true)
     }
 
-    /// Where skills are looked for, in order: personal, then the project's `.claude/skills`, then `.aistudio/skills`.
-    public static func folders(root: URL?, personal: URL = personalFolder) -> [(url: URL, source: Skill.Source)] {
-        var out: [(url: URL, source: Skill.Source)] = [(personal, .personal)]
+    /// ~/.claude/skills (Claude Code's personal skills)
+    public static var claudeUserFolder: URL {
+        URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/skills", isDirectory: true)
+    }
+
+    /// Where skills are looked for, in order: bundled, ~/.claude/skills, personal, then the project's
+    /// `.claude/skills` and `.aistudio/skills`.
+    public static func folders(root: URL?, personal: URL = personalFolder, claudeUser: URL = claudeUserFolder,
+                               bundled: URL = BundledSkills.folder) -> [(url: URL, source: Skill.Source)] {
+        var out: [(url: URL, source: Skill.Source)] = [(bundled, .bundled), (claudeUser, .claudeUser), (personal, .personal)]
         if let root {
             out.append((root.appendingPathComponent(".claude/skills", isDirectory: true), .claude))
             out.append((root.appendingPathComponent(".aistudio/skills", isDirectory: true), .project))
@@ -45,11 +58,14 @@ public enum SkillStore {
         return out
     }
 
-    /// Every skill found, a later source replacing an earlier one of the same name; sorted by name.
-    public static func load(root: URL?, personal: URL = personalFolder, disabled: Set<String> = []) -> [Skill] {
+    /// Every skill found, a later source replacing an earlier one of the same name; sorted by name. `agent` keeps
+    /// only the skills for that kind of chat (nil: all).
+    public static func load(root: URL?, personal: URL = personalFolder, claudeUser: URL = claudeUserFolder,
+                            bundled: URL = BundledSkills.folder, disabled: Set<String> = [],
+                            agent: AgentKind? = nil) -> [Skill] {
         let fm = FileManager.default
         var byName: [String: Skill] = [:]
-        for (folder, source) in folders(root: root, personal: personal) {
+        for (folder, source) in folders(root: root, personal: personal, claudeUser: claudeUser, bundled: bundled) {
             let subs = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
                                                      options: [.skipsHiddenFiles])) ?? [])
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -62,7 +78,20 @@ public enum SkillStore {
                 byName[skill.name] = skill
             }
         }
-        return byName.values.filter { !disabled.contains($0.name) }.sorted { $0.name < $1.name }
+        return byName.values.filter { !disabled.contains($0.name) && (agent.map($0.agents.contains) ?? true) }
+            .sorted { $0.name < $1.name }
+    }
+
+    /// The `agents:` value: kinds separated by commas and/or spaces, maybe in `[ ]`; `all` is every kind.
+    static func parseAgents(_ value: String?) -> Set<AgentKind> {
+        guard let value else { return [.coding] }
+        let words = value.lowercased().split(whereSeparator: { $0 == "," || $0 == " " || $0 == "[" || $0 == "]" || $0 == "\t" })
+        var out = Set<AgentKind>()
+        for w in words {
+            if w == "all" { return Set(AgentKind.allCases) }
+            if let k = AgentKind(rawValue: String(w)) { out.insert(k) }
+        }
+        return out.isEmpty ? [.coding] : out
     }
 
     /// A `SKILL.md`: frontmatter between two `---` lines, then the instructions. Nil when it has no frontmatter or
@@ -98,7 +127,8 @@ public enum SkillStore {
         let body = lines[(end + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         return Skill(name: name, description: description, folder: folder, body: body,
                      userInvocable: fields["user-invocable"] != "false",
-                     modelInvocable: fields["disable-model-invocation"] != "true", source: source)
+                     modelInvocable: fields["disable-model-invocation"] != "true", source: source,
+                     agents: parseAgents(fields["agents"]))
     }
 
     /// The system prompt's list of skills ("" when the model can't use any).

@@ -61,13 +61,17 @@ struct SkillLoadTests {
         try writeSkill(root.appendingPathComponent(".claude/skills"), "c", "---\nname: cc\ndescription: claude c\n---\ncc")
         try writeSkill(root.appendingPathComponent(".aistudio/skills"), "a", "---\ndescription: project a\n---\nxa")
         try writeSkill(root.appendingPathComponent(".aistudio/skills"), "bad", "no frontmatter")
-        let all = SkillStore.load(root: root, personal: personal)
+        let none = base.appendingPathComponent("none")  // not the real ~/.claude/skills or bundled folder
+        func load(_ root: URL?, _ personal: URL, disabled: Set<String> = []) -> [Skill] {
+            SkillStore.load(root: root, personal: personal, claudeUser: none, bundled: none, disabled: disabled)
+        }
+        let all = load(root, personal)
         #expect(all.map(\.name) == ["a", "b", "cc"])
         #expect(all[0].description == "project a" && all[0].source == .project && all[0].body == "xa")
         #expect(all[1].source == .personal && all[2].source == .claude)
-        #expect(SkillStore.load(root: root, personal: personal, disabled: ["a", "cc"]).map(\.name) == ["b"])
-        #expect(SkillStore.load(root: nil, personal: personal).map(\.name) == ["a", "b"])
-        #expect(SkillStore.load(root: nil, personal: base.appendingPathComponent("missing")).isEmpty)
+        #expect(load(root, personal, disabled: ["a", "cc"]).map(\.name) == ["b"])
+        #expect(load(nil, personal).map(\.name) == ["a", "b"])
+        #expect(load(nil, base.appendingPathComponent("missing")).isEmpty)
     }
 }
 

@@ -98,10 +98,16 @@ extension ChatsModel {
         let character = host.characterID.flatMap { self.host.charactersModel.character($0)?.name }
         let loras = pinnedLoRALines(host.pinnedLoRAs)
         let tune = pinnedFineTuneLine(host.pinnedFineTune)
-        var setup = AgentSetup(tools: PromptTools.tools(host, finish: false), root: root) {
-            PromptEngine.chatPrompt(fixed: fixed, character: character, aspect: aspect?.rawValue, state: state, loras: loras,
-                                    fineTune: tune)
+        let skills = loadSkills(root: nil, agent: .prompt)
+        var tools = PromptTools.tools(host, finish: false)
+        if !skills.isEmpty { tools.append(UseSkillTool(skills: skills)) }
+        var setup = AgentSetup(tools: tools, root: root) {
+            let base = PromptEngine.chatPrompt(fixed: fixed, character: character, aspect: aspect?.rawValue, state: state,
+                                               loras: loras, fineTune: tune)
+            let section = SkillStore.promptSection(skills)
+            return section.isEmpty ? base : base + "\n\n" + section
         }
+        setup.readRoots += skills.map(\.folder)
         setup.saveImages = true
         setup.chatOverride = promptChatClient
         setup.toolFinished = { [weak doc] _ in doc?.savePromptRecord(host.record) }
