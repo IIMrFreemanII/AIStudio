@@ -22,7 +22,10 @@ memory; what's left after the weights and overhead is KV cache, which sets the l
 
 from __future__ import annotations
 
+import functools
 import os
+import subprocess
+import sys
 from dataclasses import asdict, dataclass
 
 from ..tasks import GPU_PRICES
@@ -177,10 +180,76 @@ def default_context(f: Facts) -> int:
     return min(f.native_context, DEFAULT_CONTEXT)
 
 
-def plan(f: Facts, context: int | None = None, kv_dtype_bytes: float = 2, replicated_bytes: int = 0) -> dict:
-    """The options (cheapest first, those that fit first) and the recommended one, as the API returns them."""
+# MARK: this Mac
+
+MAC_GPU = "Mac"  # the gpu value in options and manifests for this Mac
+MAC_GPU_SHARE = 0.75  # of the memory Metal may wire when the system gives no limit
+MAC_OVERHEAD = 1.5 * GIB  # Metal context, compute buffers
+MAC_SYSTEM_RESERVE = 8 * GIB  # memory left for macOS and apps
+
+
+@dataclass(frozen=True)
+class MacHost:
+    name: str  # the chip, "Apple M4 Max"
+    memory_bytes: int  # hw.memsize
+    gpu_bytes: int  # Metal's wired limit (iogpu.wired_limit_mb), or MAC_GPU_SHARE of the memory
+
+    def public(self) -> dict:
+        return {"name": self.name, "memoryGB": round(self.memory_bytes / 1e9, 1), "gpuGB": round(self.gpu_bytes / 1e9, 1)}
+
+
+def _sysctl(key: str) -> str | None:
+    try:
+        r = subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
+@functools.cache
+def mac_host() -> MacHost | None:
+    """This machine when it's a Mac (None elsewhere)."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        memory = int(_sysctl("hw.memsize") or 0)
+    except ValueError:
+        memory = 0
+    try:
+        wired = int(_sysctl("iogpu.wired_limit_mb") or 0)
+    except ValueError:
+        wired = 0
+    gpu = wired * (1 << 20) if wired > 0 else int(memory * MAC_GPU_SHARE)
+    return MacHost(_sysctl("machdep.cpu.brand_string") or "Mac", memory, gpu)
+
+
+def mac_options(f: Facts, host: MacHost, kv_dtype_bytes: float = 2) -> list[Option]:
+    """One option, this Mac, for GGUF models: weights resident (the CPU part, ``Facts.cpu_bytes``, out of Metal's
+    share), the KV cache in what Metal's limit and the whole memory leave."""
+    if f.engine != "llamacpp":
+        return [Option(MAC_GPU, 1, False, 0.0, 0, 0.0, 0.0, "only GGUF models (llama.cpp) run on this Mac", 0)]
+    on_gpu = f.weight_bytes - f.cpu_bytes
+    vision = VISION_OVERHEAD if f.vision else 0
+    per_token = kv_bytes_per_token(f, 1, kv_dtype_bytes) or 1
+    budget = host.gpu_bytes * 0.95 - on_gpu - MAC_OVERHEAD - vision
+    kv_tokens = int(budget / per_token) if budget > 0 else 0
+    room = host.memory_bytes - MAC_SYSTEM_RESERVE - f.weight_bytes - vision
+    kv_tokens = min(kv_tokens, int(room / per_token) if room > 0 else 0)
+    context = min(f.native_context, MAX_CONTEXT, kv_tokens)
+    fits = context >= min(MIN_CONTEXT, f.native_context)
+    note = ""
+    if not fits:
+        need = (f.weight_bytes + MAC_SYSTEM_RESERVE + MIN_CONTEXT * per_token) / 1e9
+        note = f"needs about {need:.0f} GB of this Mac's {host.memory_bytes / 1e9:.0f} GB"
+    return [Option(MAC_GPU, 1, fits, 0.0, context, on_gpu / 1e9, per_token / 1024, note, kv_tokens)]
+
+
+def plan(f: Facts, context: int | None = None, kv_dtype_bytes: float = 2, replicated_bytes: int = 0,
+         host: MacHost | None = None) -> dict:
+    """The options (cheapest first, those that fit first) and the recommended one, as the API returns them.
+    With a ``host`` (this Mac), its single option instead of the cloud GPUs."""
     want = min(context or default_context(f), f.native_context, MAX_CONTEXT)
-    opts = options(f, kv_dtype_bytes, replicated_bytes)
+    opts = mac_options(f, host, kv_dtype_bytes) if host else options(f, kv_dtype_bytes, replicated_bytes)
     best = recommend(opts, want, PREFERRED.get(f.engine))
     ranked = sorted(opts, key=lambda o: (not o.fits, o.usd_per_hour, o.count))
     return {"context": want, "nativeContext": min(f.native_context, MAX_CONTEXT), "recommended": best.public() if best else None,

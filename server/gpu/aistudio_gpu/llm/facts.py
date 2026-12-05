@@ -24,7 +24,8 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from fnmatch import fnmatch
-from urllib.parse import parse_qs, urlsplit
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
 
@@ -61,6 +62,13 @@ class ModelRef:
 class CivitaiRef:
     model_id: int | None
     version_id: int | None
+
+
+@dataclass
+class LocalRef:
+    """A GGUF file on this machine (``file:///abs/model.gguf``), with an optional vision projector."""
+    path: Path
+    mmproj: Path | None = None
 
 
 @dataclass
@@ -127,11 +135,34 @@ def endpoint() -> str:
     return os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
 
 
-def parse_link(link: str) -> ModelRef | CivitaiRef:
-    """A Hugging Face repo (and revision, and GGUF file) or a Civitai model / version. Raises ``LinkError``."""
+def _local_path(raw: str, what: str) -> Path:
+    p = Path(raw)
+    if not p.is_absolute():
+        raise LinkError(f"{what} must be an absolute path")
+    if p.suffix.lower() != ".gguf":
+        raise LinkError(f"{what} must be a .gguf file")
+    if not p.is_file():
+        raise LinkError(f"no file at {p}")
+    return p
+
+
+def _parse_file_link(link: str) -> LocalRef:
+    parts = urlsplit(link)
+    if parts.netloc not in ("", "localhost"):
+        raise LinkError("file links must be file:///absolute/path/model.gguf")
+    path = _local_path(unquote(parts.path), "the model file")
+    proj = (parse_qs(parts.query).get("mmproj") or [None])[0]
+    return LocalRef(path, _local_path(proj, "the vision projector") if proj else None)
+
+
+def parse_link(link: str) -> ModelRef | CivitaiRef | LocalRef:
+    """A Hugging Face repo (and revision, and GGUF file), a Civitai model / version, or a local ``file://`` GGUF.
+    Raises ``LinkError``."""
     link = (link or "").strip()
     if not link:
         raise LinkError("paste a Hugging Face or Civitai model link, or owner/name")
+    if link.lower().startswith("file:"):
+        return _parse_file_link(link)
     if "://" not in link and not link.startswith(("huggingface.co/", "hf.co/", "civitai.com/", "www.")):
         repo, _, rev = link.partition("@")
         if REPO.match(repo) and (not rev or REVISION.match(rev)):
@@ -168,9 +199,11 @@ def parse_link(link: str) -> ModelRef | CivitaiRef:
 SyncClient = Callable[[], httpx.Client]
 
 
-async def inspect(ref: ModelRef | CivitaiRef, tokens: dict | None = None, client: httpx.AsyncClient | None = None,
+async def inspect(ref: ModelRef | CivitaiRef | LocalRef, tokens: dict | None = None, client: httpx.AsyncClient | None = None,
                   sync_client: SyncClient | None = None, quant: str | None = None) -> Facts:
     """Reads what the link points at (no weights). Raises ``LinkError`` for links that can't be served."""
+    if isinstance(ref, LocalRef):
+        return await asyncio.to_thread(facts_from_local_gguf, ref)
     tokens = tokens or {}
     own = client is None
     client = client or httpx.AsyncClient(timeout=httpx.Timeout(30.0), follow_redirects=True)
@@ -426,6 +459,7 @@ async def _hf_gguf(ref: ModelRef, meta: dict, sha: str, names: dict, tokens: dic
     head = await asyncio.to_thread(_gguf_header, url, tokens, sync_client)
     proj = gguf.mmproj(names)
     f = facts_from_gguf(head, ref.repo, ref.revision, meta.get("sha"), chosen, bool(meta.get("gated")))
+    f.cpu_bytes = await asyncio.to_thread(_gguf_cpu_bytes, url, tokens, sync_client, names[chosen["files"][0]])
     f.mmproj = proj
     f.vision = proj is not None
     f.gguf_options = [{"quant": g["choice"], "type": g["quant"], "variant": g["variant"], "bytes": g["bytes"]}
@@ -444,6 +478,53 @@ def _gguf_header(url: str, tokens: dict, sync_client) -> dict:
         raise LinkError(str(e)) from None
     except (RangeError, gguf.GGUFError, OSError) as e:
         raise LinkError(f"couldn't read the GGUF file's header: {e}") from None
+
+
+def _gguf_cpu_bytes(url: str, tokens: dict, sync_client, file_size: int) -> int:
+    """Bytes of the tensors a Mac keeps in CPU memory; 0 when the tensor infos can't be read (never fails a link)."""
+    try:
+        with _range_file(url, tokens, sync_client) as rf:
+            return gguf.cpu_bytes(gguf.tensor_sizes(rf, file_size))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def facts_from_local_gguf(ref: LocalRef) -> Facts:
+    """Facts for a GGUF file on this machine (split files: the siblings in its folder must all be there)."""
+    path = ref.path.resolve()
+    try:
+        with open(path, "rb") as fh:
+            meta = gguf.metadata(fh)
+            size = path.stat().st_size
+            sizes = gguf.tensor_sizes(fh, size)
+    except (gguf.GGUFError, OSError) as e:
+        raise LinkError(f"couldn't read the GGUF file: {e}") from None
+    names = [path.name]
+    if m := gguf.SPLIT.search(path.name):
+        total = int(m.group(2))
+        stem = path.name[:m.start()]
+        names = [f"{stem}-{i:05d}-of-{total:05d}.gguf" for i in range(1, total + 1)]
+        missing = [n for n in names if not (path.parent / n).is_file()]
+        if missing:
+            raise LinkError(f"split model: missing {', '.join(missing)}")
+    entries = [{"name": n, "size": (path.parent / n).stat().st_size, "path": str(path.parent / n)} for n in names]
+    q = gguf.quant_of(names[0]) or "GGUF"
+    chosen = {"quant": q, "choice": q, "variant": None, "files": names, "bytes": sum(e["size"] for e in entries)}
+    stem = _split_stem(path.name)
+    f = facts_from_gguf(meta, f"local/{stem}", "local", None, chosen, False)
+    f.cpu_bytes = gguf.cpu_bytes(sizes)
+    f.source = "local"
+    f.download = entries
+    if ref.mmproj:
+        proj = ref.mmproj.resolve()
+        f.mmproj = proj.name
+        f.vision = True
+        f.download.append({"name": proj.name, "size": proj.stat().st_size, "path": str(proj)})
+    return f
+
+
+def _split_stem(name: str) -> str:
+    return gguf.SPLIT.sub("", name).removesuffix(".gguf").removesuffix(".GGUF")
 
 
 def facts_from_gguf(meta: dict, repo: str, revision: str, sha: str | None, chosen: dict, gated: bool) -> Facts:

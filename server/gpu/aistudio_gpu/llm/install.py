@@ -66,6 +66,26 @@ def http_fetch(url: str, dest: Path, tokens: dict, sha256: str | None, cancelled
         raise ValueError(f"{dest.name} doesn't match its published SHA-256; try again")
 
 
+def place_local(src: Path, dest: Path, cancelled: Callable[[], bool] = lambda: False) -> None:
+    """Puts a file from this machine at ``dest``: a hard link when the disk allows, else a copy (in 64 MiB chunks,
+    stopping when cancelled). ``src`` is never changed or deleted."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(src, dest)
+        return
+    except OSError:
+        pass
+    try:
+        with open(src, "rb") as fin, open(dest, "wb") as out:
+            while chunk := fin.read(64 << 20):
+                if cancelled():
+                    raise InterruptedError("cancelled")
+                out.write(chunk)
+    except BaseException:
+        dest.unlink(missing_ok=True)  # the partial copy, never the source
+        raise
+
+
 def unzip_folder(zip_path: Path, prefix: str, dest: Path) -> None:
     """Unpacks the zip's ``prefix`` folder into ``dest`` (paths checked, so nothing lands outside it)."""
     root = dest.resolve()
@@ -124,7 +144,9 @@ def install(models_root: Path, manifest: dict, files: list[dict], tokens: dict, 
         for f in files:
             if cancelled():
                 raise InterruptedError("cancelled")
-            if f.get("url"):
+            if f.get("path"):
+                place_local(Path(f["path"]), weights / f["name"], cancelled)
+            elif f.get("url"):
                 dest = weights / f["name"]
                 fetch_url(f["url"], dest, tokens, f.get("sha256"), cancelled)
                 if f.get("extract") is not None:
