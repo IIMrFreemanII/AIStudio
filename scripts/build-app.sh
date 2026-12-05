@@ -38,6 +38,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+# The GPU server's Python sources (run with `python -m aistudio_gpu serve --llm-only`) and the llama.cpp build script.
+mkdir -p "$APP/Contents/Resources/gpu-server"
+rsync -a --delete --exclude '__pycache__' --exclude '*.pyc' server/gpu/aistudio_gpu/ "$APP/Contents/Resources/gpu-server/aistudio_gpu/"
+cp scripts/build-llama.sh "$APP/Contents/Resources/build-llama.sh"
 # Signing: ad hoc by default, which gives every build a new identity, so macOS asks again for Keychain access (the
 # Hugging Face token) after each rebuild. With a stable identity, "Always Allow" sticks: create a self-signed
 # code-signing certificate named "AIStudio Local Signing" in Keychain Access (Certificate Assistant › Create a

@@ -71,10 +71,24 @@ def main(argv: list[str] | None = None) -> int:
 
     host = sizing.mac_host()
     idle = float(os.environ.get("AISTUDIO_LLM_IDLE", "300" if host else IDLE))
-    llm = LocalLLMService(args.models.resolve(), host=host, idle=idle)
+    args.data.mkdir(parents=True, exist_ok=True)
+    llm = LocalLLMService(args.models.resolve(), host=host, idle=idle, pid_file=args.data / "llm-engine.pid")
+    import atexit
+    atexit.register(llm.shutdown)
+    # uvicorn shuts down gracefully on SIGTERM/SIGINT, then re-raises the signal with the handlers it found, so
+    # `uvicorn.run` never returns and atexit never runs: stop the engine from those handlers.
+    import signal
+
+    def stop_engine_and_exit(signum, frame):
+        llm.shutdown()
+        sys.exit(128 + signum)
+
+    signal.signal(signal.SIGTERM, stop_engine_and_exit)
+    signal.signal(signal.SIGINT, stop_engine_and_exit)
     os.environ.setdefault("AISTUDIO_LLM_MEDIA", str(files.directory.resolve()))  # vLLM reads chats' videos there
     uvicorn.run(create_app(manager, token, llm=llm), host=args.host, port=args.port, log_level="info",
                 ws_max_size=16 << 20)
+    llm.shutdown()
     return 0
 
 

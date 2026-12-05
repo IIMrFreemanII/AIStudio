@@ -13,7 +13,7 @@ public struct GPUPreset: Codable, Hashable, Sendable {
     public init(_ option: GPUOption) { self.init(gpu: option.gpu, count: option.count) }
     public init(_ model: LLMModel) { self.init(gpu: model.gpu, count: model.count) }
 
-    public var label: String { count > 1 ? "\(count)× \(gpu)" : gpu }
+    public var label: String { gpu == "Mac" ? "This Mac" : count > 1 ? "\(count)× \(gpu)" : gpu }
 }
 
 /// What a chat stream does when its model waits too long for a GPU: after `limit` seconds of "starting", it asks

@@ -226,6 +226,8 @@ def mac_host() -> MacHost | None:
 def mac_options(f: Facts, host: MacHost, kv_dtype_bytes: float = 2) -> list[Option]:
     """One option, this Mac, for GGUF models: weights resident (the CPU part, ``Facts.cpu_bytes``, out of Metal's
     share), the KV cache in what Metal's limit and the whole memory leave."""
+    if f.repo.startswith("fake/"):  # the fake engine's test models (AISTUDIO_FAKE_LLM=1): nothing really loads
+        return [Option(MAC_GPU, 1, True, 0.0, min(f.native_context, MAX_CONTEXT), 0.0, 0.0, "", f.native_context)]
     if f.engine != "llamacpp":
         return [Option(MAC_GPU, 1, False, 0.0, 0, 0.0, 0.0, "only GGUF models (llama.cpp) run on this Mac", 0)]
     on_gpu = f.weight_bytes - f.cpu_bytes

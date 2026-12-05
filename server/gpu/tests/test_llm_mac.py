@@ -344,3 +344,71 @@ def test_listing_has_the_host_when_set(tmp_path):
     assert asyncio.run(with_host.listing())["host"] == HOST.public()
     without = LocalLLMService(root, engine_factory=lambda m, r, s: FakeEngine(m, r, s))
     assert "host" not in asyncio.run(without.listing())
+
+
+# MARK: no orphaned engines
+
+def _spawn(tmp_path, name):
+    import subprocess
+    import threading
+    script = tmp_path / name
+    script.write_text("#!/bin/sh\nsleep 60\n")
+    script.chmod(0o755)
+    p = subprocess.Popen([str(script)])
+    threading.Thread(target=p.wait, daemon=True).start()  # reaps it, so a dead child is not a zombie
+    return p
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def test_reap_stale_kills_a_leftover_llama_server(tmp_path):
+    p = _spawn(tmp_path, "llama-server")
+    pid_file = tmp_path / "engine.pid"
+    pid_file.write_text(str(p.pid))
+    LocalLLMService(tmp_path / "models", pid_file=pid_file)
+    assert p.poll() is not None or not _alive(p.pid)
+    assert not pid_file.exists()
+
+
+def test_reap_stale_leaves_unrelated_processes(tmp_path):
+    p = _spawn(tmp_path, "unrelated-tool")
+    try:
+        pid_file = tmp_path / "engine.pid"
+        pid_file.write_text(str(p.pid))
+        LocalLLMService(tmp_path / "models", pid_file=pid_file)
+        assert p.poll() is None
+        assert not pid_file.exists()
+    finally:
+        p.kill()
+
+
+def test_reap_stale_ignores_garbage_pid_file(tmp_path):
+    pid_file = tmp_path / "engine.pid"
+    pid_file.write_text("not a pid")
+    LocalLLMService(tmp_path / "models", pid_file=pid_file)
+    assert not pid_file.exists()
+
+
+def test_shutdown_stops_the_engine_and_drops_the_pid_file(tmp_path):
+    class Spy:
+        stopped = 0
+
+        def __init__(self, *a):
+            pass
+
+        def stop(self):
+            Spy.stopped += 1
+
+    pid_file = tmp_path / "engine.pid"
+    svc = LocalLLMService(tmp_path / "models", engine_factory=Spy, pid_file=pid_file)
+    svc.engine = ("m", Spy())
+    pid_file.write_text("1")
+    svc.shutdown()
+    svc.shutdown()  # idempotent
+    assert Spy.stopped == 1 and svc.engine is None and not pid_file.exists()

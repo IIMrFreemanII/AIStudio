@@ -13,6 +13,8 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import signal
+import subprocess
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -481,6 +483,27 @@ def local_engine(manifest: dict, models_root: Path, on_status) -> EngineProcess:
     return EngineProcess(manifest, models_root, on_status, port=free_port())
 
 
+def _reap_stale(pid_file: Path) -> None:
+    """Kills an engine a previous server process left behind (its pid is in ``pid_file``), then deletes the file."""
+    try:
+        pid = int(pid_file.read_text().split()[0])
+        cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
+        if any(k in cmd for k in ("llama-server", "vllm", "strata")):
+            os.kill(pid, signal.SIGTERM)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            else:
+                os.kill(pid, signal.SIGKILL)
+    except Exception:  # noqa: BLE001
+        pass
+    pid_file.unlink(missing_ok=True)
+
+
 class LocalLLMService(LLMService):
     """Engines as processes on this machine, one model at a time (the GPUs are this machine's). Installs run in
     threads. With ``AISTUDIO_FAKE_LLM=1`` the engine is ``FakeEngine`` and ``fake/…`` links install instantly."""
@@ -491,8 +514,11 @@ class LocalLLMService(LLMService):
     def __init__(self, models_root: Path, http=None, fetch: install_mod.FetchFile | None = None,
                  engine_factory=None, idle: float = IDLE, lease: float = LEASE, billed: bool | None = None,
                  sync_http=None, fetch_url: install_mod.FetchURL | None = None,
-                 host: sizing.MacHost | None = None):
+                 host: sizing.MacHost | None = None, pid_file: Path | None = None):
         super().__init__(models_root, http, idle, lease, sync_http, host)
+        self.pid_file = pid_file
+        if pid_file is not None:
+            _reap_stale(pid_file)
         if billed is not None:
             self.billed = billed
         self.fetch, self.fetch_url = fetch, fetch_url
@@ -509,6 +535,30 @@ class LocalLLMService(LLMService):
 
     async def _coldstarts(self, mid):
         return self.history.get(mid, [])
+
+    # engine pid file: lets the next start kill an engine this process left behind
+
+    def _write_pid(self, proc) -> None:
+        pid = getattr(getattr(proc, "proc", None), "pid", None)
+        if self.pid_file is not None and pid:
+            try:
+                self.pid_file.write_text(str(pid))
+            except OSError:
+                pass
+
+    def _drop_pid(self) -> None:
+        if self.pid_file is not None:
+            self.pid_file.unlink(missing_ok=True)
+
+    def shutdown(self) -> None:
+        """Stops the running engine (if any) and forgets its pid. Sync and idempotent."""
+        engine, self.engine = self.engine, None
+        if engine is not None:
+            try:
+                engine[1].stop()
+            finally:
+                print("[aistudio] stopped the engine", flush=True)
+        self._drop_pid()
 
     # installs
 
@@ -564,6 +614,7 @@ class LocalLLMService(LLMService):
                 other, proc = self.engine
                 self.engine = None
                 await asyncio.to_thread(proc.stop)
+                self._drop_pid()
                 self._set(other, state="cold", ended=time.time())
 
             clock = coldstart.ColdStartClock()
@@ -582,6 +633,7 @@ class LocalLLMService(LLMService):
             def boot():
                 try:
                     proc.start()
+                    self._write_pid(proc)
                     proc.wait_ready()
                     record = clock.finish(gpu=m.get("gpu"), count=m.get("count"), updated=m.get("updated"),
                                           loadFormat=m.get("loadFormat") or "auto")
@@ -591,6 +643,7 @@ class LocalLLMService(LLMService):
                     if self.engine and self.engine[1] is proc:
                         self.engine = None
                     proc.stop()
+                    self._drop_pid()
 
             threading.Thread(target=boot, daemon=True, name=f"llm-boot-{mid}").start()
             if self.reaper is None or self.reaper.done():
@@ -605,6 +658,7 @@ class LocalLLMService(LLMService):
                 _, proc = self.engine
                 self.engine = None
                 await asyncio.to_thread(proc.stop)
+                self._drop_pid()
                 self._set(mid, state="cold", phase=None, progress=None, ended=time.time())
 
     async def _reap(self):
