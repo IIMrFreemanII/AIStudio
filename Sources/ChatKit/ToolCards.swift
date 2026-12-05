@@ -4,19 +4,19 @@ import LLMClient
 import MGDesign
 import SwiftUI
 
-/// One tool call in a coding chat: what it does, how it went, its diff or command output, and — while it waits —
-/// the permission question.
+/// One tool call as a step, as in Claude Code: a line (status, what it does, how long it runs) with its result under it
+/// (a short line, a diff, a command's last lines, its pictures); a click opens the full details. While it waits, the
+/// permission question.
 package struct ToolCard: View {
     @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     let call: ToolCall
     /// The tool turn with its result (nil until the call starts).
     let result: ChatTurn?
-    /// In a run's folded steps: every tool is a one-line step until opened (its +/- and status on the line).
-    var compact = false
+    @State private var hovering = false
 
-    package init(doc: ChatDocument, call: ToolCall, result: ChatTurn?, compact: Bool = false) {
-        self.doc = doc; self.call = call; self.result = result; self.compact = compact
+    package init(doc: ChatDocument, call: ToolCall, result: ChatTurn?) {
+        self.doc = doc; self.call = call; self.result = result
     }
 
     /// Opened or closed by hand (kept in the chat, so a rebuilt row remembers); nil: the default.
@@ -53,57 +53,57 @@ package struct ToolCard: View {
         return doc.projectURL.map { s.hasPrefix("/") ? URL(fileURLWithPath: s) : $0.appendingPathComponent(s) }
     }
 
-    /// Tools that only look (read, list, search, fetch): finished well, they're a plain line instead of a card, so the
-    /// steps that need you (a question, a diff, a command, a failure) stand out.
+    /// Tools that only look (read, list, search, fetch): back to back, they group into one line (`StepLayout`).
     static let lookTools: Set<String> = ["read_file", "list_files", "search", "web_fetch", "web_search", "open_page",
                                          "use_skill", "code_graph", "command_output", "list_sessions", "read_terminal",
                                          "ui_apps", "ui_elements", "ui_screenshot"]
-    package var quiet: Bool { status == "done" && !asking && Self.lookTools.contains(call.name) }
 
     package var body: some View {
-        let expanded = open ?? (compact ? asking : (asking || ((isCommand || isTask) && status == "running")
-                                                     || (isDiff && status != "denied") || (isGraphEdit && status == "done")))
-        let plain = (quiet || (compact && !asking)) && !expanded
-        VStack(alignment: .leading, spacing: 0) {
+        // Opened by hand, else by ⌃O (every step opened); asking, what it would do (the diff, the command); a graph
+        // change shows its list of changes.
+        let expanded = open ?? (doc.transcript.showAllSteps == true || asking || (isGraphEdit && status == "done"))
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 0) {
-            Button {
-                withAnimation(.easeOut(duration: 0.15)) { doc.toolOpen[call.id] = !expanded }
-            } label: {
-                HStack(spacing: 8) {
-                    statusIcon.font(plain ? .system(size: 10) : nil).opacity(plain ? 0.8 : 1)
-                    Text(result?.toolTitle ?? call.name).font(.mgCallout).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(plain ? MG.secondaryLabel : MG.label)
-                        .layoutPriority(1)
-                    if isDiff, let d = result?.toolDetail {
-                        let (a, r) = counts(d)
-                        if a > 0 { Text("+\(a)").font(.mgFootnote).foregroundStyle(MG.success) }
-                        if r > 0 { Text("−\(r)").font(.mgFootnote).foregroundStyle(MG.destructive) }
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { doc.toolOpen[call.id] = !expanded }
+                } label: {
+                    HStack(spacing: 8) {
+                        statusIcon.frame(width: 14)
+                        // Not started yet (queued behind a question): what it will do, not the tool's name.
+                        Text(result?.toolTitle ?? StepSummary.activity(name: call.name, arguments: call.arguments))
+                            .font(.mgCallout).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(status == "denied" ? MG.secondaryLabel : MG.label)
+                            .layoutPriority(1)
+                        if isDiff, let d = result?.toolDetail {
+                            let (a, r) = counts(d)
+                            if a > 0 { Text("+\(a)").font(.mgFootnote).foregroundStyle(MG.success) }
+                            if r > 0 { Text("−\(r)").font(.mgFootnote).foregroundStyle(MG.destructive) }
+                        }
+                        if status == "running", !asking { runningClock }
+                        if let review = doc.reviews[call.id] {
+                            Image(systemName: review.allowed ? "checkmark.shield" : "xmark.shield")
+                                .font(.system(size: 10))
+                                .foregroundStyle(review.allowed ? MG.tertiaryLabel : MG.warning)
+                                .mgHelp((review.allowed ? "Auto mode's reviewer allowed this" : "Auto mode's reviewer blocked this")
+                                        + (review.reason.isEmpty ? "." : ": " + review.reason))
+                                .accessibilityLabel(review.allowed ? "Reviewed and allowed" : "Blocked by the reviewer")
+                        }
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(MG.tertiaryLabel).rotationEffect(.degrees(expanded ? 90 : 0))
+                            .opacity(hovering || expanded ? 1 : 0.001)
+                        Spacer(minLength: 4)
                     }
-                    if compact, status == "running", !expanded { runningNote }
-                    if let review = doc.reviews[call.id] {
-                        Image(systemName: review.allowed ? "checkmark.shield" : "xmark.shield")
-                            .font(.system(size: 10))
-                            .foregroundStyle(review.allowed ? MG.tertiaryLabel : MG.warning)
-                            .mgHelp((review.allowed ? "Auto mode's reviewer allowed this" : "Auto mode's reviewer blocked this")
-                                    + (review.reason.isEmpty ? "." : ": " + review.reason))
-                            .accessibilityLabel(review.allowed ? "Reviewed and allowed" : "Blocked by the reviewer")
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(MG.tertiaryLabel).rotationEffect(.degrees(expanded ? 90 : 0))
+                    .frame(minHeight: 24)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, plain ? 2 : 10)
-                .frame(height: plain ? 24 : 32)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+                .buttonStyle(.plain)
+                .mgHelp(expanded ? "Hide the details" : "Show the details")
                 if call.name == "open_page", doc.isCoding, let url = pageURL {
                     Button { model.openWebPage(doc, url) } label: {
                         Image(systemName: "globe")
                     }
                     .buttonStyle(.mg(.icon))
                     .controlSize(.small)
-                    .padding(.trailing, 6)
                     .mgHelp("Show the page in the side panel")
                     .accessibilityLabel("Show Page")
                 }
@@ -113,62 +113,127 @@ package struct ToolCard: View {
                     }
                     .buttonStyle(.mg(.icon))
                     .controlSize(.small)
-                    .padding(.trailing, 6)
                     .mgHelp("Show the file in the side panel")
                     .accessibilityLabel("Show File")
                 }
             }
-            if call.name == "flow", status != "running", let id = doc.flowRunID(for: call, result: result),
-               let run = model.flowController(id) {
-                MGDivider()
-                FlowRunCard(run: run)
-            } else if expanded {
-                MGDivider()
-                details.padding(10)
-            } else if call.name == "ui_screenshot" || call.name == "draft", hasMedia {
-                // A look tool (a prompt chat's draft) is one line, but its picture stays visible.
-                toolMedia.padding(.horizontal, 10).padding(.bottom, 8)
+            Group {
+                if call.name == "flow", status != "running", let id = doc.flowRunID(for: call, result: result),
+                   let run = model.flowController(id) {
+                    FlowRunCard(run: run)
+                } else if expanded {
+                    details
+                } else {
+                    preview
+                }
             }
+            .padding(.leading, 22)
             if asking, let request = doc.permission {
-                MGDivider()
-                PermissionCard(doc: doc, request: request).padding(10)
+                PermissionCard(doc: doc, request: request).padding(.top, 4)
             }
         }
-        .background(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(plain ? .clear : MG.controlBackground))
-        .mgHairline(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous),
-                    color: plain ? .clear : asking ? MG.accent : MG.border)
-        .mgTestAnchor(plain ? "tool-line:\(call.id)" : "tool-card:\(call.id)")
+        .padding(.horizontal, asking ? 10 : 2)
+        .padding(.vertical, asking ? 8 : 1)
+        .background(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(asking ? MG.controlBackground : .clear))
+        .mgHairline(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous), color: asking ? MG.accent : .clear)
+        .onHover { hovering = $0 }
+        .mgTestAnchor("tool-step:\(call.id)")
     }
 
-    /// On a running step's line: how long it has run and, for a subagent, its newest step.
+    /// Under a closed step, as in Claude Code: an edit's diff, a command's last lines (live while it runs), a
+    /// subagent's newest steps, the pictures, videos and 3D models it made, else its short result line.
     @ViewBuilder
-    var runningNote: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let since = result?.date ?? ctx.date
-            let clock = RunSummary.clock(ctx.date.timeIntervalSince(since))
-            if isTask, let step = (doc.toolOutputs[call.id] ?? "").split(separator: "\n").last(where: { $0.hasPrefix("•") }) {
-                Text("\(clock) · \(step.dropFirst().trimmingCharacters(in: .whitespaces))")
-                    .font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1).truncationMode(.tail)
-                    .mgTestAnchor("task-steps:\(call.id)")
-            } else {
-                Text(isTask ? "\(clock) · Thinking…" : clock).font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
-                    .monospacedDigit()
-                    .mgTestAnchor(isTask ? "task-steps:\(call.id)" : "running:\(call.id)")
+    var preview: some View {
+        if isTask {
+            subagentPreview
+        } else if isCommand, !asking {
+            commandTail
+        } else if isDiff, status == "done", let d = result?.toolDetail, !d.isEmpty {
+            DiffView(diff: d, maxHeight: 300).padding(.top, 2)
+        } else if hasMedia {
+            toolMedia.padding(.top, 2)
+        } else if let line = resultLine {
+            StepResultLine(text: line, tint: status == "failed" ? MG.destructive : MG.secondaryLabel)
+        }
+    }
+
+    /// The short line under a finished step ("120 lines", "12 passed", the error).
+    var resultLine: String? {
+        guard let result, status != "running" else { return nil }
+        return StepSummary.result(name: call.name, arguments: call.arguments, status: status, text: result.text,
+                                  detail: result.toolDetail)
+    }
+
+    /// A command's last four lines of output (live while it runs) and how many came before; a click opens it all.
+    @ViewBuilder
+    var commandTail: some View {
+        let text = status == "running" ? (doc.toolOutputs[call.id] ?? "") : (result?.text ?? "")
+        let tail = StepSummary.tail(Self.commandOutput(text, running: status == "running"), lines: 4)
+        VStack(alignment: .leading, spacing: 1) {
+            if let line = resultLine { StepResultLine(text: line, tint: status == "failed" ? MG.destructive : MG.secondaryLabel) }
+            if !tail.lines.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(tail.lines.enumerated()), id: \.offset) { _, l in
+                        Text(l).font(.mgMono).foregroundStyle(MG.secondaryLabel).lineLimit(1).truncationMode(.tail)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .mgTestAnchor("command-tail:\(call.id)")
             }
+            if tail.hidden > 0 {
+                Button("+\(tail.hidden) \(tail.hidden == 1 ? "line" : "lines")") {
+                    withAnimation(.easeOut(duration: 0.15)) { doc.toolOpen[call.id] = true }
+                }
+                .buttonStyle(.mg(.borderless)).font(.mgFootnote)
+            }
+        }
+    }
+
+    /// A finished command's result starts "exit status N" (the model's copy); the output is what's after it.
+    static func commandOutput(_ text: String, running: Bool) -> String {
+        guard !running, text.hasPrefix("exit status "), let nl = text.firstIndex(of: "\n") else { return text }
+        return String(text[text.index(after: nl)...])
+    }
+
+    /// A subagent: its newest three steps and "+N more" while it works; "Done · 14 steps" after.
+    @ViewBuilder
+    var subagentPreview: some View {
+        let source = status == "running" ? (doc.toolOutputs[call.id] ?? "") : (result?.toolDetail ?? "")
+        let steps = source.split(separator: "\n").filter { $0.hasPrefix("•") }
+            .map { $0.dropFirst().trimmingCharacters(in: .whitespaces) }
+        VStack(alignment: .leading, spacing: 1) {
+            if status == "running" {
+                if steps.count > 3 {
+                    Text("+\(steps.count - 3) more \(steps.count - 3 == 1 ? "step" : "steps")")
+                        .font(.mgFootnote).foregroundStyle(MG.tertiaryLabel)
+                }
+                ForEach(Array(steps.suffix(3).enumerated()), id: \.offset) { _, s in
+                    StepResultLine(text: s)
+                }
+                if steps.isEmpty { StepResultLine(text: "Thinking…") }
+            } else if let line = resultLine {
+                StepResultLine(text: line, tint: status == "failed" ? MG.destructive : MG.secondaryLabel)
+            }
+        }
+        .mgTestAnchor("task-steps:\(call.id)")
+    }
+
+    /// On a running step's line: how long it has run.
+    var runningClock: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            Text(StepClock.clock(ctx.date.timeIntervalSince(result?.date ?? ctx.date)))
+                .font(.mgFootnote).foregroundStyle(MG.secondaryLabel).monospacedDigit()
+                .mgTestAnchor("running:\(call.id)")
         }
     }
 
     @ViewBuilder
     var statusIcon: some View {
         if asking {
-            Image(systemName: "hand.raised.fill").foregroundStyle(MG.warning).mgHelp("Waiting for your answer")
+            Image(systemName: "hand.raised.fill").font(.system(size: 11)).foregroundStyle(MG.warning)
+                .mgHelp("Waiting for your answer")
         } else {
-            switch status {
-            case "running": MGSpinner().controlSize(.mini)
-            case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(MG.success)
-            case "denied": Image(systemName: "nosign").foregroundStyle(MG.secondaryLabel).mgHelp("Not allowed")
-            default: Image(systemName: "xmark.circle.fill").foregroundStyle(MG.destructive)
-            }
+            StepDot(status: status)
         }
     }
 
@@ -206,7 +271,10 @@ package struct ToolCard: View {
                     Text(String(p.prefix(600))).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                let text = status == "running" ? (doc.toolOutputs[call.id] ?? "") : (result?.text ?? "")
+                // Done: the steps it took (one "• title" a line), then its report.
+                let steps = status == "running" ? "" : (result?.toolDetail ?? "").split(separator: "\n")
+                    .filter { $0.hasPrefix("•") }.joined(separator: "\n")
+                let text = status == "running" ? (doc.toolOutputs[call.id] ?? "") : (steps.isEmpty ? "" : steps + "\n\n") + (result?.text ?? "")
                 if !text.isEmpty {
                     ScrollView {
                         Text(String(text.suffix(20_000))).font(.mgMono).foregroundStyle(MG.secondaryLabel)
@@ -552,8 +620,8 @@ struct TodoUpdateRow: View {
         let done = todos.filter { $0.status == "completed" }.count
         VStack(alignment: .leading, spacing: 3) {
             Button { open.toggle() } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "checklist")
+                HStack(spacing: 8) {
+                    Image(systemName: "checklist").frame(width: 14)
                     Text("Updated tasks")
                     if !todos.isEmpty { Text("· \(done)/\(todos.count)").monospacedDigit() }
                     Spacer(minLength: 0)
@@ -566,9 +634,10 @@ struct TodoUpdateRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(todos.enumerated()), id: \.offset) { _, t in TodoRow(todo: t) }
                 }
-                .padding(.leading, 4)
+                .padding(.leading, 22)
             }
         }
+        .padding(.horizontal, 2)
     }
 }
 

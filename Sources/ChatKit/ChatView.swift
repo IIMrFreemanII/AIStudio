@@ -291,12 +291,9 @@ package struct ChatTranscriptView: View {
     /// (`scrollTo(edge: .bottom)` on it isn't used to follow: with this lazy list it sometimes landed at the top.)
     @State private var position = ScrollPosition()
 
-    /// The row holding a waiting call's card: its pinned row (`TranscriptRow.rows`), else the end (a subagent's call).
+    /// The row holding a waiting call's card (`TranscriptRow.rows`), else the end (a subagent's call).
     func waitingRow(_ callID: String) -> AnyHashable {
-        guard let t = doc.transcript.turns.last(where: { $0.toolCalls.contains { $0.id == callID } }) else {
-            return AnyHashable("bottom")
-        }
-        return AnyHashable("\(t.id.uuidString)#pin:\(callID)")
+        TranscriptRow.row(of: callID, in: layout().rows) ?? AnyHashable("bottom")
     }
 
     /// Where the transcript is scrolled to, and whether that's (near) its end.
@@ -389,19 +386,24 @@ package struct ChatTranscriptView: View {
             }
     }
 
+    /// The transcript's rows, with the tables they're built from. The path is walked once here (it's rebuilt from the
+    /// message tree on each read), and each tool call's result is looked up in a table instead of by scanning every
+    /// message per call.
+    private func layout() -> (shown: [ChatTurn], results: [String: ChatTurn], runs: AgentRuns, rows: [TranscriptRow]) {
+        let turns: [ChatTurn] = doc.transcript.turns
+        let shown: [ChatTurn] = turns.filter { $0.role != .tool }
+        let results: [String: ChatTurn] = Self.resultTable(turns)
+        let runs = AgentRuns(shown, transcript: doc.transcript)
+        let steps: StepLayout? = doc.isAgent
+            ? StepLayout(results: results, asking: doc.permission?.call.id, statusLine: true) : nil
+        let rows = TranscriptRow.rows(shown, live: doc.liveTurnID, files: doc.isCoding ? doc.fileIndex : nil,
+                                      bare: runs.bare, steps: steps, display: rowDisplay)
+        return (shown, results, runs, rows)
+    }
+
     private var transcriptRows: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            // The path is walked once here (it's rebuilt from the message tree on each read), and each tool
-            // call's result is looked up in a table instead of by scanning every message per call.
-            let turns: [ChatTurn] = doc.transcript.turns
-            let shown: [ChatTurn] = turns.filter { $0.role != .tool }
-            let results: [String: ChatTurn] = Self.resultTable(turns)
-            let runs = AgentRuns(shown, transcript: doc.transcript)
-            // The Studio agent's panel lists every step (its step list), nothing folds.
-            let folding: RunFolding? = doc.isStudio ? nil
-                : RunFolding(open: doc.openRuns, results: results, streaming: doc.isStreaming, asking: doc.permission?.call.id)
-            let rows: [TranscriptRow] = TranscriptRow.rows(shown, live: doc.liveTurnID, files: doc.isCoding ? doc.fileIndex : nil,
-                                                           bare: runs.bare, folding: folding, display: rowDisplay)
+            let (shown, results, runs, rows) = layout()
             ForEach(rows) { row in
                 ChatTurnView(doc: doc, turn: row.turn, results: results, part: row.part,
                              run: runs.steps[row.turn.id], latest: runs.latest.contains(row.turn.id))
@@ -409,6 +411,10 @@ package struct ChatTranscriptView: View {
                         .fill(MG.accent.opacity(doc.highlightTurnID == row.turn.id ? 0.10 : 0)).padding(-6))
                     .animation(.easeOut(duration: 0.3), value: doc.highlightTurnID)
                     .padding(.top, row.gap)
+            }
+            // While the agent works: what it's doing, for how long, and its to-do list.
+            if doc.isAgent, doc.isStreaming {
+                AgentStatusLine(doc: doc, shown: shown, results: results).padding(.top, 14).id("status-line")
             }
             if let last = shown.last, last.role == .assistant, let items = last.followUps, !items.isEmpty,
                !doc.isStreaming, doc.question == nil {
@@ -420,6 +426,12 @@ package struct ChatTranscriptView: View {
         .padding(.vertical, 18)
         .frame(maxWidth: 808)
         .frame(maxWidth: .infinity)
+        .background {
+            // ⌃O: every step opened (look groups, thinking, each call's full result), as Claude Code's transcript mode.
+            Button("") { doc.transcript.showAllSteps = doc.transcript.showAllSteps == true ? nil : true }
+                .keyboardShortcut("o", modifiers: .control)
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 
     /// Who said what in a character chat is shown with its scene markup; other chats show the text as is.
@@ -551,29 +563,22 @@ struct QuoteBlock: View {
 package enum TurnPart {
     /// A message that isn't a reply (yours, a session report, a flow result, a summary): one row.
     case message
-    /// A reply's thinking, or the waiting line before anything arrives.
+    /// A reply's thinking (one line), its speaker, or the waiting line before anything arrives (chats without the
+    /// status line).
     case head
     /// A run of a reply's text (see `MarkdownSegments`).
     case segment(MarkdownSegment)
-    /// A reply's tool calls, error and buttons.
-    case tail
-    /// A folded run's last reply: its error and buttons (its calls are in the fold or pinned).
+    /// A tool call: a step row (a line and its result), or a card for the calls that are the point (`StepLayout.cardTools`).
+    case step(ToolCall)
+    /// Back-to-back look calls as one line.
+    case looks(LookGroupInfo)
+    /// A reply's error and, under a run's last reply, its buttons and stats.
     case foot
-    /// A run's folded work as one row ("✓ Worked 2 min · 12 actions"); opened, the timeline follows.
-    case runHeader(RunHeaderInfo)
-    /// A live run: its header and a small scrolling box of its steps.
-    case liveBox(LiveRunInfo)
-    /// A card that stays outside the fold (a question, a plan, a widget, a permission request).
-    case pinned(ToolCall)
-    /// A folded run's videos and 3D models, playable without opening it.
-    case runMedia(RunMediaInfo)
-    /// An opened run's steps, on its timeline rail: a reply's thinking, its text, its tool calls.
-    case groupHead, groupProse, groupCalls
 }
 
 /// A row of the transcript's lazy list. A reply is several rows (its thinking, each run of its text, each code block
-/// or table, its buttons), so only the pieces on screen are built: as one row, a long reply was built whole, in one
-/// frame, as it scrolled into view, and opening a chat built the last few replies whole.
+/// or table, each step, its buttons), so only the pieces on screen are built: as one row, a long reply was built whole,
+/// in one frame, as it scrolled into view, and opening a chat built the last few replies whole.
 package struct TranscriptRow: Identifiable {
     /// The first row of a message has the message's ID (what `scrollTo` and highlights use).
     package let id: AnyHashable
@@ -582,89 +587,110 @@ package struct TranscriptRow: Identifiable {
     /// Space above: between messages, or between pieces of one reply.
     let gap: CGFloat
 
-    /// `bare`: replies with nothing under them (mid-run, no tool calls, no error, no other versions): no tail row.
-    /// `folding`: runs with tool calls fold their work into one row (see `RunFolding`); nil: every piece is a row.
+    /// What a row is, for the space above it.
+    private enum Kind { case message, head, text, step, foot }
+
+    /// `bare`: replies with nothing under them (mid-run, no error, no other versions): no foot row.
+    /// `steps`: agent chats; back-to-back look calls group into one row. nil: every call is its own row.
     @MainActor package static func rows(_ turns: [ChatTurn], live: UUID?, files: ProjectFileIndex? = nil,
-                                bare: Set<UUID> = [], folding: RunFolding? = nil,
+                                bare: Set<UUID> = [], steps: StepLayout? = nil,
                                 display: ((ChatTurn) -> String)? = nil) -> [TranscriptRow] {
         var out: [TranscriptRow] = []
+        out.reserveCapacity(turns.count * 3)
+        var started: Set<UUID> = []
+        var last: Kind?
         // A message's first row has the message's ID (what `scrollTo` and highlights use); its other rows a stable
         // name (a position would change while a reply streams in and gains pieces, and the row would lose its state).
-        func emit(_ t: ChatTurn, _ p: TurnPart, _ name: String?, gap: CGFloat) {
-            let id = name.map { AnyHashable("\(t.id.uuidString)#\($0)") } ?? AnyHashable(t.id)
-            out.append(TranscriptRow(id: id, turn: t, part: p, gap: out.isEmpty ? 0 : gap))
-        }
-        func segments(_ t: ChatTurn) -> [(TurnPart, String)] {
-            MarkdownSegments.of(display?(t) ?? t.text, files: files).enumerated().map { (.segment($0.element), "s\($0.offset)") }
-        }
-        func reply(_ t: ChatTurn) {
-            let isLive = live == t.id
-            var parts: [(TurnPart, String)] = []
-            let text = display?(t) ?? t.text
-            // A character's name (and avatar) heads each of its replies.
-            if !(t.reasoning ?? "").isEmpty || (text.isEmpty && isLive) || t.speaker != nil { parts.append((.head, "head")) }
-            if !text.isEmpty { parts += segments(t) }
-            if !t.toolCalls.isEmpty || t.error != nil || (!isLive && !bare.contains(t.id)) { parts.append((.tail, "tail")) }
-            if parts.isEmpty { parts = [(.head, "head")] }
-            for (k, (p, name)) in parts.enumerated() {
-                emit(t, p, k == 0 ? nil : name, gap: k == 0 ? 18 : (p.isSegment && parts[k - 1].0.isSegment ? 10 : 8))
+        func emit(_ t: ChatTurn, _ p: TurnPart, _ name: String, _ kind: Kind, newReply: Bool = false) {
+            let first = started.insert(t.id).inserted
+            let id = first ? AnyHashable(t.id) : AnyHashable("\(t.id.uuidString)#\(name)")
+            let gap: CGFloat
+            switch (last, kind) {
+            case (nil, _): gap = 0
+            case (.message, _), (_, .message): gap = 18
+            case _ where newReply && (steps == nil || t.speaker != nil): gap = 18  // a plain chat's or a character's reply
+            case (.step, .step): gap = 2
+            case (.head, _): gap = 4
+            case (.text, .text): gap = 10
+            case (_, .foot): gap = 8
+            case (.step, .text): gap = 12
+            default: gap = 8
             }
-        }
-        // A folded run: its header (or live box), its opened steps on the rail, the pinned cards, then its answer.
-        func folded(_ run: [ChatTurn], last: Bool, _ f: RunFolding) {
-            let key = RunFolding.key(run)
-            let isLive = f.isLive(run, last: last)
-            let open = f.open.contains(key)
-            let final = run[run.count - 1]
-            // The answer shows outside: a finished run's last reply; while live, the last reply while it's only text.
-            let finalOutside = !(display?(final) ?? final.text).isEmpty && (!isLive || final.toolCalls.isEmpty)
-            let summary = RunSummary.of(run, results: f.results, live: isLive)
-            emit(run[0], isLive && !open
-                 ? .liveBox(LiveRunInfo(key: key, summary: summary, steps: run, lastTextOutside: finalOutside))
-                 : .runHeader(RunHeaderInfo(key: key, summary: summary, open: open)), nil, gap: 18)
-            if open {
-                for s in run {
-                    let waiting = isLive && s.id == final.id && s.text.isEmpty && s.toolCalls.isEmpty
-                    if !(s.reasoning ?? "").isEmpty || waiting { emit(s, .groupHead, "head", gap: 0) }
-                    if !s.text.isEmpty, !(s.id == final.id && finalOutside) { emit(s, .groupProse, "prose", gap: 0) }
-                    if s.toolCalls.contains(where: { !f.pinned($0) }) || (s.error != nil && s.id != final.id) {
-                        emit(s, .groupCalls, "calls", gap: 0)
-                    }
-                }
-            }
-            for s in run {
-                for call in s.toolCalls where f.pinned(call) { emit(s, .pinned(call), "pin:\(call.id)", gap: 10) }
-            }
-            // Opened, the cards are on their calls in the timeline.
-            if !open {
-                let media = f.media(run)
-                if !media.isEmpty { emit(run[0], .runMedia(RunMediaInfo(files: media)), "media", gap: 10) }
-            }
-            if finalOutside {
-                let segs = segments(final)
-                for (k, (p, name)) in segs.enumerated() { emit(final, p, name, gap: k == 0 ? 12 : 10) }
-            }
-            if !isLive { emit(final, .foot, "tail", gap: 8) }
+            out.append(TranscriptRow(id: id, turn: t, part: p, gap: gap))
+            last = kind
         }
 
-        var i = 0
-        while i < turns.count {
-            guard turns[i].role == .assistant else {
-                emit(turns[i], .message, nil, gap: 18)
-                i += 1
+        // An open look group: its calls and the replies they came in.
+        var groupCalls: [ToolCall] = []
+        var groupTurns: [ChatTurn] = []
+        func flush() {
+            guard let first = groupCalls.first else { return }
+            if groupCalls.count == 1 {
+                emit(groupTurns[0], .step(first), "step:\(first.id)", .step)
+            } else {
+                emit(groupTurns[0], .looks(LookGroupInfo(key: "looks:\(first.id)", calls: groupCalls, turns: groupTurns)),
+                     "looks:\(first.id)", .step)
+            }
+            groupCalls = []
+            groupTurns = []
+        }
+
+        for t in turns {
+            guard t.role == .assistant else {
+                flush()
+                emit(t, .message, "", .message)
                 continue
             }
-            var j = i
-            while j < turns.count, turns[j].role == .assistant { j += 1 }
-            let run = Array(turns[i..<j])
-            if let folding, RunFolding.folds(run) {
-                folded(run, last: j == turns.count, folding)
-            } else {
-                run.forEach(reply)
+            let isLive = live == t.id
+            let text = display?(t) ?? t.text
+            let foot = t.error != nil || (!isLive && !bare.contains(t.id))
+            // A reply with only look calls (no text) carries on the open group; its thinking shows when it's opened.
+            if let steps, !groupCalls.isEmpty, text.isEmpty, t.error == nil, t.speaker == nil, !t.toolCalls.isEmpty,
+               t.toolCalls.allSatisfy(steps.groups) {
+                groupCalls += t.toolCalls
+                groupTurns.append(t)
+                if foot { flush(); emit(t, .foot, "tail", .foot) }
+                continue
             }
-            i = j
+            flush()
+            var newReply = true
+            let waiting = text.isEmpty && isLive && t.toolCalls.isEmpty && !(steps?.statusLine ?? false)
+            if !(t.reasoning ?? "").isEmpty || waiting || t.speaker != nil {
+                emit(t, .head, "head", .head, newReply: newReply)
+                newReply = false
+            }
+            for (k, seg) in MarkdownSegments.of(text, files: files).enumerated() {
+                emit(t, .segment(seg), "s\(k)", .text, newReply: newReply)
+                newReply = false
+            }
+            for call in t.toolCalls {
+                if let steps, steps.groups(call) {
+                    if groupCalls.isEmpty { groupTurns.append(t) }
+                    groupCalls.append(call)
+                } else {
+                    flush()
+                    emit(t, .step(call), "step:\(call.id)", .step, newReply: newReply)
+                }
+                newReply = false
+            }
+            if foot || (newReply && groupCalls.isEmpty) {  // (a reply with nothing at all still gets a row)
+                flush()
+                emit(t, .foot, "tail", .foot, newReply: newReply)
+            }
         }
+        flush()
         return out
+    }
+
+    /// The row a call shows in (its step row, or the look group holding it).
+    package static func row(of callID: String, in rows: [TranscriptRow]) -> AnyHashable? {
+        rows.first { row in
+            switch row.part {
+            case .step(let c): c.id == callID
+            case .looks(let g): g.calls.contains { $0.id == callID }
+            default: false
+            }
+        }?.id
     }
 }
 
@@ -777,14 +803,10 @@ struct ChatTurnView: View {
             }
         case .assistant:
             switch part {
-            case .runHeader(let info):
-                RunHeaderView(doc: doc, info: info)
-            case .liveBox(let info):
-                LiveRunBox(doc: doc, info: info, results: results)
-            case .pinned(let call):
+            case .step(let call):
                 card(call)
-            case .runMedia(let info):
-                RunMediaView(doc: doc, files: info.files)
+            case .looks(let info):
+                LookGroupRow(doc: doc, info: info, results: results)
             default:
                 assistantPart
                     .mgContextMenu {
@@ -819,34 +841,9 @@ struct ChatTurnView: View {
             }
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-        case .tail:
-            assistantTail(calls: turn.toolCalls)
         case .foot:
             assistantTail(calls: [])
-        case .groupHead:
-            Group {
-                if let r = turn.reasoning, !r.isEmpty {
-                    ThinkingDisclosure(doc: doc, turnID: turn.id, text: r, seconds: turn.thinkingSeconds,
-                                       live: live && turn.text.isEmpty)
-                } else {
-                    WaitingLine(doc: doc)
-                }
-            }
-            .runRail()
-        case .groupProse:
-            RunProse(doc: doc, turn: turn).runRail()
-        case .groupCalls:
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(turn.toolCalls.filter { !RunFolding.pinnedTools.contains($0.name) && $0.id != doc.permission?.call.id },
-                        id: \.id) { call in
-                    stepCard(call)
-                }
-                if let e = turn.error {
-                    Label(e, systemImage: "exclamationmark.triangle").font(.mgFootnote).foregroundStyle(MG.destructive)
-                }
-            }
-            .runRail()
-        case .runHeader, .liveBox, .pinned, .runMedia:
+        case .step, .looks:
             EmptyView()  // drawn in `body`
         }
     }
@@ -873,20 +870,6 @@ struct ChatTurnView: View {
         }
     }
 
-    /// A call as a step of a folded run: one line until opened.
-    @ViewBuilder func stepCard(_ call: ToolCall) -> some View {
-        let result = results[call.id]
-        Group {
-            if call.name == "todo_write" { TodoUpdateRow(call: call) }
-            else { ToolCard(doc: doc, call: call, result: result, compact: true) }
-        }
-        .mgContextMenu {
-            MGMenuItem.button("Reply to This Result", enabled: result != nil) {
-                if let r = result { model.quote(doc, r.text.isEmpty ? (r.toolDetail ?? "") : r.text, from: r) }
-            }
-        }
-    }
-
     @ViewBuilder var assistantHead: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let who = turn.speaker, let c = model.host.charactersModel.character(who) {
@@ -897,7 +880,7 @@ struct ChatTurnView: View {
             }
             if let r = turn.reasoning, !r.isEmpty {
                 ThinkingDisclosure(doc: doc, turnID: turn.id, text: r, seconds: turn.thinkingSeconds, live: live && turn.text.isEmpty)
-            } else if turn.text.isEmpty, turn.toolCalls.isEmpty, live {
+            } else if turn.text.isEmpty, turn.toolCalls.isEmpty, live, !doc.isAgent {
                 // (A message that is only tool calls isn't waiting for the model: its cards say what it waits for.)
                 WaitingLine(doc: doc)
             }
@@ -1295,7 +1278,7 @@ package struct AgentRuns {
     package var steps: [UUID: [ChatTurn]] = [:]
     /// The newest run's last reply (its buttons stay shown).
     package var latest: Set<UUID> = []
-    /// Mid-run replies with nothing under them (no tool calls, no error, no other versions).
+    /// Mid-run replies with nothing under them (no error, no other versions; their calls are rows of their own).
     package var bare: Set<UUID> = []
 
     package init(_ shown: [ChatTurn], transcript: ChatTranscript) {
@@ -1303,7 +1286,7 @@ package struct AgentRuns {
         func close() {
             guard let last = current.last else { return }
             steps[last.id] = current
-            for t in current.dropLast() where t.toolCalls.isEmpty && t.error == nil && transcript.siblings(of: t.id).count <= 1 {
+            for t in current.dropLast() where t.error == nil && transcript.siblings(of: t.id).count <= 1 {
                 bare.insert(t.id)
             }
             current = []
@@ -1420,8 +1403,9 @@ package struct ChatComposer: View {
         let files = doc.pending.compactMap { if case .file(let f) = $0 { return f }; return nil }
         let blind = !images.isEmpty && doc.modelKey.flatMap { model.llm.model($0) }.map { $0.vision != true } == true
         VStack(alignment: .leading, spacing: 6) {
-            if doc.isAgent, !doc.todos.isEmpty,
-               doc.isStreaming || doc.todos.contains(where: { $0.status != "completed" }) || doc.transcript.todoListIsCurrent {
+            // While the agent works the list is under the transcript's status line; after, it waits here.
+            if doc.isAgent, !doc.isStreaming, !doc.todos.isEmpty,
+               doc.todos.contains(where: { $0.status != "completed" }) || doc.transcript.todoListIsCurrent {
                 TodoListView(doc: doc)
             }
             if !doc.pending.isEmpty {

@@ -49,19 +49,24 @@ public struct TaskTool: AgentTool {
         config.inlineThinking = inlineThinking
         let onOutput = ctx.onOutput
         let last = LastText()
+        let steps = StepList()
         let outcome = try await AgentLoop.run(
             client: client, messages: [.system(TaskTool.systemPrompt(root: ctx.root, codeGraph: tools.contains { $0.name == "code_graph" })), .user(prompt)], config: config,
             context: sub, ask: { _ in .deny },
             events: { e in
                 switch e {
-                case .toolStarted(_, let preview): onOutput?(parent, "• \(preview.title)\n")
+                case .toolStarted(_, let preview):
+                    steps.add("• \(preview.title)")
+                    onOutput?(parent, "• \(preview.title)\n")
                 case .assistantFinished(let content, _, _): last.set(content)
                 default: break
                 }
             })
         var final = last.value
         if outcome == .stepLimit { final += "\n(The subagent stopped after 30 steps.)" }
-        return ToolOutput(clip(final.isEmpty ? "(The subagent returned nothing.)" : final, max: 20_000))
+        let done = steps.values
+        return ToolOutput(clip(final.isEmpty ? "(The subagent returned nothing.)" : final, max: 20_000),
+                          detail: done.isEmpty ? nil : done.joined(separator: "\n"))
     }
 }
 
@@ -70,4 +75,12 @@ private final class LastText: @unchecked Sendable {
     private var text = ""
     func set(_ s: String) { if !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lock.withLock { text = s } } }
     var value: String { lock.withLock { text } }
+}
+
+/// The step titles a subagent's calls have sent so far, written from its event callback.
+private final class StepList: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [String] = []
+    func add(_ s: String) { lock.withLock { list.append(s) } }
+    var values: [String] { lock.withLock { list } }
 }

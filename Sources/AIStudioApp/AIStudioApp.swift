@@ -415,6 +415,12 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("`", modifiers: .control)
             .disabled(model.activeChat?.isCoding != true)
+            // (The chat view has the same shortcut, so it also works in the Studio agent's panel.)
+            Toggle("Show Every Step", isOn: Binding(
+                get: { model.activeChat?.transcript.showAllSteps == true },
+                set: { on in model.activeChat?.transcript.showAllSteps = on ? true : nil }))
+                .keyboardShortcut("o", modifiers: .control)
+                .disabled(model.activeChat?.isAgent != true)
             Divider()
             Picker("Appearance", selection: $appearance) {
                 ForEach(MGAppearance.allCases) { Text($0.title).tag($0.rawValue) }

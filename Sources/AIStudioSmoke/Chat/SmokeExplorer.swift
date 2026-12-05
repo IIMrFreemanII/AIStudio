@@ -178,7 +178,7 @@ extension SmokeTest {
               "⇧⇥ cycles Ask → Auto-accept → Auto → Plan (no Auto for graph helpers)")
 
         // Agent runs: the buttons and stats go under a run's last reply only; mid-run replies with nothing under them
-        // get no tail row. Finished look-only tools are plain lines, edits stay cards.
+        // get no foot row.
         do {
             var t = ChatTranscript(title: "runs")
             let u1 = ChatTurn(role: .user, text: "do it")
@@ -195,99 +195,73 @@ extension SmokeTest {
             let runs = AgentRuns(shown, transcript: t)
             check(Set(runs.steps.keys) == [a3.id, b1.id] && runs.steps[a3.id]?.map(\.id) == [a1.id, a2.id, a3.id],
                   "a run's buttons go under its last reply")
-            check(runs.bare == [a2.id] && runs.latest == [b1.id], "a mid-run reply with nothing under it is bare; the newest run is latest")
+            check(runs.bare == [a1.id, a2.id] && runs.latest == [b1.id],
+                  "mid-run replies with nothing under them are bare (\(runs.bare.count)); the newest run is latest")
             let rows = TranscriptRow.rows(shown, live: nil, bare: runs.bare)
-            check(!rows.contains { $0.turn.id == a2.id && { if case .tail = $0.part { true } else { false } }($0) },
-                  "a bare reply has no tail row")
-            let read = ToolCard(doc: doc, call: a1.toolCalls[0], result: r1)
-            var w = ChatTurn(role: .tool, text: "", toolCallID: "w1")
-            w.toolStatus = "done"
-            let edit = ToolCard(doc: doc, call: ToolCall(id: "w1", name: "edit_file", arguments: "{}"), result: w)
-            check(read.quiet && !edit.quiet, "a finished read is a plain line, an edit stays a card")
+            check(!rows.contains { [a1.id, a2.id].contains($0.turn.id) && { if case .foot = $0.part { true } else { false } }($0) },
+                  "a bare reply has no foot row")
+            check(rows.contains { if case .step(let c) = $0.part { c.id == "r1" } else { false } },
+                  "a call is a step row of its own")
         }
-        // Folding: a run with tool calls is one header row; opened, its steps follow on the rail. Questions, the call
-        // waiting for permission and the answer stay outside; a live run is a box; a plain chat reply doesn't fold.
+        // Steps inline, as in Claude Code: text at full size, each call a step row where it happened, back-to-back look
+        // calls one row (across replies with no text between), a failed look call its own row; nothing folds.
         do {
-            var t = ChatTranscript(title: "fold")
+            var t = ChatTranscript(title: "steps")
+            func call(_ id: String, _ name: String) -> ToolCall { ToolCall(id: id, name: name, arguments: #"{"path":"README.md"}"#) }
+            func res(_ id: String, _ status: String, _ text: String = "ok") -> ChatTurn {
+                var r = ChatTurn(role: .tool, text: text, toolCallID: id)
+                r.toolStatus = status
+                return r
+            }
             let u1 = ChatTurn(role: .user, text: "fix it")
-            var a1 = ChatTurn(role: .assistant, text: "Looking first.")
-            a1.reasoning = "Read, then edit."
-            a1.toolCalls = [ToolCall(id: "f1", name: "read_file", arguments: #"{"path":"README.md"}"#),
-                            ToolCall(id: "f2", name: "edit_file", arguments: #"{"path":"README.md"}"#)]
-            var r1 = ChatTurn(role: .tool, text: "# Smoke", toolCallID: "f1")
-            r1.toolStatus = "done"
-            var r2 = ChatTurn(role: .tool, text: "", toolCallID: "f2")
-            r2.toolStatus = "done"
-            r2.toolDetail = "@@ -1 +1,2 @@\n-a\n+b\n+c"
-            var a2 = ChatTurn(role: .assistant, text: "")
-            a2.toolCalls = [ToolCall(id: "f3", name: "ask_user", arguments: #"{"question":"ok?"}"#),
-                            ToolCall(id: "f4", name: "run_command", arguments: #"{"command":"ls"}"#)]
-            var r3 = ChatTurn(role: .tool, text: "yes", toolCallID: "f3")
-            r3.toolStatus = "done"
-            var r4 = ChatTurn(role: .tool, text: "boom", toolCallID: "f4")
-            r4.toolStatus = "failed"
-            let a3 = ChatTurn(role: .assistant, text: "All done.")
+            var x1 = ChatTurn(role: .assistant, text: "Looking first.")
+            x1.reasoning = "Read, then edit."
+            x1.toolCalls = [call("g1", "read_file"), call("g2", "search")]
+            var x2 = ChatTurn(role: .assistant, text: "")
+            x2.reasoning = "One more file."
+            x2.toolCalls = [call("g3", "read_file")]
+            var x3 = ChatTurn(role: .assistant, text: "Found it.")
+            x3.toolCalls = [call("g4", "edit_file"), call("g5", "read_file")]
+            var x4 = ChatTurn(role: .assistant, text: "")
+            x4.toolCalls = [call("g6", "ask_user"), call("g7", "read_file")]
+            let x5 = ChatTurn(role: .assistant, text: "All done.")
             let u2 = ChatTurn(role: .user, text: "thanks")
             var b1 = ChatTurn(role: .assistant, text: "Any time.")
             b1.reasoning = "Be nice."
-            for x in [u1, a1, r1, r2, a2, r3, r4, a3, u2, b1] { t.append(x) }
+            for x in [u1, x1, res("g1", "done"), res("g2", "done"), x2, res("g3", "done"), x3, res("g4", "done"),
+                      res("g5", "failed", "no such file"), x4, res("g6", "done"), res("g7", "done"), x5, u2, b1] { t.append(x) }
             let turns = t.turns
             let shown = turns.filter { $0.role != .tool }
             let results = Dictionary(turns.compactMap { x in x.toolCallID.map { ($0, x) } }, uniquingKeysWith: { _, l in l })
             let runs = AgentRuns(shown, transcript: t)
-            let key = RunFolding.key([a1])
-            func rows(_ list: [ChatTurn], open: Set<String> = [], streaming: Bool = false, asking: String? = nil) -> [TranscriptRow] {
-                TranscriptRow.rows(list, live: nil, bare: runs.bare,
-                                   folding: RunFolding(open: open, results: results, streaming: streaming, asking: asking))
+            let rows = TranscriptRow.rows(shown, live: nil, bare: runs.bare, steps: StepLayout(results: results))
+            let groups = rows.compactMap { if case .looks(let g) = $0.part { g } else { nil } }
+            let steps = rows.compactMap { if case .step(let c) = $0.part { c.id } else { nil } }
+            check(groups.count == 1 && groups[0].calls.map(\.id) == ["g1", "g2", "g3"] && groups[0].turns.count == 2,
+                  "back-to-back looks are one row, across a reply with no text (\(groups.map { $0.calls.map(\.id) }))")
+            check(StepSummary.lookGroup(names: groups.first?.calls.map(\.name) ?? []) == "Read 2 files, searched 1 pattern",
+                  "the group says what it did")
+            check(steps == ["g4", "g5", "g6", "g7"], "edits, failed looks, questions and lone looks are steps (\(steps))")
+            check(TranscriptRow.row(of: "g3", in: rows) == groups.first.flatMap { g in rows.first { r in
+                if case .looks(let h) = r.part { h.key == g.key } else { false } }?.id },
+                  "a grouped call's row is its group")
+            let order = rows.map { r -> String in
+                switch r.part {
+                case .head: "head"
+                case .segment: "text"
+                case .step(let c): c.id
+                case .looks: "looks"
+                case .foot: "foot"
+                case .message: "msg"
+                }
             }
-            func has(_ r: [TranscriptRow], _ test: (TranscriptRow) -> Bool) -> Int { r.filter(test).count }
-            func isHeader(_ r: TranscriptRow) -> Bool { if case .runHeader = r.part { true } else { false } }
-            func isStep(_ r: TranscriptRow) -> Bool {
-                switch r.part { case .groupHead, .groupProse, .groupCalls: true; default: false }
-            }
-            func pinned(_ r: TranscriptRow, _ id: String) -> Bool { if case .pinned(let c) = r.part { c.id == id } else { false } }
-            let closed = rows(shown)
-            check(has(closed, isHeader) == 1 && has(closed, isStep) == 0, "a finished run is one header row")
-            check(has(closed) { pinned($0, "f3") } == 1 && has(closed) { pinned($0, "f4") } == 0,
-                  "a question stays outside the fold, a command doesn't")
-            check(has(closed) { $0.turn.id == a3.id && $0.part.isSegment } == 1
-                  && has(closed) { $0.turn.id == a3.id && { if case .foot = $0.part { true } else { false } }($0) } == 1,
-                  "the run's answer and buttons stay outside")
-            check(has(closed) { $0.turn.id == b1.id && { if case .head = $0.part { true } else { false } }($0) } == 1
-                  && has(closed) { $0.turn.id == b1.id && isHeader($0) } == 0, "a plain chat reply doesn't fold")
-            let opened = rows(shown, open: [key])
-            check(has(opened, isStep) == 4, "opened, the run's thinking, text and calls follow (\(has(opened, isStep)))")
-            check(Set(opened.map(\.id)).count == opened.count, "every row has its own ID")
-            let asking = rows(shown, open: [key], asking: "f4")
-            check(has(asking) { pinned($0, "f4") } == 1 && has(asking, isStep) == 3,
-                  "the call waiting for permission comes out of the fold")
-            let live = rows(Array(shown.prefix(4)), streaming: true)
-            check(has(live) { if case .liveBox = $0.part { true } else { false } } == 1
-                  && has(live) { if case .foot = $0.part { true } else { false } } == 0
-                  && has(live) { $0.turn.id == a3.id && $0.part.isSegment } == 1,
-                  "a live run is a box, its streaming text under it")
-            let s = RunSummary.of([a1, a2, a3], results: results, live: false)
-            check(s.status == .done && s.actions == 3 && s.kinds == ["read 1", "edited 1", "ran 1"]
-                  && s.added == 2 && s.removed == 1 && s.failed == 1,
-                  "the header counts what the run did (\(s.kinds), +\(s.added) −\(s.removed), \(s.failed) failed)")
-            // A folded run shows the videos and 3D models its calls saved, outside the fold; a pinned card's stay on it.
-            var withMedia = results
-            withMedia["f2"]?.toolFiles = ["recording-1.mp4", "notes.txt", "chest-v1.glb", "chest-v1.usdz"]
-            withMedia["f3"]?.toolFiles = ["pinned.mp4"]
-            func mediaRows(open: Set<String>) -> [[String]] {
-                TranscriptRow.rows(shown, live: nil, bare: runs.bare,
-                                   folding: RunFolding(open: open, results: withMedia, streaming: false))
-                    .compactMap { if case .runMedia(let m) = $0.part { m.files } else { nil } }
-            }
-            check(mediaRows(open: []) == [["recording-1.mp4", "chest-v1.glb"]],
-                  "a folded run shows its recording and 3D model outside (\(mediaRows(open: [])))")
-            check(mediaRows(open: [key]).isEmpty, "opened, they're on their calls in the timeline")
-            var stopped = a3
-            stopped.error = "Stopped"
-            stopped.ended = a1.date.addingTimeInterval(25)
-            let ss = RunSummary.of([a1, a2, stopped], results: results, live: false)
-            check(ss.status == .stopped && ss.seconds >= 25,
-                  "a stopped run counts up to the stop, not its last step's start (\(Int(ss.seconds)) s)")
+            check(order == ["msg", "head", "text", "looks", "text", "g4", "g5", "g6", "g7", "text", "foot", "msg", "head", "text", "foot"],
+                  "text, steps and groups stay where they happened (\(order))")
+            check(Set(rows.map(\.id)).count == rows.count, "every row has its own ID")
+            let asking = TranscriptRow.rows(shown, live: nil, bare: runs.bare, steps: StepLayout(results: results, asking: "g2"))
+            check(asking.contains { if case .step(let c) = $0.part { c.id == "g2" } else { false } },
+                  "the call waiting for permission is a step of its own")
+            check(StepClock.clock(83) == "1:23" && StepClock.duration(134) == "2 min 14 s", "the clocks read 1:23 and 2 min 14 s")
             let paste = "Count the words below. " + String(repeating: "alpha bravo charlie delta ", count: 10_000)
             let p = CollapsedText.message(paste)
             check(p != nil && p!.text.utf16.count <= 901 && CollapsedText.message("short") == nil
@@ -760,17 +734,17 @@ extension SmokeTest {
             doc.liveTurnID = a.id  // a reply is running (without one, a call with no result reads as stopped)
             await settle()
             check(MGTestAnchors.frame("task-steps:smoke-task") != nil, "a running subagent's line shows its newest step")
-            check(MGTestAnchors.anchors.keys.contains { $0.hasPrefix("live-box:") && MGTestAnchors.frame($0) != nil },
-                  "a working run shows its live box")
-            // A long message: its preview and buttons; the run before it is no longer live, so it folds.
+            check(MGTestAnchors.frame("status-line") != nil, "a working run shows the status line")
+            check(MGTestAnchors.frame("status-activity") != nil, "the status line says what the agent is doing")
+            // A long message: its preview and buttons; the run before it is no longer live, so the status line goes.
             doc.liveTurnID = nil
             let long = ChatTurn(role: .user, text: String(repeating: "alpha bravo charlie delta\n", count: 400))
             doc.transcript.append(long)
             await settle()
             check(MGTestAnchors.frame("message-more:\(long.id.uuidString)") != nil
                   && MGTestAnchors.frame("message-open:\(long.id.uuidString)") != nil, "a long message shows Show more and Open")
-            check(MGTestAnchors.anchors.keys.contains { $0.hasPrefix("run-summary:") && MGTestAnchors.frame($0) != nil },
-                  "a finished run folds into its header")
+            check(MGTestAnchors.frame("status-line") == nil && MGTestAnchors.frame("tool-step:smoke-task") != nil,
+                  "a finished run keeps its steps inline, without the status line")
         }
         // A session forked from its parent doesn't show the parent's to-do list, only its own.
         do {

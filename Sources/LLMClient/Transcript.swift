@@ -384,6 +384,8 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
     public var activeFile: String?
     /// The page the side panel's Browser tab last showed.
     public var browserURL: String?
+    /// Every step shown opened (⌃O): look groups, thinking, each call's full result.
+    public var showAllSteps: Bool?
     /// The task it was started with.
     public var brief: String?
     /// 0 or nil for a top-level session, the parent's depth + 1 for children.
@@ -651,7 +653,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         case version, id, title, created, updated, serverID, modelID, systemPrompt, reasoningEffort, nodes, activeLeaf
         case choices, turns, projectPath, permissionMode, allowEdits, allowCommands, graphHelper, studioAgent, characterIDs, sceneID, allowRuns, allowDomains
         case allowObserveApps, allowControlApps
-        case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL
+        case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL, showAllSteps
         case openFiles, activeFile
         case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptFineTune, promptState, object3D
     }
@@ -697,6 +699,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         openFiles = try c.decodeIfPresent([String].self, forKey: .openFiles)
         activeFile = try c.decodeIfPresent(String.self, forKey: .activeFile)
         browserURL = try c.decodeIfPresent(String.self, forKey: .browserURL)
+        showAllSteps = try c.decodeIfPresent(Bool.self, forKey: .showAllSteps)
         brief = try c.decodeIfPresent(String.self, forKey: .brief)
         depth = try c.decodeIfPresent(Int.self, forKey: .depth)
         if let nodes = try c.decodeIfPresent([ChatTurn].self, forKey: .nodes) {
@@ -750,6 +753,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(openFiles, forKey: .openFiles)
         try c.encodeIfPresent(activeFile, forKey: .activeFile)
         try c.encodeIfPresent(browserURL, forKey: .browserURL)
+        try c.encodeIfPresent(showAllSteps, forKey: .showAllSteps)
         try c.encodeIfPresent(brief, forKey: .brief)
         try c.encodeIfPresent(depth, forKey: .depth)
         try c.encode(nodes, forKey: .nodes)
