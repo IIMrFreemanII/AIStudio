@@ -57,7 +57,8 @@ extension ChatsModel {
     /// The skills a chat of kind `agent` (in `root`, for coding) can use: bundled, ~/.claude/skills, personal, the
     /// project's, minus the turned-off ones.
     package func loadSkills(root: URL?, agent: AgentKind? = .coding) -> [Skill] {
-        SkillStore.load(root: root, disabled: disabledSkills, agent: agent)
+        BundledSkills.install(CodingSkills.all)
+        return SkillStore.load(root: root, disabled: disabledSkills, agent: agent)
     }
 
     /// The model's context length in tokens, when the server says.

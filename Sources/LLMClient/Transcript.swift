@@ -256,6 +256,8 @@ public struct ChatTurn: Codable, Identifiable, Equatable, Sendable {
     public var effort: String?
     /// Why the reply stopped early (a failed request, a cancel). The turn isn't sent back to the model.
     public var error: String?
+    /// A local notice (a command's answer): an assistant turn with no text, shown in the chat and never sent to the model.
+    public var notice: String?
     /// When a stopped or failed reply ended (its stats, if any, cover only the last request).
     public var ended: Date?
     public var date: Date
@@ -538,7 +540,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
             out.append(ChatMessage(role: .user, parts: [.text("The images from the tool results above, in order:")] + shots))
             shots = []
         }
-        for t in shown[from...] where t.error == nil || !t.text.isEmpty || t.sessionEvent != nil || t.flowEvent != nil {
+        for t in shown[from...] where t.notice == nil && (t.error == nil || !t.text.isEmpty || t.sessionEvent != nil || t.flowEvent != nil) {
             if t.role != .tool { flushShots() }
             if let e = t.flowEvent {
                 out.append(ChatMessage(role: .user, parts: [.text(e.textForModel)]))

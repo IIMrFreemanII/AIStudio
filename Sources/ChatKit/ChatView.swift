@@ -890,6 +890,11 @@ struct ChatTurnView: View {
     @ViewBuilder func assistantTail(calls: [ToolCall]) -> some View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(calls, id: \.id) { call in card(call) }
+                if let n = turn.notice {
+                    Label { Text(n).textSelection(.enabled) } icon: { Image(systemName: "info.circle") }
+                        .font(.mgFootnote.monospaced()).foregroundStyle(MG.secondaryLabel)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let e = turn.error {
                     if e == "Stopped" {
                         Label(e, systemImage: "stop.circle").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
@@ -901,7 +906,7 @@ struct ChatTurnView: View {
                 }
                 if !live, model.canAdoptPlan(doc, turn) { AdoptPlanBar(doc: doc, turn: turn) }
                 let versions = doc.transcript.siblings(of: turn.id).count > 1
-                if !live, run != nil || versions {
+                if !live, turn.notice == nil, run != nil || versions {
                     HStack(spacing: 6) {
                         BranchSwitcher(doc: doc, turn: turn)
                         if let run, !doc.isStreaming {
@@ -1541,7 +1546,8 @@ package struct ChatComposer: View {
     var suggestions: [ComposerSuggestion] {
         guard let kind = doc.agentKind, doc.draft != dismissedFor, doc.question == nil else { return [] }
         if doc.draft.hasPrefix("/") {
-            return ComposerSuggestions.slash(doc.draft, skills: model.loadSkills(root: doc.projectURL, agent: kind))
+            return ComposerSuggestions.slash(doc.draft, skills: model.loadSkills(root: doc.projectURL, agent: kind),
+                                             commands: model.commands(for: doc))
         }
         if doc.isCoding, let q = ComposerSuggestions.mentionQuery(doc.draft), let index = doc.fileIndex {
             return index.matches(q).map { ComposerSuggestion(file: $0, draft: ComposerSuggestions.accept(mention: $0, in: doc.draft)) }
@@ -1697,14 +1703,16 @@ package struct ComposerSuggestion: Identifiable, Equatable {
 
 package enum ComposerSuggestions {
     /// The skills and /compact that match a "/" draft, until the command is followed by a space.
-    package static func slash(_ draft: String, skills: [Skill]) -> [ComposerSuggestion] {
+    package static func slash(_ draft: String, skills: [Skill], commands: [(name: String, detail: String)] = []) -> [ComposerSuggestion] {
         let typed = draft.dropFirst().prefix { !$0.isWhitespace }.lowercased()
         guard !draft.contains(where: \.isWhitespace) else { return [] }
-        let all = [(name: "compact", detail: "Summarize the conversation to free up context"),
-                   (name: "memory", detail: "Show and edit what the agent remembers"),
-                   (name: "schedule", detail: "Send a prompt into this chat on a timer")]
-            + skills.filter(\.userInvocable).map { (name: $0.name, detail: $0.description.replacingOccurrences(of: "\n", with: " ")) }
-        return all.filter { typed.isEmpty || $0.name.lowercased().hasPrefix(typed) }.prefix(6)
+        let fixed = [(name: "compact", detail: "Summarize the conversation to free up context"),
+                     (name: "memory", detail: "Show and edit what the agent remembers"),
+                     (name: "schedule", detail: "Send a prompt into this chat on a timer")]
+        let taken = Set((fixed + commands).map(\.name))
+        let all = fixed + commands
+            + skills.filter { $0.userInvocable && !taken.contains($0.name) }.map { (name: $0.name, detail: $0.description.replacingOccurrences(of: "\n", with: " ")) }
+        return all.filter { typed.isEmpty || $0.name.lowercased().hasPrefix(typed) }.prefix(8)
             .map { ComposerSuggestion(label: "/" + $0.name, detail: $0.detail, draft: "/\($0.name) ") }
     }
 
