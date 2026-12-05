@@ -42,6 +42,8 @@ package final class StudioWorkers {
     package var deferTools = true
     /// The Studio skills workers can load with use_skill.
     package var skills: [Skill] = []
+    /// The memory workers share with the Studio agent (nil: memory is off).
+    package var memory: MemoryStore?
     /// Each task's last brief and report, for a retry with the architect's feedback.
     private var history: [String: [ChatMessage]] = [:]
 
@@ -140,6 +142,9 @@ package final class StudioWorkers {
         let skills = self.skills
         if !skills.isEmpty { workerTools.append(UseSkillTool(skills: skills)) }
         let skillSection = SkillStore.promptSection(skills)
+        let memory = self.memory
+        if let memory { workerTools += MemoryStore.tools(memory) }
+        let memorySection = memory.map { MemoryStore.promptSection($0, scope: $0.scope) } ?? ""
         if !deferredNames.isEmpty {
             workerTools.append(ToolSearchTool(deferred: toolList.filter { deferredNames.contains($0.name) }.map(\.spec), groups: groups))
             deferralSection = "\n\n" + ToolDeferral.promptSection(groups)
@@ -149,7 +154,8 @@ package final class StudioWorkers {
             messages = before + [.user("The architect checked your work and wants it redone: \(feedback)\nFix it, then report again.")]
         } else {
             messages = [.system(Self.workerPrompt(actor, task: task, app: session.app, vision: vision) + deferralSection
-                                        + (skillSection.isEmpty ? "" : "\n\n" + skillSection)), .user(task.brief)]
+                                        + (skillSection.isEmpty ? "" : "\n\n" + skillSection)
+                                        + (memorySection.isEmpty ? "" : "\n\n" + memorySection)), .user(task.brief)]
         }
         var config = AgentConfig(model: model, tools: workerTools, mode: .acceptEdits)
         config.deferredTools = deferredNames

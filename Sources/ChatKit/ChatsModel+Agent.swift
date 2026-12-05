@@ -18,6 +18,31 @@ extension ChatsModel {
         }
     }
 
+    /// Whether agents keep a memory across chats (`memory_*` tools and the index in the system prompt).
+    package var memoryEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "agentMemory") as? Bool ?? true }
+        set {
+            guard host.persistSettings, !Self.isAutomatedRun else { return }
+            UserDefaults.standard.set(newValue, forKey: "agentMemory")
+        }
+    }
+
+    /// The memory a chat uses: its project's (coding), or the one Studio, 3D object and prompt chats share; nil when
+    /// memory is off or the chat isn't an agent chat.
+    package func memoryStore(for doc: ChatDocument) -> MemoryStore? {
+        guard memoryEnabled, let kind = doc.agentKind else { return nil }
+        switch kind {
+        case .coding: return doc.projectURL.map { MemoryStore.project($0) }
+        case .studio, .object, .prompt: return MemoryStore.studio()
+        }
+    }
+
+    /// The memory's folder in Finder, made if missing.
+    package static func showMemoryFolder(_ store: MemoryStore) {
+        try? FileManager.default.createDirectory(at: store.folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([store.folder])
+    }
+
     /// The Brave Search API key (saved in `TokenFile`), which `web_search` needs.
     package var searchAPIKey: String? {
         guard let k = ConnectionToken.read("brave-search"), !k.isEmpty else { return nil }

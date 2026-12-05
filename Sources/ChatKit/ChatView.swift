@@ -1517,6 +1517,11 @@ package struct ChatComposer: View {
         .onAppear { if inFront { focused = true } }
         .onChange(of: inFront) { _, on in if on { focused = true } }
         .onChange(of: doc.composerFocusRequest) { focused = true }
+        .sheet(isPresented: $doc.memoryPaneOpen) {
+            if let store = model.memoryStore(for: doc) {
+                MemoryPane(store: store, scope: store.scope)
+            }
+        }
     }
 
     /// The skills for a "/" draft, or the project files for an "@word" being typed at the end (coding chats).
@@ -1682,7 +1687,8 @@ package enum ComposerSuggestions {
     package static func slash(_ draft: String, skills: [Skill]) -> [ComposerSuggestion] {
         let typed = draft.dropFirst().prefix { !$0.isWhitespace }.lowercased()
         guard !draft.contains(where: \.isWhitespace) else { return [] }
-        let all = [(name: "compact", detail: "Summarize the conversation to free up context")]
+        let all = [(name: "compact", detail: "Summarize the conversation to free up context"),
+                   (name: "memory", detail: "Show and edit what the agent remembers")]
             + skills.filter(\.userInvocable).map { (name: $0.name, detail: $0.description.replacingOccurrences(of: "\n", with: " ")) }
         return all.filter { typed.isEmpty || $0.name.lowercased().hasPrefix(typed) }.prefix(6)
             .map { ComposerSuggestion(label: "/" + $0.name, detail: $0.detail, draft: "/\($0.name) ") }

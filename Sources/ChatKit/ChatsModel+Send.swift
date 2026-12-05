@@ -189,6 +189,11 @@ extension ChatsModel {
             doc.answerQuestion(q.questions.map { _ in UserAnswer(other: text) })
             return
         }
+        if text == "/memory", memoryStore(for: doc) != nil {
+            doc.draft = ""
+            doc.memoryPaneOpen = true
+            return
+        }
         if text == "/compact", !doc.transcript.turns.isEmpty {
             doc.draft = ""
             compact(doc)

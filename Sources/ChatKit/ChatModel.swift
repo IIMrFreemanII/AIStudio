@@ -256,6 +256,9 @@ package final class ChatDocument: Identifiable {
     /// The plan selected in the Plans tab (its call id; nil: the newest).
     package var selectedPlan: String?
 
+    /// The Memory pane is open for this chat (`/memory`).
+    package var memoryPaneOpen = false
+
     package var isCoding: Bool { transcript.projectPath != nil }
     /// Which kind of agent chat this is, for the skills it can use (nil: not a skill-using chat).
     package var agentKind: AgentKind? {
