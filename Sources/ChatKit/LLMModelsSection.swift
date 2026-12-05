@@ -79,10 +79,29 @@ package struct LLMModelsSection: View {
                                 MGMenuItem.button(LocalMacSource.isLocal(key.serverID) ? "Context…" : "GPUs and Context…", icon: "slider.horizontal.3", enabled: idle) {
                                     model.llmSettingsRequest = LLMSettingsRequest(key: key)
                                 }
+                                if !LocalMacSource.isLocal(key.serverID), LocalServer.shared.available {
+                                    MGMenuItem.button("Make Mac Copy…", icon: "laptopcomputer.and.arrow.down",
+                                                      enabled: !llm.macCopies.hasJob(key)) {
+                                        Task {
+                                            if let offer = await llm.macCopies.offer(key) {
+                                                (llm.presentMacCopyOffer ?? { $0.run() })(offer)
+                                            }
+                                        }
+                                    }
+                                }
                                 MGMenuItem.divider
                                 MGMenuItem.button("Remove…", enabled: idle, destructive: true) { confirmRemove(key, m) }
                             }
                         }
+                }
+                if LocalMacSource.isLocal(s.id) {
+                    // The Mac copies in progress: always visible when the command that starts them is (This Mac is a
+                    // source whenever the local server can run).
+                    ForEach(llm.macCopies.sortedJobs) { job in
+                        MacCopyRow(job: job, serverName: llm.servers.first { $0.id == job.id.serverID }?.name,
+                                   cancel: { llm.macCopies.cancel(job.id) },
+                                   retry: { llm.macCopies.start(job.id) })
+                    }
                 }
             }
             if !llm.servers.isEmpty && llm.models.isEmpty && llm.listings.values.allSatisfy({ $0.installs.isEmpty }) {
@@ -92,6 +111,10 @@ package struct LLMModelsSection: View {
             }
         }
         .task { await llm.refreshAll(); llm.start() }
+        .alert("Make Mac Copy", isPresented: Binding(get: { llm.macCopies.lastError != nil },
+                                                     set: { if !$0 { llm.macCopies.lastError = nil } })) {
+            Button("OK") { llm.macCopies.lastError = nil }
+        } message: { Text(llm.macCopies.lastError ?? "") }
     }
 
     func confirmRemove(_ key: LLMKey, _ m: LLMModel) {
@@ -179,6 +202,60 @@ struct InstallRow: View {
         case "failed": return "Failed"
         case "cancelled": return "Cancelled"
         default: return state.state.capitalized
+        }
+    }
+}
+
+/// A Mac copy in progress: converting on the server, downloading, installing.
+struct MacCopyRow: View {
+    let job: MacCopies.Job
+    var serverName: String?
+    let cancel: () -> Void
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(job.name).font(.mgCallout.weight(.medium)).lineLimit(1)
+                Spacer()
+                Text(label).font(.mgFootnote).foregroundStyle(failed ? MG.destructive : MG.secondaryLabel).lineLimit(1)
+                if failed {
+                    Button("Retry", action: retry).buttonStyle(.mg(.bordered))
+                }
+                if finished == false {
+                    Button(action: cancel) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                        .buttonStyle(.plain).foregroundStyle(MG.tertiaryLabel)
+                        .accessibilityLabel("Cancel").mgHelp("Cancel the Mac copy")
+                }
+            }
+            switch job.phase {
+            case .converting(let s): MGProgress(value: s.progress).frame(height: 4)
+            case .downloading(let d, let t): MGProgress(value: Double(d) / Double(max(t, 1))).frame(height: 4)
+            default: EmptyView()
+            }
+            if case .failed(let e) = job.phase {
+                Text(e).font(.mgFootnote).foregroundStyle(MG.destructive).lineLimit(3)
+                Button("Dismiss", action: cancel).buttonStyle(.plain).font(.mgFootnote).foregroundStyle(MG.tertiaryLabel)
+            }
+        }
+        .padding(8)
+        .mgTestAnchor("mac-copy-row")
+    }
+
+    private var failed: Bool { if case .failed = job.phase { return true } else { return false } }
+    private var finished: Bool { if case .done = job.phase { return true } else { return false } }
+
+    var label: String {
+        switch job.phase {
+        case .converting(let s):
+            let server = serverName ?? "the server"
+            let phase = s.phase ?? "Starting"
+            return "Converting on \(server): \(phase)" + (s.progress.map { String(format: " %.0f%%", $0 * 100) } ?? "")
+        case .downloading(let d, let t):
+            return String(format: "Downloading %.1f of %.1f GB", Double(d) / 1e9, Double(t) / 1e9)
+        case .installing: return "Installing"
+        case .done: return "On This Mac"
+        case .failed: return "Failed"
         }
     }
 }

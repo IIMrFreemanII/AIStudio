@@ -15,6 +15,7 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -25,7 +26,7 @@ import httpx
 from ..tasks import GPU_PRICES
 from . import facts as facts_mod
 from . import install as install_mod
-from . import coldstart, profiles, proxy, sizing, store
+from . import coldstart, gguf_copy, profiles, proxy, sizing, store
 from .engine import EngineError, EngineProcess, FakeEngine, fake_enabled, free_port
 
 IDLE = float(os.environ.get("AISTUDIO_LLM_IDLE", "180"))
@@ -104,6 +105,9 @@ class LLMService:
         # and auto mode's reviewer mid-reply. Removing a model forgets it.
         self._known: dict[str, dict] = {}
         self._seen_installed: set[str] = set()
+        # Mac copies (GGUF conversions) running here, for the base class's in-process hooks.
+        self._gguf_local: dict[str, dict] = {}
+        self._gguf_cancels: dict[str, threading.Event] = {}
 
     # MARK: hooks a deployment implements
 
@@ -146,6 +150,97 @@ class LLMService:
 
     def _cancel_install(self, mid: str) -> None:
         raise NotImplementedError
+
+    # Mac copies (llm/gguf_copy.py): a deployment may run the conversion elsewhere (Modal: a CPU container).
+
+    def _gguf_states(self) -> dict[str, dict]:
+        return dict(self._gguf_local)
+
+    async def _start_gguf(self, mid: str, manifest: dict) -> dict:
+        llama = os.environ.get("AISTUDIO_LLAMA_DIR")
+        if not llama or not (Path(llama) / "build" / "bin" / "llama-quantize").exists():
+            raise ValueError("this server can't convert to GGUF")
+        cancel = threading.Event()
+        self._gguf_cancels[mid] = cancel
+        self._gguf_local[mid] = {"state": "starting"}
+        started = time.monotonic()
+
+        def progress(p: dict) -> None:
+            self._gguf_local[mid] = {**self._gguf_local.get(mid, {}), **p}
+
+        def run() -> None:
+            work = Path(tempfile.mkdtemp(prefix="gguf-work-"))
+            try:
+                gguf_copy.run(self.models_root, mid, Path(llama), work, progress, cancel.is_set)
+                if self.billed:
+                    progress({"usd": round(gguf_copy.usd_for(time.monotonic() - started), 4)})
+            except BaseException as e:  # noqa: BLE001
+                progress({"state": "cancelled" if isinstance(e, InterruptedError) else "failed",
+                          "error": f"{type(e).__name__}: {e}"})
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+
+        threading.Thread(target=run, daemon=True, name=f"llm-gguf-{mid}").start()
+        return self._gguf_local[mid]
+
+    async def _cancel_gguf(self, mid: str) -> None:
+        """Asks a running conversion to stop; with none running, forgets its last state."""
+        if self._gguf_local.get(mid, {}).get("state") in ("starting", "running"):
+            if (ev := self._gguf_cancels.get(mid)) is not None:
+                ev.set()
+        else:
+            self._gguf_local.pop(mid, None)
+
+    async def gguf_plan(self, mid: str) -> dict:
+        await self._reload()
+        self.manifest(mid)
+        return gguf_copy.plan(self.models_root, mid)
+
+    async def gguf_start(self, mid: str, force: bool = False) -> dict:
+        """Starts a Mac copy. A finished copy is returned as it is (converting again costs money) unless ``force``."""
+        await self._reload()
+        manifest = self.manifest(mid)
+        if self._gguf_states().get(mid, {}).get("state") in ("starting", "running"):
+            raise FileExistsError(f"{mid} is already being converted")
+        if not force and (await self.gguf_state(mid))["state"] == "done":
+            return await self.gguf_state(mid)
+        p = gguf_copy.plan(self.models_root, mid)
+        if not p["possible"]:
+            raise ValueError(p["reason"])
+        if p["asIs"]:
+            return {"state": "done", "asIs": True, "files": gguf_copy.files(self.models_root, mid)}
+        return await self._start_gguf(mid, manifest)
+
+    async def gguf_state(self, mid: str) -> dict:
+        await self._reload()
+        self.manifest(mid)
+        s = self._gguf_states().get(mid)
+        if s is not None and s.get("state") in ("starting", "running", "failed", "cancelled"):
+            return {"phase": None, "progress": None, "error": None, **s}
+        listed = gguf_copy.files(self.models_root, mid)
+        if listed:
+            return {"state": "done", "phase": None, "progress": None, "error": None, "files": listed,
+                    **({"usd": s["usd"]} if s and "usd" in s else {})}
+        if s is not None and s.get("state") == "done":
+            return {"phase": None, "progress": None, "error": None, **s}
+        return {"state": "none", "phase": None, "progress": None, "error": None, "files": []}
+
+    async def gguf_cancel(self, mid: str) -> dict:
+        await self._reload()
+        self.manifest(mid)
+        if self._gguf_states().get(mid, {}).get("state") in ("starting", "running"):
+            await self._cancel_gguf(mid)
+            return {**await self.gguf_state(mid), "cancelling": True}
+        await self._cancel_gguf(mid)
+        shutil.rmtree(gguf_copy.out_dir(self.models_root, mid), ignore_errors=True)
+        await self._commit()
+        return {"state": "none", "phase": None, "progress": None, "error": None, "files": []}
+
+    async def gguf_refresh(self) -> None:  # before serving a file: a copy committed by another container shows up
+        await self._reload()
+
+    def gguf_file(self, mid: str, name: str) -> Path:
+        return gguf_copy.file_path(self.models_root, mid, name)
 
     async def _coldstarts(self, mid: str) -> list:  # the model's last boots, oldest first (coldstart.py)
         return []

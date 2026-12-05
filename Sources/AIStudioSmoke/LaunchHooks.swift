@@ -40,6 +40,13 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
+        if CommandLine.arguments.contains("--smoke-mac-copy") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = await SmokeTest.runMacCopy(AppDelegate.model!)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let gguf = SmokeTest.argument("--smoke-local-real") {
             Task { @MainActor in
                 await SmokeTest.waitForModel()

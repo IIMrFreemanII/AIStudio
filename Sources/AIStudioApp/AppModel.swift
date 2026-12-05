@@ -474,6 +474,7 @@ package final class AppModel {
         reloadPresets()
         reloadAssets()
         promptsModel.installPromptEngineHook()
+        installMacCopyHook()
         if restoreSession ?? (persistSettings && !Self.isAutomatedRun) { restoreTabs() }
         chatsModel.restoreOpenChats()
         moviesModel.restoreOpenMovies()
@@ -489,6 +490,18 @@ package final class AppModel {
                 let models = self.engine.loadedModelsSnapshot()
                 if models != self.loadedModels { self.loadedModels = models }
             }
+        }
+    }
+
+    /// "Make Mac Copy…" asks with a cost sheet first (the conversion runs on a paid CPU container); a GGUF model that
+    /// needs no conversion costs nothing and just runs.
+    private func installMacCopyHook() {
+        chatsModel.llm.presentMacCopyOffer = { [weak self] offer in
+            guard let self, offer.usd > 0 else { offer.run(); return }
+            let line = CostEstimate.Line(label: "Convert to GGUF \(offer.quant)", count: 1, gpu: "CPU ×16",
+                                         seconds: offer.minutes * 60, usd: offer.usd)
+            let estimate = CostEstimate(title: offer.title, lines: [line], notes: offer.notes)
+            self.pendingCostGate = CostGate(estimate: estimate, run: { offer.run() })
         }
     }
 
