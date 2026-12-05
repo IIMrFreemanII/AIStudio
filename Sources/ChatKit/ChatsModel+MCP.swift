@@ -2,6 +2,11 @@ import Agent
 import AppKit
 import Foundation
 
+/// The real-model parity smoke's opt-in: MCP servers and hooks work in an automated run, from the project's files only.
+package enum SmokeConfig {
+    package static var projectOnly = false
+}
+
 extension ChatsModel {
     /// Which project `.mcp.json` files the user trusts.
     package var mcpTrust: MCPTrust { MCPTrust() }
@@ -28,14 +33,17 @@ extension ChatsModel {
     /// `.mcp.json` is trusted (`untrusted`: the project's that wait for the user's trust). None when MCP is off, in
     /// automated runs, or for a chat that isn't an agent chat.
     package func mcpServers(for doc: ChatDocument) -> (usable: [MCPServerConfig], untrusted: [MCPServerConfig], errors: [String: String]) {
-        guard mcpEnabled, !Self.isAutomatedRun, let kind = doc.agentKind else { return ([], [], [:]) }
-        let off = mcpDisabled
+        let only = SmokeConfig.projectOnly
+        guard only || (mcpEnabled && !Self.isAutomatedRun), let kind = doc.agentKind else { return ([], [], [:]) }
+        let off = only ? [] : mcpDisabled
         var usable: [MCPServerConfig] = []
         var untrusted: [MCPServerConfig] = []
         var errors: [String: String] = [:]
-        let app = MCPConfig.load(MCPConfig.appFile, scope: .app)
-        usable += app.servers.filter { !off.contains($0.name) }
-        errors.merge(app.errors) { a, _ in a }
+        if !only {
+            let app = MCPConfig.load(MCPConfig.appFile, scope: .app)
+            usable += app.servers.filter { !off.contains($0.name) }
+            errors.merge(app.errors) { a, _ in a }
+        }
         if kind == .coding, let root = doc.projectURL {
             let project = MCPConfig.load(MCPConfig.projectFile(root), scope: .project)
             let servers = project.servers.filter { !off.contains($0.name) }

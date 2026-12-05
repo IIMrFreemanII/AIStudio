@@ -108,7 +108,8 @@ struct HookRunnerTests {
         #expect(ti["path"] as? String == "a.txt" && ti["file_path"] as? String == "a.txt")
         let envText = try String(contentsOf: env, encoding: .utf8)
         #expect(envText.contains(dir.path))
-        #expect(HookLog.shared.entries.first?.event == .preToolUse)
+        // The log is shared with tests running at the same time: find this hook's entry.
+        #expect(HookLog.shared.entries.contains { $0.event == .preToolUse && $0.command.contains(out.path) })
     }
 
     @Test func exitTwoBlocksWithStderr() async throws {
