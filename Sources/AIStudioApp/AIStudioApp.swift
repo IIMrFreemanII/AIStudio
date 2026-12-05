@@ -1,3 +1,4 @@
+import Agent
 import AppKit
 import ClaudeEngine
 import MGDesign
@@ -125,6 +126,12 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             AppDelegate.model?.saveSession()
+        }
+        // MCP servers' processes stop with the app (a short wait).
+        if let hub = MainActor.assumeIsolated({ AppDelegate.model?.chatsModel.mcpHub }) {
+            let done = DispatchSemaphore(value: 0)
+            Task.detached { await hub.shutdown(); done.signal() }
+            _ = done.wait(timeout: .now() + 1)
         }
         ClaudeCode.shutdown()
         MainActor.assumeIsolated { LocalServer.shared.stop() }

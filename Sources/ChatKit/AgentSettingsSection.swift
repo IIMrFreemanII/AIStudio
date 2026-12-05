@@ -106,6 +106,7 @@ package struct AgentSettingsSection: View {
                 Text("Coding chats keep a memory per project; the Studio agent, 3D object chats and prompt chats share one. Type /memory in a chat to see its memory.")
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
             }
+            MCPSettingsSection()
             VStack(alignment: .leading, spacing: 6) {
                 Text("Skills").font(.mgCallout)
                 if skills.isEmpty {
