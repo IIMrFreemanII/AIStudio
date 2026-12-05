@@ -101,11 +101,15 @@ extension ChatsModel {
         let skills = loadSkills(root: nil, agent: .prompt)
         var tools = PromptTools.tools(host, finish: false)
         if !skills.isEmpty { tools.append(UseSkillTool(skills: skills)) }
+        let memory = memoryStore(for: doc)
+        if let memory { tools += MemoryStore.tools(memory) }
         var setup = AgentSetup(tools: tools, root: root) {
             let base = PromptEngine.chatPrompt(fixed: fixed, character: character, aspect: aspect?.rawValue, state: state,
                                                loras: loras, fineTune: tune)
             let section = SkillStore.promptSection(skills)
-            return section.isEmpty ? base : base + "\n\n" + section
+            var prompt = section.isEmpty ? base : base + "\n\n" + section
+            if let memory { prompt += "\n\n" + MemoryStore.promptSection(memory, scope: memory.scope) }
+            return prompt
         }
         setup.readRoots += skills.map(\.folder)
         setup.saveImages = true

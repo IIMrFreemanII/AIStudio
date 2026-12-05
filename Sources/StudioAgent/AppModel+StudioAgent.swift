@@ -95,14 +95,19 @@ extension AppModel {
         BundledSkills.install([(name: Self.object3DSkillName, text: Self.object3DSkillText())])
         let skills = chatsModel.loadSkills(root: nil, agent: .studio)
         workers.skills = skills
+        let memory = chatsModel.memoryStore(for: doc)
+        workers.memory = memory
         let objects = StudioObjectTools(app: self, chat: doc)
         var studioTools = StudioTools.all(session) + StudioTools.architect(workers) + PromptTools.tools(session.prompts, finish: false) + objects.tools(session)
         if !skills.isEmpty { studioTools.append(UseSkillTool(skills: skills)) }
+        if let memory { studioTools += MemoryStore.tools(memory) }
         var setup = AgentSetup(tools: studioTools,
                                root: library.root) { [weak self] in
             let base = self.map { StudioTools.systemPrompt($0, vision: vision) } ?? ""
             let section = SkillStore.promptSection(skills)
-            return section.isEmpty ? base : base + "\n\n" + section
+            var prompt = section.isEmpty ? base : base + "\n\n" + section
+            if let memory { prompt += "\n\n" + MemoryStore.promptSection(memory, scope: memory.scope) }
+            return prompt
         }
         setup.readRoots += skills.map(\.folder)
         setup.saveImages = true

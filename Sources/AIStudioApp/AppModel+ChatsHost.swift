@@ -78,16 +78,20 @@ extension AppModel: ChatsHost {
         let skills = chatsModel.loadSkills(root: root, agent: .coding)
         let inline = llm.model(key)?.reasoningParser == nil
         let codeGraph = chatsModel.codeGraphEnabled
-        let tools = Self.codingTools(client: client.chat, model: ClaudeSource.helperModel(for: key), codeGraph: codeGraph,
+        let memory = chatsModel.memoryStore(for: doc)
+        var tools = Self.codingTools(client: client.chat, model: ClaudeSource.helperModel(for: key), codeGraph: codeGraph,
                                      searchKey: chatsModel.searchAPIKey, skills: skills,
                                      reasoningEffort: doc.transcript.reasoningEffort, inlineThinking: inline)
+        if let memory { tools += MemoryStore.tools(memory) }
         let coAuthor = chatsModel.gitCoAuthorLine(for: doc)
         var setup = AgentSetup(tools: tools, root: root) {
             let map = codeGraph ? await ProjectGraphs.shared.hubs(root: root) : nil
             let base = await ProjectContext.systemPrompt(root: root, mode: doc.mode, coAuthor: coAuthor, projectMap: map,
                                                             flows: FlowStore.promptSection(FlowStore.list(root: root)), uiTools: true)
             let section = SkillStore.promptSection(skills)
-            return section.isEmpty ? base : base + "\n\n" + section
+            var prompt = section.isEmpty ? base : base + "\n\n" + section
+            if let memory { prompt += "\n\n" + MemoryStore.promptSection(memory, scope: memory.scope) }
+            return prompt
         }
         setup.readRoots = skills.map(\.folder)
         setup.coding = true

@@ -14,6 +14,8 @@ package struct ToolCard: View {
     /// The tool turn with its result (nil until the call starts).
     let result: ChatTurn?
     @State private var hovering = false
+    /// A memory change was taken back with the card's Undo.
+    @State private var undone = false
 
     package init(doc: ChatDocument, call: ToolCall, result: ChatTurn?) {
         self.doc = doc; self.call = call; self.result = result
@@ -106,6 +108,16 @@ package struct ToolCard: View {
                     .controlSize(.small)
                     .mgHelp("Show the page in the side panel")
                     .accessibilityLabel("Show Page")
+                }
+                if ["memory_write", "memory_delete"].contains(call.name), status == "done", let store = model.memoryStore(for: doc),
+                   let name = arg("name") {
+                    Button(undone ? "Undone" : "Undo") {
+                        if (try? store.undo(MemoryStore.sanitize(name))) == true { undone = true }
+                    }
+                    .buttonStyle(.mg(.bordered))
+                    .controlSize(.small)
+                    .disabled(undone)
+                    .mgHelp("Take this memory change back")
                 }
                 if let target = fileTarget {
                     Button { model.showProjectFile(doc, path: target.path, line: target.line) } label: {

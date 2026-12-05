@@ -20,6 +20,8 @@ package struct AgentSettingsSection: View {
     @State private var graphifyPath: String?
     @State private var installing = false
     @State private var installError: String?
+    @State private var memoryOn = true
+    @State private var showStudioMemory = false
     package init() {}
 
     package var body: some View {
@@ -92,6 +94,19 @@ package struct AgentSettingsSection: View {
             }
             Toggle("Notify when a background session finishes or needs you", isOn: $notifySessions)
             VStack(alignment: .leading, spacing: 6) {
+                MGFormRow("Memory") {
+                    HStack(spacing: 8) {
+                        Toggle("Remember things across chats", isOn: Binding(get: { memoryOn }, set: { on in
+                            memoryOn = on
+                            model.memoryEnabled = on
+                        }))
+                        Button("Studio Memory…") { showStudioMemory = true }.buttonStyle(.mg(.bordered))
+                    }
+                }
+                Text("Coding chats keep a memory per project; the Studio agent, 3D object chats and prompt chats share one. Type /memory in a chat to see its memory.")
+                    .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+            }
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Skills").font(.mgCallout)
                 if skills.isEmpty {
                     Text("No personal skills yet.").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
@@ -116,8 +131,12 @@ package struct AgentSettingsSection: View {
         } footer: {
             Text("Skills are folders with a SKILL.md. They can be for coding chats, the Studio agent, 3D object chats and prompt chats (frontmatter agents: studio, object, prompt, coding; without it, coding only). Personal skills live here; ~/.claude/skills is read too; a project's .claude/skills and .aistudio/skills are loaded in its coding chats. web_search uses Brave Search when a key is saved, else DuckDuckGo (no key needed, but it limits automated searches).")
         }
+        .sheet(isPresented: $showStudioMemory) {
+            MemoryPane(store: .studio(), scope: MemoryStore.studio().scope).environment(model)
+        }
         .onAppear {
             keySaved = model.searchAPIKey != nil
+            memoryOn = model.memoryEnabled
             graphifyPath = ProjectGraphs.findBinary()
             reload()
         }
