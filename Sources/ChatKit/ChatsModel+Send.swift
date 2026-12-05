@@ -189,6 +189,10 @@ extension ChatsModel {
             doc.answerQuestion(q.questions.map { _ in UserAnswer(other: text) })
             return
         }
+        if runCommand(text, in: doc) {
+            doc.draft = ""
+            return
+        }
         if text == "/memory", memoryStore(for: doc) != nil {
             doc.draft = ""
             doc.memoryPaneOpen = true
