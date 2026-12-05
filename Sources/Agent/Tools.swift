@@ -125,6 +125,8 @@ public final class ToolContext: @unchecked Sendable {
     public var flows: (any FlowHost)?
     /// What the flow tool's approval card shows; the app sets it.
     public var flowLimits: (concurrency: Int, maxAgents: Int) = (4, 30)
+    /// Subfolder AGENTS.md / CLAUDE.md files already given to the model; `read_file` adds new ones (nil: never).
+    public var instructions: InstructionTracker?
     /// Folders outside the project that may be read without asking (the skills' folders).
     public var readRoots: [URL] = []
     /// Sees and drives other apps for the `ui_*` tools (nil: not on this Mac, or not in this chat).
@@ -334,7 +336,12 @@ public struct ReadFileTool: AgentTool {
             out += String(format: "%6d\t", i + 1) + line + "\n"
         }
         if end < lines.count { out += "… (\(lines.count - end) more lines; use offset \(end + 1))\n" }
-        return ToolOutput(out.isEmpty ? "(empty file)" : out)
+        if out.isEmpty { out = "(empty file)" }
+        if let tracker = ctx.instructions, ctx.inProject(url) {
+            let files = tracker.take(for: url, root: ctx.root)
+            if !files.isEmpty { out += "\n" + InstructionFiles.promptSection(files) }
+        }
+        return ToolOutput(out)
     }
 }
 

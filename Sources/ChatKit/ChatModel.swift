@@ -119,6 +119,8 @@ package final class ChatDocument: Identifiable {
     /// Drives other apps for the `ui_*` tools. Lives with the chat so element ids survive from one reply to the next;
     /// made on the first reply that needs it (its recordings go in the chat's files folder).
     @ObservationIgnored package var uiDriver: UIDriver?
+    /// Subfolder instruction files this chat's agent has been given (with a read_file result).
+    @ObservationIgnored package let instructionTracker = InstructionTracker()
     /// The app being recorded (the "controlling" panel stays up until the recording stops or the reply ends).
     @ObservationIgnored package var uiRecordingApp: String?
     /// A prompt chat's draft waiting on its cost card (above the composer); Run or Cancel answers it.
