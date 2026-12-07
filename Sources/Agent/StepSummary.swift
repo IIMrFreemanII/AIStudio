@@ -52,7 +52,7 @@ public enum StepSummary {
         case "task":
             let steps = (detail ?? "").split(separator: "\n").filter { $0.hasPrefix("•") }.count
             return steps > 0 ? "Done · \(count(steps, "step"))" : "Done"
-        case "open_page", "edit_file", "todo_write", "ask_user", "exit_plan", "show_widget", "propose_session", "flow", "draft":
+        case "open_page", "edit_file", "multi_edit", "todo_write", "ask_user", "exit_plan", "show_widget", "propose_session", "flow", "draft":
             return nil
         default:
             return firstLine(text).map { cut($0, 80) }
@@ -73,7 +73,8 @@ public enum StepSummary {
         switch name {
         case "read_file": return "Reading " + (str("path").map(lastComponent) ?? "a file")
         case "write_file": return "Writing " + (str("path").map(lastComponent) ?? "a file")
-        case "edit_file": return "Editing " + (str("path").map(lastComponent) ?? "a file")
+        case "edit_file", "multi_edit": return "Editing " + (str("path").map(lastComponent) ?? "a file")
+        case "diagnostics": return "Checking the project for errors"
         case "list_files":
             if let p = str("path"), p != ".", p != "./", p != "/" { return "Listing " + lastComponent(p) }
             return "Listing files"

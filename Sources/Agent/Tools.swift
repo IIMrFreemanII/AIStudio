@@ -716,7 +716,7 @@ public struct TodoWriteTool: AgentTool {
 /// The coding agent's tools.
 public enum CodingTools {
     public static let all: [any AgentTool] = [ReadFileTool(), ListFilesTool(), SearchTool(), EditFileTool(),
-                                              WriteFileTool(), RunCommandTool(), CommandOutputTool(), WaitForOutputTool(), WakeMeTool(),
+                                              MultiEditTool(), WriteFileTool(), RunCommandTool(), DiagnosticsTool(), CommandOutputTool(), WaitForOutputTool(), WakeMeTool(),
                                               StopCommandTool(), TodoWriteTool()]
 }
 

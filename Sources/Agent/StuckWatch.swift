@@ -32,7 +32,7 @@ public struct StuckWatch: Sendable {
         }
         if let tool = failStreak.filter({ $0.value >= Self.failLimit && !warnedTools.contains($0.key) }).keys.sorted().first {
             warnedTools.insert(tool)
-            let tip = tool == "edit_file"
+            let tip = tool == "edit_file" || tool == "multi_edit"
                 ? " Read the file again and copy old_text exactly from it (whitespace included), or rewrite the file with write_file."
                 : " Change the approach instead of retrying it."
             notes.append("(Note from AIStudio, not from the user: \(tool) has failed \(failStreak[tool]!) times in a row.\(tip))")
