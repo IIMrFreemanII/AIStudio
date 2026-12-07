@@ -1,6 +1,7 @@
 import ClaudeEngine
 import AIStudioAppCore
 import Agent
+import AIStudioLibrary
 import AppKit
 import CharacterCore
 import Foundation
@@ -156,7 +157,34 @@ package enum StudioDeferral {
                       tools: ["app_look", "app_click", "app_type", "app_key", "app_scroll"]),
             ToolGroup(name: "more", summary: "less common studio tools",
                       tools: ["movie_delete_take", "movie_export", "upscale", "get_errors", "list_models"]),
+            ToolGroup(name: "library", summary: "find past pictures, videos and 3D models", tools: ["find_generations"]),
         ]
+    }
+
+    /// `find_generations`' answer: a count line, then a block per file.
+    static func generationsText(_ found: [GenerationMatch], filters: [String]) -> String {
+        guard !found.isEmpty else {
+            return "Nothing found" + (filters.isEmpty ? "" : " (" + filters.joined(separator: ", ") + ")")
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        func head(_ title: String) -> String { title.components(separatedBy: " · ").first ?? title }
+        var lines = ["\(found.count) found"]
+        for m in found {
+            let g = m.generation
+            let source: String
+            switch g.source {
+            case .workflow: source = "workflow \"\(g.title)\""
+            case .chat: source = "chat \"\(g.title)\""
+            case .movie: source = "movie \"\(head(g.title))\""
+            case .object3d: source = "3D object \"\(head(g.title))\""
+            }
+            lines.append(g.url.path)
+            lines.append("  \(f.string(from: g.date)) · \(g.kind.rawValue) · \(source)")
+            if let p = m.prompt, !p.isEmpty { lines.append("  prompt: \(p.prefix(200))") }
+        }
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -287,6 +315,27 @@ package enum StudioTools {
             StudioTool("list_models", effect: .read,
                        "The models installed on this Mac and the library's LoRAs (for workflow inputs).",
                        p([:]), title: { _ in "Listed the models" }) { _, _ in ToolOutput(try await s.helper().models()) },
+            StudioTool("find_generations", effect: .read,
+                       "Find pictures, videos and 3D models made earlier in AIStudio (in workflows, chats, movies and 3D objects), newest first, by words in their prompt or title, kind and age. Returns each file's path, date, kind, where it was made and its prompt; look at one with the look tools.",
+                       p(["query": ("string", "Words that must all appear in the prompt, title or file name"),
+                          "kind": ("string", "image | video | model3d"),
+                          "days": ("integer", "Only the last N days"),
+                          "limit": ("integer", "How many to return (default 20, max 50)")]),
+                       title: { a in "Searched past generations" + (a.string("query").map { " for \($0)" } ?? "") }) { a, _ in
+                let app = try await MainActor.run { try s.appModel() }
+                let kind = a.string("kind").flatMap { $0.isEmpty ? nil : $0 }
+                let parsed = kind.flatMap { GenerationKind(rawValue: $0.lowercased()) }
+                if let kind, parsed == nil { throw ToolError("kind must be image, video or model3d, not \"\(kind)\"") }
+                let query = a.string("query").flatMap { $0.isEmpty ? nil : $0 }
+                let days = a.int("days").flatMap { $0 > 0 ? $0 : nil }
+                let limit = min(max(a.int("limit") ?? 20, 1), 50)
+                let found = await app.searchGenerations(query: query, kind: parsed, days: days, limit: limit)
+                var filters: [String] = []
+                if let query { filters.append("query \"\(query)\"") }
+                if let parsed { filters.append("kind \(parsed.rawValue)") }
+                if let days { filters.append("last \(days) days") }
+                return ToolOutput(StudioDeferral.generationsText(found, filters: filters))
+            },
         ] + StudioFallback.tools(s)
     }
 

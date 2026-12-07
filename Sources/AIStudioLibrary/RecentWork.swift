@@ -130,3 +130,72 @@ public enum RecentWork {
         return best?.0
     }
 }
+
+// MARK: - searching generations
+
+public enum GenerationKind: String, Sendable, CaseIterable { case image, video, model3d }
+
+extension RecentWork.Generation {
+    public var kind: GenerationKind { isModel3D ? .model3d : (isVideo ? .video : .image) }
+}
+
+/// A generation and the prompt it was made from, when that is known.
+public struct GenerationMatch: Sendable, Equatable {
+    public var generation: RecentWork.Generation
+    public var prompt: String?
+
+    public init(generation: RecentWork.Generation, prompt: String? = nil) {
+        self.generation = generation
+        self.prompt = prompt
+    }
+}
+
+public enum GenerationSearch {
+    /// Newest first. `query`: every word (case- and diacritic-insensitive) must appear in the title, the prompt or
+    /// the file name; nil/empty matches all. `kind` nil = any. `since`: only items at or after this date.
+    public static func filter(_ items: [GenerationMatch], query: String?, kind: GenerationKind?, since: Date?, limit: Int) -> [GenerationMatch] {
+        let words = (query ?? "").split(whereSeparator: { $0.isWhitespace }).map { fold(String($0)) }.filter { !$0.isEmpty }
+        var out: [GenerationMatch] = []
+        for m in items.sorted(by: { $0.generation.date > $1.generation.date }) {
+            if let kind, m.generation.kind != kind { continue }
+            if let since, m.generation.date < since { continue }
+            if !words.isEmpty {
+                let hay = fold([m.generation.title, m.prompt ?? "", m.generation.url.lastPathComponent].joined(separator: "\n"))
+                if !words.allSatisfy({ hay.contains($0) }) { continue }
+            }
+            out.append(m)
+            if out.count >= limit { break }
+        }
+        return out
+    }
+
+    private static func fold(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// Where a node type keeps its prompt when no `fields` are given: the input named "prompt" or "tags".
+    static let defaultKeys: Set<String> = ["prompt", "tags"]
+
+    /// The prompt text of a workflow graph's JSON (as embedded in output metadata): the literal strings in the
+    /// prompt inputs of its nodes (`fields` maps a node type to its prompt input, as `AppModel.promptFields`; without
+    /// it any node's "prompt" or "tags" input counts), joined with " | "; nil when there are none or the JSON is bad.
+    public static func prompt(fromGraphJSON json: String, fields: [String: String]? = nil) -> String? {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let nodes = root["nodes"] as? [[String: Any]] else { return nil }
+        var texts: [String] = []
+        for n in nodes {
+            guard let inputs = n["inputs"] as? [String: Any] else { continue }
+            let keys: Set<String>
+            if let fields { guard let f = (n["type"] as? String).flatMap({ fields[$0] }) else { continue }; keys = [f] }
+            else { keys = defaultKeys }
+            for key in keys.sorted() {
+                if let s = inputs[key] as? String {
+                    let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty { texts.append(t) }
+                }
+            }
+        }
+        return texts.isEmpty ? nil : texts.joined(separator: " | ")
+    }
+}
