@@ -8,11 +8,11 @@
   ],
   "checks": [
     {
-      "tool": "set_camera"
+      "toolArg": "set_camera|render_still",
+      "contains": "-90|270|left"
     },
     {
-      "toolArg": "set_camera",
-      "contains": "-90",
+      "tool": "set_camera",
       "soft": true
     }
   ]

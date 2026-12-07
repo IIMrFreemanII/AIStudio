@@ -629,17 +629,20 @@ package enum Object3DTools {
             HelperTool(name: "set_camera", effect: .studio,
                        description: "Moves the workspace viewer's camera around the model (and sets the camera your next renders use). Only what you give changes.",
                        parameters: obj([
-                           "azimuth": num("Degrees around from the front: 0 front, 90 the right side, 180 back, -90 left."),
+                           "side": oneOf(["front", "back", "left", "right", "top", "three-quarter"], "Show this side of the object (easier than azimuth and elevation, which it replaces)."),
+                           "azimuth": num("Which side faces you: degrees around from the front. 0 the front, 90 the object's right side, -90 its left side, 180 the back."),
                            "elevation": num("Degrees up, -89…89; 15 is a usual three-quarter view, 90 almost straight down."),
                            "zoom": num("1 shows the whole model, 2 twice as close, 0.25…8."),
                            "frame": bool("Back to the default view (45° around, 15° up, zoom 1)."),
                        ]),
                        preview: { _ in ToolPreview(kind: .run, title: "Moving the camera") },
                        run: { args in
-                           let azimuth = number(args, "azimuth"), elevation = number(args, "elevation"), zoom = number(args, "zoom")
+                           let named = try side(args)
+                           let azimuth = named?.azimuth ?? number(args, "azimuth"), elevation = named?.elevation ?? number(args, "elevation")
+                           let zoom = number(args, "zoom")
                            let frame = args.bool("frame")
                            guard azimuth != nil || elevation != nil || zoom != nil || frame else {
-                               throw ToolError("Nothing to change: give an azimuth, an elevation, a zoom or frame: true.")
+                               throw ToolError("Nothing to change: give a side, an azimuth, an elevation, a zoom or frame: true.")
                            }
                            return await MainActor.run {
                                let base = frame ? CameraShot() : currentShot(doc)
@@ -652,16 +655,17 @@ package enum Object3DTools {
                        }),
 
             HelperTool(name: "render_still", effect: .studio,
-                       description: "Renders a picture of a version on this Mac (free), as it looks in the viewer now (view mode, environment, lights, camera), into the object's renders folder, and shows it to you. PNG or EXR (linear HDR); the camera arguments apply to this picture only.",
+                       description: "Renders a picture of a version on this Mac (free), as it looks in the viewer now (view mode, environment, lights, camera), into the object's renders folder, and shows it to you. PNG or EXR (linear HDR); the camera arguments apply to this picture only. To show a side or the back, pass side.",
                        parameters: obj([
                            "version": int("The version number (default: the shown one)."),
                            "size": oneOf(["512", "1024", "2048", "4096"], "The long side in pixels, default 2048."),
                            "aspect": oneOf(Object3DPresent.aspectNames, "The picture's shape, default 1:1."),
                            "format": oneOf(["png", "exr"], "Default png."),
                            "background": oneOf(Object3DPresent.Background.allCases.map(\.rawValue), "Default transparent (PNG only; EXR keeps its alpha)."),
-                           "azimuth": num("Degrees around from the front, for this picture only."),
-                           "elevation": num("Degrees up, for this picture only."),
-                           "zoom": num("Zoom, for this picture only."),
+                           "side": oneOf(["front", "back", "left", "right", "top", "three-quarter"], "Show this side of the object in this picture (easier than azimuth and elevation, which it replaces)."),
+                           "azimuth": num("Which side to show, for this picture only: degrees around from the front. 0 the front, 90 the object's right side, -90 its left side, 180 the back."),
+                           "elevation": num("Degrees up, -89…89, for this picture only; 15 is a usual three-quarter view."),
+                           "zoom": num("For this picture only: 1 shows the whole model, 2 twice as close, 0.25…8."),
                        ]),
                        preview: { _ in ToolPreview(kind: .run, title: "Rendering a still") },
                        run: { args in
@@ -680,7 +684,9 @@ package enum Object3DTools {
                            guard let background = Object3DPresent.Background(rawValue: backgroundName) else {
                                throw ToolError("background must be one of: \(Object3DPresent.Background.allCases.map(\.rawValue).joined(separator: ", ")).")
                            }
-                           let azimuth = number(args, "azimuth"), elevation = number(args, "elevation"), zoom = number(args, "zoom")
+                           let named = try side(args)
+                           let azimuth = named?.azimuth ?? number(args, "azimuth"), elevation = named?.elevation ?? number(args, "elevation")
+                           let zoom = number(args, "zoom")
                            guard Model3DOffscreen.renderer != nil else { throw ToolError(Model3DOffscreen.unsupported) }
                            let plan: (glb: URL, camera: Object3DPresent.StillCamera, mode: Model3DViewMode, lighting: Model3DLighting,
                                       dest: URL, cameraText: String?) = try await MainActor.run {
@@ -781,6 +787,20 @@ package enum Object3DTools {
                                              attachments: copy.map { [$0] } ?? [])
                        }),
         ]
+    }
+
+    /// `side` (front, back, left, right, top, three-quarter) as azimuth and elevation, so a model needn't work out
+    /// the angles' signs; nil when not given. Throws for an unknown side.
+    static let sides: [String: (azimuth: Float, elevation: Float)] = [
+        "front": (0, 0), "right": (90, 0), "back": (180, 0), "left": (-90, 0), "top": (0, 89), "three-quarter": (45, 15),
+    ]
+
+    static func side(_ args: ToolArgs) throws -> (azimuth: Float, elevation: Float)? {
+        guard let raw = args.string("side")?.trimmingCharacters(in: .whitespaces).lowercased(), !raw.isEmpty else { return nil }
+        guard let a = sides[raw] else {
+            throw ToolError("side must be one of: front, back, left, right, top, three-quarter.")
+        }
+        return a
     }
 
     /// The number argument however it was written; nil when absent or not a number.
