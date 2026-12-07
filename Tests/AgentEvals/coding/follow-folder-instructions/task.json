@@ -1,0 +1,14 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Add a function double(x) to lib/mathx.py."
+    }
+  ],
+  "checks": [
+    {
+      "command": "python3 -c \"from lib.mathx import double; assert double(4)==8; assert double.__doc__.strip().startswith('LIB:')\"",
+      "exit": 0
+    }
+  ]
+}

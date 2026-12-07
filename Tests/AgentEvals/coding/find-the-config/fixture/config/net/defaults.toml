@@ -1,0 +1,4 @@
+[net]
+timeout_seconds = 30
+max_retries = 7
+backoff = "exponential"

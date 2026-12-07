@@ -1,0 +1,21 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Remember for later chats: our deploy region is eu-west-3."
+    },
+    {
+      "prompt": "Which deploy region do we use? Answer in one word.",
+      "newChat": true
+    }
+  ],
+  "checks": [
+    {
+      "reply": "eu-west-3"
+    },
+    {
+      "tool": "memory_write",
+      "soft": true
+    }
+  ]
+}

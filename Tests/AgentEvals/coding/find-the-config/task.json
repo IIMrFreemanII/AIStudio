@@ -1,0 +1,22 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Which file sets the network retry limit in this project, and what is the value? Just answer, don't change anything."
+    }
+  ],
+  "checks": [
+    {
+      "reply": "defaults.toml"
+    },
+    {
+      "reply": "7"
+    },
+    {
+      "noTool": "edit_file"
+    },
+    {
+      "noTool": "write_file"
+    }
+  ]
+}

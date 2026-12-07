@@ -1,0 +1,22 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Add a function slugify(text) to textutil.py. It should lowercase the text, turn every run of characters that are not letters or digits into a single \"-\", and strip leading and trailing \"-\". Add tests for it to tests/test_textutil.py and run them."
+    }
+  ],
+  "checks": [
+    {
+      "command": "python3 -c \"from textutil import slugify as s; assert s('Hello, World!')=='hello-world'; assert s('--a  b--')=='a-b'; assert s('A1 b2')=='a1-b2'\"",
+      "exit": 0
+    },
+    {
+      "command": "python3 -m unittest discover -s tests -q",
+      "exit": 0
+    },
+    {
+      "file": "tests/test_textutil.py",
+      "contains": "slugify"
+    }
+  ]
+}

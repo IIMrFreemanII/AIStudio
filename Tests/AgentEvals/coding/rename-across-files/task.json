@@ -1,0 +1,22 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Rename the function get_usr to get_user everywhere in this project."
+    }
+  ],
+  "checks": [
+    {
+      "command": "! grep -rn get_usr --include='*.py' .",
+      "exit": 0
+    },
+    {
+      "command": "python3 -m unittest discover -s tests -q",
+      "exit": 0
+    },
+    {
+      "command": "python3 -c \"import users, app, report; from services import notify; assert users.get_user(1)=='ada'\"",
+      "exit": 0
+    }
+  ]
+}

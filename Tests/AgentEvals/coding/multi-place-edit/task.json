@@ -1,0 +1,18 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "In logger.py, change every print that starts with \"[log]\" so it starts with \"[app]\" instead. Leave the other prints alone."
+    }
+  ],
+  "checks": [
+    {
+      "command": "python3 -c \"t=open('logger.py').read(); assert t.count('[app]')==8 and '[log]' not in t and t.count('print(')==12\"",
+      "exit": 0
+    },
+    {
+      "command": "python3 -c \"import logger\"",
+      "exit": 0
+    }
+  ]
+}

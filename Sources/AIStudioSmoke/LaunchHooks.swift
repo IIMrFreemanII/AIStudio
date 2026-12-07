@@ -68,6 +68,21 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
+        if let agents = SmokeTest.argument("--eval-agents") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = await SmokeTest.runAgentEval(AppDelegate.model!, agents: agents)
+                exit(ok ? 0 : 1)
+            }
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--eval-compare") {
+            Task { @MainActor in
+                let args = CommandLine.arguments
+                let ok = i + 2 < args.count && SmokeTest.runEvalCompare(args[i + 1], args[i + 2])
+                if i + 2 >= args.count { print("[eval] FAIL: --eval-compare needs two JSON files"); fflush(stdout) }
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-agent") {
             Task { @MainActor in
                 await SmokeTest.waitForModel()
