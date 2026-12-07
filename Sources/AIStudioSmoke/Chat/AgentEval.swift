@@ -422,8 +422,11 @@ extension SmokeTest {
         case .noTool(let n):
             return (!toolNames.contains(n), "")
         case .toolArg(let tool, let text):
-            let hit = toolCalls.contains { $0.name == tool && $0.args.lowercased().contains(text.lowercased()) }
-            return (hit, hit ? "" : "\(tool) calls: " + toolCalls.filter { $0.name == tool }.map { String($0.args.prefix(80)) }.joined(separator: " | "))
+            // "a|b": a call to any of these tools.
+            let names = Set(tool.split(separator: "|").map { String($0).trimmingCharacters(in: .whitespaces) })
+            let texts = text.lowercased().split(separator: "|").map(String.init)  // "x|y": either text
+            let hit = toolCalls.contains { c in names.contains(c.name) && texts.contains { c.args.lowercased().contains($0) } }
+            return (hit, hit ? "" : "\(tool) calls: " + toolCalls.filter { names.contains($0.name) }.map { "\($0.name) \($0.args.prefix(80))" }.joined(separator: " | "))
         case .anyTool(let names):
             let hit = names.first { toolNames.contains($0) }
             return (hit != nil, hit ?? "tools: " + toolNames.joined(separator: ","))
