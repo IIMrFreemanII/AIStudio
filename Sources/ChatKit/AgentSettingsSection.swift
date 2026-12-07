@@ -22,6 +22,8 @@ package struct AgentSettingsSection: View {
     @State private var installError: String?
     @State private var memoryOn = true
     @State private var showStudioMemory = false
+    @State private var showToolUse = false
+    @State private var toolCallCount = 0
     package init() {}
 
     package var body: some View {
@@ -106,6 +108,12 @@ package struct AgentSettingsSection: View {
                 Text("Coding chats keep a memory per project; the Studio agent, 3D object chats and prompt chats share one. Type /memory in a chat to see its memory.")
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
             }
+            VStack(alignment: .leading, spacing: 6) {
+                MGFormRow("Tool use") {
+                    Button("Show…") { showToolUse = true }.buttonStyle(.mg(.bordered))
+                }
+                Text("\(toolCallCount) tool calls logged on this Mac").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+            }
             MCPSettingsSection()
             ScheduleSettingsList()
             HooksSettingsSection()
@@ -134,6 +142,10 @@ package struct AgentSettingsSection: View {
         } footer: {
             Text("Skills are folders with a SKILL.md. They can be for coding chats, the Studio agent, 3D object chats and prompt chats (frontmatter agents: studio, object, prompt, coding; without it, coding only). Personal skills live here; ~/.claude/skills is read too; a project's .claude/skills and .aistudio/skills are loaded in its coding chats. web_search uses Brave Search when a key is saved, else DuckDuckGo (no key needed, but it limits automated searches).")
         }
+        .sheet(isPresented: $showToolUse, onDismiss: { Task { toolCallCount = await ToolCallLog.shared.records().count } }) {
+            ToolUseSheet()
+        }
+        .task { toolCallCount = await ToolCallLog.shared.records().count }
         .sheet(isPresented: $showStudioMemory) {
             MemoryPane(store: .studio(), scope: MemoryStore.studio().scope).environment(model)
         }

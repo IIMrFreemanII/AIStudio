@@ -82,6 +82,7 @@ package final class PromptEngineSession: PromptToolHost {
         defer { running = false; task = nil }
         guard let app else { return }
         var config = AgentConfig(model: llm.modelID, tools: PromptTools.tools(self), mode: .acceptEdits)
+        config.logLabel = "prompt-engine"
         config.maxSteps = 40
         let chat: any ChatStreaming
         var upload: (@Sendable (URL) async throws -> String)?

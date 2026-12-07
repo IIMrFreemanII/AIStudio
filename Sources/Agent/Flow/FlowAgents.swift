@@ -81,6 +81,7 @@ public struct AgentFlowRunner: FlowAgentRunner {
         case .read:
             tools = TaskTool.defaultTools + (codeGraph ? [CodeGraphTool()] : []) + [WebFetchTool()]
             config = AgentConfig(model: model, tools: tools, mode: .plan)
+            config.logLabel = "flow"
             config.maxSteps = spec.maxSteps ?? 30
             system = "You are one agent in a multi-agent flow (\(flowName)), working in the project at \(root.path). Do only the task below, with the read-only tools; you can't edit files, run commands or ask anyone. Finish with a concise report, citing file paths and line numbers."
             if codeGraph { system += "\nUse code_graph first to locate code (it returns file:line), then read only those lines." }
@@ -93,6 +94,7 @@ public struct AgentFlowRunner: FlowAgentRunner {
             workdir = made.path
             tools = CodingTools.all + (codeGraph ? [CodeGraphTool()] : [])
             config = AgentConfig(model: model, tools: tools, mode: .acceptEdits)
+            config.logLabel = "flow"
             config.maxSteps = spec.maxSteps ?? 60
             system = "You are one agent in a multi-agent flow (\(flowName)), working in a git worktree at \(made.path.path) on branch \(made.branch). Make the change the task asks for, run what checks it needs, and commit your work on this branch with a short message. You can't push, ask anyone, or start other agents. Finish with a concise report of what you changed."
             ask = { FlowPolicy.answer($0) }
