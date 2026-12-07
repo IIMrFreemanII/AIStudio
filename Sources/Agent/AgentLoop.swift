@@ -195,10 +195,17 @@ public enum AgentLoop {
             // A call's result is shown as soon as it ends, not when the whole batch has (its row stopped spinning
             // only then: parallel subagents all looked busy until the slowest finished).
             let vision = config.vision
-            func settled(_ output: ToolOutput) -> ToolOutput {
+            let canReadSpills = byName["read_file"] != nil
+            func settled(_ output: ToolOutput, _ call: ToolCall) -> ToolOutput {
                 var o = output
                 if !o.images.isEmpty, !vision { o.text += "\n(\(o.images.count) image(s) left out: this model can't see images.)" }
-                return o
+                // Only agents that can read the saved file get the cut version (the Studio-side agents have no
+                // read_file: their results stay whole, as before).
+                guard canReadSpills else {
+                    if o.text.count > 120_000 { o.text = clip(o.text, max: 120_000) }  // web_fetch no longer cuts at 30k
+                    return o
+                }
+                return ToolOutputSpill.apply(o, callID: call.id, folder: ctx.outputFolder)
             }
             let log = config.callLog
             let logLabel = config.logLabel
@@ -239,7 +246,7 @@ public enum AgentLoop {
                             }
                         }
                         for await (k, o, st, t) in g {
-                            let o = settled(o)
+                            let o = settled(o, calls[k])
                             await record(calls[k], o, st, since: t)
                             results[k] = (o, st)
                             await events(.toolFinished(callID: calls[k].id, output: o, status: st))
@@ -255,7 +262,7 @@ public enum AgentLoop {
                         await runCall(call, byName: byName, rules: &rules, ctx: ctx, review: review, ask: ask,
                                       rulesChanged: rulesChanged, events: events)
                     }
-                    let done = settled(o)
+                    let done = settled(o, call)
                     await record(call, done, st, since: t)
                     results[i] = (done, st)
                     await events(.toolFinished(callID: call.id, output: done, status: st))

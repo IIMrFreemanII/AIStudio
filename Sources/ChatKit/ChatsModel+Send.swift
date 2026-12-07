@@ -592,6 +592,7 @@ extension ChatsModel {
         if setup.coding {
             ctx.instructions = doc.instructionTracker
             ctx.checkpoints = checkpoints(for: doc)
+            ctx.spillFolder = chatStore.filesFolder(doc.id).appendingPathComponent("tool-output")
             ctx.turnID = sent.turns.last { $0.role == .user && $0.summary != true }?.id
             ctx.jobs = doc.jobs
             ctx.sessions = AppSessionHost(model: self, parent: doc.id, depth: doc.transcript.depth ?? 0)

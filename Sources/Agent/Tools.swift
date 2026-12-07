@@ -129,6 +129,9 @@ public final class ToolContext: @unchecked Sendable {
     public var flowLimits: (concurrency: Int, maxAgents: Int) = (4, 30)
     /// Subfolder AGENTS.md / CLAUDE.md files already given to the model; `read_file` adds new ones (nil: never).
     public var instructions: InstructionTracker?
+    /// Where long tool results are saved whole (nil: `ToolOutputSpill.defaultFolder`).
+    public var spillFolder: URL?
+    public var outputFolder: URL { spillFolder ?? ToolOutputSpill.defaultFolder }
     /// Folders outside the project that may be read without asking (the skills' folders).
     public var readRoots: [URL] = []
     /// Sees and drives other apps for the `ui_*` tools (nil: not on this Mac, or not in this chat).
@@ -225,7 +228,7 @@ public final class ToolContext: @unchecked Sendable {
     public func inProject(_ url: URL) -> Bool { Self.contains(root, url) }
 
     /// Reads of `url` are free: it's in the project or in one of `readRoots`.
-    public func canRead(_ url: URL) -> Bool { inProject(url) || readRoots.contains { Self.contains($0, url) } }
+    public func canRead(_ url: URL) -> Bool { inProject(url) || readRoots.contains { Self.contains($0, url) } || Self.contains(outputFolder, url) }
 
     static func contains(_ folder: URL, _ url: URL) -> Bool {
         let f = canonicalPath(folder), p = canonicalPath(url)
@@ -425,11 +428,17 @@ public enum ProjectFiles {
 public struct SearchTool: AgentTool {
     public init() {}
     public let name = "search"
-    public let description = "Search file contents with a regular expression (ripgrep syntax). Returns matching lines as path:line:text."
+    public let description = "Search file contents with a regular expression (ripgrep syntax). Returns path:line:text lines; context adds nearby lines, output files/count lists files or counts, limit/offset page through many results."
+    /// Tests: skip ripgrep and use the plain scan.
+    nonisolated(unsafe) static var forceFallback = false
     public var parameters: JSONValue {
         schema(["pattern": ("string", "Regular expression"), "path": ("string", "Folder or file (default: the project)"),
                 "glob": ("string", "Only files matching this glob, e.g. *.swift"),
-                "ignore_case": ("boolean", "Case-insensitive")], required: ["pattern"])
+                "ignore_case": ("boolean", "Case-insensitive"),
+                "context": ("integer", "Lines of context before and after each match (0-10)"),
+                "output": ("string", "lines (default), files (one path per file with a match) or count (path:count per file)"),
+                "limit": ("integer", "How many result lines to return (default 300, at most 2000)"),
+                "offset": ("integer", "Skip this many result lines first (paging)")], required: ["pattern"])
     }
     public let effect = ToolEffect.read
 
@@ -441,36 +450,88 @@ public struct SearchTool: AgentTool {
     public func run(_ args: ToolArgs, _ ctx: ToolContext) async throws -> ToolOutput {
         let pattern = try args.required("pattern")
         let target = ctx.resolve(args.string("path") ?? ".")
-        let rg = await ShellRunner().run("command -v rg", cwd: ctx.root, timeout: 5)
-        if rg.status == 0 {
-            var cmd = "rg --line-number --no-heading --color never --max-columns 300 -e \(shellQuote(pattern))"
+        let context = min(10, max(0, args.int("context") ?? 0))
+        let mode = (args.string("output") ?? "lines").lowercased()
+        let limit = min(2000, max(1, args.int("limit") ?? 300))
+        let offset = max(0, args.int("offset") ?? 0)
+        var lines: [String]
+        var rg: ShellRunner.Result?
+        if !Self.forceFallback { rg = await ShellRunner().run("command -v rg", cwd: ctx.root, timeout: 5) }
+        if let rg, rg.status == 0 {
+            var cmd = "rg --with-filename --no-heading --color never --max-columns 300 --sort path -e \(shellQuote(pattern))"
+            switch mode {
+            case "files": cmd += " -l"
+            case "count": cmd += " -c"
+            default:
+                cmd += " --line-number"
+                if context > 0 { cmd += " -C \(context)" }
+            }
             if args.bool("ignore_case") { cmd += " -i" }
             if let g = args.string("glob") { cmd += " -g \(shellQuote(g))" }
             cmd += " -- \(shellQuote(target.path))"
             let r = await ShellRunner().run(cmd, cwd: ctx.root, timeout: 60)
             if r.status > 1 { throw ToolError(r.output.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            let lines = r.output.split(separator: "\n").map { line -> String in
-                line.hasPrefix(ctx.root.path + "/") ? String(line.dropFirst(ctx.root.path.count + 1)) : String(line)
+            let prefix = ctx.root.path + "/"
+            lines = r.output.split(separator: "\n", omittingEmptySubsequences: true).map { line -> String in
+                line.hasPrefix(prefix) ? String(line.dropFirst(prefix.count)) : String(line)
             }
-            return ToolOutput(lines.isEmpty ? "(no matches)" : lines.prefix(300).joined(separator: "\n")
-                              + (lines.count > 300 ? "\n… \(lines.count - 300) more matches" : ""))
+        } else {
+            lines = try await Self.scan(pattern, target: target, ctx: ctx, glob: args.string("glob"),
+                                  ignoreCase: args.bool("ignore_case"), context: context, mode: mode)
         }
-        // No ripgrep: a plain scan.
-        let re = try NSRegularExpression(pattern: pattern, options: args.bool("ignore_case") ? [.caseInsensitive] : [])
-        var files = await ListFilesTool.files(in: target)
-        if let g = args.string("glob") { files = files.filter { Glob.match(g, $0) } }
+        if lines.isEmpty { return ToolOutput("(no matches)") }
+        if offset >= lines.count { return ToolOutput("(no more results: there are \(lines.count))") }
+        let page = lines.dropFirst(offset).prefix(limit)
+        let remaining = lines.count - offset - page.count
+        var out = page.joined(separator: "\n")
+        if remaining > 0 { out += "\n… \(remaining) more results: call search again with offset \(offset + limit)" }
+        return ToolOutput(out)
+    }
+
+    /// No ripgrep: a plain scan with the same output forms.
+    static func scan(_ pattern: String, target: URL, ctx: ToolContext, glob: String?, ignoreCase: Bool,
+                     context: Int, mode: String) async throws -> [String] {
+        let re = try NSRegularExpression(pattern: pattern, options: ignoreCase ? [.caseInsensitive] : [])
+        var isDir: ObjCBool = false
+        FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir)
+        var urls: [URL]
+        if isDir.boolValue {
+            var files = await ListFilesTool.files(in: target)
+            if let g = glob { files = files.filter { Glob.match(g, $0) } }
+            urls = files.sorted().map { target.appendingPathComponent($0) }
+        } else {
+            urls = [target]
+        }
         var out: [String] = []
-        for f in files {
-            let url = target.appendingPathComponent(f)
+        var wroteGroup = false
+        for url in urls {
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            for (i, line) in text.components(separatedBy: "\n").enumerated()
-            where re.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
-                out.append("\(ctx.display(url)):\(i + 1):\(line.prefix(300))")
-                if out.count >= 300 { break }
+            let all = text.components(separatedBy: "\n")
+            let hits = all.indices.filter { re.firstMatch(in: all[$0], range: NSRange(all[$0].startIndex..., in: all[$0])) != nil }
+            if hits.isEmpty { continue }
+            let name = ctx.display(url)
+            switch mode {
+            case "files": out.append(name)
+            case "count": out.append("\(name):\(hits.count)")
+            default:
+                let hitSet = Set(hits)
+                var shown: [Int] = []
+                var seen = Set<Int>()
+                for h in hits {
+                    for k in max(0, h - context)...min(all.count - 1, h + context) where seen.insert(k).inserted { shown.append(k) }
+                }
+                shown.sort()
+                if wroteGroup, context > 0 { out.append("--") }
+                wroteGroup = true
+                var prev: Int?
+                for k in shown {
+                    if context > 0, let p = prev, k != p + 1 { out.append("--") }
+                    out.append("\(name)\(hitSet.contains(k) ? ":" : "-")\(k + 1)\(hitSet.contains(k) ? ":" : "-")\(all[k].prefix(300))")
+                    prev = k
+                }
             }
-            if out.count >= 300 { break }
         }
-        return ToolOutput(out.isEmpty ? "(no matches)" : out.joined(separator: "\n"))
+        return out
     }
 }
 
@@ -585,7 +646,7 @@ public struct RunCommandTool: AgentTool {
         var head = "exit status \(r.status)"
         if r.timedOut { head = "stopped after \(Int(timeout)) s (timeout)" }
         if r.cancelled { head = "stopped (cancelled)" }
-        let body = r.output.isEmpty ? "(no output)" : clip(r.output)
+        let body = r.output.isEmpty ? "(no output)" : r.output
         return ToolOutput("\(head)\n\(body)", isError: r.status != 0 || r.timedOut)
     }
 
