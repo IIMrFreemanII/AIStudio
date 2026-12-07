@@ -64,7 +64,7 @@ public enum SubagentTypes {
     /// Claude Code's tool names and ours.
     public static let claudeToolNames: [String: String] = [
         "Read": "read_file", "Grep": "search", "Glob": "list_files", "LS": "list_files", "Bash": "run_command",
-        "Edit": "edit_file", "MultiEdit": "edit_file", "Write": "write_file", "WebFetch": "web_fetch",
+        "Edit": "edit_file", "MultiEdit": "multi_edit", "Write": "write_file", "WebFetch": "web_fetch",
         "WebSearch": "web_search", "TodoWrite": "todo_write",
     ]
 
@@ -124,7 +124,7 @@ public enum SubagentTypes {
         if let m = fields["mode"].flatMap({ AgentDefinition.Mode(rawValue: $0.lowercased()) }) {
             mode = m
         } else {
-            let editing: Set<String> = ["edit_file", "write_file", "run_command"]
+            let editing: Set<String> = ["edit_file", "multi_edit", "write_file", "run_command", "diagnostics"]
             mode = (tools ?? []).contains(where: editing.contains) ? .edit : .read
         }
         var model = fields["model"].map { $0.trimmingCharacters(in: .whitespaces) }

@@ -137,7 +137,7 @@ public struct HookSet: Sendable {
 
     /// Our tool names and Claude Code's.
     public static let aliases: [String: String] = [
-        "run_command": "Bash", "edit_file": "Edit", "write_file": "Write", "read_file": "Read", "search": "Grep",
+        "run_command": "Bash", "edit_file": "Edit", "multi_edit": "MultiEdit", "write_file": "Write", "read_file": "Read", "search": "Grep",
         "list_files": "Glob", "web_fetch": "WebFetch", "web_search": "WebSearch", "task": "Task", "todo_write": "TodoWrite",
     ]
 

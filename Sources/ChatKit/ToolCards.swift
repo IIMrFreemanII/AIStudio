@@ -26,7 +26,7 @@ package struct ToolCard: View {
     var status: String { doc.toolStatus(result) }
     var asking: Bool { doc.permission?.call.id == call.id }
     var isCommand: Bool { call.name == "run_command" }
-    var isDiff: Bool { call.name == "edit_file" || call.name == "write_file" }
+    var isDiff: Bool { call.name == "edit_file" || call.name == "multi_edit" || call.name == "write_file" }
     /// A subagent: while it works, the card lists its steps.
     var isTask: Bool { call.name == "task" }
     /// A string argument of the call.
@@ -37,7 +37,7 @@ package struct ToolCard: View {
     var isGraphEdit: Bool { call.name == "edit_graph" || call.name == "set_prompt" }
     /// The file a call read or wrote, to show it in the Files tab (coding chats, files inside the project).
     var fileTarget: (path: String, line: Int?)? {
-        guard doc.isCoding, ["read_file", "edit_file", "write_file"].contains(call.name),
+        guard doc.isCoding, ["read_file", "edit_file", "multi_edit", "write_file"].contains(call.name),
               let args = try? ToolArgs(json: call.arguments), let path = args.string("path"),
               model.relativeProjectPath(doc, path) != nil else { return nil }
         return (path, call.name == "read_file" ? args.int("offset") : nil)
