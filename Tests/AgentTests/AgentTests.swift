@@ -204,7 +204,10 @@ struct ToolTests {
         let ctx = ToolContext(root: root)
         let edit = EditFileTool()
         let args = ToolArgs(["path": "Sources/a.txt", "old_string": "line two", "new_string": "line 2"])
-        await #expect(throws: ToolError.self) { _ = try await edit.run(args, ctx) }  // not read yet
+        // Not read yet: an old_string that isn't there fails; one that is would apply (see unreadEditsNeedAnExactMatch).
+        await #expect(throws: ToolError.self) {
+            _ = try await edit.run(ToolArgs(["path": "Sources/a.txt", "old_string": "line 9", "new_string": "x"]), ctx)
+        }
         _ = try await ReadFileTool().run(ToolArgs(["path": "Sources/a.txt"]), ctx)
         let p = try edit.preview(args, ctx)
         #expect(p.kind == .diff && p.added == 1 && p.removed == 1 && p.detail?.contains("-line two") == true)
@@ -236,16 +239,35 @@ struct ToolTests {
         _ = try await EditFileTool().run(args, next)
         // An unread file (or an old_string that isn't there) fails before the user is asked to allow it.
         let model = ScriptedModel([
-            [call("edit_file", ["path": "README.md", "old_string": "Readme", "new_string": "Read me"]), .finish(reason: "tool_calls")],
+            [call("edit_file", ["path": "README.md", "old_string": "NOT-THERE", "new_string": "Read me"]), .finish(reason: "tool_calls")],
             [.content("OK"), .finish(reason: "stop")],
         ])
         let rec = Recorder()
         _ = try await AgentLoop.run(client: model, messages: [.user("x")], config: AgentConfig(model: "m"),
                                     context: next, ask: { r in rec.ask(r); return .allow }, events: { rec.add($0) })
         #expect(rec.asks.isEmpty && rec.events.contains("end failed"))
-        #expect(model.requests[1].messages.last?.text.contains("read README.md first") == true)
+        #expect(model.requests[1].messages.last?.text.contains("isn't in README.md") == true)
         await #expect(throws: ToolError.self) {
             _ = try EditFileTool().preview(ToolArgs(["path": "Sources/a.txt", "old_string": "nope", "new_string": "x"]), next)
+        }
+    }
+
+    @Test func unreadEditsNeedAnExactMatch() async throws {
+        let root = try tempProject()
+        let ctx = ToolContext(root: root)
+        // Never read in this chat: an exact match applies.
+        _ = try await EditFileTool().run(ToolArgs(["path": "Sources/a.txt", "old_string": "line two", "new_string": "line 2"]), ctx)
+        #expect(try String(contentsOf: root.appendingPathComponent("Sources/a.txt"), encoding: .utf8) == "line one\nline 2\nline three\n")
+        // Read, then changed on disk by someone else: refused until read again.
+        try await Task.sleep(nanoseconds: 1_100_000_000)
+        try "someone else\n".write(to: root.appendingPathComponent("Sources/a.txt"), atomically: true, encoding: .utf8)
+        await #expect(throws: ToolError.self) {
+            _ = try await EditFileTool().run(ToolArgs(["path": "Sources/a.txt", "old_string": "someone", "new_string": "x"]), ctx)
+        }
+        // write_file still needs a read to replace a file.
+        let other = ToolContext(root: root)
+        await #expect(throws: ToolError.self) {
+            _ = try await WriteFileTool().run(ToolArgs(["path": "Sources/a.txt", "content": "new"]), other)
         }
     }
 

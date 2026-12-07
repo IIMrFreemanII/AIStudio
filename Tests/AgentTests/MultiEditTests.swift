@@ -63,13 +63,21 @@ struct MultiEditTests {
         #expect(read(root) == "A\nbeta\nG\nbeta\n")
     }
 
-    @Test func needsAFreshRead() async throws {
+    @Test func unreadNeedsExactMatchesAndStaleReadsFail() async throws {
         let root = try project()
         let ctx = ToolContext(root: root)
-        let args = ToolArgs(["path": "a.txt", "edits": [edit("alpha", "A")]])
-        await #expect(throws: ToolError.self) { _ = try await MultiEditTool().run(args, ctx) }
-        await #expect(throws: ToolError.self) { _ = try MultiEditTool().preview(args, ctx) }
-        #expect(read(root) == "alpha\nbeta\ngamma\nbeta\n")
+        // Unread: a missing old_string fails, exact ones apply.
+        await #expect(throws: ToolError.self) {
+            _ = try await MultiEditTool().run(ToolArgs(["path": "a.txt", "edits": [edit("nope", "A")]]), ctx)
+        }
+        _ = try await MultiEditTool().run(ToolArgs(["path": "a.txt", "edits": [edit("alpha", "A")]]), ctx)
+        #expect(read(root) == "A\nbeta\ngamma\nbeta\n")
+        // Changed on disk after the tool's own write (its read stamp): refused.
+        try await Task.sleep(nanoseconds: 1_100_000_000)
+        try "zeta\n".write(to: root.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        await #expect(throws: ToolError.self) {
+            _ = try await MultiEditTool().run(ToolArgs(["path": "a.txt", "edits": [edit("zeta", "Z")]]), ctx)
+        }
     }
 
     @Test func previewIsADiffWithCounts() async throws {

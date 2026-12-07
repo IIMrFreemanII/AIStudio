@@ -265,10 +265,15 @@ public final class ToolContext: @unchecked Sendable {
     /// changed on disk since still needs a fresh read (`checkFresh`).
     public func seedReads(_ r: [String: Date]) { lock.withLock { stamps.merge(r) { now, _ in now } } }
 
-    /// Edits need a fresh read: the file was read in this chat and hasn't changed on disk since.
-    func checkFresh(_ url: URL) throws {
+    /// Edits need a fresh read: the file was read in this chat and hasn't changed on disk since. With `unreadOK`, a
+    /// file never read in this chat may be edited (edit_file and multi_edit: their exact old_string match shows the
+    /// model knows the text it replaces; models often edit straight from search results), but a stale read still fails.
+    func checkFresh(_ url: URL, unreadOK: Bool = false) throws {
         let stamp = lock.withLock { stamps[url.path] }
-        guard let stamp else { throw ToolError("read \(display(url)) first (read_file), then edit it") }
+        guard let stamp else {
+            if unreadOK { return }
+            throw ToolError("read \(display(url)) first (read_file), then edit it")
+        }
         if let now = Self.modified(url), now > stamp {
             throw ToolError("\(display(url)) changed on disk since it was read: read it again before editing")
         }
@@ -542,7 +547,7 @@ public struct SearchTool: AgentTool {
 public struct EditFileTool: AgentTool {
     public init() {}
     public let name = "edit_file"
-    public let description = "Replace exact text in a file. old_string must match the file exactly (whitespace included) and only once, unless replace_all is true. Read the file first."
+    public let description = "Replace exact text in a file. old_string must match the file exactly (whitespace included) and only once, unless replace_all is true. Read the file first unless you have seen its exact text (search results show it)."
     public var parameters: JSONValue {
         schema(["path": ("string", "File path"), "old_string": ("string", "The exact text to replace"),
                 "new_string": ("string", "The text to put instead"),
@@ -568,7 +573,7 @@ public struct EditFileTool: AgentTool {
     public func preview(_ args: ToolArgs, _ ctx: ToolContext) throws -> ToolPreview {
         let url = ctx.resolve(try args.required("path"))
         // Checked before the user is asked: an edit that can't apply would only fail after they allowed it.
-        try ctx.checkFresh(url)
+        try ctx.checkFresh(url, unreadOK: true)
         let r = try apply(args, ctx)
         var p = ToolPreview(kind: .diff, title: "Edit \(ctx.display(url))", paths: [url])
         p.detail = UnifiedDiff.text(r.1, r.2)
@@ -578,7 +583,7 @@ public struct EditFileTool: AgentTool {
 
     public func run(_ args: ToolArgs, _ ctx: ToolContext) async throws -> ToolOutput {
         let url = ctx.resolve(try args.required("path"))
-        try ctx.checkFresh(url)
+        try ctx.checkFresh(url, unreadOK: true)
         let (_, before, after) = try apply(args, ctx)
         if let cp = ctx.checkpoints, let turn = ctx.turnID { try await cp.save(url, turn: turn) }
         try after.write(to: url, atomically: true, encoding: .utf8)
@@ -651,14 +656,21 @@ public struct RunCommandTool: AgentTool {
     }
 
     public func run(_ args: ToolArgs, _ ctx: ToolContext) async throws -> ToolOutput {
-        let cmd = try args.required("command")
+        var cmd = try args.required("command")
         let sandbox = Self.unsandboxed(args, ctx) ? nil : ctx.sandbox
+        // swift and xcodebuild start their own sandbox, which can't start inside this one: add their flag for it.
+        var ranAs: String?
+        if sandbox != nil {
+            let adjusted = CommandSandbox.withoutInnerSandbox(cmd)
+            if adjusted != cmd { ranAs = adjusted; cmd = adjusted }
+        }
         if args.bool("background") { return try await runInBackground(cmd, ctx, sandbox) }
         let timeout = TimeInterval(min(600, max(1, args.int("timeout") ?? 120)))
         let id = ctx.callID
         let sink = ctx.onOutput
         let r = await ShellRunner(sandbox: sandbox).run(cmd, cwd: ctx.root, timeout: timeout) { chunk in sink?(id, chunk) }
         var head = "exit status \(r.status)"
+        if let ranAs { head = "ran as: \(ranAs) (inside the sandbox)\n" + head }
         if r.timedOut { head = "stopped after \(Int(timeout)) s (timeout)" }
         if r.cancelled { head = "stopped (cancelled)" }
         var body = r.output.isEmpty ? "(no output)" : r.output

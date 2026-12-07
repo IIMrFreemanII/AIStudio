@@ -165,6 +165,8 @@ struct EvalRunResult: Codable {
     var completionTokens = 0
     var timedOut = false
     var error: String?
+    /// A failed run's conversation, shortened (role, text, tool calls and results), to see why it failed.
+    var transcript: [String]?
 }
 
 struct EvalTaskResult: Codable { var suite: String; var name: String; var invalid: String?; var results: [EvalRunResult] }
@@ -356,6 +358,7 @@ extension SmokeTest {
             res.checks.append(EvalCheckResult(name: c.title, passed: ok, soft: c.soft, note: note))
         }
         res.passed = setupError == nil && !res.timedOut && !res.checks.contains { !$0.passed && !$0.soft }
+        if !res.passed { res.transcript = Self.shortTranscript(allTurns) }
 
         // Cleanup.
         deleted += driver.cleanup(deleteChats: true)
@@ -522,5 +525,24 @@ extension SmokeTest {
     /// (the app checks saved GPU servers at launch, before the eval itself starts).
     package static func prepareBeforeLaunch() {
         if CommandLine.arguments.contains("--eval-agents") { SpendGuard.localOnly = true }
+    }
+}
+
+extension SmokeTest {
+    /// One line per turn, cut to 300 characters: what the model said and called, and what the tools answered.
+    static func shortTranscript(_ turns: [ChatTurn]) -> [String] {
+        func cut(_ s: String, _ n: Int = 300) -> String {
+            let t = s.replacingOccurrences(of: "\n", with: " ⏎ ")
+            return t.count > n ? String(t.prefix(n)) + "…" : t
+        }
+        return turns.map { t in
+            switch t.role {
+            case .tool: return "tool[\(t.toolStatus ?? "?")]: " + cut(t.text)
+            case .assistant:
+                let calls = t.toolCalls.map { "\($0.name)(\(cut($0.arguments, 200)))" }.joined(separator: "; ")
+                return "assistant: " + cut(t.text) + (calls.isEmpty ? "" : " → " + calls)
+            default: return "\(t.role): " + cut(t.text)
+            }
+        }
     }
 }

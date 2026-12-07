@@ -126,4 +126,18 @@ final class SandboxAsked: @unchecked Sendable {
         try await runLoopCall(mode: .bypass, asked: asked)
         #expect(asked.all.isEmpty)
     }
+
+    @Test func runCommandAddsTheInnerSandboxFlag() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sbx-swift-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Sources"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: \"T\", targets: [.executableTarget(name: \"T\", path: \"Sources\")])\n"
+            .write(to: dir.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        try "print(1)\n".write(to: dir.appendingPathComponent("Sources/main.swift"), atomically: true, encoding: .utf8)
+        let ctx = ToolContext(root: dir)
+        ctx.sandbox = CommandSandbox.forProject(dir)
+        let out = try await RunCommandTool().run(ToolArgs(["command": "swift build"]), ctx)
+        #expect(out.text.hasPrefix("ran as: swift build --disable-sandbox"), Comment(rawValue: out.text))
+        #expect(!out.isError, Comment(rawValue: out.text))
+    }
 }
