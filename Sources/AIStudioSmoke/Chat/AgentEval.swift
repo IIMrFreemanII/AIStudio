@@ -1,9 +1,13 @@
 import Agent
 import AIStudioAppCore
+import AIStudioProtocol
 import ChatKit
 import Foundation
 import LLMClient
 import NodesRemote
+import Object3DChats
+import Objects3D
+import StudioAgent
 
 // MARK: - Task format
 
@@ -18,6 +22,9 @@ struct EvalCheck {
         case reply(String)
         case tool(String)
         case noTool(String)
+        case toolArg(tool: String, contains: String)
+        case anyTool([String])
+        case newFile(String)
     }
     var kind: Kind
     var soft: Bool
@@ -33,9 +40,14 @@ struct EvalCheck {
         case .reply(let t): return "reply has \"\(short(t, 24))\""
         case .tool(let n): return "tool \(n) called"
         case .noTool(let n): return "tool \(n) not called"
+        case .toolArg(let t, let c): return "\(t) called with \"\(short(c, 24))\""
+        case .anyTool(let ns): return "one of \(ns.joined(separator: "/")) called"
+        case .newFile(let g): return "new file \(short(g, 32))"
         }
     }
 }
+
+enum EvalAgent: String { case coding, object3d, studio }
 
 struct EvalStep { var prompt: String; var newChat: Bool; var timeLimit: TimeInterval }
 
@@ -43,6 +55,9 @@ struct EvalTask {
     var suite: String
     var name: String
     var dir: URL
+    var agent: EvalAgent
+    /// object3d: the GLB (a USDZ with the same name beside it avoids a server job), relative to the task folder.
+    var model: String?
     var steps: [EvalStep]
     var mode: PermissionMode
     var template: [String]
@@ -56,9 +71,9 @@ struct EvalInvalid: Error, ExpressibleByStringInterpolation {
 }
 
 enum EvalTaskLoader {
-    private static let topKeys: Set<String> = ["agent", "steps", "mode", "template", "trustProject", "checks"]
+    private static let topKeys: Set<String> = ["agent", "model", "steps", "mode", "template", "trustProject", "checks"]
     private static let stepKeys: Set<String> = ["prompt", "newChat", "timeLimit"]
-    private static let checkKeys: Set<String> = ["command", "exit", "file", "contains", "notContains", "exists", "unchanged", "reply", "tool", "noTool", "soft"]
+    private static let checkKeys: Set<String> = ["command", "exit", "file", "contains", "notContains", "exists", "unchanged", "reply", "tool", "noTool", "toolArg", "anyTool", "newFile", "soft"]
 
     /// Parses `dir/task.json`; the error string says why a task is invalid.
     static func load(suite: String, dir: URL) -> Result<EvalTask, EvalInvalid> {
@@ -67,7 +82,14 @@ enum EvalTaskLoader {
         guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return .failure("task.json is not a JSON object") }
         if let bad = Set(obj.keys).subtracting(topKeys).sorted().first { return .failure("unknown key \"\(bad)\"") }
         let agent = obj["agent"] as? String ?? "coding"
-        guard agent == "coding" else { return .failure("agent \"\(agent)\" is not supported yet") }
+        guard let agentKind = EvalAgent(rawValue: agent) else { return .failure("unknown agent \"\(agent)\"") }
+        var modelPath: String?
+        if agentKind == .object3d {
+            guard let m = obj["model"] as? String else { return .failure("an object3d task needs a \"model\" (a GLB, relative to the task folder)") }
+            guard FileManager.default.fileExists(atPath: dir.appendingPathComponent(m).path) else { return .failure("no such model file \"\(m)\"") }
+            modelPath = m
+        } else if obj["model"] != nil { return .failure("\"model\" is only for object3d tasks") }
+        if agentKind != .coding, obj["template"] != nil || obj["trustProject"] != nil { return .failure("template and trustProject are only for coding tasks") }
         guard let rawSteps = obj["steps"] as? [[String: Any]], !rawSteps.isEmpty else { return .failure("steps is missing or empty") }
         var steps: [EvalStep] = []
         for s in rawSteps {
@@ -75,28 +97,40 @@ enum EvalTaskLoader {
             guard let p = s["prompt"] as? String else { return .failure("a step has no prompt") }
             steps.append(EvalStep(prompt: p, newChat: s["newChat"] as? Bool ?? false, timeLimit: (s["timeLimit"] as? NSNumber)?.doubleValue ?? 600))
         }
-        let modeRaw = obj["mode"] as? String ?? "bypass"
+        let modeRaw = obj["mode"] as? String ?? (agentKind == .coding ? "bypass" : "acceptEdits")
         guard let mode = PermissionMode(rawValue: modeRaw) else { return .failure("unknown mode \"\(modeRaw)\"") }
+        if agentKind != .coding, mode == .bypass { return .failure("bypass mode is only for coding tasks") }
         var checks: [EvalCheck] = []
         for c in obj["checks"] as? [[String: Any]] ?? [] {
             if let bad = Set(c.keys).subtracting(checkKeys).sorted().first { return .failure("unknown check key \"\(bad)\"") }
             let soft = c["soft"] as? Bool ?? false
             let kind: EvalCheck.Kind
             if let cmd = c["command"] as? String {
+                if agent != "coding" { return .failure("command checks are only for coding tasks") }
                 kind = .command(cmd, exit: Int32((c["exit"] as? NSNumber)?.intValue ?? 0))
             } else if let f = c["file"] as? String {
+                if agent != "coding" { return .failure("file checks are only for coding tasks") }
                 if let t = c["contains"] as? String { kind = .fileContains(f, t) }
                 else if let t = c["notContains"] as? String { kind = .fileNotContains(f, t) }
                 else if let b = c["exists"] as? Bool { kind = .fileExists(f, b) }
                 else { return .failure("file check on \"\(f)\" needs contains, notContains or exists") }
-            } else if let f = c["unchanged"] as? String { kind = .unchanged(f)
+            } else if let f = c["unchanged"] as? String {
+                if agent != "coding" { return .failure("unchanged checks are only for coding tasks") }
+                kind = .unchanged(f)
             } else if let t = c["reply"] as? String { kind = .reply(t)
             } else if let n = c["tool"] as? String { kind = .tool(n)
             } else if let n = c["noTool"] as? String { kind = .noTool(n)
+            } else if let n = c["toolArg"] as? String {
+                guard let t = c["contains"] as? String else { return .failure("a toolArg check needs contains") }
+                kind = .toolArg(tool: n, contains: t)
+            } else if let ns = c["anyTool"] as? [String], !ns.isEmpty { kind = .anyTool(ns)
+            } else if let g = c["newFile"] as? String {
+                if agent != "object3d" { return .failure("newFile checks are only for object3d tasks") }
+                kind = .newFile(g)
             } else { return .failure("a check has no known kind") }
             checks.append(EvalCheck(kind: kind, soft: soft))
         }
-        return .success(EvalTask(suite: suite, name: dir.lastPathComponent, dir: dir, steps: steps, mode: mode,
+        return .success(EvalTask(suite: suite, name: dir.lastPathComponent, dir: dir, agent: agentKind, model: modelPath, steps: steps, mode: mode,
                                  template: obj["template"] as? [String] ?? [], trustProject: obj["trustProject"] as? Bool ?? false,
                                  checks: checks))
     }
@@ -186,6 +220,11 @@ extension SmokeTest {
             say("FAIL: can't create \(outDir.path): \(error.localizedDescription)"); return false
         }
 
+        // Evals never spend money: every request to a server that isn't this Mac is refused until the run ends.
+        SpendGuard.localOnly = true
+        defer { SpendGuard.localOnly = false }  // set from launch too (prepareBeforeLaunch)
+        say("paid runs are off: requests to servers other than this Mac are refused")
+
         guard let setup = await SmokeLocalModel.install(model, gguf: gguf, say: say) else {
             await SmokeLocalModel.stop(model, key: LLMKey(serverID: LocalMacSource.serverID, modelID: "smoke-local"))
             return false
@@ -199,7 +238,7 @@ extension SmokeTest {
         for task in tasks {
             var tr = EvalTaskResult(suite: task.suite, name: task.name, invalid: nil, results: [])
             for i in 1...runs {
-                let r = await evalOne(task, driver: driver, key: key, effort: effort, keep: keep, deleted: &deleted, say: say)
+                let r = await evalOne(task, model: model, driver: driver, key: key, effort: effort, keep: keep, deleted: &deleted, say: say)
                 tr.results.append(r)
                 say(String(format: "%@/%@ run %d/%d: %@ %.1f s, %d tool calls, %d errors%@", task.suite, task.name, i, runs,
                            r.passed ? "pass" : "FAIL", r.seconds, r.toolCalls, r.toolErrors,
@@ -224,7 +263,7 @@ extension SmokeTest {
         return true
     }
 
-    private static func evalOne(_ task: EvalTask, driver: SmokeChatDriver, key: LLMKey, effort: String?, keep: Bool,
+    private static func evalOne(_ task: EvalTask, model: AppModel, driver: SmokeChatDriver, key: LLMKey, effort: String?, keep: Bool,
                                 deleted: inout Int, say: (String) -> Void) async -> EvalRunResult {
         let fm = FileManager.default
         var res = EvalRunResult()
@@ -247,14 +286,47 @@ extension SmokeTest {
             HookTrust().trust(project)
         }
 
+        // The agent's chat: a coding chat on the project, a fresh 3D object's chat, or a new Studio agent conversation.
+        var objectDoc: Object3DDocument?
+        var objectFilesBefore = Set<String>()
+        var studioPrevious: ChatDocument?
+        var studioChat: ChatDocument?
+        var studioState: (reverts: [String: StudioRevert], revisits: [String: (place: StudioPlace, target: String?)], reverted: Set<String>)?
+        var setupError: String?
+        switch task.agent {
+        case .coding: break
+        case .object3d:
+            let src = task.dir.appendingPathComponent(task.model ?? "").standardizedFileURL
+            let glb = project.appendingPathComponent("object.glb")
+            let usdzSrc = src.deletingPathExtension().appendingPathExtension("usdz")
+            try? fm.copyItem(at: src, to: glb)
+            if fm.fileExists(atPath: usdzSrc.path) { try? fm.copyItem(at: usdzSrc, to: glb.deletingPathExtension().appendingPathExtension("usdz")) }
+            let d = model.objects3D.newObject3D(name: "Eval \(task.name) \(tag)", brief: nil, model: glb)
+            objectDoc = d
+            if let e = d.error { setupError = "importing the model failed: \(e)" }
+            else if d.project.versions.isEmpty { setupError = "the model was not imported (no version)" }
+            else if d.chat == nil { setupError = "the object has no agent chat" }
+            objectFilesBefore = filesUnder(d.folder)
+        case .studio:
+            studioPrevious = model.studioAgent.chat
+            let st = model.studioAgent
+            studioState = (st.reverts, st.revisits, st.reverted)
+            model.newStudioConversation()
+            if let c = st.chat, c !== studioPrevious { studioChat = c } else { setupError = "no new Studio agent conversation (a reply is running?)" }
+        }
+
         // Steps.
         var allTurns: [ChatTurn] = []
         var lastStepTurns: [ChatTurn] = []
         var doc: ChatDocument?
         let t0 = Date()
-        for (i, step) in task.steps.enumerated() {
-            if doc == nil || step.newChat || i == 0 {
-                doc = driver.openCodingChat(project: project, key: key, mode: task.mode, effort: effort)
+        for (i, step) in task.steps.enumerated() where setupError == nil {
+            if doc == nil || (task.agent == .coding && (step.newChat || i == 0)) {
+                switch task.agent {
+                case .coding: doc = driver.openCodingChat(project: project, key: key, mode: task.mode, effort: effort)
+                case .object3d: doc = driver.adopt(objectDoc!.chat!, key: key, mode: task.mode, effort: effort)
+                case .studio: doc = driver.adopt(studioChat!, key: key, mode: task.mode, effort: effort)
+                }
             }
             let r = await driver.send(doc!, step.prompt, limit: step.timeLimit)
             allTurns += r.turns
@@ -271,18 +343,35 @@ extension SmokeTest {
         res.toolErrors = allTurns.filter { $0.role == .tool && $0.toolStatus == "failed" }.count
         res.promptTokens = assistants.reduce(0) { $0 + ($1.stats?.promptTokens ?? 0) }
         res.completionTokens = assistants.reduce(0) { $0 + ($1.stats?.completionTokens ?? 0) }
-        res.error = allTurns.last?.error
+        res.error = setupError ?? allTurns.last?.error
+        let toolCalls = allTurns.flatMap { $0.toolCalls }.map { (name: $0.name, args: $0.arguments) }
+        var newFiles: [String] = []
+        if let d = objectDoc { newFiles = filesUnder(d.folder).subtracting(objectFilesBefore).sorted() }
 
         // Checks.
         let lastReply = SmokeChatDriver.reply(lastStepTurns)
         for c in task.checks {
-            let (ok, note) = await evalCheck(c, project: project, fixture: fixture, reply: lastReply, toolNames: res.toolNames)
+            let (ok, note) = await evalCheck(c, project: project, fixture: fixture, reply: lastReply, toolNames: res.toolNames,
+                                             toolCalls: toolCalls, newFiles: newFiles)
             res.checks.append(EvalCheckResult(name: c.title, passed: ok, soft: c.soft, note: note))
         }
-        res.passed = !res.timedOut && !res.checks.contains { !$0.passed && !$0.soft }
+        res.passed = setupError == nil && !res.timedOut && !res.checks.contains { !$0.passed && !$0.soft }
 
         // Cleanup.
         deleted += driver.cleanup(deleteChats: true)
+        if let d = objectDoc {
+            // The object, its files and its agent chat leave the library.
+            let id = d.id
+            model.objects3D.deleteObject3D(id)
+            deleted += 1
+        }
+        if let c = studioChat {
+            model.chatsModel.deleteChat(c.id)
+            deleted += 1
+            let st = model.studioAgent
+            st.chat = studioPrevious
+            if let o = studioState { st.reverts = o.reverts; st.revisits = o.revisits; st.reverted = o.reverted }
+        }
         MCPTrust().revoke(project)
         HookTrust().revoke(project)
         SmokeConfig.projectOnly = false
@@ -294,7 +383,19 @@ extension SmokeTest {
         return res
     }
 
-    private static func evalCheck(_ c: EvalCheck, project: URL, fixture: URL, reply: String, toolNames: [String]) async -> (Bool, String) {
+    /// Every file under `folder`, as paths relative to it.
+    private static func filesUnder(_ folder: URL) -> Set<String> {
+        var out = Set<String>()
+        let base = folder.standardizedFileURL.path
+        guard let e = FileManager.default.enumerator(at: folder.standardizedFileURL, includingPropertiesForKeys: [.isRegularFileKey]) else { return out }
+        for case let u as URL in e where (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+            out.insert(String(u.standardizedFileURL.path.dropFirst(base.count + 1)))
+        }
+        return out
+    }
+
+    private static func evalCheck(_ c: EvalCheck, project: URL, fixture: URL, reply: String, toolNames: [String],
+                                  toolCalls: [(name: String, args: String)], newFiles: [String]) async -> (Bool, String) {
         func read(_ rel: String) -> String? { try? String(contentsOf: project.appendingPathComponent(rel), encoding: .utf8) }
         switch c.kind {
         case .command(let cmd, let exit):
@@ -320,6 +421,15 @@ extension SmokeTest {
             return (toolNames.contains(n), "")
         case .noTool(let n):
             return (!toolNames.contains(n), "")
+        case .toolArg(let tool, let text):
+            let hit = toolCalls.contains { $0.name == tool && $0.args.lowercased().contains(text.lowercased()) }
+            return (hit, hit ? "" : "\(tool) calls: " + toolCalls.filter { $0.name == tool }.map { String($0.args.prefix(80)) }.joined(separator: " | "))
+        case .anyTool(let names):
+            let hit = names.first { toolNames.contains($0) }
+            return (hit != nil, hit ?? "tools: " + toolNames.joined(separator: ","))
+        case .newFile(let glob):
+            let hit = newFiles.first { fnmatch(glob, $0, 0) == 0 }
+            return (hit != nil, hit ?? "new files: " + newFiles.prefix(5).joined(separator: ", "))
         }
     }
 
@@ -401,5 +511,13 @@ extension SmokeTest {
               + pad(pair(ta.3, tb.3, "%.0f"), 18) + pair(ta.4, tb.4, "%.0f"))
         fflush(stdout)
         return true
+    }
+}
+
+extension SmokeTest {
+    /// Called before the app starts: an eval run blocks requests to anything but this Mac from the first moment
+    /// (the app checks saved GPU servers at launch, before the eval itself starts).
+    package static func prepareBeforeLaunch() {
+        if CommandLine.arguments.contains("--eval-agents") { SpendGuard.localOnly = true }
     }
 }

@@ -1,0 +1,21 @@
+{
+  "agent": "studio",
+  "steps": [
+    {
+      "prompt": "Find the most recent video I made, and tell me its file name."
+    }
+  ],
+  "checks": [
+    {
+      "tool": "find_generations"
+    },
+    {
+      "tool": "tool_search",
+      "soft": true
+    },
+    {
+      "reply": ".mp4",
+      "soft": true
+    }
+  ]
+}

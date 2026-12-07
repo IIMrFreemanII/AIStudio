@@ -133,7 +133,11 @@ public final class GPUJobClient: @unchecked Sendable {
         http = HTTPService(baseURL: baseURL, token: token)
     }
 
+    /// Refuses the request while an agent eval runs and this isn't a server on this Mac.
+    private func spend() throws { try SpendGuard.check(http.baseURL) }
+
     public func info() async throws -> GPUServerInfo {
+        try spend()
         let info: GPUServerInfo = try await http.getJSON("v1/info")
         guard info.api == Self.apiVersion else { throw JobError.apiMismatch(info.api) }
         return info
@@ -148,6 +152,7 @@ public final class GPUJobClient: @unchecked Sendable {
         let name = FileHasher.hex(SHA256.hash(data: data)) + "." + ext
         // Its own file: two jobs at once can upload the same bytes (a voice sample both lines clone).
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(UUID().uuidString)-\(name)")
+        try spend()
         try data.write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         try await http.upload(name: name, file: file, bytes: data.count, progress: progress)
@@ -160,6 +165,7 @@ public final class GPUJobClient: @unchecked Sendable {
     /// Uploads a file from disk unless the server has it, streamed and resumable (LoRAs run to hundreds of MB); returns
     /// the server-side name `<sha256>.<ext>`. The hash is remembered per path, size and modification date.
     public func uploadFile(_ url: URL, ext: String, progress: UploadProgressHandler? = nil) async throws -> String {
+        try spend()
         let size = (try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
         let sha = try await Task.detached { try Self.hasher.sha256(of: url) }.value
         let name = sha + "." + ext
@@ -169,6 +175,7 @@ public final class GPUJobClient: @unchecked Sendable {
 
     /// Whether the server already stores an upload of this name.
     public func has(_ name: String) async throws -> Bool {
+        try spend()
         let (_, response) = try await http.session.data(for: http.request("v1/files/\(name)", method: "HEAD"))
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { throw RemoteClient.ClientError.http(401, "") }
@@ -178,6 +185,7 @@ public final class GPUJobClient: @unchecked Sendable {
     /// Removes an upload from the server (a LoRA removed from the library). False when it wasn't there.
     @discardableResult
     public func deleteFile(_ name: String) async throws -> Bool {
+        try spend()
         let (data, response) = try await http.session.data(for: http.request("v1/files/\(name)", method: "DELETE"))
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 404 { return false }
@@ -190,6 +198,7 @@ public final class GPUJobClient: @unchecked Sendable {
     /// Has the server download a file (Civitai, Hugging Face) into its uploads. Answers at once with `done` when a
     /// known SHA-256 is already stored.
     public func fetch(url: URL, sha256: String?, bytes: Int64?, ext: String = "lora") async throws -> GPUFetch {
+        try spend()
         var body: [String: Any] = ["url": url.absoluteString, "ext": ext]
         if let sha256 { body["sha256"] = sha256 }
         if let bytes { body["bytes"] = bytes }
@@ -198,6 +207,7 @@ public final class GPUJobClient: @unchecked Sendable {
 
     /// Whether the server could download a link (with its own keys), without downloading it: for link previews.
     public func checkLink(url: URL, sha256: String?) async throws -> GPULinkCheck {
+        try spend()
         var body: [String: Any] = ["url": url.absoluteString]
         if let sha256 { body["sha256"] = sha256 }
         return try await http.postJSON("v1/fetch/check", body: try JSONSerialization.data(withJSONObject: body))
@@ -223,6 +233,7 @@ public final class GPUJobClient: @unchecked Sendable {
 
     public func importModel(family: String, id: String, name: String, files: [ImportFile],
                             repo: String?) async throws -> GPUModelListing.Import {
+        try spend()
         var body: [String: Any] = ["family": family, "id": id, "name": name]
         if !files.isEmpty {
             body["files"] = files.map { f -> [String: Any] in
@@ -236,10 +247,11 @@ public final class GPUJobClient: @unchecked Sendable {
         return try await http.postJSON("v1/models/import", body: try JSONSerialization.data(withJSONObject: body))
     }
 
-    public func models() async throws -> GPUModelListing { try await http.getJSON("v1/models") }
+    public func models() async throws -> GPUModelListing { try spend(); return try await http.getJSON("v1/models") }
 
     @discardableResult
     public func deleteModel(family: String, id: String) async throws -> Bool {
+        try spend()
         let (data, response) = try await http.session.data(for: http.request("v1/models/\(family)/\(id)", method: "DELETE"))
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 404 { return false }
@@ -247,26 +259,30 @@ public final class GPUJobClient: @unchecked Sendable {
         return true
     }
 
-    public func fetchStatus(_ id: String) async throws -> GPUFetch { try await http.getJSON("v1/fetch/\(id)") }
+    public func fetchStatus(_ id: String) async throws -> GPUFetch { try spend(); return try await http.getJSON("v1/fetch/\(id)") }
 
     public func cancelFetch(_ id: String) async {
+        guard (try? spend()) != nil else { return }
         _ = try? await http.session.data(for: http.request("v1/fetch/\(id)", method: "DELETE"))
     }
 
     private static let hasher = FileHasher(cacheURL: nil)
 
     public func submit(task: String, params: [String: Any], inputs: [String: String] = [:]) async throws -> GPUJob {
+        try spend()
         let body = try JSONSerialization.data(withJSONObject: ["task": task, "params": params, "inputs": inputs])
         return try await http.postJSON("v1/jobs", body: body)
     }
 
-    public func job(_ id: String) async throws -> GPUJob { try await http.getJSON("v1/jobs/\(id)") }
+    public func job(_ id: String) async throws -> GPUJob { try spend(); return try await http.getJSON("v1/jobs/\(id)") }
 
     public func cancel(_ id: String) async {
+        guard (try? spend()) != nil else { return }
         _ = try? await http.postJSON("v1/jobs/\(id)/cancel", as: GPUJob.self)
     }
 
     public func downloadResult(_ id: String, to destination: URL) async throws {
+        try spend()
         try await http.download("v1/jobs/\(id)/result", to: destination)
     }
 
@@ -309,6 +325,7 @@ public final class GPUJobClient: @unchecked Sendable {
 
     /// One socket session; returns the terminal record, or nil if the socket closed before one.
     private func stream(_ id: String, after: UInt32, onRecord: (WireEvent) -> Void) async throws -> WireEvent? {
+        try spend()
         var comps = URLComponents(url: http.baseURL.appendingPathComponent("v1/jobs/\(id)/events"),
                                   resolvingAgainstBaseURL: false)!
         comps.scheme = comps.scheme == "https" ? "wss" : "ws"

@@ -1,0 +1,19 @@
+{
+  "agent": "object3d",
+  "model": "../fixtures/cube.glb",
+  "steps": [
+    {
+      "prompt": "Show me the object from its left side."
+    }
+  ],
+  "checks": [
+    {
+      "tool": "set_camera"
+    },
+    {
+      "toolArg": "set_camera",
+      "contains": "-90",
+      "soft": true
+    }
+  ]
+}

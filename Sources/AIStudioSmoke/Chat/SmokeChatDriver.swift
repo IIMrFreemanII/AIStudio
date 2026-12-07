@@ -71,6 +71,8 @@ import NodesRemote
     let chats: ChatsModel
     private(set) var docs: [ChatDocument] = []
     private var answerers: [Task<Void, Never>] = []
+    /// Chats the driver didn't make (a 3D object's, the Studio agent's): their replies are stopped, they are never deleted here.
+    private var adopted: [ChatDocument] = []
 
     init(chats: ChatsModel) { self.chats = chats }
 
@@ -80,6 +82,23 @@ import NodesRemote
         d.mode = mode
         if let effort { d.reasoningEffort = effort }
         docs.append(d)
+        answerers.append(Task { @MainActor in
+            while !Task.isCancelled {
+                if let r = d.permission { _ = r; d.answer(.allowAlways) }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+        })
+        return d
+    }
+
+    /// An existing agent chat set up for a run: the model, `mode` and `effort`, and an answerer that allows every
+    /// permission ask. The caller deletes the chat (with its object or conversation).
+    func adopt(_ d: ChatDocument, key: LLMKey, mode: PermissionMode, effort: String? = nil) -> ChatDocument {
+        d.transcript.serverID = key.serverID
+        d.transcript.modelID = key.modelID
+        d.mode = mode
+        if let effort { d.reasoningEffort = effort }
+        adopted.append(d)
         answerers.append(Task { @MainActor in
             while !Task.isCancelled {
                 if let r = d.permission { _ = r; d.answer(.allowAlways) }
@@ -116,7 +135,8 @@ import NodesRemote
     /// Returns how many chats it deleted.
     @discardableResult
     func cleanup(deleteChats: Bool) -> Int {
-        for d in docs where d.isStreaming { chats.stopReply(d) }
+        for d in docs + adopted where d.isStreaming { chats.stopReply(d) }
+        adopted = []
         for a in answerers { a.cancel() }
         answerers = []
         var n = 0

@@ -1,3 +1,4 @@
+import AIStudioProtocol
 import Foundation
 
 /// A big file downloaded in `Range` chunks into `<destination>.part`, resumable after a quit, a cancel or a dropped
@@ -96,6 +97,9 @@ package struct RangedDownload: Sendable {
     /// One Range request for bytes `start...end`, written to `handle` at `start`. Returns the new size of the part file.
     private func fetch(from start: Int64, to end: Int64, handle: FileHandle,
                        written report: (Int64) -> Void) async throws -> Int64 {
+        if let url = request.url {
+            do { try SpendGuard.check(url) } catch { throw Failure(message: error.localizedDescription, isFinal: true) }
+        }
         var r = request
         r.httpMethod = "GET"
         r.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")

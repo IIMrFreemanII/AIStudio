@@ -7,6 +7,7 @@ import StudioAgent
 // The agent factory and the smoke runs are handed to the app, then the SwiftUI app starts.
 MainActor.assumeIsolated {
     AppModel.makeStudioAgent = { StudioController.make(for: $0) }
+    SmokeTest.prepareBeforeLaunch()
     AppDelegate.launchHooks = { SmokeTest.startLaunchHooks() }
     AIStudioApp.main()
 }
