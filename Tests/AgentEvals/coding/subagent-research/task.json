@@ -1,0 +1,17 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Use a researcher subagent to find which file defines the class Inventory, and tell me its path."
+    }
+  ],
+  "checks": [
+    {
+      "reply": "shop/stock/inventory_store.py"
+    },
+    {
+      "tool": "task",
+      "soft": true
+    }
+  ]
+}

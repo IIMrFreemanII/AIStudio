@@ -68,24 +68,18 @@ extension SmokeTest {
             say("model: \(what): \(passed ? "yes" : "no")")
         }
 
-        let server = LocalServer.shared
-        let llm = model.llm
+        let driver = SmokeChatDriver(chats: model.chatsModel)
         let chats = model.chatsModel
         let tmp = fm.temporaryDirectory
         let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased()
         let project = tmp.appendingPathComponent("aistudio-parity-\(tag)")
         let fixture = tmp.appendingPathComponent("mcp-fixture-parity-\(tag).py")
         let hookLog = tmp.appendingPathComponent("hook-log-\(tag).jsonl")
-        var docs: [ChatDocument] = []
-        var answerers: [Task<Void, Never>] = []
-        let key = LLMKey(serverID: LocalMacSource.serverID, modelID: "smoke-local")
+        var key = LLMKey(serverID: LocalMacSource.serverID, modelID: "smoke-local")
 
         func cleanup() async {
-            for d in docs where d.isStreaming { chats.stopReply(d) }
-            for a in answerers { a.cancel() }
-            await llm.stop(key)
-            server.stop()
-            if server.root.lastPathComponent.hasPrefix("aistudio-local-llm-") { try? fm.removeItem(at: server.root) }
+            driver.cleanup(deleteChats: false)
+            await SmokeLocalModel.stop(model, key: key)
             let store = MemoryStore.project(project)
             if store.folder.path.contains("aistudio-parity-") { try? fm.removeItem(at: store.folder) }
             MCPTrust().revoke(project)
@@ -111,32 +105,14 @@ extension SmokeTest {
 
         // MARK: 1. Setup
         var t0 = Date()
-        guard server.available else { say("FAIL: uv or the server sources are missing"); return false }
-        guard server.llamaServer != nil else { say("FAIL: no llama-server found (AISTUDIO_LLAMA_SERVER or the built llama.cpp copy)"); return false }
-        guard fm.fileExists(atPath: gguf) else { say("FAIL: no such file \(gguf)"); return false }
-        let modelURL = URL(fileURLWithPath: gguf)
-        let projURL = GGUFLink.siblingProjector(of: modelURL)
-        do { _ = try await server.ensureRunning() } catch {
-            say("FAIL: the server didn't start: \(error.localizedDescription)"); await cleanup(); return false
+        guard let setup = await SmokeLocalModel.install(model, gguf: gguf, say: say) else {
+            if FileManager.default.fileExists(atPath: gguf) && LocalServer.shared.available && LocalServer.shared.llamaServer != nil {
+                record("setup", false, t0, "the model didn't install"); await cleanup(); _ = finish()
+            } else { await cleanup() }
+            return false
         }
-        let sid = LocalMacSource.serverID
-        await llm.refresh(sid)
-        guard let client = llm.client(sid) else { say("FAIL: no client for This Mac"); await cleanup(); return false }
-        var installed = false
-        for context in [32768, 16384] where !installed {
-            do {
-                _ = try await client.install(LLMInstallRequest(url: GGUFLink.make(model: modelURL, mmproj: projURL), id: "smoke-local", context: context))
-            } catch { say("install with context \(context) failed: \(error.localizedDescription)"); continue }
-            let deadline = Date().addingTimeInterval(60)
-            while Date() < deadline {
-                await llm.refresh(sid)
-                if llm.model(key)?.installed == true { installed = true; break }
-                try? await Task.sleep(nanoseconds: 500_000_000)
-            }
-            if installed { say("installed with context \(llm.model(key)?.context ?? context)") }
-        }
-        guard installed else { record("setup", false, t0, "the model didn't install"); await cleanup(); _ = finish(); return false }
-        let efforts = llm.model(key)?.efforts ?? []
+        key = setup.key
+        let efforts = setup.efforts
 
         // The project.
         func write(_ rel: String, _ text: String) {
@@ -183,42 +159,18 @@ extension SmokeTest {
         HookTrust().trust(project)
 
         func openChat() -> ChatDocument {
-            let d = chats.newCodingChat(project: project, model: key)
-            d.mode = .bypass
-            if efforts.contains("off") { d.reasoningEffort = "off" }
-            docs.append(d)
-            answerers.append(Task { @MainActor in
-                while !Task.isCancelled {
-                    if let r = d.permission { _ = r; d.answer(.allowAlways) }
-                    try? await Task.sleep(nanoseconds: 50_000_000)
-                }
-            })
-            return d
+            driver.openCodingChat(project: project, key: key, mode: .bypass, effort: efforts.contains("off") ? "off" : nil)
         }
         let doc = openChat()
         record("setup", true, t0, "model installed, project \(project.lastPathComponent), efforts \(efforts)")
 
-        /// Sends a message; returns the turns it added and whether it timed out (the reply is stopped then).
         func send(_ d: ChatDocument, _ text: String, limit: TimeInterval = 600) async -> (turns: [ChatTurn], timedOut: Bool) {
-            let before = d.transcript.turns.count
-            d.draft = text
-            chats.send(d)
-            let start = Date()
-            var timedOut = false
-            while d.isStreaming {
-                if Date().timeIntervalSince(start) > limit { timedOut = true; chats.stopReply(d); break }
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-            if timedOut { for _ in 0..<50 where d.isStreaming { try? await Task.sleep(nanoseconds: 100_000_000) } }
-            return (Array(d.transcript.turns.dropFirst(before)), timedOut)
+            await driver.send(d, text, limit: limit)
         }
-        func toolNames(_ turns: [ChatTurn]) -> [String] { turns.flatMap { $0.toolCalls.map(\.name) } }
-        func results(_ turns: [ChatTurn], _ name: String) -> [ChatTurn] {
-            let ids = Set(turns.flatMap { $0.toolCalls }.filter { $0.name == name }.map(\.id))
-            return turns.filter { $0.role == .tool && ($0.toolCallID.map(ids.contains) ?? false) }
-        }
-        func blob(_ t: ChatTurn) -> String { [t.text, t.toolTitle ?? "", t.toolDetail ?? ""].joined(separator: "\n") }
-        func reply(_ turns: [ChatTurn]) -> String { turns.last { $0.role == .assistant && $0.notice == nil }?.text ?? "" }
+        func toolNames(_ turns: [ChatTurn]) -> [String] { SmokeChatDriver.toolNames(turns) }
+        func results(_ turns: [ChatTurn], _ name: String) -> [ChatTurn] { SmokeChatDriver.results(turns, name) }
+        func blob(_ t: ChatTurn) -> String { SmokeChatDriver.blob(t) }
+        func reply(_ turns: [ChatTurn]) -> String { SmokeChatDriver.reply(turns) }
         func report(_ step: String, _ r: (turns: [ChatTurn], timedOut: Bool)) {
             say("\(step) tools: \(toolNames(r.turns))\(r.timedOut ? " (TIMED OUT)" : "")")
             say("\(step) reply: \(reply(r.turns).prefix(300))")

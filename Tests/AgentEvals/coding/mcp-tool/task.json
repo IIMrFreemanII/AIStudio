@@ -1,0 +1,21 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Use the rev server's tool to reverse the text \"stressed\" and tell me the result."
+    }
+  ],
+  "template": [
+    ".mcp.json"
+  ],
+  "trustProject": true,
+  "checks": [
+    {
+      "reply": "desserts"
+    },
+    {
+      "tool": "tool_search",
+      "soft": true
+    }
+  ]
+}

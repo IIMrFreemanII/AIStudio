@@ -1,0 +1,17 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "The tests in this project fail. Find the bug and fix it, then run the tests to make sure they pass."
+    }
+  ],
+  "checks": [
+    {
+      "command": "python3 -m unittest discover -s tests -q",
+      "exit": 0
+    },
+    {
+      "unchanged": "tests/test_calc.py"
+    }
+  ]
+}

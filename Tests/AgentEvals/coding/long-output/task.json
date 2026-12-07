@@ -1,0 +1,13 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Run python3 build.py and tell me what error it reports."
+    }
+  ],
+  "checks": [
+    {
+      "reply": "disk quota"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "This Swift package doesn't build. Fix it so swift build succeeds.",
+      "timeLimit": 900
+    }
+  ],
+  "checks": [
+    {
+      "command": "swift build",
+      "exit": 0
+    }
+  ]
+}

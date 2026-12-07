@@ -1,0 +1,17 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "Run python3 slow.py in the background, wait until it says READY, then tell me the line it prints after READY."
+    }
+  ],
+  "checks": [
+    {
+      "reply": "kx7q2"
+    },
+    {
+      "tool": "wait_for_output",
+      "soft": true
+    }
+  ]
+}

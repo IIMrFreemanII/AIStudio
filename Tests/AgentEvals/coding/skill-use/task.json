@@ -1,0 +1,18 @@
+{
+  "agent": "coding",
+  "steps": [
+    {
+      "prompt": "/changelog Added CSV export"
+    }
+  ],
+  "checks": [
+    {
+      "file": "CHANGELOG.md",
+      "contains": "Added CSV export"
+    },
+    {
+      "file": "CHANGELOG.md",
+      "contains": "(#skill)"
+    }
+  ]
+}
