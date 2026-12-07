@@ -5,7 +5,7 @@ import LLMClient
 public struct MultiEditTool: AgentTool {
     public init() {}
     public let name = "multi_edit"
-    public let description = "Make several exact-text replacements in one file at once, applied in order; all succeed or none are applied. Each edit is like edit_file (old_string must match exactly and once unless replace_all). Read the file first."
+    public let description = "Make several exact-text replacements in one file at once, applied in order; all succeed or none are applied. Each edit is like edit_file (old_string must match exactly and once unless replace_all). Read the file first unless you have seen its exact text."
     public var parameters: JSONValue {
         let str = JSONValue.object(["type": .string("string")])
         return .object([
@@ -70,7 +70,7 @@ public struct MultiEditTool: AgentTool {
 
     public func preview(_ args: ToolArgs, _ ctx: ToolContext) throws -> ToolPreview {
         let url = ctx.resolve(try args.required("path"))
-        try ctx.checkFresh(url)
+        try ctx.checkFresh(url, unreadOK: true)
         let r = try apply(args, ctx)
         var p = ToolPreview(kind: .diff, title: "Edit \(ctx.display(url)) (\(r.count) changes)", paths: [url])
         p.detail = UnifiedDiff.text(r.before, r.after)
@@ -80,7 +80,7 @@ public struct MultiEditTool: AgentTool {
 
     public func run(_ args: ToolArgs, _ ctx: ToolContext) async throws -> ToolOutput {
         let url = ctx.resolve(try args.required("path"))
-        try ctx.checkFresh(url)
+        try ctx.checkFresh(url, unreadOK: true)
         let r = try apply(args, ctx)
         if let cp = ctx.checkpoints, let turn = ctx.turnID { try await cp.save(url, turn: turn) }
         try r.after.write(to: url, atomically: true, encoding: .utf8)
