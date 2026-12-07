@@ -402,6 +402,10 @@ public enum AgentLoop {
                 if case .deny = decision {} else { decision = .ask }
             }
             var reviewNote: String?
+            if let why = preview.alwaysAsk, ctx.mode != .bypass, decision == .allow || decision == .review {
+                decision = .ask
+                reviewNote = why
+            }
             if decision == .review {
                 let risk = effect == .execute ? preview.command.flatMap(GitSafety.risk) : nil
                 if review?.reviewer == nil {
@@ -452,7 +456,7 @@ public enum AgentLoop {
                     }
                     if effect == .observe, let a = preview.app, !rules.observeApps.contains(a) { rules.observeApps.append(a) }
                     if effect == .control, let a = preview.app, !rules.controlApps.contains(a) { rules.controlApps.append(a) }
-                    if effect == .execute, risk == nil, let cmd = preview.command {
+                    if effect == .execute, risk == nil, preview.alwaysAsk == nil, let cmd = preview.command {
                         for prefix in AllowRules.prefixes(of: cmd) where !rules.commandPrefixes.contains(prefix) {
                             rules.commandPrefixes.append(prefix)
                         }

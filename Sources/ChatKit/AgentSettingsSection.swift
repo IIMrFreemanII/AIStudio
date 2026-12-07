@@ -13,6 +13,7 @@ package struct AgentSettingsSection: View {
     @AppStorage("worktreeBranchPrefix") private var branchPrefix = "aistudio/"
     @AppStorage("gitCoAuthor") private var gitCoAuthor = true
     @AppStorage("codeGraph") private var codeGraph = true
+    @AppStorage(CommandSandbox.defaultsKey) private var sandboxCommands = true
     @AppStorage("flowConcurrency") private var flowConcurrency = 0
     @AppStorage("flowMaxAgents") private var flowMaxAgents = 30
     /// Extra rules for auto mode's reviewer, in your words (see `AutoReviewer`).
@@ -56,6 +57,11 @@ package struct AgentSettingsSection: View {
             VStack(alignment: .leading, spacing: 3) {
                 Toggle("Add a co-author line to commits", isOn: $gitCoAuthor)
                 Text("Co-Authored-By: AIStudio (<model>) <noreply@aistudio.local> — used by the Commit button and asked of the agent.")
+                    .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Toggle("Run commands in a sandbox", isOn: $sandboxCommands)
+                Text("Commands the agent runs can write only in the project, temporary and cache folders. Network stays open. A command that needs more is run outside it only after you agree.")
                     .font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
             }
             VStack(alignment: .leading, spacing: 3) {

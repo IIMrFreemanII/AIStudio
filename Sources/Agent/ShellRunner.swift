@@ -12,6 +12,8 @@ public struct ShellRunner: Sendable {
     }
 
     public var shell = "/bin/zsh"
+    /// Run commands inside this sandbox (nil: unrestricted).
+    public var sandbox: CommandSandbox?
     /// PATH for commands: the login shell's, read once (an app launched from Finder has a minimal one).
     public static let loginPath: String = {
         let p = Process()
@@ -32,7 +34,7 @@ public struct ShellRunner: Sendable {
         return s.isEmpty ? (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin") : s
     }()
 
-    public init() {}
+    public init(sandbox: CommandSandbox? = nil) { self.sandbox = sandbox }
 
     /// Runs `command` in `cwd`. `onOutput` gets output chunks as they arrive (on a background thread). Cancelling the
     /// calling task ends the process group.
@@ -141,12 +143,17 @@ public struct ShellRunner: Sendable {
         env["TERM"] = "dumb"
         env["NO_COLOR"] = "1"
         env["CLICOLOR"] = "0"
-        let argv: [String] = [shell, "-c", command]
+        var argv: [String] = [shell, "-c", command]
+        var executable = shell
+        if let sandbox {
+            executable = "/usr/bin/sandbox-exec"
+            argv = [executable, "-p", sandbox.profile, shell, "-c", command]
+        }
         let envList = env.map { "\($0.key)=\($0.value)" }
         var pid: pid_t = 0
         let spawned = withCStrings(argv) { cArgv in
             withCStrings(envList) { cEnv in
-                posix_spawn(&pid, shell, &actions, &attr, cArgv, cEnv)
+                posix_spawn(&pid, executable, &actions, &attr, cArgv, cEnv)
             }
         }
         close(fds[1])
@@ -222,12 +229,12 @@ public final class BackgroundJob: @unchecked Sendable {
     private let readerDone = DispatchSemaphore(value: 0)
 
     /// Spawns the command; nil with the reason when it could not start.
-    init(id: String, command: String, cwd: URL, onEnd: (@Sendable () -> Void)?) throws {
+    init(id: String, command: String, cwd: URL, sandbox: CommandSandbox? = nil, onEnd: (@Sendable () -> Void)?) throws {
         self.id = id
         self.command = command
         started = Date()
         let fd: Int32
-        switch ShellRunner().spawnShell(command, cwd: cwd) {
+        switch ShellRunner(sandbox: sandbox).spawnShell(command, cwd: cwd) {
         case .pipeFailed: throw ToolError("couldn't start the command: couldn't create a pipe")
         case .failed(let err): throw ToolError("couldn't start the command: \(String(cString: strerror(err)))")
         case .started(let p, let f):
@@ -333,12 +340,12 @@ public final class BackgroundJobs: @unchecked Sendable {
     public init() {}
 
     /// Starts `command` (`/bin/zsh -c`, in `cwd`, own process group, stdin closed) and returns it at once.
-    public func start(_ command: String, cwd: URL) throws -> BackgroundJob {
+    public func start(_ command: String, cwd: URL, sandbox: CommandSandbox? = nil) throws -> BackgroundJob {
         let id = lock.withLock { () -> String in
             counter += 1
             return "job\(counter)"
         }
-        let job = try BackgroundJob(id: id, command: command, cwd: cwd) { [weak self] in self?.onChange?() }
+        let job = try BackgroundJob(id: id, command: command, cwd: cwd, sandbox: sandbox) { [weak self] in self?.onChange?() }
         lock.withLock { jobs.append(job) }
         onChange?()
         return job

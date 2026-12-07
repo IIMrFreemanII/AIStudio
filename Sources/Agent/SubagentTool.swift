@@ -93,6 +93,7 @@ public struct TaskTool: AgentTool {
         let tools = def.tools.map { allowed in self.tools.filter { allowed.contains($0.name) } }.flatMap { $0.isEmpty ? nil : $0 } ?? self.tools
         let sub = ToolContext(root: ctx.root)
         sub.readRoots = ctx.readRoots
+        sub.sandbox = ctx.sandbox
         var config = AgentConfig(model: model, tools: tools, mode: .plan)
         config.maxSteps = 30
         config.logLabel = "subagent"
