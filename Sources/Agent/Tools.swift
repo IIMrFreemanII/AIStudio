@@ -63,6 +63,8 @@ public struct ToolPreview: Equatable, Sendable {
     public var appName: String?
     /// Decides the call's permission in place of the tool's own effect (a task tool that starts an edit agent).
     public var effect: ToolEffect?
+    /// A reason this call must be asked even where it would be allowed.
+    public var alwaysAsk: String?
 
     public init(kind: Kind, title: String, detail: String? = nil, paths: [URL] = [], command: String? = nil) {
         self.kind = kind
@@ -137,6 +139,8 @@ public final class ToolContext: @unchecked Sendable {
     /// Sees and drives other apps for the `ui_*` tools (nil: not on this Mac, or not in this chat).
     public var ui: (any UIDriving)?
     /// This process, which the `ui_*` tools refuse to drive (tests set another).
+    /// Commands run inside this sandbox (nil: unrestricted).
+    public var sandbox: CommandSandbox?
     public var ownPID: Int32 = ProcessInfo.processInfo.processIdentifier
     /// The model sees images (the loop sets it from its config): `ui_*` actions then return a screenshot.
     public var vision = false
@@ -624,7 +628,8 @@ public struct RunCommandTool: AgentTool {
     public let description = "Run a shell command (zsh) in the project folder and return its output and exit status. No interactive programs. Default timeout 120 s, at most 600. With background true it keeps running (a dev server, a watcher) and returns at once with a job id."
     public var parameters: JSONValue {
         schema(["command": ("string", "The command"), "timeout": ("integer", "Seconds before it is stopped"),
-                "background": ("boolean", "Leave it running (a dev server, a watcher) and return at once with a job id. Read its output with command_output, end it with stop_command.")],
+                "background": ("boolean", "Leave it running (a dev server, a watcher) and return at once with a job id. Read its output with command_output, end it with stop_command."),
+                "sandbox": ("boolean", "Default true: the command can write only in the project, temp and cache folders. false runs it unrestricted, and the user is always asked.")],
                required: ["command"])
     }
     public let effect = ToolEffect.execute
@@ -632,29 +637,43 @@ public struct RunCommandTool: AgentTool {
     public func preview(_ args: ToolArgs, _ ctx: ToolContext) throws -> ToolPreview {
         let cmd = try args.required("command")
         let first = cmd.split(separator: "\n").first.map(String.init) ?? cmd
-        return ToolPreview(kind: .command, title: (args.bool("background") ? "Run in background: " : "Run ") + first,
-                           detail: cmd, paths: [ctx.root], command: cmd)
+        let unsandboxed = Self.unsandboxed(args, ctx)
+        var p = ToolPreview(kind: .command, title: (args.bool("background") ? "Run in background: " : "Run ") + first
+                            + (unsandboxed ? " (no sandbox)" : ""),
+                            detail: cmd, paths: [ctx.root], command: cmd)
+        if unsandboxed { p.alwaysAsk = "Runs outside the sandbox: it can change files anywhere on this Mac." }
+        return p
+    }
+
+    /// The call asks to leave the sandbox the context has set up.
+    static func unsandboxed(_ args: ToolArgs, _ ctx: ToolContext) -> Bool {
+        ctx.sandbox != nil && ToolArgs.flag(args.raw["sandbox"]) == false
     }
 
     public func run(_ args: ToolArgs, _ ctx: ToolContext) async throws -> ToolOutput {
         let cmd = try args.required("command")
-        if args.bool("background") { return try await runInBackground(cmd, ctx) }
+        let sandbox = Self.unsandboxed(args, ctx) ? nil : ctx.sandbox
+        if args.bool("background") { return try await runInBackground(cmd, ctx, sandbox) }
         let timeout = TimeInterval(min(600, max(1, args.int("timeout") ?? 120)))
         let id = ctx.callID
         let sink = ctx.onOutput
-        let r = await ShellRunner().run(cmd, cwd: ctx.root, timeout: timeout) { chunk in sink?(id, chunk) }
+        let r = await ShellRunner(sandbox: sandbox).run(cmd, cwd: ctx.root, timeout: timeout) { chunk in sink?(id, chunk) }
         var head = "exit status \(r.status)"
         if r.timedOut { head = "stopped after \(Int(timeout)) s (timeout)" }
         if r.cancelled { head = "stopped (cancelled)" }
-        let body = r.output.isEmpty ? "(no output)" : r.output
+        var body = r.output.isEmpty ? "(no output)" : r.output
+        if sandbox != nil, r.status != 0 {
+            if CommandSandbox.looksNested(r.output) { body += "\n" + CommandSandbox.nestedHint }
+            else if CommandSandbox.looksDenied(r.output) { body += "\n" + CommandSandbox.deniedHint }
+        }
         return ToolOutput("\(head)\n\(body)", isError: r.status != 0 || r.timedOut)
     }
 
-    private func runInBackground(_ cmd: String, _ ctx: ToolContext) async throws -> ToolOutput {
+    private func runInBackground(_ cmd: String, _ ctx: ToolContext, _ sandbox: CommandSandbox?) async throws -> ToolOutput {
         guard let jobs = ctx.jobs else {
             return ToolOutput("Background commands aren't available here: run it without background.", isError: true)
         }
-        let job = try jobs.start(cmd, cwd: ctx.root)
+        let job = try jobs.start(cmd, cwd: ctx.root, sandbox: sandbox)
         for _ in 0..<30 where job.isRunning {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }

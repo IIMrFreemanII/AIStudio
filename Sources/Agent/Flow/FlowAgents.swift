@@ -114,6 +114,7 @@ public struct AgentFlowRunner: FlowAgentRunner {
         let collector = Collector()
         let client = self.client
         let ctx = ToolContext(root: workdir)
+        if CommandSandbox.enabledByUser { ctx.sandbox = CommandSandbox.forProject(workdir) }
 
         func loop(_ messages: [ChatMessage], _ config: AgentConfig) async throws -> AgentOutcome {
             try await AgentLoop.run(client: client, messages: messages, config: config, context: ctx, ask: ask, events: { e in

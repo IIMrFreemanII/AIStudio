@@ -145,7 +145,9 @@ public struct DiagnosticsTool: AgentTool {
         var (cmd, kind) = try resolveCommand(args, ctx)
         let timeout = TimeInterval(min(900, max(1, args.int("timeout") ?? 300)))
         if kind == .xcode {
-            let list = await ShellRunner().run("xcodebuild -list -json 2>/dev/null", cwd: ctx.root, timeout: 60)
+            let listCmd = ctx.sandbox != nil ? CommandSandbox.withoutInnerSandbox("xcodebuild -list -json 2>/dev/null")
+                : "xcodebuild -list -json 2>/dev/null"
+            let list = await ShellRunner(sandbox: ctx.sandbox).run(listCmd, cwd: ctx.root, timeout: 60)
             if list.status == 0, let scheme = Self.firstScheme(list.output) {
                 cmd = "xcodebuild -scheme \(shellQuote(scheme)) -destination 'generic/platform=macOS' -quiet build 2>&1"
             }
@@ -153,7 +155,8 @@ public struct DiagnosticsTool: AgentTool {
         let id = ctx.callID
         let sink = ctx.onOutput
         let started = Date()
-        let r = await ShellRunner().run(cmd, cwd: ctx.root, timeout: timeout) { chunk in sink?(id, chunk) }
+        if ctx.sandbox != nil { cmd = CommandSandbox.withoutInnerSandbox(cmd) }  // swift/xcodebuild can't nest sandboxes
+        let r = await ShellRunner(sandbox: ctx.sandbox).run(cmd, cwd: ctx.root, timeout: timeout) { chunk in sink?(id, chunk) }
         let seconds = Int(Date().timeIntervalSince(started).rounded())
         if r.status == 127, r.output.contains("command not found") {
             throw ToolError(r.output.trimmingCharacters(in: .whitespacesAndNewlines))

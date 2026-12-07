@@ -581,6 +581,7 @@ extension ChatsModel {
         ctx.hooks = hookSet(for: doc)
         ctx.loadedTools = Set(doc.transcript.loadedTools ?? [])
         ctx.readRoots = setup.readRoots
+        ctx.sandbox = CommandSandbox.enabledByUser ? CommandSandbox.forProject(setup.root) : nil
         // Videos a tool sends the model (a recording, a clip draft) go up first; llama.cpp models can't watch them.
         if vision, llm.model(key)?.engine != "llamacpp", !ClaudeSource.isClaude(key) {
             ctx.uploadVideo = { url in try await client.uploadMedia(url) }

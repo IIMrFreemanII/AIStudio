@@ -87,4 +87,25 @@ struct DiagnosticsTests {
         #expect(out.text.contains("Sources/main.swift:1:"), Comment(rawValue: out.text))
         #expect(!out.isError)
     }
+    @Test func swiftPackageInTheSandbox() async throws {
+        let dir = try folder([])
+        try "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: \"T\", targets: [.executableTarget(name: \"T\", path: \"Sources\")])\n"
+            .write(to: dir.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Sources"), withIntermediateDirectories: true)
+        try "let x: Int = \"a\"\nprint(x)\n".write(to: dir.appendingPathComponent("Sources/main.swift"), atomically: true, encoding: .utf8)
+        let ctx = ToolContext(root: dir)
+        ctx.sandbox = CommandSandbox.forProject(dir)
+        let out = try await DiagnosticsTool().run(ToolArgs([:]), ctx)
+        #expect(out.text.hasPrefix("1 error"), Comment(rawValue: out.text))
+        #expect(out.text.contains("--disable-sandbox"), Comment(rawValue: out.text))
+    }
+
+    @Test func innerSandboxFlags() {
+        #expect(CommandSandbox.withoutInnerSandbox("swift build 2>&1") == "swift build --disable-sandbox 2>&1")
+        #expect(CommandSandbox.withoutInnerSandbox("swift test") == "swift test --disable-sandbox")
+        #expect(CommandSandbox.withoutInnerSandbox("swift build --disable-sandbox") == "swift build --disable-sandbox")
+        #expect(CommandSandbox.withoutInnerSandbox("xcodebuild -quiet build") == "xcodebuild -IDEPackageSupportDisableManifestSandbox=YES -quiet build")
+        #expect(CommandSandbox.withoutInnerSandbox("swiftlint") == "swiftlint")
+        #expect(CommandSandbox.looksNested("sandbox-exec: sandbox_apply: Operation not permitted"))
+    }
 }
