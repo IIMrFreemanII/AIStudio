@@ -1,0 +1,13 @@
+{
+  "agent": "studio",
+  "steps": [
+    {
+      "prompt": "What do I have open in AIStudio right now? One or two sentences."
+    }
+  ],
+  "checks": [
+    {
+      "tool": "studio_state"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "agent": "object3d",
+  "model": "../fixtures/cube.glb",
+  "steps": [
+    {
+      "prompt": "Remesh this object to about 500 quads.",
+      "timeLimit": 900
+    }
+  ],
+  "checks": [
+    {
+      "tool": "remesh"
+    },
+    {
+      "toolArg": "remesh",
+      "contains": "500"
+    },
+    {
+      "reply": "quad",
+      "soft": true
+    }
+  ]
+}

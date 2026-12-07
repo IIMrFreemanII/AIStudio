@@ -1,0 +1,26 @@
+{
+  "agent": "object3d",
+  "model": "../fixtures/cube.glb",
+  "steps": [
+    {
+      "prompt": "Render a still image of this object from the front."
+    }
+  ],
+  "checks": [
+    {
+      "anyTool": ["render_still", "set_camera"]
+    },
+    {
+      "tool": "render_still",
+      "soft": true
+    },
+    {
+      "newFile": "renders/*",
+      "soft": true
+    },
+    {
+      "reply": "render",
+      "soft": true
+    }
+  ]
+}

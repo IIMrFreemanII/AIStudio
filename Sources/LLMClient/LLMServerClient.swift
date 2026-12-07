@@ -359,6 +359,7 @@ public struct LLMServerClient: Sendable {
         async throws -> String {
         let bytes = (try file.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
         let name = try Self.contentName(file)
+        try SpendGuard.check(http.baseURL)
         _ = try await http.upload(name: name, file: file, bytes: bytes, progress: progress)
         return "upload:" + name
     }
@@ -404,6 +405,7 @@ public struct LLMServerClient: Sendable {
     }
 
     public func remove(_ id: String) async throws {
+        try SpendGuard.check(http.baseURL)
         let (data, response) = try await http.session.data(for: http.request("v1/llm/models/\(id)", method: "DELETE"))
         try Self.check(response, data)
     }
@@ -458,6 +460,7 @@ public struct LLMServerClient: Sendable {
     }
 
     private func send<B: Encodable, T: Decodable>(_ path: String, method: String, body: B?) async throws -> T {
+        try SpendGuard.check(http.baseURL)
         // A query string can't ride in `appendingPathComponent` (it would be escaped), so it is split off and put back.
         let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
         var r = http.request(parts[0], method: method)

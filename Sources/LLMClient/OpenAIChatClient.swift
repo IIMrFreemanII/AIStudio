@@ -138,6 +138,7 @@ public struct OpenAIChatClient: Sendable {
     private func once(_ request: ChatRequest, tick: () throws -> Void = {}, yield: (ChatEvent) throws -> Void) async throws {
         var request = request
         request.stream = true
+        try SpendGuard.check(http.baseURL)
         var r = http.request("\(apiPath)/chat/completions", method: "POST")
         r.httpBody = try JSONEncoder().encode(request)
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
