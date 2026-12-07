@@ -126,6 +126,12 @@ extension SmokeTest {
         let state = await call("studio_state")
         check(state.text.contains("In front:") && state.text.contains("Sidebar:"), "studio_state says where the app is")
 
+        // Past generations: the library may be empty, so only the shape of the answer is checked.
+        let found = await call("find_generations", ["limit": 5])
+        let foundHead = found.text.components(separatedBy: "\n").first ?? ""
+        say("find_generations: \(foundHead)")
+        check(!found.isError && (foundHead.first?.isNumber == true || foundHead.hasPrefix("Nothing found")), "find_generations answers with a count or Nothing found (\(foundHead))")
+
         // Navigation: the pointer goes to the rail's tab.
         var out = await call("studio_open", ["what": "movies"])
         check(UserDefaults.standard.string(forKey: "sidebarPanel") == "movies", "studio_open shows the Movies panel (\(out.text))")

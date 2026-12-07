@@ -422,38 +422,8 @@ extension AppModel {
     nonisolated static func welcomeMade(chats: [ChatSummary], movies: [MovieSummary], chatStore: ChatStore,
                                         movieStore: MovieStore, saved: [WorkflowEntry],
                                         outputs: [RecentWork.Output], objectStore: Object3DStore) -> [WelcomeRecents.Made] {
-        typealias G = RecentWork.Generation
-        var items: [G] = []
-        for o in outputs {
-            let ext = o.url.pathExtension.lowercased()
-            guard o.isImage || AssetKind.videoExtensions.contains(ext) || ext == "glb" else { continue }
-            items.append(G(url: o.url, date: o.date, isVideo: !o.isImage && ext != "glb", title: o.folder ?? "Output", source: .workflow(o.folder)))
-        }
-        for s in objectStore.list() {
-            guard let p = try? objectStore.load(s.id) else { continue }
-            for v in p.versions where v.origin != .imported {
-                items.append(G(url: objectStore.url(p.id, relative: v.glb), date: v.made, isVideo: false,
-                               title: "\(p.name) · v\(v.number)", source: .object3d(p.id)))
-            }
-        }
-        for c in chats {
-            let folder = chatStore.filesFolder(c.id)
-            for f in c.made {
-                let url = folder.appendingPathComponent(f.name)
-                let poster = url.appendingPathExtension("jpg")
-                items.append(G(url: url, date: f.date, isVideo: f.isVideo,
-                               poster: f.isVideo && FileManager.default.fileExists(atPath: poster.path) ? poster : nil,
-                               title: c.title, source: .chat(c.id)))
-            }
-        }
-        for m in movies {
-            guard let project = try? movieStore.load(m.id) else { continue }
-            for made in project.made {
-                items.append(G(url: movieStore.url(m.id, relative: made.take.file), date: made.take.date, isVideo: made.isVideo,
-                               poster: made.take.poster.map { movieStore.url(m.id, relative: $0) },
-                               title: "\(project.title) · \(made.title)", source: .movie(m.id)))
-            }
-        }
+        let items = collectGenerations(chats: chats, movies: movies, chatStore: chatStore, movieStore: movieStore,
+                                       outputs: outputs, objectStore: objectStore)
         let files = Dictionary(saved.map { ($0.name, $0.url) }, uniquingKeysWith: { a, _ in a })
         return RecentWork.generations(items, limit: WelcomeRecents.madeLimit).map { g in
             let open: WelcomeRecents.Open
