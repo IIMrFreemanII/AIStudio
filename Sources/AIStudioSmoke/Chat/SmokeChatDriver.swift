@@ -32,6 +32,12 @@ import NodesRemote
         let sid = LocalMacSource.serverID
         await llm.refresh(sid)
         guard let client = llm.client(sid) else { say("FAIL: no client for This Mac"); await stop(model, key: key); return nil }
+        // A run that ended early can leave its registration behind (the install would answer 409): take it out first.
+        if llm.model(key) != nil {
+            try? await client.remove(id)
+            await llm.refresh(sid)
+            say("removed a leftover \(id) registration")
+        }
         var installed = false
         for context in [32768, 16384] where !installed {
             do {
@@ -49,10 +55,12 @@ import NodesRemote
         return (key, llm.model(key)?.efforts ?? [])
     }
 
-    /// Stops the model and the server and removes the temporary server folder.
+    /// Stops the model, takes its registration out (the weights are hard links to the GGUF: nothing real is deleted),
+    /// stops the server and removes the temporary server folder.
     static func stop(_ model: AppModel, key: LLMKey) async {
         let server = LocalServer.shared
         await model.llm.stop(key)
+        if let client = model.llm.client(key.serverID) { try? await client.remove(key.modelID) }
         server.stop()
         if server.root.lastPathComponent.hasPrefix("aistudio-local-llm-") { try? FileManager.default.removeItem(at: server.root) }
     }
