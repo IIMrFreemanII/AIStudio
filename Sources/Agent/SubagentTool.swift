@@ -95,6 +95,7 @@ public struct TaskTool: AgentTool {
         sub.readRoots = ctx.readRoots
         var config = AgentConfig(model: model, tools: tools, mode: .plan)
         config.maxSteps = 30
+        config.logLabel = "subagent"
         config.reasoningEffort = effort
         config.inlineThinking = inlineThinking
         let onOutput = ctx.onOutput

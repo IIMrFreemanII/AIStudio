@@ -158,6 +158,7 @@ package final class StudioWorkers {
                                         + (memorySection.isEmpty ? "" : "\n\n" + memorySection)), .user(task.brief)]
         }
         var config = AgentConfig(model: model, tools: workerTools, mode: .acceptEdits)
+        config.logLabel = "studio-worker"
         config.deferredTools = deferredNames
         config.maxSteps = 30
         config.reasoningEffort = effort

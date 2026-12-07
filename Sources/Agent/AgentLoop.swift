@@ -98,6 +98,10 @@ public struct AgentConfig: Sendable {
     public var summarySystem: String?
     /// Tools sent as stubs; the model loads their parameters with `tool_search`.
     public var deferredTools: Set<String> = []
+    /// Which agent this is, in the tool-call log ("coding", "studio", "subagent", ...).
+    public var logLabel = "agent"
+    /// Where tool calls are logged (nil: not logged; tests pass their own or nil).
+    public var callLog: ToolCallLog? = .shared
 
     public init(model: String, tools: [any AgentTool] = CodingTools.all, mode: PermissionMode = .ask,
                 rules: AllowRules = AllowRules()) {
@@ -196,6 +200,20 @@ public enum AgentLoop {
                 if !o.images.isEmpty, !vision { o.text += "\n(\(o.images.count) image(s) left out: this model can't see images.)" }
                 return o
             }
+            let log = config.callLog
+            let logLabel = config.logLabel
+            let logModel = config.model
+            func record(_ call: ToolCall, _ o: ToolOutput, _ st: ToolStatus, since t: Date) async {
+                guard let log else { return }
+                let text = o.text
+                let failed = st != .done
+                let keys = ((try? ToolArgs(json: call.arguments))?.raw.keys.sorted()) ?? []
+                await log.append(ToolCallRecord(
+                    agent: logLabel, model: logModel, tool: call.name, status: st,
+                    ms: Int(Date().timeIntervalSince(t) * 1000), outputChars: text.count,
+                    error: failed ? String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)) : nil,
+                    argKeys: keys))
+            }
             var i = 0
             while i < calls.count {
                 try Task.checkCancellation()
@@ -207,20 +225,22 @@ public enum AgentLoop {
                     let group = Array(i..<j)
                     let modeBefore = ctx.mode
                     let rulesNow = rules
-                    await withTaskGroup(of: (Int, ToolOutput, ToolStatus).self) { g in
+                    await withTaskGroup(of: (Int, ToolOutput, ToolStatus, Date).self) { g in
                         for k in group {
                             let call = calls[k]
                             g.addTask {
                                 var own = rulesNow
+                                let t = Date()
                                 let (o, st) = await ToolCallScope.$id.withValue(call.id) {
                                     await runCall(call, byName: byName, rules: &own, ctx: ctx, review: review, ask: ask,
                                                   rulesChanged: rulesChanged, events: events)
                                 }
-                                return (k, o, st)
+                                return (k, o, st, t)
                             }
                         }
-                        for await (k, o, st) in g {
+                        for await (k, o, st, t) in g {
                             let o = settled(o)
+                            await record(calls[k], o, st, since: t)
                             results[k] = (o, st)
                             await events(.toolFinished(callID: calls[k].id, output: o, status: st))
                         }
@@ -230,11 +250,13 @@ public enum AgentLoop {
                 } else {
                     let modeBefore = ctx.mode
                     let call = calls[i]
+                    let t = Date()
                     let (o, st) = await ToolCallScope.$id.withValue(call.id) {
                         await runCall(call, byName: byName, rules: &rules, ctx: ctx, review: review, ask: ask,
                                       rulesChanged: rulesChanged, events: events)
                     }
                     let done = settled(o)
+                    await record(call, done, st, since: t)
                     results[i] = (done, st)
                     await events(.toolFinished(callID: call.id, output: done, status: st))
                     if ctx.mode != modeBefore { await modeChanged(ctx.mode) }

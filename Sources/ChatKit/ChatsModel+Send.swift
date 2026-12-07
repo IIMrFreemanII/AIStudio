@@ -531,6 +531,8 @@ extension ChatsModel {
         let plain = setup.tools.isEmpty
         var config = AgentConfig(model: key.modelID, tools: setup.tools + (callsTools && !setup.character ? ChatTools.all : []),
                                  mode: doc.mode, rules: doc.rules)
+        config.logLabel = doc.isStudio ? "studio" : doc.isObject3D ? "object3d" : doc.isPrompt ? "prompt"
+            : doc.isCharacter ? "character" : doc.isCoding ? "coding" : "chat"
         config.reasoningEffort = doc.transcript.reasoningEffort
         if setup.character {
             config.temperature = setup.temperature
