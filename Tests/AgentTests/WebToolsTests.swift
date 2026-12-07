@@ -137,8 +137,10 @@ struct WebFetchTests {
     @Test func longPagesAreCut() async throws {
         let web = FakeWeb(type: "text/plain", String(repeating: "x", count: 50_000))
         let out = try await WebFetchTool(fetch: web.fetcher).run(fetchArgs("https://example.com/big"), webCtx)
-        #expect(out.text.contains("characters left out"))
-        #expect(out.text.count < 31_000)
+        // The tool no longer cuts a page itself; the loop saves long results whole (ToolOutputSpill).
+        let spilled = ToolOutputSpill.apply(out, callID: "web1", folder: FileManager.default.temporaryDirectory.appendingPathComponent("web-spill-\(UUID().uuidString)"))
+        #expect(spilled.text.contains("left out here. The whole output is saved in"))
+        #expect(spilled.text.count < 31_000)
     }
 
     @Test func sendsTheRequestHeaders() async throws {

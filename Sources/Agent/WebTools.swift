@@ -200,7 +200,7 @@ public struct WebFetchTool: AgentTool {
             return ToolOutput("(\(type?.ifEmpty("unknown type") ?? "unknown type"), \(data.count) bytes: not text, left out)")
         }
         let shown = (response.url ?? url).absoluteString
-        return ToolOutput("URL: \(shown)\n\n" + clip(text, max: 30_000))
+        return ToolOutput("URL: \(shown)\n\n" + clip(text, max: ToolOutputSpill.hardCap))
     }
 }
 

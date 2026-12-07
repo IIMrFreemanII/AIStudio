@@ -64,6 +64,6 @@ public struct GitDiffTool: AgentTool {
             out += (out.isEmpty ? "" : "\n\n") + "Untracked files (new, not in the diff; read them with read_file):\n"
                 + files.joined(separator: "\n")
         }
-        return ToolOutput(clip(out.isEmpty ? "(no changes)" : out))
+        return ToolOutput(clip(out.isEmpty ? "(no changes)" : out, max: ToolOutputSpill.hardCap))
     }
 }
