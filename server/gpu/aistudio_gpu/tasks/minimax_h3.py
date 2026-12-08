@@ -23,6 +23,9 @@ since a worker holds one partition, into that one. A LoRA trained for the other 
 names match) but fits worse, so the app keeps FL2VA and REF2VA LoRAs apart. They stay loaded as adapters
 (``adapters.py``) and stack on the Turbo LoRA when ``fast`` is on.
 
+``distill="anyflow2"`` (with ``fast``) runs NVIDIA's AnyFlow 2.0 instead of the Turbo LoRA: 4 flow-map steps, its own
+LoRA and output heads (``h3_anyflow2.py``), loaded the first time a job asks; only the T2VA/FL2VA partition has it here.
+
 Attention is PyTorch's default: the faster ``_flash_3_hub`` backend fetches its kernels from the Hub at run time, which
 the containers (``HF_HUB_OFFLINE``) don't do.
 """
@@ -37,7 +40,7 @@ from pathlib import Path
 import numpy as np
 
 from ..media import read_wav, resample, write_mp4, write_wav
-from . import Output, TaskSpec, fp8
+from . import Output, TaskSpec, fp8, h3_anyflow2
 from .adapters import AdapterSlots
 
 FPS = 24
@@ -167,6 +170,8 @@ class H3Worker(AdapterSlots):
         self.dtype = None
         self.pipe = None
         self.resident = False  # all parts on the GPU (else the components manager's offload)
+        self.anyflow2 = None  # (transformer, variant, pipeline) once a job used AnyFlow2
+        self.anyflow2_heads: dict = {}
         self._init_slots()
 
     def _load_lora(self, name: str, parts: list[tuple[Path, str]], slot: int) -> None:
@@ -254,6 +259,40 @@ class H3Worker(AdapterSlots):
             metadata = f.metadata()
         self.pipe.load_lora_weights(prepare_lora(load_file(str(lora)), metadata), adapter_name="turbo")
 
+    def _use_anyflow2(self, sink):
+        """The AnyFlow2 pipeline over this worker's components: its LoRA loaded as the adapter "anyflow2" and its
+        heads built from the loaded transformer's output projections, again after a fine-tune or layout swap (a
+        rebuilt transformer lost the adapter; a fine-tune has its own projections)."""
+        from diffusers.modular_pipelines.minimax_h3.modular_pipeline import MiniMaxH3ModularPipeline
+
+        if self.workflow != "t2va":
+            raise ValueError("AnyFlow2 is only installed for text and keyframes to video, not for references")
+        transformer = self.pipe.transformer
+        if self.anyflow2 and self.anyflow2[0] is transformer and self.anyflow2[1] == self.variant:
+            return self.anyflow2[2]
+        path = self.models_root / "minimax-h3-anyflow2" / h3_anyflow2.FILES[self.workflow]
+        if not path.exists():
+            raise ValueError("AnyFlow2 isn't downloaded on this server (models/minimax-h3-anyflow2)")
+        sink.status("Loading AnyFlow2")
+        lora, heads = h3_anyflow2.split_lora(h3_anyflow2.load_state(path))
+        if not (self.anyflow2 and self.anyflow2[0] is transformer) \
+                or "anyflow2" not in self.pipe.get_list_adapters().get("transformer", []):
+            self.pipe.load_lora_weights(lora, adapter_name="anyflow2")
+        del lora
+        self.anyflow2_heads.update(
+            video=h3_anyflow2.Head.build(transformer.proj_out, *heads["video"], h3_anyflow2.VIDEO_SHIFT),
+            audio=h3_anyflow2.Head.build(transformer.audio_proj_out, *heads["audio"], h3_anyflow2.AUDIO_SHIFT))
+        scale = h3_anyflow2.FINAL_STEP_SCALE[self.workflow]
+        pipe = MiniMaxH3ModularPipeline(blocks=h3_anyflow2.blocks(self.anyflow2_heads),
+                                        pretrained_model_name_or_path=str(self.models_root / "minimax-h3"),
+                                        workflow=self.workflow)
+        shared = {n: getattr(self.pipe, n) for n in self.pipe.components
+                  if n not in ("scheduler", "audio_scheduler") and getattr(self.pipe, n, None) is not None}
+        pipe.update_components(**shared, scheduler=h3_anyflow2.FlowMapScheduler(h3_anyflow2.VIDEO_SHIFT, scale),
+                               audio_scheduler=h3_anyflow2.FlowMapScheduler(h3_anyflow2.AUDIO_SHIFT, scale))
+        self.anyflow2 = (transformer, self.variant, pipe)
+        return pipe
+
     def _enable_offload(self) -> None:
         import torch
 
@@ -327,13 +366,18 @@ class H3Worker(AdapterSlots):
 
         check(task, params, inputs)
         fast = params["fast"]
-        steps = params["steps"] or (FAST_STEPS if fast else FULL_STEPS)
+        distill = params.get("distill", "lightx2v") if fast else None
+        anyflow2 = distill == "anyflow2"
+        steps = params["steps"] or (h3_anyflow2.STEPS if anyflow2 else FAST_STEPS if fast else FULL_STEPS)
         self._use_h3_variant(params.get("model") or "base", sink)
-        # The Turbo LoRA when fast, plus this job's LoRAs (loaded once, then only switched).
-        loras = self._use_loras(params, inputs, sink, pinned={"turbo": 1.0} if fast else None)
+        pipe = self._use_anyflow2(sink) if anyflow2 else self.pipe
+        # The distillation's LoRA when fast, plus this job's LoRAs (loaded once, then only switched).
+        loras = self._use_loras(params, inputs, sink,
+                                pinned={"anyflow2" if anyflow2 else "turbo": 1.0} if fast else None)
         frames_wanted = num_frames(params["seconds"])
         kwargs: dict = {"prompt": params["prompt"].strip(), "num_frames": frames_wanted,
-                        "num_inference_steps": steps + 1, "output_type": "np",
+                        # AnyFlow2's scheduler makes steps + 1 nodes itself; the stock one counts the terminal 0.
+                        "num_inference_steps": steps if anyflow2 else steps + 1, "output_type": "np",
                         "generator": torch.Generator().manual_seed(params["seed"]),
                         "output": ["videos", "audio", "sampling_rate"]}
         if task.id == "h3-video":
@@ -386,7 +430,7 @@ class H3Worker(AdapterSlots):
         offloaded = False
         try:
             try:
-                result = self.pipe(**kwargs)
+                result = pipe(**kwargs)
             except torch.OutOfMemoryError:
                 if not self.resident:
                     raise
@@ -399,7 +443,7 @@ class H3Worker(AdapterSlots):
                 self._enable_offload()
                 step_times.clear()
                 clock.update(last=time.monotonic(), done=0)
-                result = self.pipe(**kwargs)
+                result = pipe(**kwargs)
         finally:
             loop.progress_bar = original
             if offloaded:
@@ -419,7 +463,7 @@ class H3Worker(AdapterSlots):
         path = out_dir / "result.mp4"
         write_mp4(frames, path, fps=FPS, audio=sound)
         return Output(path, "video", "video/mp4",
-                      extra={"gpu": gpu_name(), "resident": not offloaded and self.resident, "workflow": workflow, "fast": fast, "steps": steps, "loras": loras,
+                      extra={"gpu": gpu_name(), "resident": not offloaded and self.resident, "workflow": workflow, "fast": fast, "distill": distill, "steps": steps, "loras": loras,
                              "frames": int(len(frames)),
                              "width": int(frames.shape[2]), "height": int(frames.shape[1]),
                              "seconds": round(len(frames) / FPS, 3), "sampleRate": rate,

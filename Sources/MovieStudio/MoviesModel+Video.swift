@@ -27,8 +27,10 @@ extension MoviesModel {
             doc.error = "Choose a keyframe for shot \(lacking.map(String.init).joined(separator: ", ")) first (Keyframes)."
             return
         }
+        // Fastest is MiniMax H3's; an explicit `fast` (Quality re-renders pass false) overrides the movie's speed.
+        let speed: ClipSpeed = fast.map { $0 ? .fast : .quality } ?? doc.movie.clipSpeed
         if doc.movie.videoEngine == .minimaxH3 {
-            requestH3Clips(doc, shots: shots, fast: fast ?? doc.movie.fastClips, seeds: seeds, select: select)
+            requestH3Clips(doc, shots: shots, speed: speed, seeds: seeds, select: select)
             return
         }
         let size = doc.movie.aspect.videoSize
@@ -39,7 +41,7 @@ extension MoviesModel {
         let work = plain.map { MovieShots.work(width: size.width, height: size.height,
                                                frames: MovieShots.frames(for: $0.duration)) }
         let talkWork = talking.map { MovieShots.talkingWork(width: size.width, height: size.height, seconds: $0.duration) }
-        let fast = fast ?? doc.movie.fastClips
+        let fast = speed.fast
         var notes = plain.isEmpty ? ["Clips are \(size.width)×\(size.height) at 16 fps."]
             : ["Clips are \(size.width)×\(size.height) at 16 fps, " + (fast
                 ? "Wan 2.2's Lightning 4-step mode."
@@ -86,7 +88,7 @@ extension MoviesModel {
                         : (talking.count == 1 ? "1 talking clip" : "\(talking.count) talking clips"),
                       task: engine.task, jobs: talking.count, megapixels: avg(talkWork)),
         ], extraNotes: notes) { [weak self] in
-            self?.makeClips(doc, shots: shots.map(\.id), fast: fast, seeds: seeds, select: select)
+            self?.makeClips(doc, shots: shots.map(\.id), speed: fast ? .fast : .quality, seeds: seeds, select: select)
         }
     }
 
@@ -110,8 +112,8 @@ extension MoviesModel {
     }
 
     /// Make Clips with MiniMax H3: talking shots from references (keyframe, the speakers' sheets and voices), the
-    /// rest from their start picture; each clip with its own sound. `fast`, `seeds`, `select`: see `requestClips`.
-    private func requestH3Clips(_ doc: MovieDocument, shots asked: [Shot], fast: Bool, seeds: [UUID: Int],
+    /// rest from their start picture; each clip with its own sound. `speed`, `seeds`, `select`: see `requestClips`.
+    private func requestH3Clips(_ doc: MovieDocument, shots asked: [Shot], speed: ClipSpeed, seeds: [UUID: Int],
                                 select: Bool) {
         // Room for the lines first (H3 speaks them inside the clip), so the sheet prices the real lengths.
         let unfit = MovieH3.fitDurations(&doc.movie).compactMap { id in doc.movie.shots.first { $0.id == id } }
@@ -122,7 +124,9 @@ extension MoviesModel {
         let size = doc.movie.videoSize
         func avg(_ w: [Double]) -> Double { w.isEmpty ? 0 : w.reduce(0, +) / Double(w.count) }
         var notes = ["Clips are \(size.width)×\(size.height) at 24 fps with their own sound (lines, effects, "
-                     + "ambience), by " + (fast ? "MiniMax H3's fast 8-step mode"
+                     + "ambience), by " + (speed == .fastest
+                                           ? "MiniMax H3's fastest 4-step mode (AnyFlow 2.0; talking shots with voices run Fast)"
+                                           : speed == .fast ? "MiniMax H3's fast 8-step mode"
                                            : "MiniMax H3's Quality mode (49 steps, about 6× the GPU time)")
                      + "; each is at least 5 s, and the edit plays the shot's length.",
                      "MiniMax H3's licence excludes the US, EU, UK and Korea without MiniMax's own licence; products "
@@ -142,12 +146,13 @@ extension MoviesModel {
         }
         gateImages(doc, title: shots.count == 1 ? "Make a Clip" : "Make Clips", work: [
             ImageWork(label: plain.count == 1 ? "1 clip" : "\(plain.count) clips", task: "h3-video", jobs: plain.count,
-                      megapixels: avg(plain.map { MovieH3.work($0, in: doc.movie) }), fast: fast),
+                      megapixels: avg(plain.map { MovieH3.work($0, in: doc.movie) }), fast: speed.fast,
+                      fastest: speed == .fastest),
             ImageWork(label: talking.count == 1 ? "1 talking clip" : "\(talking.count) talking clips",
                       task: "h3-references", jobs: talking.count,
-                      megapixels: avg(talking.map { MovieH3.work($0, in: doc.movie) }), fast: fast),
+                      megapixels: avg(talking.map { MovieH3.work($0, in: doc.movie) }), fast: speed.fast),
         ], extraNotes: notes) { [weak self] in
-            self?.makeClips(doc, shots: shots.map(\.id), fast: fast, seeds: seeds, select: select)
+            self?.makeClips(doc, shots: shots.map(\.id), speed: speed, seeds: seeds, select: select)
         }
     }
 
@@ -155,11 +160,12 @@ extension MoviesModel {
         movie.shots.firstIndex { $0.id == shot.id }.map { $0 + 1 }
     }
 
-    private func makeClips(_ doc: MovieDocument, shots ids: [UUID], fast: Bool = true, seeds: [UUID: Int] = [:],
+    private func makeClips(_ doc: MovieDocument, shots ids: [UUID], speed: ClipSpeed = .fast, seeds: [UUID: Int] = [:],
                            select: Bool = false) {
         // A continuing shot starts from the clip before's last frame, so it waits for that clip; the rest run at once.
         let engine = doc.movie.lipSyncEngine
         let h3 = doc.movie.videoEngine == .minimaxH3
+        let fast = speed.fast
         let tasks = ids.map { id -> String in
             guard let shot = doc.movie.shots.first(where: { $0.id == id }) else { return "wan22-i2v" }
             if h3 { return MovieH3.usesReferences(shot, in: doc.movie) ? "h3-references" : "h3-video" }
@@ -187,14 +193,17 @@ extension MoviesModel {
             let lipSync = !h3 && MovieShots.usesLipSync(shot, in: doc.movie)
             let render: MovieArt.Render
             let template: MovieTemplate
+            // Whether this shot ran H3's plain video template (References has no Fastest).
+            var fastest = false
             if h3, tasks[i] == "h3-references", let key = shot.selectedKeyframeFile {
-                template = MovieClips.clipMode(fast, self.movieTemplate(MovieH3.TemplateName.references, for: doc) {
+                template = MovieClips.clipMode(speed == .fastest ? .fast : speed, self.movieTemplate(MovieH3.TemplateName.references, for: doc) {
                     MovieH3.referencesTemplate()
                 })
                 render = MovieH3.referencesRender(shot, movie: doc.movie, folder: folder,
                                                   keyframe: folder.appendingPathComponent(key), seed: seed, server: server)
             } else if h3 {
-                template = MovieClips.clipMode(fast, self.movieTemplate(MovieH3.TemplateName.video, for: doc) {
+                fastest = speed == .fastest
+                template = MovieClips.clipMode(speed, self.movieTemplate(MovieH3.TemplateName.video, for: doc) {
                     MovieH3.videoTemplate()
                 })
                 render = MovieH3.videoRender(shot, movie: doc.movie, folder: folder, startImage: start, ends: ends,
@@ -260,7 +269,7 @@ extension MoviesModel {
             }
             guard let j = doc.movie.shots.firstIndex(where: { $0.id == shot.id }) else { return }
             var take = Take(file: file, poster: poster, seed: seed, costUSD: cost, engine: doc.movie.videoEngine.rawValue,
-                            fast: MovieClips.hasMode(shot, in: doc.movie) ? fast : nil)
+                            fast: MovieClips.hasMode(shot, in: doc.movie) ? fast : nil, fastest: fastest ? true : nil)
             if h3 && !shot.dialogue.isEmpty { take.voice = try? await MovieSpeech.spans(in: url) }
             doc.movie.shots[j].videos.append(take)
             if select || doc.movie.shots[j].selectedVideo == nil { doc.movie.shots[j].selectedVideo = take.id }

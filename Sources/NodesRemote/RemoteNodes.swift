@@ -216,7 +216,8 @@ private func submitRemoteJob(task: String, params: [String: Any], pngs: [String:
     context.status(costLine(gpuSeconds: result.gpuSeconds, loadSeconds: load, cost: result.costUSD))
     RemoteJobLog.post(RemoteJobRecord(task: task, serverID: endpoint.id, width: params["width"] as? Int,
                                       height: params["height"] as? Int, gpuSeconds: result.gpuSeconds,
-                                      loadSeconds: load, costUSD: result.costUSD, fast: params["fast"] as? Bool))
+                                      loadSeconds: load, costUSD: result.costUSD, fast: params["fast"] as? Bool,
+                                      fastest: (params["distill"] as? String) == "anyflow2" ? true : nil))
     return (url, result.output.kind)
 }
 
@@ -234,11 +235,14 @@ public struct RemoteJobRecord: Sendable, Equatable {
     public var scope: UUID?
     /// The job's `fast` setting, for tasks that have one (their fast and full modes take very different times).
     public var fast: Bool?
+    /// The job ran H3's Fastest mode (AnyFlow 2.0); nil otherwise.
+    public var fastest: Bool?
 
     public init(task: String, serverID: String, width: Int?, height: Int?, gpuSeconds: Double, loadSeconds: Double,
-                costUSD: Double?, fast: Bool? = nil, scope: UUID? = RemoteJobLog.scope) {
+                costUSD: Double?, fast: Bool? = nil, fastest: Bool? = nil, scope: UUID? = RemoteJobLog.scope) {
         self.scope = scope
         self.fast = fast
+        self.fastest = fastest
         self.task = task
         self.serverID = serverID
         self.width = width
@@ -1226,6 +1230,15 @@ private func h3Inputs() -> [InputSpec] {
     ]
 }
 
+/// The video node's inputs: the shared ones with `fastest` right after `fast` (MiniMax H3 Image and References have none).
+private func h3VideoInputs() -> [InputSpec] {
+    var specs = h3Inputs()
+    // Fastest: NVIDIA's AnyFlow 2.0 instead of the Turbo LoRA, 4 steps (about 0.6× Fast's GPU time); implies Fast.
+    let fastest = InputSpec("fastest", .bool, default: .bool(false), widget: .toggle)
+    if let i = specs.firstIndex(where: { $0.name == "fast" }) { specs.insert(fastest, at: i + 1) } else { specs.append(fastest) }
+    return specs
+}
+
 private func h3Params(_ inputs: NodeInputs) throws -> [String: Any] {
     let model = (try? inputs.string("model")) ?? ""
     return ["prompt": try inputs.string("prompt"), "seed": try inputs.int("seed"), "seconds": try inputs.float("seconds"),
@@ -1240,7 +1253,7 @@ public struct RemoteH3VideoNode: NodeImplementation {
     public static let schema = NodeSchema(
         type: "RemoteH3Video", displayName: "MiniMax H3 Video with Sound (Cloud GPU)", category: "remote",
         inputs: [InputSpec("loras", .cloudLoRAs, optional: true), InputSpec("image", .image, optional: true),
-                 InputSpec("last_image", .image, optional: true)] + h3Inputs(),
+                 InputSpec("last_image", .image, optional: true)] + h3VideoInputs(),
         outputs: [OutputSpec("video", .video)])
     public init() {}
 
@@ -1249,6 +1262,13 @@ public struct RemoteH3VideoNode: NodeImplementation {
         images["image"] = inputs.optionalObject("image", as: MLXArray.self)
         images["last_image"] = inputs.optionalObject("last_image", as: MLXArray.self)
         var params = try h3Params(inputs)
+        // Old saved graphs have no `fastest` input.
+        if (try? inputs.bool("fastest")) ?? false {
+            params["fast"] = true
+            params["distill"] = "anyflow2"
+        } else {
+            params["distill"] = "lightx2v"
+        }
         let (files, links) = try CloudLoRA.attach(inputs.optionalObject("loras", as: [CloudLoRA].self) ?? [],
                                                   family: "minimax-h3", to: &params)
         let (url, _) = try await runRemoteJob(task: "h3-video", params: params, images: images, files: files,

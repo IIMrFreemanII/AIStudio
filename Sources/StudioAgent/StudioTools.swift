@@ -626,10 +626,14 @@ package final class StudioSession {
             // The clips' mode (Wan 2.2 or MiniMax H3): fast for iterating, quality for the final render (kept in the
             // movie, like the switch).
             let mode = a.string("mode")?.lowercased()
-            if let mode, mode != "fast", mode != "quality" { throw ToolError("mode: fast or quality") }
+            if let mode, !["fastest", "fast", "quality"].contains(mode) { throw ToolError("mode: fastest, fast or quality") }
+            if mode == "fastest", doc.movie.videoEngine != .minimaxH3 {
+                throw ToolError("mode fastest is MiniMax H3 only; Wan 2.2 clips have fast or quality")
+            }
+            let speed = mode.flatMap { ClipSpeed(rawValue: $0) }
             return ("clips", .video, "movie-make-clips", {
-                if let mode, doc.movie.fastClips != (mode == "fast") {
-                    doc.movie.fastClips = mode == "fast"
+                if let speed, doc.movie.clipSpeed != speed {
+                    doc.movie.clipSpeed = speed
                     app.moviesModel.saveMovie(doc)
                 }
                 app.moviesModel.requestClips(doc, shots: shots)
@@ -1204,7 +1208,11 @@ package final class StudioSession {
         // fast input is absent or linked runs the schema's default.
         let remote = wf.graph.nodes.compactMap { node -> String? in
             guard let task = RemoteNodes.taskID(forNodeType: node.type) else { return nil }
-            if case .value(.bool(let fast))? = node.inputs["fast"] { return GPUTimings.timingTask(task, fast: fast) }
+            if case .value(.bool(let fast))? = node.inputs["fast"] {
+                var fastest = false
+                if case .value(.bool(true))? = node.inputs["fastest"] { fastest = true }
+                return GPUTimings.timingTask(task, fast: fast, fastest: fastest)
+            }
             guard let spec = app.registry.schema(node.type)?.inputs.first(where: { $0.name == "fast" }) else { return task }
             if case .bool(let fast)? = spec.defaultValue { return GPUTimings.timingTask(task, fast: fast) }
             return GPUTimings.timingTask(task, fast: GPUTimings.assumedFast(task))

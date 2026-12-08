@@ -36,9 +36,10 @@ public struct FilmEstimate: Sendable, Equatable {
     public init(movie: MovieProject, timings: GPUTimings) {
         let sequences = Double(max(1, movie.sequences.count))
         var parts: [Part] = []
-        func add(_ label: String, task: String, jobs: [Double], runs: Double = sequences, fast: Bool = false) {
+        func add(_ label: String, task: String, jobs: [Double], runs: Double = sequences, fast: Bool = false,
+                 fastest: Bool = false) {
             guard !jobs.isEmpty, let price = Self.taskPrice[task] else { return }
-            let timing = GPUTimings.timingTask(task, fast: fast)
+            let timing = GPUTimings.timingTask(task, fast: fast, fastest: fastest)
             let work = jobs.reduce(0) { $0 + timings.seconds(task: timing, megapixels: $1) }
             let start = min(Double(jobs.count), runs) * (timings.loadSeconds(task: task) + Self.idleSeconds)
             parts.append(Part(label: label, usd: (work + start) * price))
@@ -74,8 +75,12 @@ public struct FilmEstimate: Sendable, Equatable {
         let needClip = shots.filter { !$0.hasClip(by: engine) }
         if engine == .minimaxH3 {
             let jobs = needClip.map { MovieH3.work($0, in: movie) }
-            add(movie.fastClips ? "Clips (MiniMax H3)" : "Clips (MiniMax H3, Quality)", task: "h3-video", jobs: jobs,
-                fast: movie.fastClips)
+            let label = switch movie.clipSpeed {
+            case .fastest: "Clips (MiniMax H3, Fastest)"
+            case .fast: "Clips (MiniMax H3)"
+            case .quality: "Clips (MiniMax H3, Quality)"
+            }
+            add(label, task: "h3-video", jobs: jobs, fast: movie.fastClips, fastest: movie.clipSpeed == .fastest)
         } else {
             let v = movie.aspect.videoSize
             let talking = needClip.filter { $0.talking && movie.lipSync && !$0.dialogue.isEmpty }

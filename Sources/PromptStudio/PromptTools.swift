@@ -159,6 +159,7 @@ package enum PromptTools {
                                         "seed": .object(["type": .string("integer"), "minimum": .number(0), "maximum": .number(Double(maxSeed)),
                                                          "description": .string("0 to \(maxSeed). Keep it to see what a prompt change does; change it to see variety.")]),
                                         "fast": .object(["type": .string("boolean"), "description": .string("Chroma, SD 3.5, Qwen-Image: the fast mode (ignores the negative).")]),
+                                        "fastest": .object(["type": .string("boolean"), "description": .string("MiniMax H3 video drafts only: Fastest (AnyFlow 2.0, 4 steps, about 0.6× Fast's GPU time). Implies fast.")]),
                                         "variant": str("A library fine-tune id from draft_models (\"\" = the base model)."),
                                         "character": str("A saved character's name (draft_models lists them): the draft draws them with their face reference, LoRAs and fine-tune, on a model of their art family."),
                                         "start": .object(["type": .string("integer"), "description": .string("Video models: the picture try to animate (its first frame). Wan without one makes the clip from text alone.")]),
@@ -447,7 +448,9 @@ package enum PromptTools {
         let variant = args.string("variant") ?? ""
         // Video drafts (Wan, LTX, H3): Fast unless the agent asks for Quality.
         let fast = args.raw["fast"] == nil ? true : args.bool("fast")
-        guard let template = PromptPreview.videoTemplate(m, start: start, loras: picked.count, fast: fast) else {
+        let fastest = args.raw["fastest"] == nil ? false : args.bool("fastest")
+        guard let template = PromptPreview.videoTemplate(m, start: start, loras: picked.count, fast: fast,
+                                                         fastest: fastest) else {
             throw ToolError("\(m.title) can't be drafted")
         }
         var values = PromptPreview.videoValues(written, model: m, seed: seed, aspect: aspect, seconds: seconds, server: server,
@@ -461,7 +464,7 @@ package enum PromptTools {
         let price = t.pricePerSecond ?? MovieCost.price(gpu: t.gpu) ?? 0
         let timings = GPUTimings.load(app.gpuTimingsURL)
         let work = videoWork(m, aspect: aspect, seconds: seconds)
-        let timing = GPUTimings.timingTask(task, fast: fast)
+        let timing = GPUTimings.timingTask(task, fast: fast, fastest: fastest && m == .minimaxVideo)
         let warm = timings.isWarm(task: task, idleSeconds: Double(info.idleSeconds ?? 120))
         var gpuSeconds = timings.seconds(task: timing, megapixels: work)
         if !warm { gpuSeconds += timings.loadSeconds(task: timing) }

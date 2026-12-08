@@ -455,6 +455,23 @@ extension SmokeTest {
                 let quality = GPUTimings.load(model.gpuTimingsURL).jobs.keys
                 check(quality.contains { $0.hasPrefix("h3-video:quality@") }, "H3 Quality times were learned apart")
             } else { check(false, "no cost gate for the final render: \(doc.error ?? "")") }
+
+            // Fastest (AnyFlow 2.0): one plain shot's clip; its sheet says so and its take is marked Fastest.
+            if let plain = doc.movie.shots.first(where: { !MovieH3.usesReferences($0, in: doc.movie) }) {
+                doc.movie.clipSpeed = .fastest
+                model.moviesModel.requestClips(doc, shots: [plain.id])
+                await waitForGate(doc)
+                if let gate = doc.pendingGate {
+                    check(gate.estimate.notes.contains { $0.contains("AnyFlow 2.0") }, "the Fastest sheet names AnyFlow 2.0")
+                    doc.pendingGate = nil
+                    gate.run()
+                    await waitForJob(doc, seconds: 600)
+                    check(doc.error == nil, "H3 made the Fastest clip\(doc.error.map { ": \($0)" } ?? "")")
+                    let take = doc.movie.shots.first { $0.id == plain.id }?.videos.last
+                    check(take?.fast == true && take?.fastest == true, "the plain shot's new take is marked Fastest")
+                } else { check(false, "no cost gate for the Fastest clip: \(doc.error ?? "")") }
+                doc.movie.clipSpeed = .fast
+            }
             for i in doc.movie.shots.indices { doc.movie.shots[i].selectedVideo = chosen[i] }
         } else { check(false, "no cost gate for H3 clips: \(doc.error ?? "")") }
         doc.movie.videoEngine = .wan22
