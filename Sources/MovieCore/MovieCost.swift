@@ -219,8 +219,9 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         // sample a 5 s 1344×768 clip vs 29.2 s for Fast (8 steps); ≈ 19–20 s a warm job.
         "h3-video:fastest": (28, 128, 35),
         "h3-references": (70, 128, 35),
-        // From references at Fastest: a guess from video's Fastest/Fast ratio (28/45) until measured.
-        "h3-references:fastest": (44, 128, 35),
+        // From references at Fastest (AnyFlow 2.0 Ref2VA, 4 steps), one picture and one voice, measured on Modal
+        // 2026-12-08: 20 s to sample a 5 s 1344×768 clip (3.7 s a step), a 22.6 s warm job vs 53.4 s for Fast.
+        "h3-references:fastest": (32, 128, 35),
         // Their Quality mode (49 steps): guesses from 49 vs 8 model evaluations (≈ 4.4 s an evaluation on a B200 in
         // fp4, plus setup) until learned.
         "h3-video:quality": (230, 128, 35),
