@@ -190,23 +190,19 @@ private func decoder() -> JSONDecoder {
 
 // MARK: Fastest (AnyFlow 2.0, 4 steps)
 
-@Test func clipModeForASpeedSetsFastestOnlyOnTheH3VideoNode() {
+@Test func clipModeForASpeedSetsFastestOnBothH3Nodes() {
     for template in [MovieH3.videoTemplate(), MovieH3.referencesTemplate()] {
         let fastest = MovieH3.clipMode(ClipSpeed.fastest, template)
+        #expect(fastest.graph.nodes.contains { MovieH3.nodeTypes.contains($0.type) })
         for node in fastest.graph.nodes where MovieH3.nodeTypes.contains(node.type) {
-            #expect(node.inputs["fast"] == .value(.bool(true)))
-            if node.type == "RemoteH3Video" {
-                #expect(node.inputs["fastest"] == .value(.bool(true)))
-            } else {
-                #expect(node.inputs["fastest"] == nil, "References has no Fastest")
-            }
+            #expect(node.inputs["fast"] == .value(.bool(true)) && node.inputs["fastest"] == .value(.bool(true)))
         }
         let fast = MovieClips.clipMode(ClipSpeed.fast, fastest)
-        for node in fast.graph.nodes where node.type == "RemoteH3Video" {
+        for node in fast.graph.nodes where MovieH3.nodeTypes.contains(node.type) {
             #expect(node.inputs["fast"] == .value(.bool(true)) && node.inputs["fastest"] == .value(.bool(false)))
         }
         let quality = MovieClips.clipMode(ClipSpeed.quality, fastest)
-        for node in quality.graph.nodes where node.type == "RemoteH3Video" {
+        for node in quality.graph.nodes where MovieH3.nodeTypes.contains(node.type) {
             #expect(node.inputs["fast"] == .value(.bool(false)) && node.inputs["fastest"] == .value(.bool(false)))
         }
         // The Bool overload never adds `fastest`.
@@ -237,10 +233,13 @@ private func decoder() -> JSONDecoder {
     #expect(try decoder().decode(Take.self, from: e.encode(t)).fastest == true)
 }
 
-@Test func fastestClipsAreTimedApartForH3VideoOnly() {
+@Test func fastestClipsAreTimedApartForH3Only() {
     #expect(GPUTimings.timingTask("h3-video", fast: true, fastest: true) == "h3-video:fastest")
     #expect(GPUTimings.timingTask("h3-video", fast: false, fastest: true) == "h3-video:quality")
-    #expect(GPUTimings.timingTask("h3-references", fast: true, fastest: true) == "h3-references")
+    #expect(GPUTimings.timingTask("h3-references", fast: true, fastest: true) == "h3-references:fastest")
+    #expect(GPUTimings.timingTask("h3-references", fast: false, fastest: true) == "h3-references:quality")
+    #expect(GPUTimings.timingTask("wan22-i2v", fast: true, fastest: true) == "wan22-i2v")
+    #expect(GPUTimings.defaults["h3-references:fastest"] != nil)
     #expect(GPUTimings.serverTask("h3-video:fastest") == "h3-video")
     #expect(GPUTimings.defaults["h3-video:fastest"] != nil)
 }

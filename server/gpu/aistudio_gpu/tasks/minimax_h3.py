@@ -24,7 +24,7 @@ names match) but fits worse, so the app keeps FL2VA and REF2VA LoRAs apart. They
 (``adapters.py``) and stack on the Turbo LoRA when ``fast`` is on.
 
 ``distill="anyflow2"`` (with ``fast``) runs NVIDIA's AnyFlow 2.0 instead of the Turbo LoRA: 4 flow-map steps, its own
-LoRA and output heads (``h3_anyflow2.py``), loaded the first time a job asks; only the T2VA/FL2VA partition has it here.
+LoRA and output heads (``h3_anyflow2.py``), loaded the first time a job asks; each partition has its own file.
 
 Attention is PyTorch's default: the faster ``_flash_3_hub`` backend fetches its kernels from the Hub at run time, which
 the containers (``HF_HUB_OFFLINE``) don't do.
@@ -265,9 +265,8 @@ class H3Worker(AdapterSlots):
         rebuilt transformer lost the adapter; a fine-tune has its own projections)."""
         from diffusers.modular_pipelines.minimax_h3.modular_pipeline import MiniMaxH3ModularPipeline
 
-        if self.workflow != "t2va":
-            raise ValueError("AnyFlow2 is only installed for text and keyframes to video, not for references")
-        transformer = self.pipe.transformer
+        component = self.components[0]  # transformer (t2va/fl2va) or transformer_ref (ref2va)
+        transformer = getattr(self.pipe, component)
         if self.anyflow2 and self.anyflow2[0] is transformer and self.anyflow2[1] == self.variant:
             return self.anyflow2[2]
         path = self.models_root / "minimax-h3-anyflow2" / h3_anyflow2.FILES[self.workflow]
@@ -276,7 +275,7 @@ class H3Worker(AdapterSlots):
         sink.status("Loading AnyFlow2")
         lora, heads = h3_anyflow2.split_lora(h3_anyflow2.load_state(path))
         if not (self.anyflow2 and self.anyflow2[0] is transformer) \
-                or "anyflow2" not in self.pipe.get_list_adapters().get("transformer", []):
+                or "anyflow2" not in self.pipe.get_list_adapters().get(component, []):
             self.pipe.load_lora_weights(lora, adapter_name="anyflow2")
         del lora
         self.anyflow2_heads.update(
@@ -286,6 +285,8 @@ class H3Worker(AdapterSlots):
         pipe = MiniMaxH3ModularPipeline(blocks=h3_anyflow2.blocks(self.anyflow2_heads),
                                         pretrained_model_name_or_path=str(self.models_root / "minimax-h3"),
                                         workflow=self.workflow)
+        if self.workflow == "ref2va":
+            pipe.register_to_config(reference_image_short_edge=h3_anyflow2.REFERENCE_SHORT_EDGE)
         shared = {n: getattr(self.pipe, n) for n in self.pipe.components
                   if n not in ("scheduler", "audio_scheduler") and getattr(self.pipe, n, None) is not None}
         pipe.update_components(**shared, scheduler=h3_anyflow2.FlowMapScheduler(h3_anyflow2.VIDEO_SHIFT, scale),

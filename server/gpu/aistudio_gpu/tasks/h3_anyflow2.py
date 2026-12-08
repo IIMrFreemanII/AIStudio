@@ -8,8 +8,8 @@ the last raw step scaled by ``FINAL_STEP_SCALE``. One forward per step, no guida
 
 Ported from github.com/NVlabs/AnyFlow (AnyFlow2.0/anyflow, Apache License 2.0, Copyright 2026 NVIDIA CORPORATION &
 AFFILIATES): ``Anyflow2CurvatureHead`` (models/transformer_minimax_h3_anyflow2_model.py), the T2VA/FL2VA blocks
-(pipelines/pipeline_minimax_h3_anyflow2.py) and ``H3FlowMapDiscreteScheduler.set_timesteps``
-(schedulers/scheduling_h3_flowmap_euler_discrete.py). What differs:
+(pipelines/pipeline_minimax_h3_anyflow2.py), the Ref2VA blocks (pipelines/pipeline_minimax_h3_ref2va_anyflow2.py) and
+``H3FlowMapDiscreteScheduler.set_timesteps`` (schedulers/scheduling_h3_flowmap_euler_discrete.py). What differs:
 
 - The transformer is diffusers' own class, unchanged, so the worker's Turbo and full modes and its fine-tunes keep
   working on the same module. A forward hook on ``norm_out`` catches the rows the heads read; the heads run after the
@@ -18,6 +18,9 @@ AFFILIATES): ``Anyflow2CurvatureHead`` (models/transformer_minimax_h3_anyflow2_m
 - The head's LoRA is merged into its basis weight (it's only used in this mode), so the head is a plain matrix kept
   beside the transformer, not a module in it: fine-tune copies and fp8/fp4 copies see the transformer they know.
 - Coefficients are computed once per distinct (t, r) pair of the step, not per row.
+- Conditioning anchors (keyframes and references) are noised in H3's own time, as the original's Ref2VA scheduler
+  does (``MiniMaxH3Scheduler.scale_noise``); its T2VA file reads the anchors' t = 0.999 as a noise level, which would
+  hand FL2VA almost pure noise for its keyframes.
 """
 
 from __future__ import annotations
@@ -27,7 +30,8 @@ from pathlib import Path
 
 NUM_BASIS = 128
 VIDEO_SHIFT, AUDIO_SHIFT = 12.0, 3.0
-FINAL_STEP_SCALE = {"t2va": 0.5, "ref2va": 0.6}  # the released inference.yml files
+FINAL_STEP_SCALE = {"t2va": 0.5, "ref2va": 0.6}  # the released inference.yml files (video and audio alike)
+REFERENCE_SHORT_EDGE = 768  # the original Ref2VA pipeline's reference pictures (diffusers' default is 2048)
 STEPS = 4
 LORA_RANK = LORA_ALPHA = 256
 HEAD_CHUNK = 16384  # rows per basis projection: 16k × 128 × out × 2 bytes (≈ 0.8 GB for H3's video head)
@@ -53,7 +57,7 @@ def shift(sigmas, s: float):
 
 class FlowMapScheduler:
     """Just what the blocks read from a scheduler: ``set_timesteps`` (H3 model time, 0 = noise … 1 = clean, so
-    ``1 - shift(raw)``), ``timesteps`` and ``scale_noise`` (FL2VA's keyframe anchors)."""
+    ``1 - shift(raw)``), ``timesteps`` and ``scale_noise`` (the keyframe and reference anchors)."""
 
     def __init__(self, shift: float, final_step_scale: float):
         self.shift, self.final_step_scale = float(shift), float(final_step_scale)
@@ -64,11 +68,12 @@ class FlowMapScheduler:
         self.timesteps = (1.0 - shift(raw_timesteps(num_inference_steps, self.final_step_scale), self.shift)).to(device)
 
     def scale_noise(self, sample, timestep, noise):
+        """H3's forward process, ``t·sample + (1 - t)·noise`` (t = 1 is clean): the anchors sit at t = 0.999."""
         import torch
 
         timestep = torch.as_tensor(timestep, dtype=torch.float32, device=noise.device)
         timestep = timestep.view(*timestep.shape, *([1] * (noise.ndim - timestep.ndim)))
-        return (timestep * noise + (1.0 - timestep) * sample).to(noise.dtype)
+        return (timestep * sample + (1.0 - timestep) * noise).to(noise.dtype)
 
 
 def coefficients(t, r, shift: float, num_basis: int = NUM_BASIS):
@@ -192,8 +197,8 @@ def load_state(path: Path) -> dict:
 
 
 def blocks(heads: dict):
-    """The AnyFlow2 MiniMax H3 blocks (T2VA and FL2VA denoise with flow-map steps; ref2va stays the stock blocks),
-    built lazily so importing this module needs no diffusers. ``heads`` ({"video", "audio"}: ``Head``) is read at
+    """The AnyFlow2 MiniMax H3 blocks (T2VA, FL2VA and Ref2VA denoise with flow-map steps, Ref2VA on
+    ``transformer_ref``), built lazily so importing this module needs no diffusers. ``heads`` ({"video", "audio"}: ``Head``) is read at
     each step, so the worker can rebuild them (a fine-tune swapped in) without new blocks."""
     import torch
     from diffusers.modular_pipelines.minimax_h3.before_denoise import (
@@ -202,6 +207,8 @@ def blocks(heads: dict):
         MiniMaxH3PrepareConditionLatentsStep,
         MiniMaxH3PrepareLatentsStep,
         MiniMaxH3PrepareLayoutStep,
+        MiniMaxH3Ref2VAPrepareLatentsStep,
+        MiniMaxH3Ref2VAPrepareLayoutStep,
         MiniMaxH3SetTimestepsStep,
     )
     from diffusers.modular_pipelines.minimax_h3.decoders import MiniMaxH3AfterDenoiseStep
@@ -280,6 +287,10 @@ def blocks(heads: dict):
             s.noise_pred, s.audio_noise_pred = preds
             return components, s
 
+    class RefDenoiser(Denoiser):
+        def __init__(self):
+            super().__init__(transformer_name="transformer_ref")
+
     class Update(MiniMaxH3LoopSchedulerStep):
         """x ← x + (r - t)·v on the generated rows (conditioning and reference rows stay)."""
 
@@ -315,6 +326,9 @@ def blocks(heads: dict):
             self.set_block_state(state, s)
             return components, state
 
+    class RefDenoise(Denoise):
+        block_classes = [RefDenoiser, Update]
+
     class CoreDenoise(MiniMaxH3CoreDenoiseStep):
         block_classes = [MiniMaxH3NoKeyframeAnchorsStep, MiniMaxH3PrepareLayoutStep, MiniMaxH3PrepareLatentsStep,
                          SetTimesteps, Denoise, MiniMaxH3AfterDenoiseStep]
@@ -327,8 +341,15 @@ def blocks(heads: dict):
         block_names = ["prepare_layout", "prepare_condition_latents", "prepare_latents", "prepare_latents_fl2va",
                        "set_timesteps", "denoise", "after_denoise"]
 
+    class Ref2VACoreDenoise(MiniMaxH3Ref2VACoreDenoiseStep):
+        block_classes = [MiniMaxH3Ref2VAPrepareLayoutStep, MiniMaxH3PrepareConditionLatentsStep,
+                         MiniMaxH3PrepareLatentsStep, MiniMaxH3Ref2VAPrepareLatentsStep, SetTimesteps, RefDenoise,
+                         MiniMaxH3AfterDenoiseStep]
+        block_names = ["prepare_layout", "prepare_condition_latents", "prepare_latents", "prepare_latents_ref2va",
+                       "set_timesteps", "denoise", "after_denoise"]
+
     class AutoDenoise(MiniMaxH3AutoDenoiseStep):
-        block_classes = [MiniMaxH3Ref2VACoreDenoiseStep, FL2VACoreDenoise, CoreDenoise]
+        block_classes = [Ref2VACoreDenoise, FL2VACoreDenoise, CoreDenoise]
         block_names = ["ref2va", "fl2va", "t2va"]
 
     class Blocks(MiniMaxH3Blocks):

@@ -263,6 +263,23 @@ extension SmokeTest {
         defaults.set(0.0, forKey: AppModel.promptAskOverKey)
         doc.transcript.promptFineTune = nil
 
+        // The pinned video speed: the pin wins over the agent's fast/fastest; Fastest is H3's only.
+        let sp = PromptTools.videoSpeed(fast: true, fastest: true, pinned: .quality, model: .minimaxVideo)
+        let sw = PromptTools.videoSpeed(fast: false, fastest: false, pinned: .fastest, model: .wan)
+        let sh = PromptTools.videoSpeed(fast: false, fastest: false, pinned: .fastest, model: .minimaxVideo)
+        let sn = PromptTools.videoSpeed(fast: false, fastest: true, pinned: nil, model: .wan)
+        check(!sp.fast && !sp.fastest && sw.fast && !sw.fastest && sh.fast && sh.fastest && !sn.fast && sn.fastest,
+              "a pinned video speed wins over the agent's fast/fastest, and Fastest is MiniMax H3's only")
+        check(PromptTools.speedNote(.fastest, model: .wan).contains("MiniMax H3 only; ran Fast")
+              && PromptTools.speedNote(.quality, model: .wan) == " The chat's pinned speed: Quality."
+              && PromptTools.speedNote(nil, model: .wan).isEmpty, "a video draft's result names the pinned speed")
+        doc.transcript.promptVideoSpeed = "fastest"
+        let speedHost = ChatPromptHost(chats: model.chatsModel, doc: doc)
+        check(speedHost.pinnedVideoSpeed == .fastest && doc.promptVideoSpeed == .fastest, "the chat's video speed pin reaches its drafts")
+        check(PromptEngine.chatPrompt(fixed: nil, character: nil, aspect: nil, state: nil, videoSpeed: "Fastest").contains("pinned the video speed: Fastest"),
+              "the agent's instructions name the pinned video speed")
+        doc.transcript.promptVideoSpeed = nil
+
         // 5. The Builder's Refine in Chat: a new prompt chat with the Builder's settings, its prompt in the composer.
         var bd = PromptBuilderDraft()
         bd.model = .flux

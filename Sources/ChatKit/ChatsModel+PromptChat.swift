@@ -98,6 +98,7 @@ extension ChatsModel {
         let character = host.characterID.flatMap { self.host.charactersModel.character($0)?.name }
         let loras = pinnedLoRALines(host.pinnedLoRAs)
         let tune = pinnedFineTuneLine(host.pinnedFineTune)
+        let speed = host.pinnedVideoSpeed.map { $0 == .fastest ? "Fastest (MiniMax H3's 4-step AnyFlow 2.0; Wan and LTX run Fast)" : $0.title }
         let skills = loadSkills(root: nil, agent: .prompt)
         var tools = PromptTools.tools(host, finish: false)
         if !skills.isEmpty { tools.append(UseSkillTool(skills: skills)) }
@@ -105,7 +106,7 @@ extension ChatsModel {
         if let memory { tools += MemoryStore.tools(memory) }
         var setup = AgentSetup(tools: tools, root: root) {
             let base = PromptEngine.chatPrompt(fixed: fixed, character: character, aspect: aspect?.rawValue, state: state,
-                                               loras: loras, fineTune: tune)
+                                               loras: loras, fineTune: tune, videoSpeed: speed)
             let section = SkillStore.promptSection(skills)
             var prompt = section.isEmpty ? base : base + "\n\n" + section
             if let memory { prompt += "\n\n" + MemoryStore.promptSection(memory, scope: memory.scope) }
@@ -147,6 +148,7 @@ extension ChatDocument {
 
     package var promptFixedModel: PromptModel? { transcript.promptModel.flatMap(PromptModel.init(rawValue:)) }
     package var promptAspect: PromptPreview.Aspect? { transcript.promptAspect.flatMap(PromptPreview.Aspect.init(rawValue:)) }
+    package var promptVideoSpeed: ClipSpeed? { transcript.promptVideoSpeed.flatMap(ClipSpeed.init(rawValue:)) }
 }
 
 extension ChatsModel {
@@ -173,6 +175,7 @@ package final class ChatPromptHost: PromptToolHost {
     package let aspect: PromptPreview.Aspect?
     package let pinnedLoRAs: [PromptLoRAPin]
     package let pinnedFineTune: String?
+    package let pinnedVideoSpeed: ClipSpeed?
     package var usesFinish: Bool { false }
 
     package init(chats: ChatsModel, doc: ChatDocument) {
@@ -183,6 +186,7 @@ package final class ChatPromptHost: PromptToolHost {
         aspect = doc.promptAspect
         pinnedLoRAs = doc.transcript.promptLoRAs ?? []
         pinnedFineTune = doc.transcript.promptFineTune
+        pinnedVideoSpeed = doc.promptVideoSpeed
         let s = doc.promptState
         record.checklist = s.checklist
         record.tries = s.tries

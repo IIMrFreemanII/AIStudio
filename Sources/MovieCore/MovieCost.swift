@@ -219,6 +219,8 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         // sample a 5 s 1344×768 clip vs 29.2 s for Fast (8 steps); ≈ 19–20 s a warm job.
         "h3-video:fastest": (28, 128, 35),
         "h3-references": (70, 128, 35),
+        // From references at Fastest: a guess from video's Fastest/Fast ratio (28/45) until measured.
+        "h3-references:fastest": (44, 128, 35),
         // Their Quality mode (49 steps): guesses from 49 vs 8 model evaluations (≈ 4.4 s an evaluation on a B200 in
         // fp4, plus setup) until learned.
         "h3-video:quality": (230, 128, 35),
@@ -261,9 +263,9 @@ public struct GPUTimings: Codable, Sendable, Equatable {
 
     /// The name a job's times are kept under: the task, `task:fast` for a fast job of a task whose plain name is
     /// full, or `task:quality` for a non-fast job of a task whose plain name is fast.
-    /// MiniMax H3's Fastest mode (`fastest` with `fast`, video only) is kept under `h3-video:fastest`.
+    /// MiniMax H3's Fastest mode (`fastest` with `fast`) is kept under `h3-video:fastest` / `h3-references:fastest`.
     public static func timingTask(_ task: String, fast: Bool, fastest: Bool = false) -> String {
-        if fastest && fast && task == "h3-video" { return "h3-video:fastest" }
+        if fastest && fast && ["h3-video", "h3-references"].contains(task) { return task + ":fastest" }
         switch modes[task] {
         case .full where fast: return task + ":fast"
         case .fast where !fast: return task + ":quality"
