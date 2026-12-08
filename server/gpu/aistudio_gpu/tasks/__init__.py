@@ -283,7 +283,9 @@ def _h3_params() -> dict[str, Param]:
         "aspect": Param("string", "auto", choices=("auto", "16:9", "9:16", "1:1")),  # auto: the first picture's
         # LightX2V's Turbo LoRA, 8 model evaluations; off: the base model at 49 (≈ 6× the GPU time).
         "fast": Param("bool", True),
-        "steps": Param("int", 0, min=0, max=100),  # model evaluations; 0 = 8 fast, 49 full
+        "steps": Param("int", 0, min=0, max=100),  # model evaluations; 0 = 8 fast (4 AnyFlow2), 49 full
+        # With fast: LightX2V's Turbo LoRA, or NVIDIA's AnyFlow 2.0 (4 flow-map steps; h3-video only, h3_anyflow2.py).
+        "distill": Param("string", "lightx2v", choices=("lightx2v", "anyflow2")),
         # A fine-tune installed from a link (variants.py), by its id, from this task's partition's family
         # (minimax-h3 for h3-video, minimax-h3-ref for h3-references); "base" is MiniMax H3 itself. A pruned fine-tune
         # swaps the partition's transformer for the pruned layout (the base stays the default).
