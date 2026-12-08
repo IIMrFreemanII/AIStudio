@@ -109,7 +109,7 @@ public enum MediaIO {
         // A clip of at most one sample is the "no soundtrack" placeholder (Video Decode of a silent model).
         if let a = track, a.samples.dim(-1) <= 1 { track = nil }
         if var a = track {
-            if a.sampleRate > 48000 { a = MediaOps.resample(a, to: 48000) }
+            a = MediaOps.resample(a, to: aacRate(a.sampleRate))
             a = MediaOps.fit(a, seconds: clip.duration)
             track = a
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aacSettings(a))
@@ -193,6 +193,13 @@ public enum MediaIO {
         }
     }
 
+    /// The rate a soundtrack is encoded at: 44.1 and 48 kHz as they are, anything else 48 kHz. Apple's AAC encoder
+    /// refuses most lower rates at our bitrates (16 kHz mono at 128 kb/s, 32 kHz mono at 128 kb/s, 22.05 and 24 kHz
+    /// even at 64–72 kb/s: -11861 "encoding parameters are not supported", which leaves the writer without a pixel
+    /// buffer pool), and the bitrate rules differ per rate; at 44.1 and 48 kHz both 128 kb/s mono and 192 kb/s stereo
+    /// encode (checked on macOS 26, 2026-12-08). The lip-sync models' 16 kHz clips hit this when re-encoded for upload.
+    static func aacRate(_ rate: Int) -> Int { (44100...48000).contains(rate) ? rate : 48000 }
+
     static func aacSettings(_ a: AudioClip) -> [String: Any] {
         [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: a.sampleRate, AVNumberOfChannelsKey: min(a.channels, 2),
          AVEncoderBitRateKey: a.channels > 1 ? 192_000 : 128_000]
@@ -251,7 +258,7 @@ public enum MediaIO {
             try wavData(clip, metadata: metadata).write(to: url, options: .atomic)
         case .m4a:
             var a = MediaOps.channels(clip, min(clip.channels, 2))
-            if a.sampleRate > 48000 { a = MediaOps.resample(a, to: 48000) }
+            a = MediaOps.resample(a, to: aacRate(a.sampleRate))
             let writer = try AVAssetWriter(outputURL: url, fileType: .m4a)
             writer.metadata = metadataItems(metadata)
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aacSettings(a))
