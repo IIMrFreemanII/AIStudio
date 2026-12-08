@@ -220,13 +220,16 @@ public enum PromptPreview {
     /// nodes), into a Preview Video. Slots: prompt, negative (Wan, LTX), seed, server, model (fine-tune), the size
     /// and length the node takes, `start`, and the LoRAs.
     /// `fast`: the mode of the models in `fastVideoModels` (Fast, or Quality for a final render).
-    public static func videoTemplate(_ model: PromptModel, start: Bool, loras: Int = 0, fast: Bool = true) -> MovieTemplate? {
+    /// `fastest`: with `fast`, MiniMax H3's Fastest mode (AnyFlow 2.0, 4 steps); other models ignore it.
+    public static func videoTemplate(_ model: PromptModel, start: Bool, loras: Int = 0, fast: Bool = true,
+                                     fastest: Bool = false) -> MovieTemplate? {
         guard let type = videoNodeType(model, start: start) else { return nil }
         var inputs: [String: NodeInput] = [
             "prompt": .value(.string("")), "seed": .value(.int(0)), "server": .value(.string("")),
             "model": .value(.string("")), "fast": .value(.bool(fastVideoModels.contains(model) ? fast : true)),
         ]
         var names = ["prompt", "seed", "server", "model"]
+        if model == .minimaxVideo, fast, fastest { inputs["fastest"] = .value(.bool(true)) }
         switch model {
         case .wan:
             for (k, v) in [("negative", JSONValue.string("")), ("width", .int(832)), ("height", .int(480)), ("length", .int(49))] {

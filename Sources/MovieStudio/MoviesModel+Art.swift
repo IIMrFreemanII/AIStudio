@@ -26,8 +26,10 @@ extension MoviesModel {
         package var megapixels: Double
         /// The task's fast mode (the movie's Fast switch for Qwen pictures), which is timed on its own.
         package var fast = false
+        /// MiniMax H3's Fastest mode for a video job (AnyFlow 2.0), which is timed on its own.
+        package var fastest = false
         /// What the learned timings call these jobs (`GPUTimings.timingTask`).
-        package var timing: String { GPUTimings.timingTask(task, fast: fast) }
+        package var timing: String { GPUTimings.timingTask(task, fast: fast, fastest: fastest) }
     }
 
     /// The download step that installs a task's models on the server.

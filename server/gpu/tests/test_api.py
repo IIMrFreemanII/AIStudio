@@ -771,7 +771,11 @@ def test_h3_download_takes_the_diffusers_layout_and_both_turbo_loras():
     assert not any(p.startswith(("FL2VA", "Ref2VA")) for p in allow)
     assert lora_into == "turbo" and set(files) == {"fl2v.safetensors", "ref2v.safetensors"}
     assert "8step_v1.2_768p" in files["fl2v.safetensors"] and "ref2v_turbo_8step_v1.1_768p" in files["ref2v.safetensors"]
-    assert GROUPS["minimax-h3"] == ["minimax-h3", "minimax-h3-pruned-affine"]  # + the pruned affine maps (KB)
+    # + the pruned affine maps (KB) and NVIDIA's AnyFlow 2.0 LoRAs (distill=anyflow2)
+    assert GROUPS["minimax-h3"] == ["minimax-h3", "minimax-h3-pruned-affine", "minimax-h3-anyflow2"]
+    anyflow = MODELS["minimax-h3-anyflow2"]
+    assert anyflow["revision"] == "273d88cba29b9a7d66d101cbce17f615070ffe76"
+    assert set(anyflow["files"]) == {"t2va.pt", "ref2va.pt"}
 
 
 def test_h3_tasks_take_a_fine_tune_from_their_partitions_library_family():

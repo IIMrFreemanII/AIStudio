@@ -187,3 +187,68 @@ private func decoder() -> JSONDecoder {
     #expect(usd(fast, "Clips (Wan 2.2)") > 0)
     #expect(usd(quality, "Clips (Wan 2.2, Quality)") > usd(fast, "Clips (Wan 2.2)"))
 }
+
+// MARK: Fastest (AnyFlow 2.0, 4 steps)
+
+@Test func clipModeForASpeedSetsFastestOnlyOnTheH3VideoNode() {
+    for template in [MovieH3.videoTemplate(), MovieH3.referencesTemplate()] {
+        let fastest = MovieH3.clipMode(ClipSpeed.fastest, template)
+        for node in fastest.graph.nodes where MovieH3.nodeTypes.contains(node.type) {
+            #expect(node.inputs["fast"] == .value(.bool(true)))
+            if node.type == "RemoteH3Video" {
+                #expect(node.inputs["fastest"] == .value(.bool(true)))
+            } else {
+                #expect(node.inputs["fastest"] == nil, "References has no Fastest")
+            }
+        }
+        let fast = MovieClips.clipMode(ClipSpeed.fast, fastest)
+        for node in fast.graph.nodes where node.type == "RemoteH3Video" {
+            #expect(node.inputs["fast"] == .value(.bool(true)) && node.inputs["fastest"] == .value(.bool(false)))
+        }
+        let quality = MovieClips.clipMode(ClipSpeed.quality, fastest)
+        for node in quality.graph.nodes where node.type == "RemoteH3Video" {
+            #expect(node.inputs["fast"] == .value(.bool(false)) && node.inputs["fastest"] == .value(.bool(false)))
+        }
+        // The Bool overload never adds `fastest`.
+        for bool in [true, false] {
+            #expect(MovieClips.clipMode(bool, template).graph.nodes.allSatisfy { $0.inputs["fastest"] == nil })
+        }
+    }
+}
+
+@Test func clipSpeedRoundTripsThroughTheMovieAndOldFilesAreFast() throws {
+    var m = MovieProject(title: "Speed")
+    let e = JSONEncoder()
+    e.dateEncodingStrategy = .iso8601
+    for speed in ClipSpeed.allCases {
+        m.clipSpeed = speed
+        #expect(m.clipSpeed == speed && m.fastClips == speed.fast && m.fastestClips == (speed == .fastest))
+        #expect(try decoder().decode(MovieProject.self, from: e.encode(m)).clipSpeed == speed)
+    }
+    let old = """
+    {"version":1,"id":"\(UUID().uuidString)","title":"Old","idea":"x","style":"cinematic","aspect":"wide",
+     "targetSeconds":60,"logline":"","characters":[],"scenes":[],"shots":[],"approved":[],"costSpent":0,
+     "created":"2026-11-01T00:00:00Z","modified":"2026-11-01T00:00:00Z"}
+    """
+    #expect(try decoder().decode(MovieProject.self, from: Data(old.utf8)).clipSpeed == .fast)
+    let take = #"{"id":"\#(UUID().uuidString)","file":"shots/a.mp4","date":"2026-11-01T00:00:00Z"}"#
+    #expect(try decoder().decode(Take.self, from: Data(take.utf8)).fastest == nil)
+    let t = Take(file: "shots/b.mp4", engine: VideoEngine.minimaxH3.rawValue, fast: true, fastest: true)
+    #expect(try decoder().decode(Take.self, from: e.encode(t)).fastest == true)
+}
+
+@Test func fastestClipsAreTimedApartForH3VideoOnly() {
+    #expect(GPUTimings.timingTask("h3-video", fast: true, fastest: true) == "h3-video:fastest")
+    #expect(GPUTimings.timingTask("h3-video", fast: false, fastest: true) == "h3-video:quality")
+    #expect(GPUTimings.timingTask("h3-references", fast: true, fastest: true) == "h3-references")
+    #expect(GPUTimings.serverTask("h3-video:fastest") == "h3-video")
+    #expect(GPUTimings.defaults["h3-video:fastest"] != nil)
+}
+
+@Test func theH3DraftCanBeFastest() throws {
+    let node = try #require(PromptPreview.videoTemplate(.minimaxVideo, start: false, fast: true, fastest: true)?
+        .graph.nodes.first { $0.type == "RemoteH3Video" })
+    #expect(node.inputs["fastest"] == .value(.bool(true)))
+    let plain = try #require(PromptPreview.videoTemplate(.minimaxVideo, start: false)?.graph.nodes.first { $0.type == "RemoteH3Video" })
+    #expect(plain.inputs["fastest"] == nil)
+}

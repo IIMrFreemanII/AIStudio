@@ -215,6 +215,9 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         // MiniMax H3, fast (8 steps), fp4 on a B200: a 5 s 1344×768 clip is 124 frames ≈ 128. Measured on Modal on
         // 2026-11-29: 31–56 s to sample a clip (67–73 s with reference pictures), a 27–38 s cold load.
         "h3-video": (45, 128, 35),
+        // MiniMax H3 Fastest (AnyFlow 2.0, 4 steps), fp4 on a B200, measured on Modal 2026-12-08: 17.4–17.6 s to
+        // sample a 5 s 1344×768 clip vs 29.2 s for Fast (8 steps); ≈ 19–20 s a warm job.
+        "h3-video:fastest": (28, 128, 35),
         "h3-references": (70, 128, 35),
         // Their Quality mode (49 steps): guesses from 49 vs 8 model evaluations (≈ 4.4 s an evaluation on a B200 in
         // fp4, plus setup) until learned.
@@ -258,7 +261,9 @@ public struct GPUTimings: Codable, Sendable, Equatable {
 
     /// The name a job's times are kept under: the task, `task:fast` for a fast job of a task whose plain name is
     /// full, or `task:quality` for a non-fast job of a task whose plain name is fast.
-    public static func timingTask(_ task: String, fast: Bool) -> String {
+    /// MiniMax H3's Fastest mode (`fastest` with `fast`, video only) is kept under `h3-video:fastest`.
+    public static func timingTask(_ task: String, fast: Bool, fastest: Bool = false) -> String {
+        if fastest && fast && task == "h3-video" { return "h3-video:fastest" }
         switch modes[task] {
         case .full where fast: return task + ":fast"
         case .fast where !fast: return task + ":quality"

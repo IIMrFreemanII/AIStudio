@@ -19,6 +19,16 @@ public enum MovieClips {
         return t
     }
 
+    /// The template with every node's `fast` set from the speed, and H3's video node also its `fastest`: Fastest is
+    /// H3's AnyFlow 2.0 (4 steps), which implies Fast. H3 References and Wan have no Fastest.
+    public static func clipMode(_ speed: ClipSpeed, _ template: MovieTemplate) -> MovieTemplate {
+        var t = clipMode(speed.fast, template)
+        for i in t.graph.nodes.indices where t.graph.nodes[i].type == "RemoteH3Video" {
+            t.graph.nodes[i].inputs["fastest"] = .value(.bool(speed == .fastest))
+        }
+        return t
+    }
+
     /// Whether the shot's clip has a Fast / Quality mode: every MiniMax H3 clip and Wan's plain clips (and
     /// InfiniteTalk's dub, whose ordinary clip is Wan's), but not S2V's or LongCat's lip-synced ones.
     public static func hasMode(_ shot: Shot, in movie: MovieProject) -> Bool {

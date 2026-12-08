@@ -150,6 +150,8 @@ public struct Take: Codable, Identifiable, Sendable, Equatable {
     /// steps, Wan 40 steps with guidance); nil for clips made before this was recorded (treat as fast) and for
     /// other engines' clips.
     public var fast: Bool?
+    /// True for an H3 clip made in Fastest mode (AnyFlow 2.0, 4 steps); nil for every other clip.
+    public var fastest: Bool?
     /// The SeedVR2 4K copy of a clip, made by the 4K export (`Movie4K`); nil for clips never upscaled (and for movie
     /// files saved before this existed).
     public var upscaled: Upscaled?
@@ -172,7 +174,7 @@ public struct Take: Codable, Identifiable, Sendable, Equatable {
 
     public init(id: UUID = UUID(), file: String, poster: String? = nil, seed: Int? = nil, costUSD: Double? = nil,
                 date: Date = Date(), seconds: Double? = nil, gainDB: Double? = nil, engine: String? = nil,
-                fast: Bool? = nil) {
+                fast: Bool? = nil, fastest: Bool? = nil) {
         self.id = id
         self.file = file
         self.poster = poster
@@ -183,6 +185,7 @@ public struct Take: Codable, Identifiable, Sendable, Equatable {
         self.gainDB = gainDB
         self.engine = engine
         self.fast = fast
+        self.fastest = fastest
     }
 }
 
@@ -211,6 +214,21 @@ public enum LipSyncEngine: String, Codable, Sendable, CaseIterable, Identifiable
         case .wanS2V: "wan22-s2v"
         case .longcat: "longcat-avatar"
         case .infiniteTalk: "infinitetalk"
+        }
+    }
+}
+
+/// A clip's speed: MiniMax H3's Fastest (AnyFlow 2.0, 4 steps), Fast (Turbo/Lightning) or Quality (full model).
+public enum ClipSpeed: String, Codable, CaseIterable, Sendable {
+    case fastest, fast, quality
+
+    public var fast: Bool { self != .quality }
+
+    public var title: String {
+        switch self {
+        case .fastest: "Fastest"
+        case .fast: "Fast"
+        case .quality: "Quality"
         }
     }
 }
@@ -816,6 +834,17 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
     /// The clips' mode, for whichever engine makes them: on = Fast (H3 Turbo 8 steps, Wan Lightning 4 steps, for
     /// iterating), off = Quality (H3 49 steps, about 6× the GPU time; Wan 40 steps with guidance, about 10×).
     public var fastClips: Bool
+    /// With `fastClips`, MiniMax H3 clips use Fastest (AnyFlow 2.0, 4 steps) instead of Fast. Wan has no Fastest.
+    public var fastestClips: Bool
+
+    /// The clips' speed as one value: Fastest, Fast or Quality.
+    public var clipSpeed: ClipSpeed {
+        get { fastClips ? (fastestClips ? .fastest : .fast) : .quality }
+        set {
+            fastClips = newValue.fast
+            fastestClips = newValue == .fastest
+        }
+    }
 
     public init(id: UUID = UUID(), title: String = "Untitled Movie", idea: String = "",
                 style: String = MovieStyle.cinematic.id, aspect: MovieAspect = .wide, targetSeconds: Int = 90,
@@ -828,7 +857,7 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
                 modified: Date = Date(), music: [MusicCue] = [], mix: MovieMix = MovieMix(), lipSync: Bool = true,
                 lipSyncEngine: LipSyncEngine = .wanS2V, voiceEngine: VoiceEngine = .qwen3,
                 videoEngine: VideoEngine = .wan22, fastPictures: Bool = false,
-                fastClips: Bool = true) {
+                fastClips: Bool = true, fastestClips: Bool = false) {
         self.id = id
         self.title = title
         self.idea = idea
@@ -861,6 +890,7 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
         self.videoEngine = videoEngine
         self.fastPictures = fastPictures
         self.fastClips = fastClips
+        self.fastestClips = fastestClips
         // Per-sequence stages given in `approved` count for every sequence.
         for stage in approved where stage.isPerSequence { approve(stage) }
     }
@@ -869,7 +899,7 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
         case version, id, title, idea, style, aspect, targetSeconds, llm, logline, premise, tone, theme, characters,
              locations, scenes, critiqueNotes, critique, shots, sequences,
              approved, sequenceApproved, budget, costSpent, created, modified, music, mix, lipSync, lipSyncEngine,
-             voiceEngine, videoEngine, fastPictures, fastClips
+             voiceEngine, videoEngine, fastPictures, fastClips, fastestClips
     }
 
     /// Movies saved before the sound stages have no music, mix or lip-sync setting.
@@ -921,6 +951,7 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
         videoEngine = (try? c.decodeIfPresent(VideoEngine.self, forKey: .videoEngine)) ?? .wan22
         fastPictures = try c.decodeIfPresent(Bool.self, forKey: .fastPictures) ?? false
         fastClips = try c.decodeIfPresent(Bool.self, forKey: .fastClips) ?? true
+        fastestClips = try c.decodeIfPresent(Bool.self, forKey: .fastestClips) ?? false
     }
 
     public var runtime: Double { shots.reduce(0) { $0 + $1.duration } }

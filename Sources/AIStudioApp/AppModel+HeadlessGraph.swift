@@ -56,7 +56,7 @@ extension AppModel {
             let mp = work ?? Double((r.width ?? 0) * (r.height ?? 0)) / 1e6
             // A record without a `fast` setting ran in the mode its plain timing name holds.
             let fast = r.fast ?? GPUTimings.assumedFast(r.task)
-            timings.record(task: GPUTimings.timingTask(r.task, fast: fast), megapixels: mp > 0 ? mp : 1,
+            timings.record(task: GPUTimings.timingTask(r.task, fast: fast, fastest: r.fastest ?? false), megapixels: mp > 0 ? mp : 1,
                            gpuSeconds: r.gpuSeconds, loadSeconds: r.loadSeconds)
         }
         try? timings.save(gpuTimingsURL)
