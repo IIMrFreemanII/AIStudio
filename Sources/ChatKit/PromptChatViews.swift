@@ -75,6 +75,25 @@ package struct PromptHeaderItems: View {
             }
         }
         .mgHelp("The shape of every draft")
+        if fixed == nil || (fixed.map { PromptPreview.fastVideoModels.contains($0) } ?? false) {
+            let speed = doc.promptVideoSpeed
+            MGMenuButton(kind: .bordered) {
+                MGMenuItem.button("Agent Picks", checked: speed == nil) { doc.transcript.promptVideoSpeed = nil; model.saveChat(doc) }
+                for s in ClipSpeed.allCases where s != .fastest || fixed == nil || fixed == .minimaxVideo {
+                    MGMenuItem.button(s == .fastest && fixed == nil ? "Fastest (MiniMax H3)" : s.title, checked: s == speed) {
+                        doc.transcript.promptVideoSpeed = s.rawValue; model.saveChat(doc)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "hare").foregroundStyle(MG.secondaryLabel)
+                    Text(speed.map { "\($0.title) video" } ?? "Any video speed").lineLimit(1)
+                    chevron
+                }
+            }
+            .mgHelp("The speed of every video draft: Fastest (MiniMax H3's 4-step AnyFlow 2.0, about 0.6× Fast's GPU time), Fast (for iterating) or Quality (a final render)")
+            .mgTestAnchor("prompt-chat-speed")
+        }
         MGMenuButton(kind: .bordered) {
             for usd in ChatsModel.promptAskOverChoices {
                 MGMenuItem.button(Self.askTitle(usd), checked: usd == askOver) { askOver = usd }

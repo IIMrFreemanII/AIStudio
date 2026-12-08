@@ -79,16 +79,33 @@ def test_head_chunks_give_the_same_rows(monkeypatch):
     assert torch.allclose(head(rows, coeffs), whole)
 
 
-def test_blocks_swap_only_the_t2va_and_fl2va_loops():
+def test_blocks_swap_all_three_loops_and_refs_run_transformer_ref():
     pytest.importorskip("diffusers")
     blocks = af.blocks({})
     denoise = blocks.sub_blocks["denoise"]
     assert list(denoise.sub_blocks) == ["ref2va", "fl2va", "t2va"]
-    for name in ("t2va", "fl2va"):
+    for name in ("t2va", "fl2va", "ref2va"):
         steps = denoise.sub_blocks[name].sub_blocks
-        assert type(steps["denoise"]).__name__ == "Denoise"
         assert type(steps["set_timesteps"]).__name__ == "SetTimesteps"
-    assert type(denoise.sub_blocks["ref2va"].sub_blocks["denoise"]).__name__ != "Denoise"
+        assert type(steps["denoise"]).__name__ in ("Denoise", "RefDenoise")
+    ref = denoise.sub_blocks["ref2va"].sub_blocks
+    assert list(ref) == ["prepare_layout", "prepare_condition_latents", "prepare_latents", "prepare_latents_ref2va",
+                         "set_timesteps", "denoise", "after_denoise"]
+    assert ref["denoise"].sub_blocks["denoiser"].transformer_name == "transformer_ref"
+    assert denoise.sub_blocks["t2va"].sub_blocks["denoise"].sub_blocks["denoiser"].transformer_name == "transformer"
+
+
+def test_anchors_are_noised_in_h3_time():
+    # H3 holds keyframe and reference anchors at t = 0.999, just short of clean (1 = clean), as diffusers' own
+    # MiniMaxH3Scheduler.scale_noise does.
+    sample, noise = torch.ones(2, 3), torch.zeros(2, 3)
+    s = af.FlowMapScheduler(12.0, 0.6)
+    assert torch.allclose(s.scale_noise(sample, 0.999, noise), torch.full((2, 3), 0.999))
+    assert torch.equal(s.scale_noise(sample, 1.0, noise), sample)
+    diffusers = pytest.importorskip("diffusers")
+    stock = diffusers.MiniMaxH3Scheduler()
+    x, n = torch.randn(4, 5), torch.randn(4, 5)
+    assert torch.allclose(s.scale_noise(x, 0.999, n), stock.scale_noise(x, 0.999, n))
 
 
 def test_param_defaults_to_the_turbo_lora():
@@ -99,10 +116,12 @@ def test_param_defaults_to_the_turbo_lora():
         TASKS["h3-video"].normalize({"prompt": "x", "distill": "dmd"})
 
 
-def test_references_refuse_anyflow2(tmp_path):
+def test_references_use_their_own_file(tmp_path):
     from aistudio_gpu.tasks.minimax_h3 import H3Worker
 
     w = H3Worker("ref2va")
     w.models_root = tmp_path
-    with pytest.raises(ValueError, match="references"):
+    w.pipe = type("Pipe", (), {"transformer_ref": object()})()
+    with pytest.raises(ValueError, match="isn't downloaded"):
         w._use_anyflow2(None)
+    assert af.FILES[w.workflow] == "ref2va.pt" and af.FINAL_STEP_SCALE["ref2va"] == 0.6

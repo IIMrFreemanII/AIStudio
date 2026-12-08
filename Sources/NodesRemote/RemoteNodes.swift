@@ -1230,7 +1230,7 @@ private func h3Inputs() -> [InputSpec] {
     ]
 }
 
-/// The video node's inputs: the shared ones with `fastest` right after `fast` (MiniMax H3 Image and References have none).
+/// The video and references nodes' inputs: the shared ones with `fastest` right after `fast` (MiniMax H3 Image has none).
 private func h3VideoInputs() -> [InputSpec] {
     var specs = h3Inputs()
     // Fastest: NVIDIA's AnyFlow 2.0 instead of the Turbo LoRA, 4 steps (about 0.6× Fast's GPU time); implies Fast.
@@ -1244,6 +1244,17 @@ private func h3Params(_ inputs: NodeInputs) throws -> [String: Any] {
     return ["prompt": try inputs.string("prompt"), "seed": try inputs.int("seed"), "seconds": try inputs.float("seconds"),
             "size": try inputs.string("size"), "aspect": try inputs.string("aspect"), "fast": try inputs.bool("fast"),
             "steps": try inputs.int("steps"), "model": model.isEmpty ? "base" : model]
+}
+
+/// The distillation a fast H3 job runs: AnyFlow 2.0 when `fastest` is on (which implies Fast), else the Turbo LoRA.
+/// Old saved graphs have no `fastest` input.
+private func h3Distill(_ inputs: NodeInputs, into params: inout [String: Any]) {
+    if (try? inputs.bool("fastest")) ?? false {
+        params["fast"] = true
+        params["distill"] = "anyflow2"
+    } else {
+        params["distill"] = "lightx2v"
+    }
 }
 
 /// MiniMax H3: a 5–15 s clip with its own sound (dialogue, effects, ambience) from one model, 24 fps at a 768 short
@@ -1262,13 +1273,7 @@ public struct RemoteH3VideoNode: NodeImplementation {
         images["image"] = inputs.optionalObject("image", as: MLXArray.self)
         images["last_image"] = inputs.optionalObject("last_image", as: MLXArray.self)
         var params = try h3Params(inputs)
-        // Old saved graphs have no `fastest` input.
-        if (try? inputs.bool("fastest")) ?? false {
-            params["fast"] = true
-            params["distill"] = "anyflow2"
-        } else {
-            params["distill"] = "lightx2v"
-        }
+        h3Distill(inputs, into: &params)
         let (files, links) = try CloudLoRA.attach(inputs.optionalObject("loras", as: [CloudLoRA].self) ?? [],
                                                   family: "minimax-h3", to: &params)
         let (url, _) = try await runRemoteJob(task: "h3-video", params: params, images: images, files: files,
@@ -1534,7 +1539,7 @@ public struct RemoteH3ReferencesNode: NodeImplementation {
     public static let schema = NodeSchema(
         type: "RemoteH3References", displayName: "MiniMax H3 from References (Cloud GPU)", category: "remote",
         inputs: [InputSpec("loras", .cloudLoRAs, optional: true), InputSpec("image1", .image)] + pictures.dropFirst().map { InputSpec($0, .image, optional: true) }
-            + voices.map { InputSpec($0, .audio, optional: true) } + h3Inputs(),
+            + voices.map { InputSpec($0, .audio, optional: true) } + h3VideoInputs(),
         outputs: [OutputSpec("video", .video)])
     public init() {}
 
@@ -1544,6 +1549,7 @@ public struct RemoteH3ReferencesNode: NodeImplementation {
         var audios: [String: AudioClip] = [:]
         for name in Self.voices { audios[name] = inputs.optionalObject(name, as: AudioClip.self) }
         var params = try h3Params(inputs)
+        h3Distill(inputs, into: &params)
         let (files, links) = try CloudLoRA.attach(inputs.optionalObject("loras", as: [CloudLoRA].self) ?? [],
                                                   family: "minimax-h3-ref", to: &params)
         let (url, _) = try await runRemoteJob(task: "h3-references", params: params, images: images,

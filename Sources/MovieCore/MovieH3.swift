@@ -40,7 +40,7 @@ public enum MovieH3 {
         MovieClips.clipMode(fast, template)
     }
 
-    /// The same for a clip speed: Fastest also turns on the video node's `fastest` (`MovieClips.clipMode`).
+    /// The same for a clip speed: Fastest also turns on the nodes' `fastest` (`MovieClips.clipMode`).
     public static func clipMode(_ speed: ClipSpeed, _ template: MovieTemplate) -> MovieTemplate {
         MovieClips.clipMode(speed, template)
     }

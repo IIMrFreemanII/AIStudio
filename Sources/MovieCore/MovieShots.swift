@@ -19,11 +19,11 @@ public enum MovieClips {
         return t
     }
 
-    /// The template with every node's `fast` set from the speed, and H3's video node also its `fastest`: Fastest is
-    /// H3's AnyFlow 2.0 (4 steps), which implies Fast. H3 References and Wan have no Fastest.
+    /// The template with every node's `fast` set from the speed, and H3's nodes (video and references) also their
+    /// `fastest`: Fastest is H3's AnyFlow 2.0 (4 steps), which implies Fast. Wan has no Fastest.
     public static func clipMode(_ speed: ClipSpeed, _ template: MovieTemplate) -> MovieTemplate {
         var t = clipMode(speed.fast, template)
-        for i in t.graph.nodes.indices where t.graph.nodes[i].type == "RemoteH3Video" {
+        for i in t.graph.nodes.indices where ["RemoteH3Video", "RemoteH3References"].contains(t.graph.nodes[i].type) {
             t.graph.nodes[i].inputs["fastest"] = .value(.bool(speed == .fastest))
         }
         return t

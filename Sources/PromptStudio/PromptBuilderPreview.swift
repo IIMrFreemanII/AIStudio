@@ -95,26 +95,10 @@ package struct PromptPreviewPanel: View {
                     .mgHelp("The model's fast mode (Chroma Flash, SD 3.5 Turbo, Qwen-Image Lightning) even with a "
                             + "negative: much cheaper, but the negative is ignored. Off: in full when there is a negative")
                     .mgTestAnchor("prompt-preview-fast")
-            } else if PromptPreview.fastVideoModels.contains(draft.model) {
-                Toggle("Fast", isOn: $draft.fast).toggleStyle(.checkbox).fixedSize()
-                    .mgHelp(draft.model == .minimaxVideo
-                            ? "MiniMax H3's Fast mode (Turbo, 8 steps) for iterating. Off: Quality (49 steps, about 6× "
-                              + "the GPU time) for a final render"
-                            : draft.model == .wan
-                            ? "Wan 2.2's Fast mode (Lightning, 4 steps) for iterating. Off: Quality (40 steps with "
-                              + "guidance, about 10× the GPU time) for a final render"
-                            : "LTX-2.3's Fast mode (distilled, 8 steps) for iterating. Off: Quality (30 steps with "
-                              + "guidance, several times the GPU time) for a final render")
-                    .mgTestAnchor("prompt-preview-fast")
             }
             Button { draft.seed = Int.random(in: 0..<Int(Int32.max)) } label: { Image(systemName: "dice") }
                 .buttonStyle(.mg(.icon)).mgHelp("New seed (\(draft.seed))")
             Spacer(minLength: 0)
-        }
-        // Wan, LTX and H3 video drafts start in Fast (for iterating); other models' Fast switch starts off.
-        .onChange(of: draft.model) { old, new in
-            let video = PromptPreview.fastVideoModels
-            if video.contains(new) { draft.fast = true } else if video.contains(old) { draft.fast = false }
         }
         if PromptPreview.takesFineTune(draft.model), let family = libraryFamily {
             MGPicker(selection: fineTune, options: fineTuneOptions(family), maxWidth: 260)

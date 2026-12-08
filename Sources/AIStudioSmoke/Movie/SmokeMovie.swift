@@ -472,6 +472,30 @@ extension SmokeTest {
                 } else { check(false, "no cost gate for the Fastest clip: \(doc.error ?? "")") }
                 doc.movie.clipSpeed = .fast
             }
+            // Talking shots (H3 References with the speakers' voices) have Fastest too.
+            if let talking = doc.movie.shots.first(where: { MovieH3.usesReferences($0, in: doc.movie) }) {
+                doc.movie.clipSpeed = .fastest
+                final class Seen: @unchecked Sendable { var jobs: [RemoteJobRecord] = [] }
+                let seen = Seen()
+                let watch = RemoteJobLog.observe { r in seen.jobs.append(r) }
+                defer { RemoteJobLog.remove(watch) }
+                model.moviesModel.requestClips(doc, shots: [talking.id])
+                await waitForGate(doc)
+                if let gate = doc.pendingGate {
+                    check(gate.estimate.notes.contains { $0.contains("AnyFlow 2.0") } && !gate.estimate.notes.contains { $0.contains("run Fast") },
+                          "the talking shot's Fastest sheet names AnyFlow 2.0")
+                    doc.pendingGate = nil
+                    gate.run()
+                    await waitForJob(doc, seconds: 600)
+                    check(doc.error == nil, "H3 References made the Fastest clip\(doc.error.map { ": \($0)" } ?? "")")
+                    let take = doc.movie.shots.first { $0.id == talking.id }?.videos.last
+                    check(take?.fast == true && take?.fastest == true, "the talking shot's new take is marked Fastest")
+                    let fastest = seen.jobs.last
+                    check(fastest?.task == "h3-references" && fastest?.fastest == true,
+                          "the references job ran AnyFlow 2.0 (\(fastest?.task ?? "none"), fastest \(String(describing: fastest?.fastest)))")
+                } else { check(false, "no cost gate for the talking Fastest clip: \(doc.error ?? "")") }
+                doc.movie.clipSpeed = .fast
+            } else { check(false, "the smoke movie has a talking H3 shot") }
             for i in doc.movie.shots.indices { doc.movie.shots[i].selectedVideo = chosen[i] }
         } else { check(false, "no cost gate for H3 clips: \(doc.error ?? "")") }
         doc.movie.videoEngine = .wan22

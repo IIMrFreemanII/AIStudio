@@ -54,6 +54,8 @@ package protocol PromptToolHost: AnyObject {
     var pinnedLoRAs: [PromptLoRAPin] { get }
     /// A library fine-tune every draft on the model it runs on uses, over the agent's own (a prompt chat's header).
     var pinnedFineTune: String? { get }
+    /// The speed every video draft runs at (a prompt chat's header), over the agent's own `fast`/`fastest`; nil: the agent picks.
+    var pinnedVideoSpeed: ClipSpeed? { get }
 }
 
 extension PromptToolHost {
@@ -61,6 +63,7 @@ extension PromptToolHost {
     package var usesFinish: Bool { true }
     package var pinnedLoRAs: [PromptLoRAPin] { [] }
     package var pinnedFineTune: String? { nil }
+    package var pinnedVideoSpeed: ClipSpeed? { nil }
 }
 
 /// The prompt tools: the rule book, writing and checking a prompt, drafting it on the GPU behind a cost sheet, and
@@ -290,6 +293,20 @@ package enum PromptTools {
         return (e.id, " The chat's pinned fine-tune: \(e.title)" + (own.isEmpty || own == e.id ? "." : " (in place of \(own))."))
     }
 
+    /// A video draft's speed: the agent's `fast`/`fastest`, unless the chat pins one. Fastest is MiniMax H3's only;
+    /// Wan and LTX run a Fastest pin Fast.
+    package static func videoSpeed(fast: Bool, fastest: Bool, pinned: ClipSpeed?, model m: PromptModel) -> (fast: Bool, fastest: Bool) {
+        guard let pinned else { return (fast, fastest) }
+        return (pinned.fast, pinned == .fastest && m == .minimaxVideo)
+    }
+
+    /// What a video draft's result says about the pinned speed.
+    package static func speedNote(_ pinned: ClipSpeed?, model m: PromptModel) -> String {
+        guard let pinned else { return "" }
+        if pinned == .fastest && m != .minimaxVideo { return " The chat's pinned speed: Fastest (MiniMax H3 only; ran Fast)." }
+        return " The chat's pinned speed: \(pinned.title)."
+    }
+
     /// What a draft's result says about the pinned LoRAs.
     static func pinnedNote(_ used: [String], _ skipped: [String]) -> String {
         var s = ""
@@ -447,8 +464,9 @@ package enum PromptTools {
         let seed = PromptTools.seed(args.int("seed"))
         let variant = args.string("variant") ?? ""
         // Video drafts (Wan, LTX, H3): Fast unless the agent asks for Quality.
-        let fast = args.raw["fast"] == nil ? true : args.bool("fast")
-        let fastest = args.raw["fastest"] == nil ? false : args.bool("fastest")
+        let (fast, fastest) = videoSpeed(fast: args.raw["fast"] == nil ? true : args.bool("fast"),
+                                         fastest: args.raw["fastest"] == nil ? false : args.bool("fastest"),
+                                         pinned: host.pinnedVideoSpeed, model: m)
         guard let template = PromptPreview.videoTemplate(m, start: start, loras: picked.count, fast: fast,
                                                          fastest: fastest) else {
             throw ToolError("\(m.title) can't be drafted")
@@ -504,7 +522,7 @@ package enum PromptTools {
         record.status = "Try \(n): looking"
         let length = await MovieComposer.duration(of: url).map { String(format: "%.1f s", $0) } ?? Self.secondsText(seconds)
         var text = "Try \(n): a \(length) clip, seed \(seed), \(CostEstimate.format(cost ?? 0)), saved as \(url.path)."
-            + pinnedNote(chosen.pinned, chosen.skipped)
+            + pinnedNote(chosen.pinned, chosen.skipped) + speedNote(host.pinnedVideoSpeed, model: m)
         var videos: [String] = []
         var frames: [String] = []
         var unsent: String?

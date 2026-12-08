@@ -60,9 +60,8 @@ package struct MovieClipsPage: View {
             .pickerStyle(.segmented).fixedSize()
             .disabled(doc.isBusy)
             .mgHelp(doc.movie.videoEngine == .minimaxH3
-                    ? "Fastest for drafts (AnyFlow 2.0, 4 steps, about 0.6× Fast's GPU time; talking shots with voices "
-                        + "run Fast); Fast for iterating (8 steps); Quality for the final render (49 steps, about 6× the "
-                        + "GPU time)."
+                    ? "Fastest for drafts (AnyFlow 2.0, 4 steps, about 0.6× Fast's GPU time); Fast for iterating "
+                        + "(8 steps); Quality for the final render (49 steps, about 6× the GPU time)."
                     : "Fast for iterating (Lightning, 4 steps); Quality for the final render (40 steps, about 10× the GPU time).")
             .mgTestAnchor("movie-clip-mode")
             Button("Final Render in Quality…") { model.requestFinalRender(doc) }

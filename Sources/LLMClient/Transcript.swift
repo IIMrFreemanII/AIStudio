@@ -359,6 +359,8 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
     public var promptLoRAs: [PromptLoRAPin]?
     /// A prompt chat's pinned fine-tune (a library id): every draft on the model it runs on uses it.
     public var promptFineTune: String?
+    /// A prompt chat's pinned video speed (a MovieCore ClipSpeed raw value: "fastest", "fast", "quality"); nil: the agent picks.
+    public var promptVideoSpeed: String?
     /// A prompt chat's record (CharacterCore's `PromptChatState` as JSON): checklist, tries, verdicts, spend.
     public var promptState: JSONValue?
     /// "Always allow" for a graph helper's workflow runs.
@@ -626,6 +628,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         copy.promptAspect = promptAspect
         copy.promptLoRAs = promptLoRAs
         copy.promptFineTune = promptFineTune
+        copy.promptVideoSpeed = promptVideoSpeed
         copy.promptState = promptState
         copy.allowRuns = allowRuns
         copy.brief = brief
@@ -663,7 +666,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         case allowObserveApps, allowControlApps
         case pinned, archived, lastViewed, parentID, worktree, brief, depth, changesOpen, sidePanel, sidePanelClosed, browserURL, showAllSteps
         case openFiles, activeFile, loadedTools, hookContext, wakeups
-        case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptFineTune, promptState, object3D
+        case promptChat, promptCharacterID, promptModel, promptAspect, promptLoRAs, promptFineTune, promptVideoSpeed, promptState, object3D
     }
 
     public init(from decoder: Decoder) throws {
@@ -691,6 +694,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         promptAspect = try c.decodeIfPresent(String.self, forKey: .promptAspect)
         promptLoRAs = try c.decodeIfPresent([PromptLoRAPin].self, forKey: .promptLoRAs)
         promptFineTune = try c.decodeIfPresent(String.self, forKey: .promptFineTune)
+        promptVideoSpeed = try c.decodeIfPresent(String.self, forKey: .promptVideoSpeed)
         promptState = try c.decodeIfPresent(JSONValue.self, forKey: .promptState)
         allowRuns = try c.decodeIfPresent(Bool.self, forKey: .allowRuns)
         allowDomains = try c.decodeIfPresent([String].self, forKey: .allowDomains)
@@ -749,6 +753,7 @@ public struct ChatTranscript: Codable, Identifiable, Equatable, Sendable {
         try c.encodeIfPresent(promptAspect, forKey: .promptAspect)
         try c.encodeIfPresent(promptLoRAs, forKey: .promptLoRAs)
         try c.encodeIfPresent(promptFineTune, forKey: .promptFineTune)
+        try c.encodeIfPresent(promptVideoSpeed, forKey: .promptVideoSpeed)
         try c.encodeIfPresent(promptState, forKey: .promptState)
         try c.encodeIfPresent(allowRuns, forKey: .allowRuns)
         try c.encodeIfPresent(allowDomains, forKey: .allowDomains)

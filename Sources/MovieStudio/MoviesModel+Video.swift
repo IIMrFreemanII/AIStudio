@@ -125,7 +125,7 @@ extension MoviesModel {
         func avg(_ w: [Double]) -> Double { w.isEmpty ? 0 : w.reduce(0, +) / Double(w.count) }
         var notes = ["Clips are \(size.width)×\(size.height) at 24 fps with their own sound (lines, effects, "
                      + "ambience), by " + (speed == .fastest
-                                           ? "MiniMax H3's fastest 4-step mode (AnyFlow 2.0; talking shots with voices run Fast)"
+                                           ? "MiniMax H3's fastest 4-step mode (AnyFlow 2.0)"
                                            : speed == .fast ? "MiniMax H3's fast 8-step mode"
                                            : "MiniMax H3's Quality mode (49 steps, about 6× the GPU time)")
                      + "; each is at least 5 s, and the edit plays the shot's length.",
@@ -150,7 +150,8 @@ extension MoviesModel {
                       fastest: speed == .fastest),
             ImageWork(label: talking.count == 1 ? "1 talking clip" : "\(talking.count) talking clips",
                       task: "h3-references", jobs: talking.count,
-                      megapixels: avg(talking.map { MovieH3.work($0, in: doc.movie) }), fast: speed.fast),
+                      megapixels: avg(talking.map { MovieH3.work($0, in: doc.movie) }), fast: speed.fast,
+                      fastest: speed == .fastest),
         ], extraNotes: notes) { [weak self] in
             self?.makeClips(doc, shots: shots.map(\.id), speed: speed, seeds: seeds, select: select)
         }
@@ -193,10 +194,11 @@ extension MoviesModel {
             let lipSync = !h3 && MovieShots.usesLipSync(shot, in: doc.movie)
             let render: MovieArt.Render
             let template: MovieTemplate
-            // Whether this shot ran H3's plain video template (References has no Fastest).
+            // Whether this shot ran H3's Fastest mode (video or references; Wan has none).
             var fastest = false
             if h3, tasks[i] == "h3-references", let key = shot.selectedKeyframeFile {
-                template = MovieClips.clipMode(speed == .fastest ? .fast : speed, self.movieTemplate(MovieH3.TemplateName.references, for: doc) {
+                fastest = speed == .fastest
+                template = MovieClips.clipMode(speed, self.movieTemplate(MovieH3.TemplateName.references, for: doc) {
                     MovieH3.referencesTemplate()
                 })
                 render = MovieH3.referencesRender(shot, movie: doc.movie, folder: folder,
