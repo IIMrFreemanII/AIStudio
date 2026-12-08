@@ -139,3 +139,22 @@ func tempURL(_ ext: String) -> URL {
     #expect(MediaIO.quarterTurns(.identity) == 0)
     #expect(MediaIO.quarterTurns(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)) == 3)
 }
+
+@Test func soundtracksBelow44kAreEncodedAt48k() async throws {
+    #expect(MediaIO.aacRate(44100) == 44100 && MediaIO.aacRate(48000) == 48000)
+    #expect([8000, 11025, 16000, 22050, 24000, 32000, 96000].allSatisfy { MediaIO.aacRate($0) == 48000 })
+    // A lip-sync model's 16 kHz mono and a 22.05 kHz stereo track: AAC refused both at our bitrates before.
+    for (rate, channels) in [(16000, 1), (22050, 2)] {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("aac-\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let clip = VideoClip(frames: MLXArray.zeros([24, 64, 64, 3]), fps: 24,
+                             audio: MediaOps.tone(frequency: 300, seconds: 1, sampleRate: rate, channels: channels))
+        try await MediaIO.writeVideo(clip, to: url)
+        let back = try await MediaIO.readVideo(url)
+        #expect(back.audio?.sampleRate == 48000 && back.frameCount == 24)
+        let m4a = FileManager.default.temporaryDirectory.appendingPathComponent("aac-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: m4a) }
+        try await MediaIO.writeAudio(clip.audio!, to: m4a, format: .m4a)
+        #expect(try await MediaIO.readAudio(m4a).sampleRate == 48000)
+    }
+}
