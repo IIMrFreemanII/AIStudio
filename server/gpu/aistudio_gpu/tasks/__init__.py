@@ -26,7 +26,7 @@ MIN_CPU = 0.125
 # classes from this, and a task's price per second counts the request (the least its container is billed for).
 CONTAINERS: dict[str, tuple[int, int, float]] = {
     "wan22-t2v": (16384, 98304, MIN_CPU), "wan22-i2v": (16384, 98304, MIN_CPU), "wan22-s2v": (16384, 131072, 4),
-    "longcat-avatar": (16384, 131072, 4), "infinitetalk": (32768, 196608, 4), "flux1-dev": (8192, 65536, MIN_CPU),
+    "longcat-avatar": (16384, 131072, 4), "flux1-dev": (8192, 65536, MIN_CPU),
     # Wan-Animate-2: the driving clip's frames and the decoded segments in host RAM.
     "wan-animate2": (32768, 131072, 4), "wan-animate-replace": (32768, 131072, 4),
     "qwen-image": (16384, 98304, MIN_CPU), "qwen-image-edit": (16384, 98304, MIN_CPU),
@@ -226,7 +226,7 @@ ANIMATE2_FALLBACKS = tuple(g for g in (x.strip() for x in GPU_ANIMATE2_FALLBACK.
 GPU_ANIMATE_REPLACE_FALLBACK = os.environ.get("AISTUDIO_GPU_ANIMATE_REPLACE_FALLBACK", "H200")
 ANIMATE_REPLACE_FALLBACKS = tuple(g for g in (x.strip() for x in GPU_ANIMATE_REPLACE_FALLBACK.split(","))
                                   if g and g != GPU_WAN)
-# The lip-sync models (LongCat-Video-Avatar's 15.8B DiT, InfiniteTalk on Wan 2.1's 14B), bf16 on an 80 GB card.
+# The lip-sync model (LongCat-Video-Avatar's 15.8B DiT), bf16 on an 80 GB card.
 GPU_AVATAR = os.environ.get("AISTUDIO_GPU_AVATAR", "H100")
 # Hunyuan3D 2.1: the shape DiT, the paint model, DINOv2-giant and Real-ESRGAN, ≈ 29 GB with working memory, all
 # resident on a 48 GB L40S; an H100 when no L40S is free (L40S queues of 10+ minutes were seen on 2026-12-01, while the
@@ -326,16 +326,6 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
         "mix_alpha": Param("float", 1.0, min=0.0, max=1.0),
         "max_seconds": Param("float", 15.0, min=1.0, max=30.0),
     }, inputs=("image", "audio"), optional_inputs=("audio2",), models=("longcat-avatar",)),
-    # InfiniteTalk (Apache 2.0, on Wan 2.1 I2V 14B): re-syncs a clip's lips, head and body to new speech (dubbing),
-    # keeping its camera move. 4 steps with the lightx2v LoRA; the clip is as long as the audio (≤ the video).
-    TaskSpec("infinitetalk", "InfiniteTalk lip-sync (dub a clip)", "video", "infinitetalk", GPU_AVATAR, {
-        "prompt": Param("string", ""),
-        "seed": Param("int", 0, min=0, max=2**32 - 1),
-        "resolution": Param("string", "480p", choices=("480p", "720p")),
-        "steps": Param("int", 0, min=0, max=40),  # 0 = 4 (the LoRA's)
-        "audio_guidance": Param("float", 0.0, min=0.0, max=10.0),  # 0 = 2 (with the LoRA; raise for tighter lips)
-        "max_seconds": Param("float", 15.0, min=1.0, max=30.0),
-    }, inputs=("video", "audio"), models=("infinitetalk",)),
     # Wan-Animate-2 (Apache 2.0): the picture's character moving as the person in the video, in the picture's scene.
     # The clip is cut to start … start + seconds; 10 steps (the distilled checkpoint), 24 fps.
     TaskSpec("wan-animate2", "Wan-Animate-2 (motion transfer)", "video", "wan-animate2", GPU_ANIMATE2, {
@@ -701,9 +691,6 @@ def make_worker(family: str) -> Worker:
     if family == "longcat-avatar":
         from .longcat_avatar import LongCatAvatarWorker
         return LongCatAvatarWorker()
-    if family == "infinitetalk":
-        from .infinitetalk import InfiniteTalkWorker
-        return InfiniteTalkWorker()
     if family == "wan-animate2":
         from .wan_animate import WanAnimate2Worker
         return WanAnimate2Worker()

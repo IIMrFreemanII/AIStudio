@@ -79,27 +79,7 @@ def _animate(params: dict, inputs: dict[str, Path], out_dir: Path, fps: int = 24
 
 
 # The talking tasks: their clip is as long as the speech, at the model's frame rate.
-TALKING_FPS = {"wan22-s2v": 16, "longcat-avatar": 25, "infinitetalk": 25}
-
-
-def _dub(inputs: dict[str, Path], seconds: float, out_dir: Path) -> Output:
-    """The fake InfiniteTalk: the uploaded clip re-timed to 25 fps (its last frame held past its end), as long as the
-    speech, with the speech muxed in."""
-    import imageio_ffmpeg
-
-    reader = imageio_ffmpeg.read_frames(str(inputs["video"]))
-    meta = reader.__next__()
-    w, h = meta["size"]
-    source = [np.frombuffer(f, dtype=np.uint8).reshape(h, w, 3) for f in reader]
-    if not source:
-        raise ValueError("the clip has no frames")
-    rate = float(meta.get("fps") or 16)
-    n = max(1, math.ceil(seconds * 25))
-    frames = np.stack([source[min(len(source) - 1, int(i / 25 * rate))] for i in range(n)])
-    path = out_dir / "result.mp4"
-    write_mp4(frames, path, fps=25, audio=inputs["audio"])
-    return Output(path, "video", "video/mp4", extra={"frames": n, "width": w, "height": h,
-                                                    "audioSeconds": round(seconds, 2), "sourceFrames": len(source)})
+TALKING_FPS = {"wan22-s2v": 16, "longcat-avatar": 25}
 
 
 def _h3(task: TaskSpec, params: dict, inputs: dict[str, Path], out_dir: Path) -> Output:
@@ -193,8 +173,6 @@ class FakeModelWorker:
         if task.family == "h3-image":  # the real worker's checks (a prompt, pictures in order)
             from .minimax_h3_image import check
             check(task, params, inputs)
-        if task.id == "infinitetalk":  # a dub: the uploaded clip's frames at 25 fps, as long as the speech
-            return _dub(inputs, speech_seconds, out_dir)
         if task.id in ("wan-animate2", "wan-animate-replace"):  # the clip's cut, opening on the picture, with its sound
             return _animate(params, inputs, out_dir, fps=30 if task.id == "wan-animate-replace" else 24)
         w, h = params.get("width", 832), params.get("height", 480)  # tasks without a size: Wan's

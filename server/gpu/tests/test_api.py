@@ -58,8 +58,7 @@ def test_auth_and_info(client):
     assert tasks["longcat-avatar"]["inputs"] == ["image", "audio"] and tasks["longcat-avatar"]["gpu"] == "H100"
     assert tasks["longcat-avatar"]["optionalInputs"] == ["audio2"]
     assert tasks["longcat-avatar"]["params"]["resolution"]["choices"] == ["480p", "720p"]
-    assert tasks["infinitetalk"]["inputs"] == ["video", "audio"] and tasks["infinitetalk"]["gpu"] == "H100"
-    assert not tasks["longcat-avatar"]["installed"] and not tasks["infinitetalk"]["installed"]
+    assert not tasks["longcat-avatar"]["installed"] and "infinitetalk" not in tasks  # removed 2026-12-09
     animate = tasks["wan-animate2"]
     assert animate["inputs"] == ["image", "video"] and animate["gpu"] == "H200" and animate["fallbackGpu"] == "B200"
     assert animate["params"]["steps"]["default"] == 10 and animate["params"]["keep_audio"]["default"] is True
@@ -506,47 +505,16 @@ def test_fake_models_longcat_avatar_follows_the_longer_speaker_at_25_fps(tmp_pat
     assert out.extra["speakers"] == 2 and out.extra["audioSeconds"] == 1.2
 
 
-def test_fake_models_infinitetalk_dubs_the_clip_at_25_fps_for_the_speech(tmp_path, monkeypatch):
-    """A dub: the uploaded 16 fps clip re-timed to 25 fps, as long as the speech (its last frame held), the speech
-    muxed in; speech past max_seconds is refused."""
-    import imageio_ffmpeg
-    import numpy as np
-
-    from aistudio_gpu.media import tone, write_mp4, write_wav
-    from aistudio_gpu.tasks import TASKS, make_worker
-
-    monkeypatch.setenv("AISTUDIO_FAKE_MODELS", "1")
-    spec = TASKS["infinitetalk"]
-    clip, wav = tmp_path / "take.mp4", tmp_path / "line.wav"
-    take = np.zeros((16, 48, 64, 3), np.float32)  # 1 s at 16 fps: red, then green from frame 8
-    take[:8, :, :, 0] = 1.0
-    take[8:, :, :, 1] = 1.0
-    write_mp4(take, clip, fps=16)
-    write_wav(tone(1.6, 16000, 1, 4), 16000, wav)
-    out = make_worker(spec.family).run(spec, spec.normalize({}), {"video": clip, "audio": wav}, _QuietSink(),
-                                       tmp_path)
-    meta, frames = _frames(out.path)
-    assert len(frames) == 40 and meta["fps"] == 25 and meta["size"] == (64, 48)  # ceil(1.6 * 25)
-    assert frames[0][20, 20, 0] > 200 and frames[-1][20, 20, 1] > 200  # starts red, holds the green last frame
-    info = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-i", str(out.path)], capture_output=True, text=True)
-    assert "Audio:" in info.stderr
-    with pytest.raises(ValueError, match=r"the audio is 1\.6 s; at most 1 s per clip"):
-        make_worker(spec.family).run(spec, spec.normalize({"max_seconds": 1.0}), {"video": clip, "audio": wav},
-                                     _QuietSink(), tmp_path)
-
-
 def test_lip_sync_downloads_pick_their_files():
     """Each part of the lip-sync models has an allow list or named files (no 54 GB DiT or quantised copies)."""
     from aistudio_gpu.download import MODELS, expand
 
-    assert expand(["lipsync"]) == ["wan22-s2v", "longcat-avatar", "infinitetalk"]
-    for name in ("longcat-avatar", "infinitetalk"):
+    assert expand(["lipsync"]) == ["wan22-s2v", "longcat-avatar"]
+    for name in ("longcat-avatar",):
         for repo, revision, into, pick in MODELS[name]["parts"]:
             assert len(revision) == 40 and pick
     base = dict((p[2], p[3]) for p in MODELS["longcat-avatar"]["parts"])["base"]
     assert "dit/*" not in base and "text_encoder/*" in base
-    it = dict((p[2], p[3]) for p in MODELS["infinitetalk"]["parts"])
-    assert it["infinitetalk"] == ["single/*"] and "lightx2v.safetensors" in it["lightx2v"]
 
 
 def test_file_store_prunes_the_least_recently_used_past_its_cap(tmp_path):

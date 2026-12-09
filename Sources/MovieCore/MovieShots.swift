@@ -3,7 +3,7 @@ import GraphRuntime
 
 /// The clip mode of both engines' clip templates: the `fast` input of every Wan 2.2 and MiniMax H3 video node.
 public enum MovieClips {
-    /// The video nodes with a `fast` input (the S2V, LongCat and InfiniteTalk nodes have none).
+    /// The video nodes with a `fast` input (the S2V and LongCat nodes have none).
     public static let nodeTypes: Set<String> = [
         "RemoteH3Video", "RemoteH3References", "RemoteWanImageToVideo", "RemoteWanTextToVideo",
     ]
@@ -29,10 +29,10 @@ public enum MovieClips {
         return t
     }
 
-    /// Whether the shot's clip has a Fast / Quality mode: every MiniMax H3 clip and Wan's plain clips (and
-    /// InfiniteTalk's dub, whose ordinary clip is Wan's), but not S2V's or LongCat's lip-synced ones.
+    /// Whether the shot's clip has a Fast / Quality mode: every MiniMax H3 clip and Wan's plain clips, but not S2V's
+    /// or LongCat's lip-synced ones.
     public static func hasMode(_ shot: Shot, in movie: MovieProject) -> Bool {
-        movie.videoEngine == .minimaxH3 || !MovieShots.usesLipSync(shot, in: movie) || movie.lipSyncEngine == .infiniteTalk
+        movie.videoEngine == .minimaxH3 || !MovieShots.usesLipSync(shot, in: movie)
     }
 }
 
@@ -113,14 +113,12 @@ public enum MovieShots {
         public static let shot = "shot-i2v"
         public static let talking = "shot-s2v"
         public static let talkingLongCat = "shot-longcat"
-        public static let talkingDub = "shot-infinitetalk"
 
         /// The talking-shot template of a lip-sync model.
         public static func talking(_ engine: LipSyncEngine) -> String {
             switch engine {
             case .wanS2V: talking
             case .longcat: talkingLongCat
-            case .infiniteTalk: talkingDub
             }
         }
     }
@@ -201,7 +199,6 @@ public enum MovieShots {
         switch engine {
         case .wanS2V: talkingTemplate()
         case .longcat: longCatTemplate()
-        case .infiniteTalk: dubTemplate()
         }
     }
 
@@ -244,41 +241,6 @@ public enum MovieShots {
         ]
         if voices.count > 1 { values["voice2"] = .string(voices[1].path) }
         return MovieArt.Render(values: values, unusedPictures: voices.count > 1 ? [] : ["voice2"])
-    }
-
-    /// The shot template (Wan 2.2 image to video, start and end pictures) with InfiniteTalk Lip-Sync (Cloud GPU)
-    /// after it: the clip is made as usual, then the speaker re-synced to the voice track.
-    public static func dubTemplate(name: String = TemplateName.talkingDub) -> MovieTemplate {
-        var base = template(name: name)
-        let voice = GraphNode(id: "voice", type: "LoadAudio", inputs: ["path": .value(.string(""))],
-                              position: GraphPoint(x: 340, y: 380))
-        let talk = GraphNode(id: "talk", type: "RemoteInfiniteTalk", inputs: [
-            "video": .link(node: "video", output: "video"), "audio": .link(node: "voice", output: "audio"),
-            "prompt": .value(.string("")), "seed": .value(.int(0)), "resolution": .value(.string("480p")),
-            "steps": .value(.int(0)), "audio_guidance": .value(.double(0)), "server": .value(.string("")),
-        ], position: GraphPoint(x: 720, y: 220))
-        var nodes = base.graph.nodes.filter { $0.id != "out" }
-        nodes += [voice, talk, GraphNode(id: "out", type: "PreviewVideo",
-                                         inputs: ["video": .link(node: "talk", output: "video")],
-                                         position: GraphPoint(x: 1080, y: 240))]
-        base.graph = Graph(nodes: nodes)
-        base.slots["voice"] = .init(node: "voice", input: "path")
-        base.slots["talk_prompt"] = .init(node: "talk", input: "prompt")
-        base.slots["talk_seed"] = .init(node: "talk", input: "seed")
-        base.slots["talk_server"] = .init(node: "talk", input: "server")
-        return base
-    }
-
-    /// An InfiniteTalk shot's values: the ordinary clip's (`render`) plus the voice track and the dub's settings.
-    public static func dubRender(_ shot: Shot, movie: MovieProject, folder: URL, startImage: URL, ends: Ends,
-                                 voice: URL, seed: Int, server: String) -> MovieArt.Render {
-        var r = render(shot, movie: movie, folder: folder, startImage: startImage, ends: ends, seed: seed,
-                       server: server)
-        r.values["voice"] = .string(voice.path)
-        r.values["talk_prompt"] = .string(talkingPrompt(for: shot, in: movie))
-        r.values["talk_seed"] = .int(seed)
-        r.values["talk_server"] = .string(server)
-        return r
     }
 
     /// Whether the shot is animated from its voice: lip sync is on, it's a talking shot, and has voiced lines.

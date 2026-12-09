@@ -83,7 +83,7 @@ private func tempFolder() throws -> URL {
     json["lipSyncEngine"] = "some-future-model"
     let back = try JSONDecoder().decode(MovieProject.self, from: JSONSerialization.data(withJSONObject: json))
     #expect(back.lipSyncEngine == .wanS2V)
-    #expect(LipSyncEngine.allCases.map(\.task) == ["wan22-s2v", "longcat-avatar", "infinitetalk"])
+    #expect(LipSyncEngine.allCases.map(\.task) == ["wan22-s2v", "longcat-avatar"])
 }
 
 @Test func voiceEngineRoundTripsAndAnUnknownOneFallsBack() throws {
@@ -365,20 +365,23 @@ private func soundMovie() -> MovieProject {
     #expect(MovieShots.voiceTrackFile(for: shot, speaker: 1).hasSuffix("-voice-2.wav"))
 }
 
-@Test func infiniteTalkCapsTalkingShotsAtAClipsLength() {
+@Test func moviesSavedWithInfiniteTalkOpenWithLongCat() throws {
+    // InfiniteTalk was removed on 2026-12-09; an unknown engine still falls back to Wan 2.2 S2V.
+    for (name, want) in [("infinitetalk", LipSyncEngine.longcat), ("longcat", .longcat), ("wan-s2v", .wanS2V),
+                         ("gone", .wanS2V)] {
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(MovieProject())) as! [String: Any]
+        json["lipSyncEngine"] = name
+        let movie = try JSONDecoder().decode(MovieProject.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(movie.lipSyncEngine == want, "\(name)")
+    }
     let shot = Shot(scene: "s", duration: 3, dialogue: [line("long", 10)], talking: true)
     #expect(MovieVoices.maxDuration(shot, lipSync: true) == MovieVoices.maxTalking)
-    #expect(MovieVoices.maxDuration(shot, lipSync: true, engine: .longcat) == MovieVoices.maxTalking)
-    #expect(MovieVoices.maxDuration(shot, lipSync: true, engine: .infiniteTalk) == Shot.durationRange.upperBound)
-    var m = MovieProject(shots: [shot], lipSyncEngine: .infiniteTalk)
-    #expect(MovieVoices.fitDurations(&m) == [shot.id])  // 10.7 s of lines don't fit in 7.5
-    #expect(m.shots[0].duration == Shot.durationRange.upperBound)
+    #expect(MovieVoices.maxDuration(shot, lipSync: false) == Shot.durationRange.upperBound)
 }
 
 @Test func lipSyncTemplatesBindForEachEngine() throws {
     let movie = MovieProject(scenes: [MovieScene(id: "s", heading: "INT. ROOM")])
     let shot = Shot(scene: "s", duration: 4, talking: true)
-    let folder = URL(fileURLWithPath: "/m")
     let start = URL(fileURLWithPath: "/m/k.png"), a = URL(fileURLWithPath: "/m/a.wav"), b = URL(fileURLWithPath: "/m/b.wav")
 
     // LongCat with one voice: the second Load Audio goes; with two, both feed the node.
@@ -391,16 +394,6 @@ private func soundMovie() -> MovieProject {
     #expect(g2["voice2"]?.inputs["path"] == .value(.string("/m/b.wav")))
     #expect(g2["video"]?.inputs["audio2"] == .link(node: "voice2", output: "audio"))
 
-    // InfiniteTalk: the ordinary clip into the dub, both on the server, no end picture for a shot without one.
-    let ends = MovieShots.Ends(start: .keyframe("k.png"), end: nil)
-    let dub = MovieShots.dubRender(shot, movie: movie, folder: folder, startImage: start, ends: ends, voice: a,
-                                   seed: 9, server: "gpu")
-    let g3 = try MovieShots.dubTemplate().bind(dub.values, remove: dub.unusedPictures)
-    #expect(g3["end"] == nil && g3["video"]?.type == "RemoteWanImageToVideo")
-    #expect(g3["talk"]?.inputs["video"] == .link(node: "video", output: "video"))
-    #expect(g3["talk"]?.inputs["server"] == .value(.string("gpu")) && g3["video"]?.inputs["server"] == .value(.string("gpu")))
-    #expect(g3["out"]?.inputs["video"] == .link(node: "talk", output: "video"))
-    #expect(MovieShots.TemplateName.talking(.infiniteTalk) == "shot-infinitetalk")
     #expect(MovieShots.talkingTemplate(for: .longcat).graph["video"]?.type == "RemoteLongCatAvatar")
 }
 

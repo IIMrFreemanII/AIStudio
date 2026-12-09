@@ -21,7 +21,7 @@ public struct FilmEstimate: Sendable, Equatable {
         let h3 = 6.20 / 3600
         return [
             "qwen-image": h100, "qwen-image-edit": h100, "wan22-i2v": h100, "wan22-s2v": h100,
-            "longcat-avatar": h100, "infinitetalk": h100, "qwen3-tts": l40s, "breeze-tts": l40s,
+            "longcat-avatar": h100, "qwen3-tts": l40s, "breeze-tts": l40s,
             "stable-audio-3": l40s, "ace-step-xl": l40s, "h3-video": h3, "h3-references": h3,
         ]
     }()

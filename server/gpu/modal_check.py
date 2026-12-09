@@ -47,7 +47,7 @@ import modal  # noqa: E402
 from aistudio_gpu.tasks import GPU_PRICES, TASKS  # noqa: E402
 
 CLASSES = {"wan22-t2v": "WanT2V", "wan22-i2v": "WanI2V", "wan22-s2v": "WanS2V", "longcat-avatar": "LongCatAvatar",
-           "infinitetalk": "InfiniteTalk", "flux1-dev": "Flux", "qwen-image": "QwenImage",
+           "flux1-dev": "Flux", "qwen-image": "QwenImage",
            "qwen-image-edit": "QwenImageEdit", "sd35-large": "SD35", "sdxl": "SDXL", "anima": "Anima",
            "chroma": "Chroma", "ace-step-xl": "Music",
            "stable-audio-3": "Sound", "qwen3-tts": "Speech",

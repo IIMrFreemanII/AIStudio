@@ -22,8 +22,7 @@ woman"). The examples here are SFW.
   [Anima](#anima) · [Qwen-Image](#qwen-image) · [Qwen-Image-Edit](#qwen-image-edit-2511) ·
   [MiniMax H3 Image](#minimax-h3-image)
 - Video: [Wan 2.2](#wan-22-t2v-and-i2v) · [Wan S2V](#wan-22-s2v) · [LTX-2.3](#ltx-23) ·
-  [MiniMax H3 video](#minimax-h3-video-and-references) · [LongCat Avatar](#longcat-video-avatar-16) ·
-  [InfiniteTalk](#infinitetalk)
+  [MiniMax H3 video](#minimax-h3-video-and-references) · [LongCat Avatar](#longcat-video-avatar-16)
 - Audio: [ACE-Step](#ace-step-15-xl-music) · [Stable Audio 3](#stable-audio-3-sound) · [Qwen3-TTS](#qwen3-tts) ·
   [Breeze TTS 2](#breeze-tts-2)
 - [Rules for the app's prompt writers](#rules-for-the-apps-prompt-writers)
@@ -79,7 +78,6 @@ words first in every dialect: tags, sentences, MiniMax H3 Image's paragraph and 
 | LTX-2.3 | Gemma 3 12B | 1024 (≤ 200 words advised) | one chronological paragraph | full only | distilled: 8 steps |
 | MiniMax H3 video | Qwen3-VL-32B | not published | structured fields | never | Turbo: 8 evaluations |
 | LongCat Avatar | UMT5-XXL | 512 | short action line | no (distilled) | 8 steps |
-| InfiniteTalk | UMT5-XXL | 512 | short action line | no (LoRA, text CFG 1) | 4 steps |
 
 ---
 
@@ -532,26 +530,6 @@ gesture. Avoid camera moves; it continues in segments, so they drift. **(ours)**
 
 **In AIStudio:** node `RemoteLongCatAvatar` (task `longcat-avatar`, H100). Character talking videos use
 `CharacterMedia.talkPrompt`, and Movie Studio's LongCat shots use `MovieShots.talkingPrompt`.
-
-### InfiniteTalk
-
-**Reads with:** Wan 2.1 I2V 14B's UMT5-XXL, with a Chinese wav2vec2 speech encoder **(code)**.
-
-**Style:** a short line about who speaks and how; the source clip sets the look and camera move, and the speech sets the
-lips, head and body. The repo documents the guidance values, not prompt wording
-([repo](https://github.com/MeiGen-AI/InfiniteTalk)).
-
-**Control:** with the lightx2v LoRA: 4 steps, text guidance 1, audio guidance 2, shift 2 (the repo's advice for the
-LoRA). Text guidance 1 means no negative prompt. Raise `audio_guidance` (3–5) for tighter lips.
-
-**Avoid:** asking for new actions or camera moves the source clip doesn't have.
-
-**Example**
-- Good: `A woman speaks to someone off camera, natural lip movement, calm expression.`
-- Bad: a prompt that restates the whole shot and adds a new move: `she stands up and walks to the window while talking`.
-
-**In AIStudio:** node `RemoteInfiniteTalk` (task `infinitetalk`, H100). Movie Studio's dub engine:
-`MovieShots.dubRender` sends `talkingPrompt` as `talk_prompt`.
 
 ---
 
