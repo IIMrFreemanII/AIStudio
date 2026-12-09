@@ -8,7 +8,7 @@ import ChatKit
 
 /// The media in a character chat: the photos, voice messages, videos and video messages a reply's tags ask for, made
 /// on the chat's Cloud GPU server. A photo is SDXL or Chroma keeping the face of the chosen portrait; a voice message
-/// clones the character's voice sample; a video animates a fresh photo (Wan 2.2); a video message lip-syncs a fresh
+/// clones the character's voice sample; a video animates a fresh photo (MiniMax H3, with its own sound); a video message lip-syncs a fresh
 /// photo to a voice message (LongCat Avatar). Photos and voice run at once when they cost less than the limit;
 /// videos and video messages always wait for the user's OK.
 extension ChatsModel {
@@ -159,7 +159,7 @@ extension ChatsModel {
     // MARK: Quality redo
 
     /// Whether a finished photo or video that `c` sent can be made again in Quality: it was made in Fast (its recipe
-    /// says so), and its kind has two modes (a Chroma base-model photo, a Wan video). Media made before recipes
+    /// says so), and its kind has two modes (a Chroma base-model photo, an H3 video). Media made before recipes
     /// existed have none, so they can't.
     package func canRedoInQuality(_ m: ChatMedia, character c: Companion) -> Bool {
         guard m.status == .done, let r = m.recipe, r.fast, let kind = CharacterCore.MediaKind(rawValue: m.kind) else { return false }
@@ -263,14 +263,12 @@ extension ChatsModel {
                 }
                 let fast = CharacterMedia.clipJob(c, fast: media.recipe?.fast).fast
                 let seed = media.recipe?.seed ?? CharactersModel.mediaSeed()
-                let prompt = media.recipe?.prompt ?? CharacterMedia.motionPrompt(c, request: media.prompt)
+                let prompt = media.recipe?.prompt ?? CharacterMedia.clipPrompt(c, request: media.prompt)
                 let render = CharacterMedia.videoRender(c, prompt: prompt, start: still, seed: seed, server: server)
                 let run = try await host.charactersModel.host.runCharacterGraph(template: CharacterMedia.videoTemplate(fast: fast), render: render,
                                                                  title: "\(c.name)'s video", progress: phase("clip"))
                 recipe = .init(prompt: prompt, seed: seed, fast: fast, start: still.lastPathComponent)
-                let s = CharacterMedia.videoSize
-                charge(host.charactersModel.host.recordCharacterJobs(run.jobs, work: MovieShots.work(width: s.width, height: s.height,
-                                                                 frames: MovieShots.frames(for: CharacterMedia.videoSeconds))))
+                charge(host.charactersModel.host.recordCharacterJobs(run.jobs, work: CharacterMedia.clipWork))
                 file = try copyOutput(run, "video", to: folder, base: base)
             case .motion:
                 guard let source = media.source, FileManager.default.fileExists(atPath: folder.appendingPathComponent(source).path)

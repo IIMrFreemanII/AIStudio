@@ -139,7 +139,7 @@ package struct CharacterMediaKindsRow: View {
     }
 }
 
-/// Fast or Quality for the character's photos (Chroma only: other art models have one mode) and videos (Wan 2.2).
+/// Fast or Quality for the character's photos (Chroma only: other art models have one mode) and videos (MiniMax H3).
 package struct CharacterMediaModesRows: View {
     @Binding package var c: CharactersModel.Companion
 
@@ -160,7 +160,7 @@ package struct CharacterMediaModesRows: View {
                 Text("Quality").tag(false)
             }
             .labelsHidden().pickerStyle(.segmented).fixedSize()
-            .mgHelp("Fast: Wan Lightning (4 steps), for iterating; Quality: 40 steps, about 10× the GPU time, for the final clip")
+            .mgHelp("Fast: H3 Turbo (8 steps), for iterating; Quality: the full model (49 steps), several times the GPU time, for the final clip")
         }
     }
 }

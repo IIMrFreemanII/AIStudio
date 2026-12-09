@@ -53,8 +53,8 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// default: the negative prompt, which carries AgeGuard's terms, only applies in Quality). A Chroma fine-tune always
     /// runs full on the server; SDXL and MiniMax H3 Image have one mode.
     public var fastPhotos: Bool
-    /// Videos: Fast or Quality. Wan 2.2: Fast = Lightning (4 steps, the default), Quality = 40 steps with guidance,
-    /// about 10× the GPU time.
+    /// Videos (MiniMax H3): Fast or Quality. Fast = the Turbo LoRA (8 steps, the default), Quality = the full model
+    /// (49 steps), several times the GPU time.
     public var fastVideos: Bool
     /// The built-in template it was made from.
     public var templateID: String?

@@ -396,9 +396,7 @@ reversing direction. Avoid several actions in a 5-second clip. Avoid tags.
   and big motion that the 4-step LoRA smears).
 
 **In AIStudio:** nodes `RemoteWanTextToVideo` and `RemoteWanImageToVideo` (tasks `wan22-t2v`, `wan22-i2v`, H100):
-832×480, 81 frames at 16 fps, `fast` on. The app writes Wan prompts in two places:
-- character videos: `CharacterMedia.motionPrompt` (`Sources/CharacterCore/CharacterMedia.swift`), the age and look,
-  the request, then "Natural, smooth motion; the camera holds steady." The negative is `CharacterArt.negative`.
+832×480, 81 frames at 16 fps, `fast` on. The app writes Wan prompts for
 - Movie Studio shots: `MovieShots.motionPrompt` (`Sources/MovieCore/MovieShots.swift`), the shot's motion, then
   "Camera: …", then `MovieStyle.motionSuffix`. The negative is `MovieStyle.negative`.
 
@@ -502,7 +500,11 @@ picture of its own". **(ours)**
 **In AIStudio:** nodes `RemoteH3Video` and `RemoteH3References` (tasks `h3-video` and `h3-references`, B200),
 5–15 s, 768p. Movie Studio writes both prompts in `Sources/MovieCore/MovieH3.swift`: `MovieH3.prompt(for:in:start:end:)`
 for shots without lines, and `referencePrompt(for:in:pictures:voices:)` for talking shots, with sheet views as
-`<Picture 2…>` and voice samples as `<Audio n>`. Licence: not for the US, EU, UK or Korea.
+`<Picture 2…>` and voice samples as `<Audio n>`. Character chat videos (since 2026-12-09; Wan 2.2 before) are
+`h3-video` from a fresh photo, 768×1344 for 5 s: `CharacterMedia.clipPrompt` (`Sources/CharacterCore/CharacterMedia.swift`)
+wraps `motionPrompt` (the age and look, the request, then "Natural, smooth motion; the camera holds steady.") in the
+structured form, says nobody speaks, and asks for the setting's ambience with no music. Licence: not for the US, EU, UK
+or Korea.
 
 ### LongCat-Video-Avatar 1.6
 
