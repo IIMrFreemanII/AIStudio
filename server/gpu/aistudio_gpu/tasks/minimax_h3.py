@@ -7,8 +7,10 @@ Qwen3-VL conditioner (62 GB) and VAEs, registered in a ``ComponentsManager`` tha
 runs (they don't fit an H200 together):
 
 - ``h3-video`` (``transformer/``): text only (``t2va``), or from a first and/or last keyframe (``fl2va``);
-- ``h3-references`` (``transformer_ref/``): ``ref2va``, up to four pictures and three voice or music clips the prompt
-  names as ``<Picture n>`` / ``<Audio n>``.
+- ``h3-references`` (``transformer_ref/``): ``ref2va``, up to four pictures, three motion videos and three voice or
+  music clips the prompt names as ``<Picture n>`` / ``<Video n>`` / ``<Audio n>`` (in that order). A video lends its
+  motion and camera (a dance onto the person of a picture); its own sound is left out, so the clip's sound comes from
+  the prompt.
 
 ``fast`` (the default) runs LightX2V's Turbo LoRA for that partition at 8 model evaluations; off, the guidance-distilled
 base model at 49 (diffusers' default 50 sigma grid points; the scheduler counts the terminal 0 too). Both LoRAs use the
@@ -34,6 +36,7 @@ from __future__ import annotations
 
 import gc
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -54,8 +57,33 @@ SIZES = {"768p": 768, "544p": 544}  # 544p: about 2.3× faster per step (diffuse
 ASPECTS = ("auto", "16:9", "9:16", "1:1")
 FAST_STEPS, FULL_STEPS = 8, 49  # model evaluations
 LORAS = {"t2va": "turbo/fl2v.safetensors", "ref2va": "turbo/ref2v.safetensors"}
-MAX_REFERENCE_IMAGES, MAX_REFERENCE_AUDIO = 4, 3
+MAX_REFERENCE_IMAGES, MAX_REFERENCE_VIDEOS, MAX_REFERENCE_AUDIO = 4, 3, 3
 MIN_AUDIO_SECONDS = 2.0  # each audio reference: 2–15 s (the model card)
+MIN_VIDEO_SECONDS = 1.0  # diffusers reads a video reference at 2 fps in pairs, so it needs about a second
+
+
+def motion_frames(path: Path, seconds: float, short_edge: int = SHORT_EDGE) -> np.ndarray:
+    """A motion reference's first ``seconds`` as uint8 [T, H, W, 3] on H3's 24 fps clock, its short edge at most
+    ``short_edge`` (diffusers puts it on that canvas anyway; a phone's 4K clip would otherwise be gigabytes of frames).
+    ffmpeg re-encodes first, so a phone clip's rotation is applied and its sound dropped."""
+    import imageio_ffmpeg
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    out = path.with_name(path.stem + "-motion.mp4")
+    scale = (f"scale='if(lt(iw,ih),min({short_edge},iw),-2)':'if(lt(iw,ih),-2,min({short_edge},ih))'")
+    cmd = [ffmpeg, "-y", "-v", "error", "-i", str(path), "-t", f"{seconds:.3f}", "-map", "0:v:0", "-an",
+           "-vf", f"fps={FPS},{scale}", "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+           str(out)]
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    if done.returncode != 0 or not out.exists():
+        raise ValueError(f"the motion video couldn't be read: {done.stderr.strip()[-400:]}")
+    reader = imageio_ffmpeg.read_frames(str(out))
+    w, h = next(reader)["size"]
+    frames = [np.frombuffer(f, dtype=np.uint8).reshape(h, w, 3) for f in reader]
+    if len(frames) < MIN_VIDEO_SECONDS * FPS:
+        raise ValueError(f"the motion video is {len(frames) / FPS:.1f} s; it has to be at least "
+                         f"{MIN_VIDEO_SECONDS:g} s")
+    return np.stack(frames)
 
 
 def num_frames(seconds: float) -> int:
@@ -362,7 +390,8 @@ class H3Worker(AdapterSlots):
 
     def run(self, task: TaskSpec, params: dict, inputs: dict[str, Path], sink, out_dir: Path) -> Output:
         import torch
-        from diffusers.modular_pipelines.minimax_h3 import MiniMaxH3AudioReference, MiniMaxH3ImageReference
+        from diffusers.modular_pipelines.minimax_h3 import (MiniMaxH3AudioReference, MiniMaxH3ImageReference,
+                                                            MiniMaxH3VideoReference)
         from PIL import Image
 
         check(task, params, inputs)
@@ -389,6 +418,9 @@ class H3Worker(AdapterSlots):
         else:
             refs: list = [MiniMaxH3ImageReference(image=Image.open(inputs[k]).convert("RGB"))
                           for k in (f"image{i}" for i in range(1, MAX_REFERENCE_IMAGES + 1)) if k in inputs]
+            # Motion videos after the pictures (<Video n> in order), on H3's clock, cut to the clip's length.
+            refs += [MiniMaxH3VideoReference(frames=motion_frames(inputs[k], frames_wanted / FPS), fps=float(FPS))
+                     for k in (f"video{i}" for i in range(1, MAX_REFERENCE_VIDEOS + 1)) if k in inputs]
             for k in (f"audio{i}" for i in range(1, MAX_REFERENCE_AUDIO + 1)):
                 if k in inputs:
                     samples, rate = read_wav(inputs[k])  # diffusers needs torchaudio to resample; we do it here

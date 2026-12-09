@@ -53,9 +53,18 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
     /// default: the negative prompt, which carries AgeGuard's terms, only applies in Quality). A Chroma fine-tune always
     /// runs full on the server; SDXL and MiniMax H3 Image have one mode.
     public var fastPhotos: Bool
-    /// Videos (MiniMax H3): Fast or Quality. Fast = the Turbo LoRA (8 steps, the default), Quality = the full model
-    /// (49 steps), several times the GPU time.
+    /// Videos and motion videos (MiniMax H3): Fast or Quality. Fast = the Turbo LoRA (8 steps), or with
+    /// `fastestVideos` NVIDIA's AnyFlow 2.0 (4 steps, about 0.6× Fast's GPU time; the default), Quality = the full
+    /// model (49 steps), several times the GPU time. `videoSpeed` reads and sets the pair.
     public var fastVideos: Bool
+    public var fastestVideos: Bool
+    public var videoSpeed: ClipSpeed {
+        get { fastVideos ? (fastestVideos ? .fastest : .fast) : .quality }
+        set {
+            fastVideos = newValue.fast
+            fastestVideos = newValue == .fastest
+        }
+    }
     /// The built-in template it was made from.
     public var templateID: String?
     public var created: Date
@@ -63,7 +72,7 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
 
     public init(id: UUID = UUID(), name: String, age: Int, gender: String, look: String = "", personality: String = "",
                 backstory: String = "", speakingStyle: String = "", likes: String = "", greeting: String = "",
-                voice: String = "", fastPhotos: Bool = false, fastVideos: Bool = true, date: Date = Date()) {
+                voice: String = "", fastPhotos: Bool = false, fastVideos: Bool = true, fastestVideos: Bool = true, date: Date = Date()) {
         self.id = id
         self.name = name
         self.age = age
@@ -90,6 +99,7 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
         self.topP = 0.95
         self.fastPhotos = fastPhotos
         self.fastVideos = fastVideos
+        self.fastestVideos = fastestVideos
         self.templateID = nil
         self.created = date
         self.updated = date
@@ -97,7 +107,7 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, age, gender, look, personality, backstory, speakingStyle, likes, greeting, voice, traits, artModel
-        case loras, portraits, selectedPortrait, voiceEngine, voiceSamples, selectedVoiceSample, media, initiative, checkInHours, temperature, topP, fastPhotos, fastVideos, templateID, created, updated
+        case loras, portraits, selectedPortrait, voiceEngine, voiceSamples, selectedVoiceSample, media, initiative, checkInHours, temperature, topP, fastPhotos, fastVideos, fastestVideos, templateID, created, updated
     }
 
     public init(from decoder: Decoder) throws {
@@ -128,6 +138,8 @@ public struct Character: Codable, Identifiable, Equatable, Sendable, Hashable {
         topP = try c.decodeIfPresent(Double.self, forKey: .topP) ?? 0.95
         fastPhotos = try c.decodeIfPresent(Bool.self, forKey: .fastPhotos) ?? false
         fastVideos = try c.decodeIfPresent(Bool.self, forKey: .fastVideos) ?? true
+        // Fastest became the default on 2026-12-09: characters saved in Fast before it move to Fastest.
+        fastestVideos = try c.decodeIfPresent(Bool.self, forKey: .fastestVideos) ?? true
         templateID = try c.decodeIfPresent(String.self, forKey: .templateID)
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date(timeIntervalSince1970: 0)
         updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? Date(timeIntervalSince1970: 0)

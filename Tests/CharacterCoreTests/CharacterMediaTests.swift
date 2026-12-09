@@ -122,11 +122,14 @@ private var utc: Calendar {
 
     @Test func motionVideos() throws {
         var c = hero()
-        // Jobs: the still, then Wan-Animate-2 for the clip's length (capped at 10 s).
+        // Jobs: the still, then MiniMax H3 from references for the clip's length (5–10 s), counting the reference's
+        // frames too.
         let jobs = CharacterMedia.jobs(.motion, character: c, text: "", hasVoiceSample: true, clipSeconds: 5)
-        #expect(jobs.map(\.task) == ["sdxl", "wan-animate2"])
-        #expect(abs(jobs[1].work - 0.512 * 120) < 1e-9)
+        #expect(jobs.map(\.task) == ["sdxl", "h3-references"])
+        #expect(jobs[1].work == MovieShots.work(width: 768, height: 1344, frames: 240))
         #expect(CharacterMedia.motionWork(seconds: 60) == CharacterMedia.motionWork(seconds: 10))
+        #expect(CharacterMedia.motionWork(seconds: 2) == CharacterMedia.motionWork(seconds: 5))
+        #expect(CharacterMedia.motionSeconds(2) == 5 && CharacterMedia.motionSeconds(7) == 7 && CharacterMedia.motionSeconds(42) == 10)
         #expect(CharacterCost.alwaysAsks(.motion))
         // Motion goes with video: on for characters saved before it existed, off with video.
         c.media = [.photo, .video]
@@ -134,13 +137,30 @@ private var utc: Calendar {
         c.media = [.photo, .voice]
         #expect(!c.sends.contains(.motion))
         #expect(!MediaKind.toggled.contains(.motion))
-        // The graph binds: the still and the clip into Wan Animate.
+        // The graph binds: the still as picture 1 and the clip as video 1 of H3's references, portrait, in the speed.
         let still = URL(fileURLWithPath: "/tmp/still.png"), clip = URL(fileURLWithPath: "/tmp/dance.mp4")
-        let r = CharacterMedia.motionRender(hero(), still: still, clip: clip, seconds: 42, scene: "a beach", seed: 3, server: "s")
-        #expect(r.values["seconds"] == .double(10) && r.values["scene"] == .string("a beach"))
+        let prompt = CharacterMedia.motionClipPrompt(hero(), scene: "on a beach")
+        let r = CharacterMedia.motionRender(hero(), prompt: prompt, still: still, clip: clip, seconds: 42, seed: 3, server: "s")
+        #expect(r.values["seconds"] == .double(10) && r.values["aspect"] == .string("9:16") && r.values["negative"] == nil)
         #expect(r.values["clip"] == .string("/tmp/dance.mp4") && r.values["still"] == .string("/tmp/still.png"))
-        let g = try CharacterMedia.motionTemplate().bind(r.values, optional: Set(r.values.keys), remove: r.unusedPictures)
-        #expect(g.nodes.contains { $0.type == "RemoteWanAnimate" } && g.nodes.contains { $0.type == "LoadVideo" })
+        for speed in ClipSpeed.allCases {
+            let g = try CharacterMedia.motionTemplate(speed: speed).bind(r.values, optional: Set(r.values.keys), remove: r.unusedPictures)
+            let h3 = g.nodes.first { $0.type == "RemoteH3References" }
+            #expect(h3?.inputs["image1"] == .link(node: "still", output: "image"))
+            #expect(h3?.inputs["video1"] == .link(node: "clip", output: "video"))
+            #expect(h3?.inputs["fast"] == .value(.bool(speed.fast)) && h3?.inputs["fastest"] == .value(.bool(speed == .fastest)))
+            #expect(g.nodes.contains { $0.type == "LoadVideo" } && !g.nodes.contains { $0.type == "RemoteWanAnimate" })
+        }
+        // The prompt: MiniMax's reference form, the person of picture 1 moving as video 1, its own look never shown.
+        for field in ["subject_definitions:", "summary:", "retention_analysis:", "detailed_description:", "overall_soundscape:",
+                      "non_diegetic_music: none"] {
+            #expect(prompt.contains(field))
+        }
+        #expect(prompt.contains("<Picture 1>") && prompt.contains("<Video 1>") && prompt.contains("A 28-year-old adult"))
+        #expect(prompt.contains("on a beach") && prompt.contains("Nobody speaks") && prompt.contains("never appear"))
+        var anime = hero()
+        anime.artModel.style = .anime
+        #expect(CharacterMedia.motionClipPrompt(anime, scene: "").contains("anime style"))
         let look = CharacterMedia.motionLook(hero())
         #expect(look.hasPrefix("A 28-year-old adult") && !look.hasSuffix("."))
         #expect(CharacterMedia.motionStillPrompt(hero(), request: "", scene: nil).contains("full-body"))

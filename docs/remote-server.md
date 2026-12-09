@@ -424,6 +424,9 @@ H100 (`AISTUDIO_GPU_AVATAR`):
 
 ### Motion transfer: Wan-Animate-2
 
+Deleted from the Modal Volume on 2026-12-09; character chat motion videos moved to `h3-references` with a motion
+video (see MiniMax H3 below). The node and tasks stay for a server that still has the weights.
+
 **`wan-animate2`**: Wan-Animate-2 distilled (Apache 2.0), through diffusers 0.42.1's modular pipeline.
 - A character picture (`image`) and a driving video (`video`) make a clip of that character moving as the person in
   the video moves, expressions included. The scene comes from the picture, not the video.
@@ -461,7 +464,7 @@ S2V image's commit, plus its preprocessing's packages: onnxruntime, SAM2, moviep
 | Node | Task | What it makes |
 |---|---|---|
 | MiniMax H3 Video with Sound | `h3-video` | A clip from the prompt alone, or from a first and/or last frame |
-| MiniMax H3 from References | `h3-references` | A clip from up to four pictures and three voice or music clips (2–15 s each), which the prompt names as `<Picture 1>` and `<Audio 1>`; a character can speak in a reference's voice |
+| MiniMax H3 from References | `h3-references` | A clip from up to four pictures, three motion videos (`video1`…, at least 1 s; their moves and camera, cut to the clip's length, their sound left out) and three voice or music clips (2–15 s each), which the prompt names as `<Picture 1>`, `<Video 1>` and `<Audio 1>`; a character can speak in a reference's voice, or dance as the person in a video does (character chat motion videos since 2026-12-09) |
 
 H3 makes 5–15 s at 24 fps, a 768-pixel short edge (`size` 544p is about 2.3× faster per step) and 32 kHz stereo:
 dialogue, effects and ambience from the same model. Write the prompt in MiniMax's structure

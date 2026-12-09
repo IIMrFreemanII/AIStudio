@@ -139,7 +139,8 @@ package struct CharacterMediaKindsRow: View {
     }
 }
 
-/// Fast or Quality for the character's photos (Chroma only: other art models have one mode) and videos (MiniMax H3).
+/// Fast or Quality for the character's photos (Chroma only: other art models have one mode); Fastest, Fast or
+/// Quality for their videos and motion videos (MiniMax H3).
 package struct CharacterMediaModesRows: View {
     @Binding package var c: CharactersModel.Companion
 
@@ -155,12 +156,11 @@ package struct CharacterMediaModesRows: View {
             }
         }
         MGFormRow("Videos") {
-            Picker("Videos", selection: $c.fastVideos) {
-                Text("Fast").tag(true)
-                Text("Quality").tag(false)
+            Picker("Videos", selection: $c.videoSpeed) {
+                ForEach(ClipSpeed.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .labelsHidden().pickerStyle(.segmented).fixedSize()
-            .mgHelp("Fast: H3 Turbo (8 steps), for iterating; Quality: the full model (49 steps), several times the GPU time, for the final clip")
+            .mgHelp("Videos and motion videos. Fastest: AnyFlow 2.0 (4 steps, the default), the cheapest; Fast: H3 Turbo (8 steps); Quality: the full model (49 steps), several times the GPU time, for the final clip")
         }
     }
 }

@@ -474,8 +474,11 @@ voice description plus the quoted line.
 
 **References** (`h3-references`; the
 [ref guide](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/skills/h3-prompt-writing/references/ref-en.txt)): tags
-`<Subject n>`, `<Picture n>` and `<Audio n>`. Each picture gets a role such as `fully_preserved` or `weak_reference`,
-and each audio clip one such as `reference` for timbre only. Audio clips run 2–15 s.
+`<Subject n>`, `<Picture n>`, `<Video n>` and `<Audio n>`. Each picture gets a role such as `fully_preserved` or
+`weak_reference`, and each audio clip one such as `reference` for timbre only. Audio clips run 2–15 s. A `<Video n>` is a
+motion and camera reference: a subject takes "its appearance from `<Picture 1>` and its movement from `<Video 1>`",
+and the video's line in `retention_analysis` is `attribute_transfer`. Our server leaves a motion video's own sound out
+and cuts it to the clip's length (at least 1 s, at most three videos).
 
 **Control:** no negative prompt (the checkpoints are CFG-distilled, [card](https://huggingface.co/MiniMaxAI/MiniMax-H3)).
 Our `fast` is LightX2V's Turbo LoRA at 8 evaluations, and off is 49. LoRAs per partition (FL2VA for `h3-video`,
@@ -503,8 +506,10 @@ for shots without lines, and `referencePrompt(for:in:pictures:voices:)` for talk
 `<Picture 2…>` and voice samples as `<Audio n>`. Character chat videos (since 2026-12-09; Wan 2.2 before) are
 `h3-video` from a fresh photo, 768×1344 for 5 s: `CharacterMedia.clipPrompt` (`Sources/CharacterCore/CharacterMedia.swift`)
 wraps `motionPrompt` (the age and look, the request, then "Natural, smooth motion; the camera holds steady.") in the
-structured form, says nobody speaks, and asks for the setting's ambience with no music. Licence: not for the US, EU, UK
-or Korea.
+structured form, says nobody speaks, and asks for the setting's ambience with no music. Character motion videos ("Have
+her do this" on a clip; Wan-Animate-2 before 2026-12-09) are `h3-references` with a standing full-body still as
+`<Picture 1>` and the user's clip as `<Video 1>`, 5–10 s: `CharacterMedia.motionClipPrompt` writes the reference form.
+Both run in the character's speed, Fastest (AnyFlow 2.0) by default. Licence: not for the US, EU, UK or Korea.
 
 ### LongCat-Video-Avatar 1.6
 

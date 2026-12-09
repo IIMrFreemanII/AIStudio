@@ -124,10 +124,12 @@ def _h3(task: TaskSpec, params: dict, inputs: dict[str, Path], out_dir: Path) ->
     write_wav(tone(n / FPS, SAMPLE_RATE, 2, params["seed"]), SAMPLE_RATE, sound)
     path = out_dir / "result.mp4"
     write_mp4(frames, path, fps=FPS, audio=sound)
-    references = sum(1 for k in inputs if k.startswith(("image", "audio")) and k not in ("image", "last_image"))
+    references = sum(1 for k in inputs if k.startswith(("image", "video", "audio")) and k not in ("image", "last_image"))
+    videos = sorted(k for k in inputs if k.startswith("video"))
     return Output(path, "video", "video/mp4", extra={"frames": n, "width": w, "height": h, "seconds": n / FPS,
                                                     "sampleRate": SAMPLE_RATE, "audioChannels": 2,
-                                                    "fast": params["fast"], "references": references})
+                                                    "fast": params["fast"], "references": references,
+                                                    "videos": videos, "distill": params.get("distill")})
 
 
 class FakeModelWorker:

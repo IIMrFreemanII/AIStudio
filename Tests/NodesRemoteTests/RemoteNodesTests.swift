@@ -430,6 +430,14 @@ struct RemoteNodesTests {
         await #expect(throws: (any Error).self) { _ = try await run(short) }
     }
 
+    @Test func h3ReferencesTakeOptionalMotionVideosBetweenPicturesAndVoices() {
+        let names = RemoteH3ReferencesNode.schema.inputs.map(\.name)
+        let videos = RemoteH3ReferencesNode.schema.inputs.filter { $0.name.hasPrefix("video") }
+        #expect(videos.map(\.name) == ["video1", "video2", "video3"] && videos.allSatisfy { $0.optional && $0.type == .video })
+        #expect(names.firstIndex(of: "image4")! < names.firstIndex(of: "video1")!)
+        #expect(names.firstIndex(of: "video3")! < names.firstIndex(of: "audio1")!)
+    }
+
     @Test(.enabled(if: hasServer)) func fluxReturnsAnImage() async throws {
         let (result, _) = try await run([
             GraphNode(id: "flux", type: "RemoteFlux", inputs: [
