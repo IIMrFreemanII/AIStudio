@@ -195,8 +195,6 @@ public enum LipSyncEngine: String, Codable, Sendable, CaseIterable, Identifiable
     case wanS2V = "wan-s2v"
     /// LongCat-Video-Avatar 1.6: from the keyframe, distilled to 8 steps; one or two speakers.
     case longcat
-    /// InfiniteTalk: makes the shot's ordinary Wan clip, then re-syncs the speaker to the lines (keeps its motion).
-    case infiniteTalk = "infinitetalk"
 
     public var id: String { rawValue }
 
@@ -204,7 +202,6 @@ public enum LipSyncEngine: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .wanS2V: "Wan 2.2 S2V"
         case .longcat: "LongCat Avatar"
-        case .infiniteTalk: "InfiniteTalk"
         }
     }
 
@@ -213,7 +210,6 @@ public enum LipSyncEngine: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .wanS2V: "wan22-s2v"
         case .longcat: "longcat-avatar"
-        case .infiniteTalk: "infinitetalk"
         }
     }
 }
@@ -946,7 +942,10 @@ public struct MovieProject: Codable, Identifiable, Sendable, Equatable {
         mix = try c.decodeIfPresent(MovieMix.self, forKey: .mix) ?? MovieMix()
         lipSync = try c.decodeIfPresent(Bool.self, forKey: .lipSync) ?? true
         // Movies from before the choice used Wan S2V; an engine this version doesn't know falls back to it.
-        lipSyncEngine = (try? c.decodeIfPresent(LipSyncEngine.self, forKey: .lipSyncEngine)) ?? .wanS2V
+        // InfiniteTalk (it dubbed a Wan clip) was removed on 2026-12-09 with its model: its movies get LongCat.
+        let lipSyncName = (try? c.decodeIfPresent(String.self, forKey: .lipSyncEngine)).flatMap { $0 }
+        lipSyncEngine = lipSyncName == "infinitetalk" ? .longcat
+            : lipSyncName.flatMap(LipSyncEngine.init(rawValue:)) ?? .wanS2V
         voiceEngine = (try? c.decodeIfPresent(VoiceEngine.self, forKey: .voiceEngine)) ?? .qwen3
         videoEngine = (try? c.decodeIfPresent(VideoEngine.self, forKey: .videoEngine)) ?? .wan22
         fastPictures = try c.decodeIfPresent(Bool.self, forKey: .fastPictures) ?? false

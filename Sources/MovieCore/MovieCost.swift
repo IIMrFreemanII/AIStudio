@@ -207,7 +207,6 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         "wan22-s2v": (450, 32.3, 90),
         // The distilled lip-sync models: guesses (8 and 4 steps of a 14–16B DiT) until measured.
         "longcat-avatar": (90, 32.3, 120),
-        "infinitetalk": (60, 32.3, 150),
         // Wan-Animate-2 on an H200 (2026-11-27): 145 s for 5 s at 576×841 (0.48 MP × 120 frames); load and compile 75 s.
         "wan-animate2": (145, 58.1, 75),
         "qwen3-tts": (6, 4, 60),

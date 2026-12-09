@@ -82,8 +82,7 @@ package struct MovieClipsPage: View {
                          options: LipSyncEngine.allCases.map { ($0, $0.title) }, maxWidth: 160)
                     .disabled(doc.isBusy)
                     .mgHelp("Wan 2.2 S2V: from the keyframe, 40 steps. LongCat Avatar: from the keyframe, 8 steps, "
-                            + "one or two speakers. InfiniteTalk: makes the shot's ordinary clip, then re-syncs the "
-                            + "speaker to the lines (talking shots up to 7.5 s)")
+                            + "one or two speakers")
                     .mgTestAnchor("movie-lip-sync-engine")
                     .onChange(of: doc.movie.lipSyncEngine) { model.fitShotsToLines(doc) }
             }

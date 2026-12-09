@@ -182,7 +182,7 @@ struct SavePresetSheet: View {
         func has(_ t: String...) -> Bool { !types.isDisjoint(with: t) }
         if has("RemoteHunyuan3D", "RemoteMeshOps", "SaveModel3D", "PreviewModel3D", "LoadModel3D") { return .model3d }
         if has("VideoSampler", "RemoteWanTextToVideo", "RemoteWanImageToVideo", "RemoteWanSpeechToVideo",
-               "RemoteLongCatAvatar", "RemoteInfiniteTalk", "RemoteWanAnimate", "RemoteH3Video", "RemoteH3References", "RemoteLTX23") { return .video }
+               "RemoteLongCatAvatar", "RemoteWanAnimate", "RemoteH3Video", "RemoteH3References", "RemoteLTX23") { return .video }
         if has("TextToAudio", "RemoteTextToSound") { return .sound }
         if has("TextToMusic", "RemoteTextToMusic") { return .music }
         if has("TextToSpeech", "RemoteTextToSpeech", "RemoteBreezeSpeech") { return .speech }

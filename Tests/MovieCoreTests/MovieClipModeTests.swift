@@ -127,8 +127,7 @@ private func decoder() -> JSONDecoder {
         GraphNode(id: "video", type: "RemoteWanTextToVideo", inputs: [:], position: GraphPoint(x: 0, y: 0)),
     ]), slots: [:])
     let templates = [MovieShots.template(), t2v, MovieH3.videoTemplate(), MovieH3.referencesTemplate(),
-                     MovieShots.talkingTemplate(for: .wanS2V), MovieShots.talkingTemplate(for: .longcat),
-                     MovieShots.talkingTemplate(for: .infiniteTalk)]
+                     MovieShots.talkingTemplate(for: .wanS2V), MovieShots.talkingTemplate(for: .longcat)]
     var withMode = 0
     for template in templates {
         let quality = MovieClips.clipMode(false, template)
@@ -141,11 +140,11 @@ private func decoder() -> JSONDecoder {
             }
         }
     }
-    #expect(withMode >= 5)
+    #expect(withMode >= 4)  // Wan I2V, T2V, H3 video and references
     for type in ["RemoteWanImageToVideo", "RemoteWanTextToVideo", "RemoteH3Video", "RemoteH3References"] {
         #expect(MovieClips.nodeTypes.contains(type))
     }
-    for type in ["RemoteWanSpeechToVideo", "RemoteLongCatAvatar", "RemoteInfiniteTalk", "LoadImage"] {
+    for type in ["RemoteWanSpeechToVideo", "RemoteLongCatAvatar", "LoadImage"] {
         #expect(!MovieClips.nodeTypes.contains(type))
     }
     let wan = MovieClips.clipMode(false, MovieShots.template())

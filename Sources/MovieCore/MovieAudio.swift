@@ -48,8 +48,7 @@ public enum MovieVoices {
     public static let gap = 0.25
     public static let tail = 0.4
 
-    /// The longest a lip-synced shot may be (S2V, LongCat); other shots are capped by `Shot.durationRange`, and so are
-    /// InfiniteTalk's, since it dubs the shot's ordinary clip (at most 121 frames).
+    /// The longest a lip-synced shot may be (S2V, LongCat); other shots are capped by `Shot.durationRange`.
     public static let maxTalking = 12.0
 
     /// The speech node's type and its inputs besides the reference, per engine.
@@ -201,8 +200,8 @@ public enum MovieVoices {
         return out
     }
 
-    public static func maxDuration(_ shot: Shot, lipSync: Bool, engine: LipSyncEngine = .wanS2V) -> Double {
-        lipSync && shot.talking && engine != .infiniteTalk ? maxTalking : Shot.durationRange.upperBound
+    public static func maxDuration(_ shot: Shot, lipSync: Bool) -> Double {
+        lipSync && shot.talking ? maxTalking : Shot.durationRange.upperBound
     }
 
     /// Stretches shots that are too short for their lines (rounded up to 0.1 s, never shortened, never past the
@@ -218,7 +217,7 @@ public enum MovieVoices {
             let incoming = carried[shot.id] ?? 0
             let carry = canCarry(i, in: movie)
             if let needed = neededDuration(shot, incoming: incoming, canCarry: carry) {
-                let cap = maxDuration(shot, lipSync: lipSync, engine: movie.lipSyncEngine)
+                let cap = maxDuration(shot, lipSync: lipSync)
                 if needed > cap + 1e-9 { unfit.append(shot.id) }
                 if needed > shot.duration {
                     movie.shots[i].duration = max(shot.duration, (min(needed, cap) * 10 - 1e-9).rounded(.up) / 10)

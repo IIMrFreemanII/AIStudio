@@ -344,35 +344,22 @@ extension SmokeTest {
               "clip times were learned")
         // The other lip-sync models, on the talking shots only: a new take each, at their 25 fps, with the voice in.
         let talkingIDs = doc.movie.shots.filter { MovieShots.usesLipSync($0, in: doc.movie) }.map(\.id)
-        for engine in [LipSyncEngine.longcat, .infiniteTalk] {
+        for engine in [LipSyncEngine.longcat] {
             doc.movie.lipSyncEngine = engine
-            // The Shots page's picker re-fits the shots on a change: with InfiniteTalk the fake voices' lines are too
-            // long for its talking shots, which it says (expected; a race with the sheet otherwise).
-            try? await Task.sleep(for: .milliseconds(300))
-            if engine == .infiniteTalk, doc.error?.contains("longer than the shot can be") == true { doc.error = nil }
+            try? await Task.sleep(for: .milliseconds(300))  // the Shots page's picker re-fits the shots on a change
             let before = doc.movie.shots.map(\.videos.count)
             model.moviesModel.requestClips(doc, shots: talkingIDs)
             await waitForGate(doc)
             guard let gate = doc.pendingGate else { say("FAIL no cost gate for \(engine.title): \(doc.error ?? "")"); return false }
             let counts = gate.estimate.lines.map(\.count)
-            // InfiniteTalk dubs each shot's ordinary clip, so those are counted too.
-            check(engine == .infiniteTalk ? counts == [2, 2] : counts.last == 2,
-                  "the \(engine.title) gate counts the talking shots: \(counts)")
+            check(counts.last == 2, "the \(engine.title) gate counts the talking shots: \(counts)")
             check(gate.estimate.notes.contains { $0.contains(engine.title) }, "it names \(engine.title)")
-            if engine == .infiniteTalk {
-                // The fake voices' 9.3 s shots are past a clip's 7.5 s: the sheet says the last frame holds.
-                check(gate.estimate.notes.contains { $0.contains("7.5 s") }, "it says the long shots hold their last frame")
-            }
             doc.pendingGate = nil
             gate.run()
-            // InfiniteTalk renders each talking shot twice (the clip, then the dub): past the default minute when the
-            // Mac is busy, and the checks below (and H3's gate after) need the job over.
+            // Past the default minute when the Mac is busy, and the checks below (and H3's gate after) need the job over.
             let started = Date()
             await waitForJob(doc, seconds: 600)
             check(doc.job == nil, "the \(engine.title) job finished (\(Int(Date().timeIntervalSince(started))) s)")
-            // Switching to InfiniteTalk (the Shots page's picker) re-fits the shots and warns that these lines are
-            // longer than its talking shots can be; any other error is a failure.
-            if engine == .infiniteTalk, doc.error?.contains("longer than the shot can be") == true { doc.error = nil }
             check(doc.error == nil, "\(engine.title) made the talking clips\(doc.error.map { ": \($0)" } ?? "")")
             for id in talkingIDs {
                 guard let i = doc.movie.shots.firstIndex(where: { $0.id == id }) else { continue }

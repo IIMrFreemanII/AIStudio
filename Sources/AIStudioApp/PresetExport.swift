@@ -340,24 +340,6 @@ enum PresetExport {
                             "video": .link(node: "cloud", output: "video")], position: GraphPoint(x: 700, y: 120)),
                      ])
                  }),
-            Spec(id: "cloud-infinitetalk", name: "Lip-Sync a Clip · Cloud GPU", category: .video, models: [],
-                 modelName: "InfiniteTalk on a GPU server",
-                 summary: "Dub a clip: the speaker's lips, head and body follow new speech while the camera move stays, on an NVIDIA GPU. The result is as long as the speech. About a minute of GPU time for a short clip.",
-                 symbol: "cloud", needsServer: "gpu", build: { _ in
-                     Graph(nodes: [
-                        GraphNode(id: "clip", type: "LoadVideo", inputs: ["path": .value(.string(""))],
-                                  position: GraphPoint(x: 40, y: 60)),
-                        GraphNode(id: "speech", type: "LoadAudio", inputs: ["path": .value(.string(""))],
-                                  position: GraphPoint(x: 40, y: 260)),
-                        GraphNode(id: "cloud", type: "RemoteInfiniteTalk", inputs: [
-                            "video": .link(node: "clip", output: "video"),
-                            "audio": .link(node: "speech", output: "audio"),
-                            "prompt": .value(.string("A person talking, natural expressions")),
-                        ], position: GraphPoint(x: 340, y: 60)),
-                        GraphNode(id: "show", type: "PreviewVideo", inputs: [
-                            "video": .link(node: "cloud", output: "video")], position: GraphPoint(x: 700, y: 120)),
-                     ])
-                 }),
             Spec(id: "cloud-wan-animate", name: "Copy a Clip's Motion · Cloud GPU", category: .video, models: [],
                  modelName: "Wan-Animate-2 on a GPU server",
                  summary: "Make a character move like the person in a video, expressions included, in the picture's own scene. The clip's sound stays. About 2.5 minutes of GPU time for 5 seconds.",

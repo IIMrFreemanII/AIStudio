@@ -43,7 +43,7 @@ public enum MoviePlanner {
     public static func talkingCap(for movie: MovieProject) -> Double {
         if movie.videoEngine == .minimaxH3 { return MovieH3.maxSeconds }
         guard movie.lipSync else { return Shot.durationRange.upperBound }
-        return movie.lipSyncEngine == .infiniteTalk ? Shot.durationRange.upperBound : MovieVoices.maxTalking
+        return MovieVoices.maxTalking
     }
 
     public static func shotPrompt(for movie: MovieProject, scene: MovieScene) -> (system: String, user: String) {

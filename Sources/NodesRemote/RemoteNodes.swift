@@ -12,7 +12,7 @@ import NodesStandard
 public enum RemoteNodes {
     public static let all: [NodeImplementation.Type] = [
         RemoteWanTextToVideoNode.self, RemoteWanImageToVideoNode.self, RemoteWanSpeechToVideoNode.self,
-        RemoteLongCatAvatarNode.self, RemoteInfiniteTalkNode.self, RemoteWanAnimateNode.self, RemoteFluxNode.self, RemoteQwenImageNode.self,
+        RemoteLongCatAvatarNode.self, RemoteWanAnimateNode.self, RemoteFluxNode.self, RemoteQwenImageNode.self,
         RemoteQwenImageEditNode.self, RemoteSD35Node.self, RemoteSDXLNode.self, RemoteAnimaNode.self, RemoteChromaNode.self,
         RemoteTextToMusicNode.self, RemoteTextToSoundNode.self, RemoteTextToSpeechNode.self, RemoteBreezeSpeechNode.self, RemoteH3VideoNode.self, RemoteH3ReferencesNode.self, RemoteLTX23Node.self,
         RemoteH3ImageNode.self, RemoteHunyuan3DNode.self, RemoteMeshOpsNode.self,
@@ -32,7 +32,7 @@ public enum RemoteNodes {
     public static let taskIDs: [String: String] = [
         "RemoteWanTextToVideo": "wan22-t2v", "RemoteWanImageToVideo": "wan22-i2v",
         "RemoteWanSpeechToVideo": "wan22-s2v", "RemoteLongCatAvatar": "longcat-avatar",
-        "RemoteInfiniteTalk": "infinitetalk", "RemoteWanAnimate": "wan-animate2", "RemoteFlux": "flux1-dev",
+        "RemoteWanAnimate": "wan-animate2", "RemoteFlux": "flux1-dev",
         "RemoteQwenImage": "qwen-image", "RemoteQwenImageEdit": "qwen-image-edit", "RemoteSD35": "sd35-large", "RemoteSDXL": "sdxl",
         "RemoteAnima": "anima", "RemoteChroma": "chroma",
         "RemoteTextToMusic": "ace-step-xl", "RemoteTextToSound": "stable-audio-3", "RemoteTextToSpeech": "qwen3-tts", "RemoteBreezeSpeech": "breeze-tts", "RemoteH3Video": "h3-video", "RemoteH3References": "h3-references",
@@ -573,43 +573,6 @@ public struct RemoteLongCatAvatarNode: NodeImplementation {
         let (url, _) = try await runRemoteJob(task: "longcat-avatar", params: params,
                                               images: ["image": try inputs.object("image")], audios: audios,
                                               inputs: inputs, context: context)
-        return ["video": .object(try await loadVideo(url))]
-    }
-}
-
-/// InfiniteTalk (Apache 2.0): dubs a clip, re-syncing the speaker's lips, head and body to new speech while keeping
-/// the clip's camera move and look. 4 steps (lightx2v LoRA), about a minute of H100 time for a short clip. The
-/// result is as long as the speech (past the clip's end its last frame holds), at 25 fps, with the speech in.
-public struct RemoteInfiniteTalkNode: NodeImplementation {
-    public static let schema = NodeSchema(
-        type: "RemoteInfiniteTalk", displayName: "InfiniteTalk Lip-Sync (Cloud GPU)", category: "remote",
-        inputs: [
-            InputSpec("video", .video),
-            InputSpec("audio", .audio),
-            RemoteNodes.serverInput,
-            InputSpec("prompt", .string, default: .string(""), widget: .text(multiline: true)),
-            InputSpec("seed", .int, default: .int(0), widget: .seed),
-            InputSpec("resolution", .string, default: .string("480p"), widget: .choice(["480p", "720p"])),
-            // 0 = automatic (4).
-            InputSpec("steps", .int, default: .int(0), widget: .number(min: 0, max: 40, step: 1), zeroLabel: "auto"),
-            // 0 = automatic (2); higher follows the speech more tightly.
-            InputSpec("audio_guidance", .float, default: .double(0),
-                      widget: .number(min: 0, max: 10, step: 0.5), zeroLabel: "auto"),
-        ],
-        outputs: [OutputSpec("video", .video)])
-    public init() {}
-
-    public func execute(_ inputs: NodeInputs, context: ExecutionContext) async throws -> [String: Value] {
-        let params: [String: Any] = [
-            "prompt": try inputs.string("prompt"), "seed": try inputs.int("seed"),
-            "resolution": try inputs.string("resolution"), "steps": try inputs.int("steps"),
-            "audio_guidance": try inputs.float("audio_guidance"),
-        ]
-        let speech: AudioClip = try inputs.object("audio")
-        let (url, _) = try await runRemoteJob(task: "infinitetalk", params: params,
-                                              audios: ["audio": MediaOps.channels(speech, 1)],
-                                              videos: ["video": try inputs.object("video")], inputs: inputs,
-                                              context: context)
         return ["video": .object(try await loadVideo(url))]
     }
 }

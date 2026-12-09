@@ -184,11 +184,6 @@ struct NodeExtras: View {
                      + "where the other speaks). Use clean speech, with no music under it.")
                     .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
             }
-            if node.type == "RemoteInfiniteTalk" {
-                Text("Dubs a clip: the speaker's lips, head and body follow the new speech, and the camera move stays. "
-                     + "The result is as long as the speech; past the clip's end its last frame holds.")
-                    .font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
-            }
             if node.type == "RemoteWanAnimate" {
                 Text("The picture's character moves as the person in the clip moves, expressions included, in the "
                      + "picture's scene (not the clip's). Use a full-body picture for a full-body clip. Start and seconds "

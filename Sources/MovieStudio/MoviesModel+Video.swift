@@ -36,8 +36,7 @@ extension MoviesModel {
         let size = doc.movie.aspect.videoSize
         let engine = doc.movie.lipSyncEngine
         let talking = shots.filter { MovieShots.usesLipSync($0, in: doc.movie) }
-        // InfiniteTalk dubs each talking shot's ordinary clip, so those are made too.
-        let plain = shots.filter { !MovieShots.usesLipSync($0, in: doc.movie) || engine == .infiniteTalk }
+        let plain = shots.filter { !MovieShots.usesLipSync($0, in: doc.movie) }
         let work = plain.map { MovieShots.work(width: size.width, height: size.height,
                                                frames: MovieShots.frames(for: $0.duration)) }
         let talkWork = talking.map { MovieShots.talkingWork(width: size.width, height: size.height, seconds: $0.duration) }
@@ -60,19 +59,8 @@ extension MoviesModel {
                 "Talking shots are animated from their lines by LongCat Avatar (lips in sync, 8 steps). With two "
                     + "speakers, each keeps the side of the frame the shot list gave them (else the first to speak is "
                     + "taken to be on the left)."
-            case .infiniteTalk:
-                "Talking shots are made like the others, then InfiniteTalk re-syncs the speaker to their lines (lips, "
-                    + "head and body; the camera move stays)."
             }
             notes.append(how + " Turn lip-sync off on this page to animate them like the others.")
-        }
-        if engine == .infiniteTalk {
-            let long = talking.filter { $0.duration > Shot.durationRange.upperBound + 1e-9 }
-                .compactMap { number(of: $0, in: doc.movie) }
-            if !long.isEmpty {
-                notes.append("Shot \(long.map(String.init).joined(separator: ", ")) is longer than a clip can be "
-                    + "(7.5 s): past the clip's end its last frame holds while the lines finish.")
-            }
         }
         let unvoiced = shots.filter { $0.talking && !MovieShots.usesLipSync($0, in: doc.movie) }.count
         if unvoiced > 0, doc.movie.lipSync {
@@ -83,9 +71,7 @@ extension MoviesModel {
         gateImages(doc, title: shots.count == 1 ? "Make a Clip" : "Make Clips", work: [
             ImageWork(label: plain.count == 1 ? "1 clip" : "\(plain.count) clips", task: "wan22-i2v", jobs: plain.count,
                       megapixels: avg(work), fast: fast),
-            ImageWork(label: engine == .infiniteTalk
-                        ? (talking.count == 1 ? "1 lip-sync" : "\(talking.count) lip-syncs")
-                        : (talking.count == 1 ? "1 talking clip" : "\(talking.count) talking clips"),
+            ImageWork(label: talking.count == 1 ? "1 talking clip" : "\(talking.count) talking clips",
                       task: engine.task, jobs: talking.count, megapixels: avg(talkWork)),
         ], extraNotes: notes) { [weak self] in
             self?.makeClips(doc, shots: shots.map(\.id), speed: fast ? .fast : .quality, seeds: seeds, select: select)
@@ -236,9 +222,6 @@ extension MoviesModel {
                     }
                     render = MovieShots.longCatRender(shot, movie: doc.movie, startImage: start, voices: voices,
                                                       seed: seed, server: server)
-                case .infiniteTalk:
-                    render = MovieShots.dubRender(shot, movie: doc.movie, folder: folder, startImage: start,
-                                                  ends: ends, voice: voice, seed: seed, server: server)
                 }
             } else {
                 render = MovieShots.render(shot, movie: doc.movie, folder: folder, startImage: start, ends: ends,

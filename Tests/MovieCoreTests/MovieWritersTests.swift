@@ -166,8 +166,9 @@ private func outlined() throws -> MovieProject {
 
     var m = MovieProject()
     #expect(MoviePlanner.talkingCap(for: m) == 12)
-    m.lipSyncEngine = .infiniteTalk
+    m.lipSync = false
     #expect(MoviePlanner.talkingCap(for: m) == 7.5)
+    m.lipSync = true
     m.videoEngine = .minimaxH3
     #expect(MoviePlanner.talkingCap(for: m) == 15)
 }

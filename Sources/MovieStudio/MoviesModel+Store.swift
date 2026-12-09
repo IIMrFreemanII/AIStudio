@@ -16,8 +16,8 @@ extension MoviesModel {
     package func newMovie() -> MovieDocument {
         var project = MovieProject()
         project.llm = defaultMovieLLM
-        // MiniMax H3 clips and LongCat lip-sync: Wan 2.2 (and with it S2V and InfiniteTalk's movie path, which dubs a
-        // Wan clip) was deleted from the Modal Volume on 2026-12-09. MovieProject's own defaults stay Wan for old files.
+        // MiniMax H3 clips and LongCat lip-sync: Wan 2.2 (and with it S2V) was deleted from the Modal Volume on
+        // 2026-12-09, and InfiniteTalk removed. MovieProject's own defaults stay Wan for old files.
         project.videoEngine = .minimaxH3
         project.lipSyncEngine = .longcat
         let doc = MovieDocument(movie: project)
