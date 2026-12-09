@@ -9,8 +9,10 @@ head. ``AISTUDIO_PRECISION_<FAMILY>=bf16`` keeps a family in bf16 (``wanted``).
 
 Converted parts are stored as copies beside their bf16 folders (``save_copy``). For MiniMax H3, H3 Image and LTX-2.3
 the bf16 folders were then deleted from the Volume (2026-11-29, the user's call): their copies are all there is
-(``weights_dir``, ``copies_usable``), so those families run in fp8 only and their copies can't be made again without
-downloading the bf16 weights.
+(``weights_dir``, ``copies_usable``), so those families run quantized only and their copies can't be made again without
+downloading the bf16 weights. H3 and H3 Image load part by part (``copy_sources``): a part whose bf16 weights are back
+on the Volume loads those and stores its copy beside the other parts' copies (how their fp8 copies were made again on
+2026-12-09, when fp8 became their default once more).
 
 Two ways to multiply (``AISTUDIO_FP8_MATMUL``):
 - ``scaled`` (the default): fp8 tensor-core matmuls (``torch._scaled_mm``) with each activation row scaled to fp8 on
@@ -40,9 +42,10 @@ _capability_ok = None
 _quantize = None  # the row quantizer FP8Linear uses: compiled (fused) on first use, else the plain one
 
 
-# Each family's precision when its ``AISTUDIO_PRECISION_*`` isn't set: fp4 for MiniMax H3, H3 Image and LTX-2.3 since
-# 2026-11-29 (the user's call), fp8 for the rest (LongCat).
-DEFAULT_PRECISION = {"AISTUDIO_PRECISION_H3": "fp4", "AISTUDIO_PRECISION_H3_IMAGE": "fp4", "AISTUDIO_PRECISION_LTX": "fp4"}
+# Each family's precision when its ``AISTUDIO_PRECISION_*`` isn't set: fp4 for LTX-2.3 (the user's call, 2026-11-29),
+# fp8 for the rest. MiniMax H3 and H3 Image were fp4 from 2026-11-29 and are fp8 again since 2026-12-09: fp4 left
+# visible artifacts (the user's call; their fp4 copies were deleted).
+DEFAULT_PRECISION = {"AISTUDIO_PRECISION_LTX": "fp4"}
 
 
 def precision(env_name: str) -> str:
@@ -578,7 +581,7 @@ def copies_usable(sources: dict, env_name: str, margin_gib: float = 40) -> bool:
 
     def no(reason: str) -> bool:
         if only:
-            raise RuntimeError(f"{', '.join(only)}: only the fp8 copy is on the Volume (the bf16 weights were deleted), "
+            raise RuntimeError(f"{', '.join(only)}: only a copy is on the Volume (the bf16 weights were deleted), "
                                f"and {reason}")
         return False
 
@@ -595,6 +598,39 @@ def copies_usable(sources: dict, env_name: str, margin_gib: float = 40) -> bool:
     if torch.cuda.get_device_properties(0).total_memory - size < margin_gib * 2**30:
         return no("this GPU is too small for them (the offload fallback loads the bf16 weights)")
     return True
+
+
+def copy_sources(sources: dict, env_name: str, margin_gib: float = 40) -> dict:
+    """The parts (name → bf16 folder) a worker loads from their copies, part by part: those whose copy for the mode
+    is current; a part without one that still has its bf16 weights loads those (the worker converts it and stores the
+    copy, as on a first cold start). So bf16 weights downloaded again for one part make its copy beside the others'
+    copies (H3's transformers in fp8 again, 2026-12-09). Raises, saying why, where a part has neither, or a copy is
+    all a part has and copies can't load (bf16 wanted, no CUDA GPU, too small a GPU)."""
+    import torch
+
+    mode = precision(env_name)
+    only = [name for name, src in sources.items() if copy_only(src)]
+
+    def no(reason: str) -> dict:
+        if only:
+            raise RuntimeError(f"{', '.join(only)}: only a copy is on the Volume (the bf16 weights were deleted), "
+                               f"and {reason}")
+        return {}
+
+    if mode == "bf16":
+        return no(f"{env_name}=bf16 needs the bf16 weights")
+    if not torch.cuda.is_available():
+        return no("the copies load on a CUDA GPU only")
+    kinds = {name: load_kind(src, name, mode) for name, src in sources.items()}
+    lost = [name for name, kind in kinds.items() if kind is None and not has_weights(sources[name])]
+    if lost:
+        raise RuntimeError(f"{', '.join(lost)}: neither the bf16 weights nor a current {mode} copy is on the Volume")
+    picked = {name: src for name, src in sources.items() if kinds[name] is not None}
+    size = sum(f.stat().st_size for name, src in picked.items()
+               for f in copy_dir(src, kinds[name]).glob("*.safetensors"))
+    if picked and torch.cuda.get_device_properties(0).total_memory - size < margin_gib * 2**30:
+        return no("this GPU is too small for them (the offload fallback loads the bf16 weights)")
+    return picked
 
 
 def load_copies(sources: dict, init_kwargs: dict | None = None, mode: str = "fp8") -> dict:

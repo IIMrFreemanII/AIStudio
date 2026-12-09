@@ -180,9 +180,10 @@ class H3ImageWorker(AdapterSlots):
         # there: half the read. load_components then loads only the parts still missing.
         sub = getattr(self.pipe._component_specs.get("transformer"), "subfolder", None) or "transformer"
         self.fp8_sources = {"transformer": root / sub, "text_encoder": text_root / "text_encoder"}
-        if fp8.copies_usable(self.fp8_sources, "AISTUDIO_PRECISION_H3_IMAGE"):
+        copied = fp8.copy_sources(self.fp8_sources, "AISTUDIO_PRECISION_H3_IMAGE")
+        if copied:
             status(f"Loading MiniMax H3 Image ({fp8.precision('AISTUDIO_PRECISION_H3_IMAGE')})")
-            self.pipe.update_components(**fp8.load_copies(self.fp8_sources,
+            self.pipe.update_components(**fp8.load_copies(copied,
                                                           mode=fp8.precision("AISTUDIO_PRECISION_H3_IMAGE")))
         # The index names Hub repos; load every part from the volume instead (the text encoder from H3's folder).
         self.pipe.load_components(dtype=torch.bfloat16, pretrained_model_name_or_path={

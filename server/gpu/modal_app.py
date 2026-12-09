@@ -40,10 +40,10 @@ default B200) and ``AISTUDIO_GPU_H3_FALLBACK`` (the GPUs to take when none is fr
 L40S their weights are stored in fp8), ``AISTUDIO_GPU_SD`` (SDXL, default L40S), ``AISTUDIO_GPU_SD35`` (SD 3.5 Large with Turbo resident beside it, default H100), ``AISTUDIO_GPU_ANIMA`` (Anima, default L40S), ``AISTUDIO_GPU_CHROMA`` (Chroma1-HD with Flash resident beside it, default H100), ``AISTUDIO_GPU_AUDIO`` (default L40S),
 ``AISTUDIO_UPLOADS_GB`` (default 50), ``AISTUDIO_LLM_IDLE`` (default 180),
 ``AISTUDIO_VLLM`` (the vLLM version, default 0.33.0), ``AISTUDIO_LLAMA_IMAGE`` (llama.cpp's server image),
-``AISTUDIO_PRECISION_H3`` / ``_H3_IMAGE`` / ``_LTX`` / ``_LONGCAT`` (``fp4``, the default for the first three since
-2026-11-29, ``fp8``, LongCat's default, ``fp4w`` or ``bf16``: those models' weights, see ``tasks/fp8.py`` and
-``tasks/fp4.py``; H3, H3 Image and LTX keep only their fp8 / fp4 copies on the Volume, so for them ``bf16`` fails with a
-message), ``HF_ENABLE_PARALLEL_LOADING`` (default yes), ``AISTUDIO_LLM_MAX_GPUS`` (default 8), ``AISTUDIO_LLM_VOLUME`` (a separate v2 Volume for language models; unset,
+``AISTUDIO_PRECISION_H3`` / ``_H3_IMAGE`` / ``_LTX`` / ``_LONGCAT`` (``fp8``, the default for H3, H3 Image (again
+since 2026-12-09: fp4 left visible artifacts) and LongCat, ``fp4``, LTX's default since 2026-11-29, ``fp4w`` or
+``bf16``: those models' weights, see ``tasks/fp8.py`` and ``tasks/fp4.py``; H3 and H3 Image keep only their fp8 copies
+on the Volume, so for them ``bf16`` fails with a message), ``HF_ENABLE_PARALLEL_LOADING`` (default yes), ``AISTUDIO_LLM_MAX_GPUS`` (default 8), ``AISTUDIO_LLM_VOLUME`` (a separate v2 Volume for language models; unset,
 they live on the models Volume).
 """
 
@@ -178,7 +178,7 @@ env = {"AISTUDIO_GPU_WAN": GPU_WAN, "AISTUDIO_GPU_FLUX": GPU_FLUX, "AISTUDIO_GPU
        # fp8 weights (tasks/fp8.py) for the biggest models, or bf16; and diffusers reading a model's shards in
        # parallel (≈ 2× the models Volume's read speed of one file at a time, measured 2026-11-28).
        **{f"AISTUDIO_PRECISION_{k}": os.environ.get(f"AISTUDIO_PRECISION_{k}", default)
-          for k, default in (("H3", "fp4"), ("H3_IMAGE", "fp4"), ("LTX", "fp4"), ("LONGCAT", "fp8"))},
+          for k, default in (("H3", "fp8"), ("H3_IMAGE", "fp8"), ("LTX", "fp4"), ("LONGCAT", "fp8"))},
        "HF_ENABLE_PARALLEL_LOADING": os.environ.get("HF_ENABLE_PARALLEL_LOADING", "yes"),
        "AISTUDIO_PROFILE": os.environ.get("AISTUDIO_PROFILE", "0"),
        "AISTUDIO_CUDA_GRAPHS": os.environ.get("AISTUDIO_CUDA_GRAPHS", "1")}

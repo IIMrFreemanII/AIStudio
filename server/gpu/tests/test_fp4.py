@@ -84,8 +84,9 @@ def test_precision_setting(monkeypatch):
         assert fp8.wanted("AISTUDIO_PRECISION_LONGCAT") is quantized
 
 
-def test_fp4_is_the_default_for_h3_h3_image_and_ltx(monkeypatch):
-    for family, want in (("H3", "fp4"), ("H3_IMAGE", "fp4"), ("LTX", "fp4"), ("LONGCAT", "fp8")):
+def test_fp4_is_the_default_for_ltx_and_fp8_for_h3_h3_image_and_longcat(monkeypatch):
+    """H3 and H3 Image were fp4 from 2026-11-29 and are fp8 again since 2026-12-09 (fp4 left visible artifacts)."""
+    for family, want in (("H3", "fp8"), ("H3_IMAGE", "fp8"), ("LTX", "fp4"), ("LONGCAT", "fp8")):
         monkeypatch.delenv(f"AISTUDIO_PRECISION_{family}", raising=False)
         assert fp8.precision(f"AISTUDIO_PRECISION_{family}") == want
         monkeypatch.setenv(f"AISTUDIO_PRECISION_{family}", "nonsense")
