@@ -88,22 +88,21 @@ import Testing
 }
 
 @Suite struct PromptEngineLLMTests {
-    let installed = ["modal/qwen3-vl-8b-instruct", "modal/qwen3.8-27b-abliterated-nvfp4"]
+    let installed = ["modal/qwen3-vl-8b-instruct", "modal/qwen4-35b-a3b-uncensored-fp8"]
 
-    @Test func theNVFP4ModelIsTheDefault() {
-        #expect(PromptEngineLLM.pick(installed: installed, saved: nil) == "modal/qwen3.8-27b-abliterated-nvfp4")
-        // the deleted bf16 original is no fallback any more: the first vision model is
-        #expect(PromptEngineLLM.pick(installed: ["modal/qwen3-vl-8b-instruct", "modal/qwen3.8-27b-abliterated"],
-                                     saved: nil) == "modal/qwen3-vl-8b-instruct")
+    @Test func qwen4IsTheDefault() {
+        #expect(PromptEngineLLM.pick(installed: installed, saved: nil) == "modal/qwen4-35b-a3b-uncensored-fp8")
+        // without Qwen4 (the old 27B deleted) the first vision model is the fallback
+        #expect(PromptEngineLLM.pick(installed: ["modal/qwen3-vl-8b-instruct"], saved: nil) == "modal/qwen3-vl-8b-instruct")
         #expect(PromptEngineLLM.pick(installed: [], saved: nil) == nil)
     }
 
     @Test func aSavedPickWinsWhileInstalled() {
         #expect(PromptEngineLLM.pick(installed: installed, saved: "modal/qwen3-vl-8b-instruct") ==
                 "modal/qwen3-vl-8b-instruct")
-        // a saved pick of the deleted bf16 model falls back to the NVFP4 one
-        #expect(PromptEngineLLM.pick(installed: installed, saved: "modal/qwen3.8-27b-abliterated") ==
-                "modal/qwen3.8-27b-abliterated-nvfp4")
+        // a saved pick of the deleted Qwen3.8-27B falls back to Qwen4
+        #expect(PromptEngineLLM.pick(installed: installed, saved: "modal/qwen3.8-27b-abliterated-nvfp4") ==
+                "modal/qwen4-35b-a3b-uncensored-fp8")
     }
 
     @Test func chatStateRoundTripsAndSummarizesTries() throws {

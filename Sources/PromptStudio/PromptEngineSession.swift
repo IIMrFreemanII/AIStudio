@@ -151,7 +151,7 @@ package final class PromptEngineSession: PromptToolHost {
 extension PromptsModel {
     package static let promptEngineLLMKey = "promptEngineLLM"
 
-    /// The engine's LLM: the one picked last (if still installed and with vision), else the NVFP4 Qwen3.8-27B, else
+    /// The engine's LLM: the one picked last (if still installed and with vision), else the uncensored Qwen4, else
     /// the first installed vision model (PromptEngineLLM).
     package var defaultPromptEngineLLM: LLMKey? {
         let vision = host.llmListings.flatMap { server, listing in
