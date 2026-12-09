@@ -212,21 +212,24 @@ public struct GPUTimings: Codable, Sendable, Equatable {
         "wan-animate2": (145, 58.1, 75),
         "qwen3-tts": (6, 4, 60),
         "breeze-tts": (6, 4, 60),
-        // MiniMax H3, fast (8 steps), fp4 on a B200: a 5 s 1344×768 clip is 124 frames ≈ 128. Measured on Modal on
-        // 2026-11-29: 31–56 s to sample a clip (67–73 s with reference pictures), a 27–38 s cold load.
+        // MiniMax H3, fast (8 steps), fp8 on a B200 (fp4 until 2026-12-09): a 5 s 1344×768 clip is 124 frames ≈ 128.
+        // Measured on Modal on 2026-11-29 in fp4: 31–56 s to sample a clip (67–73 s with reference pictures), a 27–38 s
+        // cold load; fp8 on 2026-12-09: 35.3 s to sample (fp4 30.5 s), a 37.9 s warm job.
         "h3-video": (45, 128, 35),
-        // MiniMax H3 Fastest (AnyFlow 2.0, 4 steps), fp4 on a B200, measured on Modal 2026-12-08: 17.4–17.6 s to
-        // sample a 5 s 1344×768 clip vs 29.2 s for Fast (8 steps); ≈ 19–20 s a warm job.
-        "h3-video:fastest": (28, 128, 35),
+        // MiniMax H3 Fastest (AnyFlow 2.0, 4 steps), measured on Modal: in fp4 on 2026-12-08, 17.4–17.6 s to sample a
+        // 5 s 1344×768 clip vs 29.2 s for Fast (8 steps), ≈ 19–20 s a warm job; in fp8 (the default since 2026-12-09)
+        // a step takes ≈ 15 % longer (3.97 vs 3.39 s on a cold container).
+        "h3-video:fastest": (32, 128, 35),
         "h3-references": (70, 128, 35),
         // From references at Fastest (AnyFlow 2.0 Ref2VA, 4 steps), one picture and one voice, measured on Modal
         // 2026-12-08: 20 s to sample a 5 s 1344×768 clip (3.7 s a step), a 22.6 s warm job vs 53.4 s for Fast.
         "h3-references:fastest": (32, 128, 35),
         // Their Quality mode (49 steps): guesses from 49 vs 8 model evaluations (≈ 4.4 s an evaluation on a B200 in
-        // fp4, plus setup) until learned.
+        // fp4, a little more in fp8, plus setup) until learned.
         "h3-video:quality": (230, 128, 35),
         "h3-references:quality": (290, 128, 35),
-        // The 3D object's tasks, measured on Modal on 2026-12-01: an H3 Image concept (1024², 6 steps, fp4 on a B200)
+        // The 3D object's tasks, measured on Modal on 2026-12-01: an H3 Image concept (1024², 6 steps, fp4 on a B200;
+        // fp8 since 2026-12-09, about the same: 3.0 vs 2.8 s to sample 832×1216)
         // 8.2 s with a 40 s cold load; a Hunyuan3D mesh with texture (L40S) 67 s with an 88 s load; mesh-ops (CPU) 1.3 s
         // with a 13 s cold start. Before these, the 60 s / 120 s fallbacks made the concept sheets 3–5× too high.
         "h3-image": (9, 1.05, 45),

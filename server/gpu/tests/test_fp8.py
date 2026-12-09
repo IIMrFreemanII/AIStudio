@@ -413,7 +413,7 @@ def test_copies_usable_says_why_when_a_copy_is_all_there_is(tmp_path, monkeypatc
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     assert not fp8.copies_usable({"transformer": with_bf16}, "AISTUDIO_PRECISION_TEST")  # the bf16 path is there
-    with pytest.raises(RuntimeError, match="transformer: only the fp8 copy .* CUDA GPU only"):
+    with pytest.raises(RuntimeError, match="transformer: only a copy .* CUDA GPU only"):
         fp8.copies_usable({"transformer": src}, "AISTUDIO_PRECISION_TEST")
     monkeypatch.setenv("AISTUDIO_PRECISION_TEST", "bf16")
     with pytest.raises(RuntimeError, match="AISTUDIO_PRECISION_TEST=bf16 needs the bf16 weights"):
@@ -429,6 +429,37 @@ def test_copies_usable_says_why_when_a_copy_is_all_there_is(tmp_path, monkeypatc
     monkeypatch.setattr(fp8, "COPY_FORMAT", fp8.COPY_FORMAT + 1)
     with pytest.raises(RuntimeError, match="copy of transformer is missing or out of date"):
         fp8.copies_usable({"transformer": src}, "AISTUDIO_PRECISION_TEST")
+
+
+def test_copy_sources_loads_copies_part_by_part_and_bf16_where_a_copy_is_missing(tmp_path, monkeypatch):
+    """H3 in fp8 again (2026-12-09): the text encoder has only its fp8 copy, the transformer's bf16 weights were
+    downloaded again beside its fp4 copy: the encoder loads its copy, the transformer its bf16 weights (the worker
+    converts it and stores the fp8 copy)."""
+    monkeypatch.setattr(fp8, "MATMUL", "dequant")
+    model = _tiny_wan()
+    fp8.convert(model, device="cpu")
+    encoder = tmp_path / "h3" / "text_encoder"
+    encoder.mkdir(parents=True)
+    assert fp8.save_copy(model, encoder, text_encoder=True)  # its copy is all there is
+    transformer = _save({"x": torch.zeros(1)}, tmp_path / "h3" / "transformer")
+    sources = {"text_encoder": encoder, "transformer": transformer}
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda i: type("P", (), {"total_memory": 200 * 2**30}))
+    monkeypatch.delenv("AISTUDIO_PRECISION_TEST", raising=False)  # fp8
+    assert fp8.copy_sources(sources, "AISTUDIO_PRECISION_TEST") == {"text_encoder": encoder}
+    with pytest.raises(RuntimeError, match="only a copy"):
+        fp8.copies_usable(sources, "AISTUDIO_PRECISION_TEST")  # the all-or-nothing check LTX and LongCat keep
+
+    for f in transformer.glob("*.safetensors"):  # neither weights nor a copy: say so
+        f.unlink()
+    with pytest.raises(RuntimeError, match="transformer: neither the bf16 weights nor a current fp8 copy"):
+        fp8.copy_sources(sources, "AISTUDIO_PRECISION_TEST")
+
+    monkeypatch.setenv("AISTUDIO_PRECISION_TEST", "bf16")
+    with pytest.raises(RuntimeError, match="only a copy is on the Volume .* needs the bf16 weights"):
+        fp8.copy_sources({"text_encoder": encoder}, "AISTUDIO_PRECISION_TEST")
+    with_bf16 = _save({"x": torch.zeros(1)}, tmp_path / "other" / "transformer")
+    assert fp8.copy_sources({"transformer": with_bf16}, "AISTUDIO_PRECISION_TEST") == {}
 
 
 def test_a_mode_parks_and_a_fine_tune_swaps_back_from_a_copy(tmp_path, monkeypatch):
