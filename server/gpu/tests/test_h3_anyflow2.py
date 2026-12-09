@@ -108,6 +108,21 @@ def test_anchors_are_noised_in_h3_time():
     assert torch.allclose(s.scale_noise(x, 0.999, n), stock.scale_noise(x, 0.999, n))
 
 
+def test_video_workers_anyflow2_pipeline_keeps_the_keyframe_branch():
+    # diffusers prunes a pipeline built with workflow="t2va" to text only (no VAE encoder, no keyframe anchors), and
+    # the h3-video worker's partition is named t2va but runs fl2va too: Fastest clips ignored their keyframes.
+    pytest.importorskip("diffusers")
+    from diffusers.modular_pipelines.minimax_h3.modular_pipeline import MiniMaxH3ModularPipeline
+
+    from aistudio_gpu.tasks.minimax_h3 import anyflow2_blocks_workflow
+
+    video = MiniMaxH3ModularPipeline(blocks=af.blocks({}), workflow=anyflow2_blocks_workflow("t2va"))
+    assert list(video.blocks.sub_blocks["denoise"].sub_blocks) == ["ref2va", "fl2va", "t2va"]
+    assert "MiniMaxH3AutoVaeEncoderStep" in [type(b).__name__ for b in video.blocks.sub_blocks.values()]
+    refs = MiniMaxH3ModularPipeline(blocks=af.blocks({}), workflow=anyflow2_blocks_workflow("ref2va"))
+    assert "RefDenoise" in [type(b).__name__ for b in refs.blocks.sub_blocks.values()]
+
+
 def test_param_defaults_to_the_turbo_lora():
     p = TASKS["h3-video"].normalize({"prompt": "a lighthouse"})
     assert p["distill"] == "lightx2v"

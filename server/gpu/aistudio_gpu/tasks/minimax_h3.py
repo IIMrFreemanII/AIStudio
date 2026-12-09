@@ -86,6 +86,14 @@ def motion_frames(path: Path, seconds: float, short_edge: int = SHORT_EDGE) -> n
     return np.stack(frames)
 
 
+def anyflow2_blocks_workflow(workflow: str) -> str | None:
+    """The ``workflow=`` the AnyFlow2 pipeline is built with. diffusers prunes a pipeline's blocks to that workflow, and
+    the ``t2va`` worker also runs ``fl2va`` (keyframes): pruned to ``t2va`` its blocks had no keyframe branch, so
+    Fastest clips ignored their keyframes until 2026-12-09. So that worker keeps every branch, as its stock pipeline
+    does; ``ref2va`` is the references worker's only workflow."""
+    return None if workflow == "t2va" else workflow
+
+
 def num_frames(seconds: float) -> int:
     """`seconds` at 24 fps snapped up to the next 17·n + 5, kept within 5–15 s (124…345 frames)."""
     n = max(1, round(seconds * FPS))
@@ -312,7 +320,7 @@ class H3Worker(AdapterSlots):
         scale = h3_anyflow2.FINAL_STEP_SCALE[self.workflow]
         pipe = MiniMaxH3ModularPipeline(blocks=h3_anyflow2.blocks(self.anyflow2_heads),
                                         pretrained_model_name_or_path=str(self.models_root / "minimax-h3"),
-                                        workflow=self.workflow)
+                                        workflow=anyflow2_blocks_workflow(self.workflow))
         if self.workflow == "ref2va":
             pipe.register_to_config(reference_image_short_edge=h3_anyflow2.REFERENCE_SHORT_EDGE)
         shared = {n: getattr(self.pipe, n) for n in self.pipe.components
