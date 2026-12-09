@@ -117,7 +117,7 @@ public struct CharacterMemory: Codable, Equatable, Sendable {
 }
 
 /// What kind of generated media a message carries.
-/// `motion`: a video of the character doing what a clip the user sent shows (Wan-Animate-2 copies its motion).
+/// `motion`: a video of the character doing what a clip the user sent shows (MiniMax H3 copies its motion).
 public enum MediaKind: String, Codable, Sendable, CaseIterable {
     case photo, video, voice, talk, motion
 

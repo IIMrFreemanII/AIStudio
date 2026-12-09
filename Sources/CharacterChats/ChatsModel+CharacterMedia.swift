@@ -180,7 +180,8 @@ extension ChatsModel {
               canRedoInQuality(old, character: c), var recipe = old.recipe,
               let kind = CharacterCore.MediaKind(rawValue: old.kind), let server = photoServer(for: doc) else { return }
         recipe.fast = false
-        let job = kind == .photo ? CharacterMedia.photoJob(c, fast: false) : CharacterMedia.clipJob(c, fast: false)
+        recipe.fastest = nil
+        let job = kind == .photo ? CharacterMedia.photoJob(c, fast: false) : CharacterMedia.clipJob(c, speed: .quality)
         let estimate = host.charactersModel.mediaEstimate(jobs: [job], server: server)
         let decision = CharacterCost.decide(kind, estimate: estimate, autoLimit: characterAutoMediaUSD, asked: true,
                                             initiativeLeft: 0)
@@ -197,6 +198,11 @@ extension ChatsModel {
             guard let self, let doc else { return }
             await self.makeMedia(doc, turnID: newTurn, mediaID: media.id, character: c)
         }
+    }
+
+    /// The speed a recipe was (or is to be) made in; nil without one.
+    static func videoSpeed(_ r: ChatMedia.Recipe?) -> ClipSpeed? {
+        r.map { $0.fast ? ($0.fastest == true ? .fastest : .fast) : .quality }
     }
 
     private func setMedia(_ doc: ChatDocument, _ turnID: UUID, _ mediaID: UUID, _ change: (inout ChatMedia) -> Void) {
@@ -261,32 +267,36 @@ extension ChatsModel {
                                                server: server, to: still, title: "\(c.name)'s video (picture)",
                                                progress: phase("picture")))
                 }
-                let fast = CharacterMedia.clipJob(c, fast: media.recipe?.fast).fast
+                let speed = Self.videoSpeed(media.recipe) ?? c.videoSpeed
                 let seed = media.recipe?.seed ?? CharactersModel.mediaSeed()
                 let prompt = media.recipe?.prompt ?? CharacterMedia.clipPrompt(c, request: media.prompt)
                 let render = CharacterMedia.videoRender(c, prompt: prompt, start: still, seed: seed, server: server)
-                let run = try await host.charactersModel.host.runCharacterGraph(template: CharacterMedia.videoTemplate(fast: fast), render: render,
+                let run = try await host.charactersModel.host.runCharacterGraph(template: CharacterMedia.videoTemplate(speed: speed), render: render,
                                                                  title: "\(c.name)'s video", progress: phase("clip"))
-                recipe = .init(prompt: prompt, seed: seed, fast: fast, start: still.lastPathComponent)
+                recipe = .init(prompt: prompt, seed: seed, fast: speed.fast, fastest: speed == .fastest ? true : nil,
+                               start: still.lastPathComponent)
                 charge(host.charactersModel.host.recordCharacterJobs(run.jobs, work: CharacterMedia.clipWork))
                 file = try copyOutput(run, "video", to: folder, base: base)
             case .motion:
                 guard let source = media.source, FileManager.default.fileExists(atPath: folder.appendingPathComponent(source).path)
                 else { throw CharacterMediaError.noClip }
                 let clip = folder.appendingPathComponent(source)
-                let seconds = min(await MovieComposer.duration(of: clip) ?? CharacterMedia.maxMotionSeconds,
-                                  CharacterMedia.maxMotionSeconds)
+                let seconds = CharacterMedia.motionSeconds(await MovieComposer.duration(of: clip) ?? CharacterMedia.maxMotionSeconds)
                 let still = folder.appendingPathComponent("\(base)-start.png")
                 charge(try await host.charactersModel.drawPhoto(c, prompt: CharacterMedia.motionStillPrompt(c, request: media.prompt, scene: scene, context: host.charactersModel.artContext(c)),
                                            server: server, to: still, title: "\(c.name)'s video (picture)",
                                            extraNegative: CharacterMedia.motionStillNegative,
                                            faceStrength: CharacterMedia.motionFaceStrength,
                                            size: CharacterMedia.motionStillSize, progress: phase("picture")))
-                let render = CharacterMedia.motionRender(c, still: still, clip: clip, seconds: seconds,
-                                                         scene: CharacterMedia.motionScene(media.prompt),
-                                                         seed: CharactersModel.mediaSeed(), server: server)
-                let run = try await host.charactersModel.host.runCharacterGraph(template: CharacterMedia.motionTemplate(), render: render,
+                // MiniMax H3 from references: the still as <Picture 1>, the user's clip as <Video 1> (its moves).
+                let speed = c.videoSpeed, seed = CharactersModel.mediaSeed()
+                let prompt = CharacterMedia.motionClipPrompt(c, scene: CharacterMedia.motionScene(media.prompt))
+                let render = CharacterMedia.motionRender(c, prompt: prompt, still: still, clip: clip, seconds: seconds,
+                                                         seed: seed, server: server)
+                let run = try await host.charactersModel.host.runCharacterGraph(template: CharacterMedia.motionTemplate(speed: speed), render: render,
                                                                  title: "\(c.name)'s video", progress: phase("moves"))
+                recipe = .init(prompt: prompt, seed: seed, fast: speed.fast, fastest: speed == .fastest ? true : nil,
+                               start: still.lastPathComponent)
                 charge(host.charactersModel.host.recordCharacterJobs(run.jobs, work: CharacterMedia.motionWork(seconds: seconds)))
                 file = try copyOutput(run, "video", to: folder, base: base)
             case .talk:

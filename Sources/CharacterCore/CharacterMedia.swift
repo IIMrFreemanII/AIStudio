@@ -71,13 +71,18 @@ public enum CharacterMedia {
     public static let maxTalkSeconds = MovieVoices.maxTalking
     /// Motion clips copy at most this much of the user's clip (from its start).
     public static let maxMotionSeconds = 10.0
-    /// Wan-Animate-2's target area for chat (portrait; the shape is the still's) and its frame rate.
-    public static let motionArea = (width: 640, height: 800)
-    public static let motionFPS = 24.0
 
-    /// Wan-Animate-2's work for `seconds` of clip: megapixels × frames, as GPUTimings counts it.
+    /// A motion clip's length for a user's clip of `seconds`: as long as the clip, within H3's 5 s minimum and
+    /// `maxMotionSeconds` (a shorter clip's moves end early and H3 carries on).
+    public static func motionSeconds(_ seconds: Double) -> Double {
+        min(max(seconds, MovieH3.minSeconds), maxMotionSeconds)
+    }
+
+    /// An H3 motion clip's work: megapixels × frames, counting the reference video's frames too (the server cuts it
+    /// to the clip's length, on about the same canvas), since they lengthen what the model attends over.
     public static func motionWork(seconds: Double) -> Double {
-        Double(motionArea.width * motionArea.height) / 1e6 * (min(seconds, maxMotionSeconds) * motionFPS).rounded()
+        let frames = Int((motionSeconds(seconds) * MovieH3.fps).rounded(.up))
+        return MovieShots.work(width: clipSize.width, height: clipSize.height, frames: 2 * frames)
     }
 
     /// One GPU job of a request: its server task and its work for GPUTimings.
@@ -86,13 +91,16 @@ public enum CharacterMedia {
         public var work: Double
         /// The mode it runs in (tasks with one mode: true, which `GPUTimings.timingTask` leaves as the plain name).
         public var fast: Bool
-        public init(task: String, work: Double, fast: Bool = true) {
+        /// H3's Fastest (AnyFlow 2.0), with `fast`.
+        public var fastest: Bool
+        public init(task: String, work: Double, fast: Bool = true, fastest: Bool = false) {
             self.task = task
             self.work = work
             self.fast = fast
+            self.fastest = fastest
         }
         /// What the learned timings call this job (`GPUTimings.timingTask`).
-        public var timing: String { GPUTimings.timingTask(task, fast: fast) }
+        public var timing: String { GPUTimings.timingTask(task, fast: fast, fastest: fastest) }
     }
 
     /// Seconds a line takes to say: words / 2.6, at least 1.
@@ -101,16 +109,24 @@ public enum CharacterMedia {
         return max(1, Double(words) / 2.6)
     }
 
-    /// A photo's job (Chroma's mode: `fast`, the character's by default) and an H3 clip's job (`fast`: the character's
-    /// by default; Fast is H3's Turbo LoRA, Quality the full model), for a Quality redo of one picture or clip.
+    /// A photo's job (Chroma's mode: `fast`, the character's by default) and an H3 clip's job (`speed`: the character's
+    /// by default; Fastest is AnyFlow 2.0, Fast H3's Turbo LoRA, Quality the full model), for a Quality redo of one
+    /// picture or clip.
     public static func photoJob(_ c: Character, fast: Bool? = nil) -> Job {
         Job(task: CharacterArt.task(c.artModel.family),
             work: Double(CharacterArt.photoSize.width * CharacterArt.photoSize.height) / 1e6,
             fast: c.photosHaveModes ? (c.artModel.variant == nil && (fast ?? c.fastPhotos)) : true)
     }
 
-    public static func clipJob(_ c: Character, fast: Bool? = nil) -> Job {
-        Job(task: "h3-video", work: clipWork, fast: fast ?? c.fastVideos)
+    public static func clipJob(_ c: Character, speed: ClipSpeed? = nil) -> Job {
+        let speed = speed ?? c.videoSpeed
+        return Job(task: "h3-video", work: clipWork, fast: speed.fast, fastest: speed == .fastest)
+    }
+
+    /// A motion clip's job: H3 from references (the still and the user's clip), in the character's speed.
+    public static func motionJob(_ c: Character, seconds: Double, speed: ClipSpeed? = nil) -> Job {
+        let speed = speed ?? c.videoSpeed
+        return Job(task: "h3-references", work: motionWork(seconds: seconds), fast: speed.fast, fastest: speed == .fastest)
     }
 
     /// `clipSeconds`: a motion clip's length (the user's clip, capped at `maxMotionSeconds`).
@@ -127,7 +143,7 @@ public enum CharacterMedia {
         case .voice: return (hasVoiceSample ? [] : [sample]) + [line]
         case .video: return [photo, clip]
         case .talk: return [photo] + (hasVoiceSample ? [] : [sample]) + [line, longcat]
-        case .motion: return [photo, Job(task: "wan-animate2", work: motionWork(seconds: clipSeconds))]
+        case .motion: return [photo, motionJob(c, seconds: clipSeconds)]
         }
     }
 
@@ -187,10 +203,10 @@ public enum CharacterMedia {
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.;"))
     }
 
-    /// The video graph: Movie Studio's H3 shot template (start picture into MiniMax H3 Video with Sound), its `fast`
-    /// set to the character's mode (Turbo on or off). Other nodes, and Wan-Animate's motion graph, have no mode.
-    public static func videoTemplate(fast: Bool = true) -> MovieTemplate {
-        MovieClips.clipMode(fast, MovieH3.videoTemplate(name: "character-video"))
+    /// The video graph: Movie Studio's H3 shot template (start picture into MiniMax H3 Video with Sound), in `speed`
+    /// (Fastest, Fast or Quality; the character's). Other nodes have no mode.
+    public static func videoTemplate(speed: ClipSpeed = .fastest) -> MovieTemplate {
+        MovieClips.clipMode(speed, MovieH3.videoTemplate(name: "character-video"))
     }
 
     public static func videoStillPrompt(_ c: Character, request: String, scene: Scenario?,
@@ -231,32 +247,32 @@ public enum CharacterMedia {
 
     // MARK: Motion
 
-    /// The motion clip's graph: Load Image (the still) and Load Video (the user's clip) into Wan Animate (Cloud GPU)
-    /// into a Preview Video.
-    public static func motionTemplate(name: String = "character-motion") -> MovieTemplate {
+    /// The motion clip's graph: Load Image (the still, `<Picture 1>`) and Load Video (the user's clip, `<Video 1>`)
+    /// into MiniMax H3 from References into a Preview Video, portrait, in `speed` (the character's). Wan-Animate-2
+    /// made these until 2026-12-09, when its weights were deleted from the Modal Volume.
+    public static func motionTemplate(speed: ClipSpeed = .fastest, name: String = "character-motion") -> MovieTemplate {
         let still = GraphNode(id: "still", type: "LoadImage", inputs: ["path": .value(.string(""))],
                               position: GraphPoint(x: 40, y: 60))
         let clip = GraphNode(id: "clip", type: "LoadVideo", inputs: ["path": .value(.string(""))],
                              position: GraphPoint(x: 40, y: 300))
-        let animate = GraphNode(id: "animate", type: "RemoteWanAnimate", inputs: [
-            "image": .link(node: "still", output: "image"), "video": .link(node: "clip", output: "video"),
-            "prompt": .value(.string("")), "scene": .value(.string("")), "seed": .value(.int(0)),
-            "seconds": .value(.double(5)), "server": .value(.string("")),
+        let h3 = GraphNode(id: "video", type: "RemoteH3References", inputs: [
+            "image1": .link(node: "still", output: "image"), "video1": .link(node: "clip", output: "video"),
+            "prompt": .value(.string("")), "seed": .value(.int(0)), "seconds": .value(.double(5)),
+            "size": .value(.string("768p")), "aspect": .value(.string(MovieAspect.vertical.h3Aspect)),
+            "fast": .value(.bool(true)), "server": .value(.string("")),
         ], position: GraphPoint(x: 340, y: 60))
-        let out = GraphNode(id: "out", type: "PreviewVideo", inputs: ["video": .link(node: "animate", output: "video")],
+        let out = GraphNode(id: "out", type: "PreviewVideo", inputs: ["video": .link(node: "video", output: "video")],
                             position: GraphPoint(x: 720, y: 80))
-        var slots = Dictionary(uniqueKeysWithValues: ["prompt", "scene", "seed", "seconds", "server"].map {
-            ($0, MovieTemplate.Slot(node: "animate", input: $0))
-        })
+        var slots = Dictionary(uniqueKeysWithValues: MovieH3.videoSlots.map { ($0, MovieTemplate.Slot(node: "video", input: $0)) })
         slots["still"] = .init(node: "still", input: "path")
         slots["clip"] = .init(node: "clip", input: "path")
-        return MovieTemplate(name: name, graph: Graph(nodes: [still, clip, animate, out]), slots: slots)
+        return MovieClips.clipMode(speed, MovieTemplate(name: name, graph: Graph(nodes: [still, clip, h3, out]), slots: slots))
     }
 
     /// The still the motion starts from: the whole body, standing, empty hands, so a dance's arms and legs have
     /// somewhere to go (a seated, phone-holding selfie made the first real one dance sitting down); a plain photo, not
     /// a smartphone shot (which puts a phone in the hand). Its background is the reply's or the scene's place
-    /// (Wan-Animate-2 keeps the picture's).
+    /// (H3 keeps the picture's).
     public static func motionStillPrompt(_ c: Character, request: String, scene: Scenario?,
                                          context: CharacterArt.Context = .init()) -> String {
         var s = CharacterArt.spec(c, request: "", scene: scene, context: context)
@@ -289,17 +305,45 @@ public enum CharacterMedia {
     /// The reply's words as the motion clip's scene (a caption without "you"/"I").
     public static func motionScene(_ request: String) -> String { CharacterArt.caption(clean(request)) }
 
-    /// The look for Wan-Animate-2's caption: who they are and what they wear in the still.
+    /// Who they are and what they wear in the still.
     public static func motionLook(_ c: Character) -> String {
         let gender = clean(c.gender), look = clean(c.fullLook)
         return "A \(c.age)-year-old adult" + (gender.isEmpty ? "" : " \(gender)") + (look.isEmpty ? "" : ", \(look)")
     }
 
-    public static func motionRender(_ c: Character, still: URL, clip: URL, seconds: Double, scene: String, seed: Int,
+    /// The H3 references prompt for a motion clip, in MiniMax's reference form (`prompting.md`, MiniMax H3 video and
+    /// references): `<Subject 1>` is the person of `<Picture 1>` (the still, also the opening frame) moving as the
+    /// person in `<Video 1>` does, whose look and setting never appear. The user's clip's sound is left out by the
+    /// server, so nobody speaks and the sound is the setting's ambience and the person's movement.
+    public static func motionClipPrompt(_ c: Character, scene: String) -> String {
+        let look = c.artModel.style == .anime ? "2D-animated, anime style" : "Cinematic, live-action"
+        let scene = clean(scene)
+        let place = scene.isEmpty ? "" : " The scene: \(scene)."
+        return """
+        subject_definitions: <Subject 1> is the person whose appearance comes from <Picture 1> and whose movement comes \
+        from <Video 1>: \(motionLook(c)). <Picture 1> is the first frame of [Shot 1]: the setting, framing and light. \
+        <Video 1> is the motion reference: the body movement, its timing and the camera movement.
+        summary: [keyframe completion + reference generation] One vertical shot that begins exactly on <Picture 1>, in \
+        which <Subject 1> performs the movement of <Video 1>.
+        retention_analysis: <Subject 1> (appears in [Shot 1]): fully_preserved - the face, hair, body and clothing from \
+        <Picture 1> are kept. <Picture 1> ([Shot 1] first frame): fully_preserved - the setting and light are kept. \
+        <Video 1> (body movement and camera movement): attribute_transfer - <Subject 1> performs its movement beat for \
+        beat; the person, clothing and place of <Video 1> never appear.
+        detailed_description: [Shot 1] \(look), a vertical video, one continuous take. It begins exactly on <Picture 1>, \
+        keeping the person, clothing, setting and light.\(place) <Subject 1> performs the same movement as the person \
+        in <Video 1>, with the same timing, and the camera moves as it does in <Video 1>. Nobody speaks.
+        overall_soundscape: The quiet natural ambience of the setting and the sounds of the person's movement.
+        non_diegetic_music: none
+        """
+    }
+
+    /// A motion clip's values: `seconds` the clip's length (`motionSeconds` of the user's clip). No negative prompt
+    /// (H3 is CFG-distilled; the still carries AgeGuard's terms).
+    public static func motionRender(_ c: Character, prompt: String, still: URL, clip: URL, seconds: Double, seed: Int,
                                     server: String) -> MovieArt.Render {
         let values: [String: JSONValue] = [
-            "prompt": .string(motionLook(c)), "scene": .string(scene), "seed": .int(seed),
-            "seconds": .double(min(max(seconds, 1), maxMotionSeconds)), "server": .string(server),
+            "prompt": .string(prompt), "seed": .int(seed), "seconds": .double(motionSeconds(seconds)),
+            "aspect": .string(MovieAspect.vertical.h3Aspect), "server": .string(server),
             "still": .string(still.path), "clip": .string(clip.path),
         ]
         return MovieArt.Render(values: values, unusedPictures: [])

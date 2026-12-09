@@ -223,6 +223,7 @@ extension SmokeTest {
         check(video?.status == .done && video?.file?.hasSuffix(".mp4") == true, "the approved video is made (\(describe(video)))")
         let clipJob = GPUTimings.load(model.gpuTimingsURL).lastJob["h3-video"]
         check(clipJob != nil && clipJob != clipJobBefore, "the video's clip is made by MiniMax H3 (h3-video)")
+        check(video?.recipe?.fast == true && video?.recipe?.fastest == true, "a video is made in Fastest by default")
         let talkTurn = await send(doc, "say it on camera")
         let talkWaiting = await settled(talkTurn)
         check(talkWaiting?.kind == "talk" && talkWaiting?.status == .waiting, "a video message waits for the OK (\(describe(talkWaiting)))")
@@ -240,9 +241,14 @@ extension SmokeTest {
             let motionWaiting = await settled(motionTurn)
             check(motionWaiting?.kind == "motion" && motionWaiting?.status == .waiting && motionWaiting?.source == clip
                   && motionWaiting?.estimateUSD != nil, "the clip's motion video waits for the OK with its price (\(describe(motionWaiting)))")
+            let refsBefore = GPUTimings.load(model.gpuTimingsURL).lastJob["h3-references"]
             if let t = motionTurn, let m = motionWaiting { model.chatsModel.approveMedia(doc, turnID: t.id, mediaID: m.id) }
             let motion = await settled(motionTurn, [.done, .failed])
             check(motion?.status == .done && motion?.file?.hasSuffix(".mp4") == true, "the motion video is made (\(describe(motion)))")
+            let refs = GPUTimings.load(model.gpuTimingsURL).lastJob["h3-references"]
+            check(refs != nil && refs != refsBefore && motion?.recipe?.fastest == true
+                  && motion?.recipe?.prompt.contains("<Video 1>") == true,
+                  "the motion video is MiniMax H3 from references (the clip as <Video 1>), in Fastest")
             doc.pending = [.image(clip)]
             let askedTurn = await send(doc, "send a video")
             let asked = await settled(askedTurn)

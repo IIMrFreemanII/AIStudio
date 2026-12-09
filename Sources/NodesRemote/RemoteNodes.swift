@@ -1529,23 +1529,29 @@ public struct RemoteMeshOpsNode: NodeImplementation {
     }
 }
 
-/// MiniMax H3 from references: up to four pictures (characters, places, objects) and three voice or music clips
-/// (2–15 s each), which the prompt names as <Picture 1>… and <Audio 1>…; a character can speak in a reference's
-/// voice. The clip comes back with its sound.
+/// MiniMax H3 from references: up to four pictures (characters, places, objects), three motion videos (a dance or a
+/// camera move to copy, at least 1 s; their sound is left out) and three voice or music clips (2–15 s each), which the
+/// prompt names as <Picture 1>…, <Video 1>… and <Audio 1>…; a character can speak in a reference's voice. The clip
+/// comes back with its sound.
 public struct RemoteH3ReferencesNode: NodeImplementation {
     public static let pictures = ["image1", "image2", "image3", "image4"]
+    public static let motions = ["video1", "video2", "video3"]
     public static let voices = ["audio1", "audio2", "audio3"]
 
     public static let schema = NodeSchema(
         type: "RemoteH3References", displayName: "MiniMax H3 from References (Cloud GPU)", category: "remote",
         inputs: [InputSpec("loras", .cloudLoRAs, optional: true), InputSpec("image1", .image)] + pictures.dropFirst().map { InputSpec($0, .image, optional: true) }
-            + voices.map { InputSpec($0, .audio, optional: true) } + h3VideoInputs(),
+            + motions.map { InputSpec($0, .video, optional: true) } + voices.map { InputSpec($0, .audio, optional: true) }
+            + h3VideoInputs(),
         outputs: [OutputSpec("video", .video)])
     public init() {}
 
     public func execute(_ inputs: NodeInputs, context: ExecutionContext) async throws -> [String: Value] {
         var images: [String: MLXArray] = ["image1": try inputs.object("image1")]
         for name in Self.pictures.dropFirst() { images[name] = inputs.optionalObject(name, as: MLXArray.self) }
+        // The server numbers motion videos in order (<Video 1>…): close any gaps, as the pictures' callers do.
+        let clips = Self.motions.compactMap { inputs.optionalObject($0, as: VideoClip.self) }
+        let videos = Dictionary(uniqueKeysWithValues: clips.enumerated().map { (Self.motions[$0.offset], $0.element) })
         var audios: [String: AudioClip] = [:]
         for name in Self.voices { audios[name] = inputs.optionalObject(name, as: AudioClip.self) }
         var params = try h3Params(inputs)
@@ -1553,7 +1559,7 @@ public struct RemoteH3ReferencesNode: NodeImplementation {
         let (files, links) = try CloudLoRA.attach(inputs.optionalObject("loras", as: [CloudLoRA].self) ?? [],
                                                   family: "minimax-h3-ref", to: &params)
         let (url, _) = try await runRemoteJob(task: "h3-references", params: params, images: images,
-                                              audios: audios, files: files, links: links, inputs: inputs,
+                                              audios: audios, videos: videos, files: files, links: links, inputs: inputs,
                                               context: context)
         return ["video": .object(try await loadVideo(url))]
     }

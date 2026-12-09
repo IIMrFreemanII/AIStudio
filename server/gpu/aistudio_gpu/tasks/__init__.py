@@ -512,7 +512,9 @@ TASKS: dict[str, TaskSpec] = {t.id: t for t in [
              _h3_params(), optional_inputs=("image", "last_image") + LORA_INPUTS, models=("minimax-h3",), fallback_gpus=H3_FALLBACKS),
     TaskSpec("h3-references", "MiniMax H3 from references, with sound (licence: not US/EU/UK/Korea)", "video",
              "h3-references", GPU_H3, _h3_params(), inputs=("image1",),
-             optional_inputs=("image2", "image3", "image4", "audio1", "audio2", "audio3") + LORA_INPUTS,
+             # video1…3: motion references (a dance, a camera move) the prompt names as <Video n>.
+             optional_inputs=("image2", "image3", "image4", "video1", "video2", "video3", "audio1", "audio2", "audio3")
+             + LORA_INPUTS,
              models=("minimax-h3",),
              fallback_gpus=H3_FALLBACKS),
     # LTX-2.3 (LTX-2 open licence): video with its own sound, 24 fps. `fast` runs the distilled transformer (8 steps, no

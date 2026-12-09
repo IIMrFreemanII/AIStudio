@@ -761,6 +761,38 @@ def test_fake_h3_makes_24fps_video_with_stereo_sound_on_its_canvas(tmp_path, mon
     with pytest.raises(ValueError, match="prompt"):
         make_worker(spec.family).run(spec, spec.normalize({"prompt": " "}), {"image1": start}, _QuietSink(), tmp_path)
 
+    # A motion video (video1…3, between the pictures and the voices) reaches the worker with Fastest's distillation.
+    assert spec.optional_inputs[3:6] == ("video1", "video2", "video3")
+    clip = tmp_path / "dance.mp4"
+    from aistudio_gpu.media import write_mp4
+    write_mp4(np.zeros((48, 64, 48, 3), np.uint8), clip, fps=24)
+    out_dir = tmp_path / "m"
+    out_dir.mkdir()
+    out = make_worker(spec.family).run(spec, spec.normalize({"prompt": "<Picture 1> dances as <Video 1>", "fast": True,
+                                                              "distill": "anyflow2"}),
+                                       {"image1": start, "video1": clip}, _QuietSink(), out_dir)
+    assert out.extra["videos"] == ["video1"] and out.extra["references"] == 2 and out.extra["distill"] == "anyflow2"
+
+
+def test_h3_motion_frames_are_on_h3s_clock_rotated_and_capped(tmp_path):
+    import numpy as np
+    import pytest
+
+    from aistudio_gpu.media import write_mp4
+    from aistudio_gpu.tasks.minimax_h3 import motion_frames
+
+    clip = tmp_path / "clip.mp4"
+    write_mp4(np.full((90, 1080, 1920, 3), 128, np.uint8), clip, fps=30)  # 3 s, 1080p, 30 fps
+    frames = motion_frames(clip, 2.0)
+    assert frames.dtype == np.uint8 and frames.shape == (48, 768, 1366, 3)  # 2 s at 24 fps, short edge 768
+    small = tmp_path / "small.mp4"
+    write_mp4(np.zeros((30, 240, 320, 3), np.uint8), small, fps=30)
+    assert motion_frames(small, 5.0).shape[1:3] == (240, 320)  # never upscaled
+    short = tmp_path / "short.mp4"
+    write_mp4(np.zeros((12, 64, 64, 3), np.uint8), short, fps=24)
+    with pytest.raises(ValueError, match="at least 1 s"):
+        motion_frames(short, 5.0)
+
 
 def test_h3_download_takes_the_diffusers_layout_and_both_turbo_loras():
     from aistudio_gpu.download import GROUPS, MODELS

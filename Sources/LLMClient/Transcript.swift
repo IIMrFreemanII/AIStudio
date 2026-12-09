@@ -194,14 +194,17 @@ public struct ChatMedia: Codable, Equatable, Sendable, Identifiable {
     public struct Recipe: Codable, Equatable, Sendable {
         public var prompt: String
         public var seed: Int
-        /// Fast or Quality (Chroma photos, Wan videos).
+        /// Fast or Quality (Chroma photos, H3 videos).
         public var fast: Bool
+        /// H3's Fastest (AnyFlow 2.0), with `fast`; nil in recipes saved before it (Fast).
+        public var fastest: Bool?
         /// A video's start picture: a file name in the chat's files folder.
         public var start: String?
-        public init(prompt: String, seed: Int, fast: Bool, start: String? = nil) {
+        public init(prompt: String, seed: Int, fast: Bool, fastest: Bool? = nil, start: String? = nil) {
             self.prompt = prompt
             self.seed = seed
             self.fast = fast
+            self.fastest = fastest
             self.start = start
         }
     }
