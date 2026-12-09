@@ -83,6 +83,11 @@ extension SmokeTest {
         let doc = model.moviesModel.newMovie()
         check(model.activeMovieID == doc.id && model.frontItem == .movie(doc.id), "the new movie is in front")
         check(model.openItems.contains(.movie(doc.id)), "it's in the Window menu's list")
+        check(doc.movie.videoEngine == .minimaxH3 && doc.movie.lipSyncEngine == .longcat,
+              "a new movie makes its clips with H3 and lip-syncs with LongCat")
+        // The fake server walks the Wan 2.2 + S2V path first, then the other lip-sync models and H3.
+        doc.movie.videoEngine = .wan22
+        doc.movie.lipSyncEngine = .wanS2V
         doc.movie.llm = MovieLLM(serverID: conn.id, modelID: mid)
         doc.movie.idea = "A girl keeps a lighthouse lit through a storm."
         doc.movie.targetSeconds = 30
