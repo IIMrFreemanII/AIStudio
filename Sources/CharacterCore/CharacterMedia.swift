@@ -56,9 +56,17 @@ public enum CharacterCost {
 
 /// Voice messages, videos and video messages: the graphs (from Movie Studio's templates) and their values.
 public enum CharacterMedia {
-    /// Wan 2.2 clips and LongCat clips are portrait: 480 × 832.
+    /// LongCat clips (video messages) are portrait: 480 × 832.
     public static let videoSize = (width: 480, height: 832)
-    public static let videoSeconds = 5.0
+    /// Videos are MiniMax H3 clips with their own sound, on H3's portrait canvas: 5 s at 24 fps. (Wan 2.2 made them
+    /// until 2026-12-09, when its weights were deleted from the Modal Volume.)
+    public static let clipSize = MovieAspect.vertical.h3Size
+    public static let clipSeconds = 5.0
+    /// An H3 clip's GPU work for the learned timings: megapixels × frames, as `MovieShots.work`.
+    public static var clipWork: Double {
+        MovieShots.work(width: clipSize.width, height: clipSize.height,
+                        frames: Int((clipSeconds * MovieH3.fps).rounded(.up)))
+    }
     /// LongCat clips: the voice must fit.
     public static let maxTalkSeconds = MovieVoices.maxTalking
     /// Motion clips copy at most this much of the user's clip (from its start).
@@ -93,8 +101,8 @@ public enum CharacterMedia {
         return max(1, Double(words) / 2.6)
     }
 
-    /// A photo's job (Chroma's mode: `fast`, the character's by default) and a Wan clip's job (`fast`: the character's
-    /// by default), for a Quality redo of one picture or clip.
+    /// A photo's job (Chroma's mode: `fast`, the character's by default) and an H3 clip's job (`fast`: the character's
+    /// by default; Fast is H3's Turbo LoRA, Quality the full model), for a Quality redo of one picture or clip.
     public static func photoJob(_ c: Character, fast: Bool? = nil) -> Job {
         Job(task: CharacterArt.task(c.artModel.family),
             work: Double(CharacterArt.photoSize.width * CharacterArt.photoSize.height) / 1e6,
@@ -102,9 +110,7 @@ public enum CharacterMedia {
     }
 
     public static func clipJob(_ c: Character, fast: Bool? = nil) -> Job {
-        Job(task: "wan22-i2v", work: MovieShots.work(width: videoSize.width, height: videoSize.height,
-                                                     frames: MovieShots.frames(for: videoSeconds)),
-            fast: fast ?? c.fastVideos)
+        Job(task: "h3-video", work: clipWork, fast: fast ?? c.fastVideos)
     }
 
     /// `clipSeconds`: a motion clip's length (the user's clip, capped at `maxMotionSeconds`).
@@ -113,13 +119,13 @@ public enum CharacterMedia {
         let photo = photoJob(c)
         let sample = Job(task: c.voiceEngine.rawValue, work: speechSeconds(MovieVoices.sampleText))
         let line = Job(task: c.voiceEngine.rawValue, work: speechSeconds(text))
-        let wan = clipJob(c)
+        let clip = clipJob(c)
         let longcat = Job(task: "longcat-avatar", work: MovieShots.talkingWork(width: videoSize.width, height: videoSize.height,
                                                                                 seconds: speechSeconds(text)))
         switch kind {
         case .photo: return [photo]
         case .voice: return (hasVoiceSample ? [] : [sample]) + [line]
-        case .video: return [photo, wan]
+        case .video: return [photo, clip]
         case .talk: return [photo] + (hasVoiceSample ? [] : [sample]) + [line, longcat]
         case .motion: return [photo, Job(task: "wan-animate2", work: motionWork(seconds: clipSeconds))]
         }
@@ -181,21 +187,10 @@ public enum CharacterMedia {
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.;"))
     }
 
-    /// The Wan 2.2 nodes of the video graph: their `fast` input is the character's Fast switch for videos.
-    public static let wanNodeTypes: Set<String> = ["RemoteWanImageToVideo", "RemoteWanTextToVideo"]
-
-    /// The template with every Wan 2.2 node's `fast` set to `fast` (Lightning on or off), whatever the graph was saved
-    /// with. Other nodes, and Wan-Animate, are left alone.
-    public static func videoMode(_ fast: Bool, _ template: MovieTemplate) -> MovieTemplate {
-        var t = template
-        for i in t.graph.nodes.indices where wanNodeTypes.contains(t.graph.nodes[i].type) {
-            t.graph.nodes[i].inputs["fast"] = .value(.bool(fast))
-        }
-        return t
-    }
-
+    /// The video graph: Movie Studio's H3 shot template (start picture into MiniMax H3 Video with Sound), its `fast`
+    /// set to the character's mode (Turbo on or off). Other nodes, and Wan-Animate's motion graph, have no mode.
     public static func videoTemplate(fast: Bool = true) -> MovieTemplate {
-        videoMode(fast, MovieShots.template(name: "character-video"))
+        MovieClips.clipMode(fast, MovieH3.videoTemplate(name: "character-video"))
     }
 
     public static func videoStillPrompt(_ c: Character, request: String, scene: Scenario?,
@@ -211,11 +206,25 @@ public enum CharacterMedia {
         return out + " Natural, smooth motion; the camera holds steady."
     }
 
+    /// The H3 prompt for a video: MiniMax's structured form (`prompting.md`, MiniMax H3 video) around `motionPrompt`,
+    /// opening exactly on the start picture. Nobody speaks (a video has no lines; a video message is LongCat's), so
+    /// the clip's sound is the setting's ambience and the person's movement, with no music.
+    public static func clipPrompt(_ c: Character, request: String) -> String {
+        let look = c.artModel.style == .anime ? "2D-animated, anime style" : "Cinematic, live-action"
+        return """
+        For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.
+        integrated_multimodal_description: [Shot 1] \(look), a vertical video. It begins exactly on <Picture 1>, \
+        keeping the person, clothing, setting and light. \(motionPrompt(c, request: request)) Nobody speaks.
+        overall_soundscape: The quiet natural ambience of the setting and the soft sounds of the person's movement.
+        non_diegetic_music: none
+        """
+    }
+
+    /// An H3 clip's values (no negative prompt: H3 is CFG-distilled; the start photo carries AgeGuard's terms).
     public static func videoRender(_ c: Character, prompt: String, start: URL, seed: Int, server: String) -> MovieArt.Render {
         let values: [String: JSONValue] = [
-            "prompt": .string(prompt), "negative": .string(CharacterArt.negative(c)), "seed": .int(seed),
-            "width": .int(videoSize.width), "height": .int(videoSize.height),
-            "length": .int(MovieShots.frames(for: videoSeconds)), "server": .string(server), "start": .string(start.path),
+            "prompt": .string(prompt), "seed": .int(seed), "seconds": .double(clipSeconds),
+            "aspect": .string(MovieAspect.vertical.h3Aspect), "server": .string(server), "start": .string(start.path),
         ]
         return MovieArt.Render(values: values, unusedPictures: ["end"])
     }

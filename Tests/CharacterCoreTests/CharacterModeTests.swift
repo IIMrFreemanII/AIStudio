@@ -41,25 +41,17 @@ private func node(_ t: MovieTemplate, _ type: String) -> GraphNode? { t.graph.no
         #expect(node(CharacterArt.template(.minimax, loras: 0, fast: true), "RemoteH3Image")?.inputs["fast"] == nil)
     }
 
-    @Test func videoHelperSetsFastOnWanOnly() {
-        let base = MovieShots.template(name: "character-video")
+    @Test func videoTemplateIsH3WithTheMode() {
+        let base = MovieH3.videoTemplate(name: "character-video")
         for fast in [true, false] {
-            let t = CharacterMedia.videoMode(fast, base)
-            var seen = 0
-            for (new, old) in zip(t.graph.nodes, base.graph.nodes) {
-                if CharacterMedia.wanNodeTypes.contains(new.type) {
-                    #expect(new.inputs["fast"] == .value(.bool(fast)))
-                    seen += 1
-                } else {
-                    #expect(new.inputs == old.inputs)
-                }
+            let t = CharacterMedia.videoTemplate(fast: fast)
+            #expect(t.graph.nodes.map(\.type) == base.graph.nodes.map(\.type))
+            #expect(node(t, "RemoteH3Video")?.inputs["fast"] == .value(.bool(fast)))
+            #expect(node(t, "RemoteWanImageToVideo") == nil)
+            for (new, old) in zip(t.graph.nodes, base.graph.nodes) where new.type != "RemoteH3Video" {
+                #expect(new.inputs == old.inputs)
             }
-            #expect(seen >= 1)
         }
-        #expect(node(CharacterMedia.videoTemplate(fast: false), "RemoteWanImageToVideo")?.inputs["fast"] == .value(.bool(false)))
-        // Wan-Animate has no mode.
-        let motion = CharacterMedia.motionTemplate()
-        #expect(CharacterMedia.videoMode(false, motion).graph.nodes.map(\.inputs) == motion.graph.nodes.map(\.inputs))
     }
 
     @Test func jobsCarryTheModes() {
@@ -67,14 +59,14 @@ private func node(_ t: MovieTemplate, _ type: String) -> GraphNode? { t.graph.no
         c.artModel.family = .chroma
         // Today's behaviour: Quality photos, Fast videos.
         let video = CharacterMedia.jobs(.video, character: c, text: "", hasVoiceSample: true)
-        #expect(video.map(\.task) == ["chroma", "wan22-i2v"])
+        #expect(video.map(\.task) == ["chroma", "h3-video"])
         #expect(video.map(\.fast) == [false, true])
         c.fastPhotos = true
         c.fastVideos = false
         let both = CharacterMedia.jobs(.video, character: c, text: "", hasVoiceSample: true)
         #expect(both.map(\.fast) == [true, false])
         #expect(both[0].timing == GPUTimings.timingTask("chroma", fast: true))
-        #expect(both[1].timing == GPUTimings.timingTask("wan22-i2v", fast: false))
+        #expect(both[1].timing == GPUTimings.timingTask("h3-video", fast: false))
         // Models with one mode, and a Chroma fine-tune, are not "fast" photos.
         c.artModel.variant = "some-finetune"
         #expect(CharacterMedia.photoJob(c).fast == false)

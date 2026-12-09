@@ -217,9 +217,12 @@ extension SmokeTest {
         let waiting = await settled(videoTurn)
         check(waiting?.kind == "video" && waiting?.status == .waiting && waiting?.estimateUSD != nil,
               "a video waits for the OK with its price (\(describe(waiting)))")
+        let clipJobBefore = GPUTimings.load(model.gpuTimingsURL).lastJob["h3-video"]
         if let t = videoTurn, let m = waiting { model.chatsModel.approveMedia(doc, turnID: t.id, mediaID: m.id) }
         let video = await settled(videoTurn, [.done, .failed])
         check(video?.status == .done && video?.file?.hasSuffix(".mp4") == true, "the approved video is made (\(describe(video)))")
+        let clipJob = GPUTimings.load(model.gpuTimingsURL).lastJob["h3-video"]
+        check(clipJob != nil && clipJob != clipJobBefore, "the video's clip is made by MiniMax H3 (h3-video)")
         let talkTurn = await send(doc, "say it on camera")
         let talkWaiting = await settled(talkTurn)
         check(talkWaiting?.kind == "talk" && talkWaiting?.status == .waiting, "a video message waits for the OK (\(describe(talkWaiting)))")
