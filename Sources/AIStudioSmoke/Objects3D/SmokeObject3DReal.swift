@@ -1,6 +1,7 @@
 import AIStudioAppCore
 import AIStudioLibrary
 import Agent
+import CharacterCore
 import Foundation
 import LLMClient
 import MovieCore
@@ -19,7 +20,7 @@ extension SmokeTest {
         func stamp() -> String { String(format: "%4.0fs", Date().timeIntervalSince(started)) }
         guard let server = await savedGPUServer(model) else { say("no saved GPU server with a token"); return false }
         await model.llm.refresh(server)
-        let id = argument("--object-llm") ?? "qwen3.8-27b-abliterated-nvfp4"
+        let id = argument("--object-llm") ?? PromptEngineLLM.preferred
         guard model.llm.listings[server]?.models.contains(where: { $0.id == id && $0.installed != false }) == true else {
             say("the server has no model \(id)")
             return false

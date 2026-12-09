@@ -442,9 +442,9 @@ public struct PromptChatState: Codable, Equatable, Sendable {
 
 /// Which LLM the prompt engine runs on, from the installed vision models ("server/model" keys).
 public enum PromptEngineLLM {
-    /// The engine's own model: the abliterated Qwen3.8-27B in NVFP4 (≈ 1.7× the bf16 decode speed on the same H100,
-    /// 2026-11-28; the bf16 original was deleted from the Volume 2026-11-29).
-    public static let preferred = "qwen3.8-27b-abliterated-nvfp4"
+    /// The engine's own model: the uncensored Qwen4-35B-A3B in FP8 on 1× H100 (vision; ≈ 300–420 tok/s decode, measured
+    /// 2026-12-04). It replaced the abliterated Qwen3.8-27B NVFP4 on 2026-12-09.
+    public static let preferred = "qwen4-35b-a3b-uncensored-fp8"
 
     /// The saved pick while it is still installed, else the engine's own model, else the first installed one.
     public static func pick(installed: [String], saved: String?) -> String? {
