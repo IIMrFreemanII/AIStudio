@@ -283,14 +283,13 @@ extension ChatsModel {
                 let clip = folder.appendingPathComponent(source)
                 let seconds = CharacterMedia.motionSeconds(await MovieComposer.duration(of: clip) ?? CharacterMedia.maxMotionSeconds)
                 let still = folder.appendingPathComponent("\(base)-start.png")
-                charge(try await host.charactersModel.drawPhoto(c, prompt: CharacterMedia.motionStillPrompt(c, request: media.prompt, scene: scene, context: host.charactersModel.artContext(c)),
-                                           server: server, to: still, title: "\(c.name)'s video (picture)",
-                                           extraNegative: CharacterMedia.motionStillNegative,
-                                           faceStrength: CharacterMedia.motionFaceStrength,
-                                           size: CharacterMedia.motionStillSize, progress: phase("picture")))
+                charge(try await host.charactersModel.drawMotionStill(c, request: media.prompt, scene: scene, server: server,
+                                                                      to: still, progress: phase("picture")))
                 // MiniMax H3 from references: the still as <Picture 1>, the user's clip as <Video 1> (its moves).
                 let speed = c.videoSpeed, seed = CharactersModel.mediaSeed()
-                let prompt = CharacterMedia.motionClipPrompt(c, scene: CharacterMedia.motionScene(media.prompt))
+                let place = CharacterMedia.motionPlace(c, request: media.prompt, scene: scene,
+                                                       context: host.charactersModel.artContext(c))
+                let prompt = CharacterMedia.motionClipPrompt(c, scene: CharacterMedia.motionScene(media.prompt), place: place)
                 let render = CharacterMedia.motionRender(c, prompt: prompt, still: still, clip: clip, seconds: seconds,
                                                          seed: seed, server: server)
                 let run = try await host.charactersModel.host.runCharacterGraph(template: CharacterMedia.motionTemplate(speed: speed), render: render,

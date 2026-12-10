@@ -1,7 +1,9 @@
 import CharacterCore
 import Foundation
+import ImageIO
 import MovieCore
 import NodesRemote
+import Vision
 
 /// A character's own media: photos drawn with their face, and their voice samples.
 extension CharactersModel {
@@ -80,6 +82,44 @@ extension CharactersModel {
         guard let image = run.images.first else { throw CharacterMediaError.noImage }
         try MovieComposer.writePNG(image, to: file)
         return cost
+    }
+
+    /// Draws the still a motion clip starts from into `file`: standing, head to feet (`CharacterMedia.standsFullBody`,
+    /// checked on this Mac by Vision), redrawn with a new seed and a weaker face reference when it isn't, up to
+    /// `motionStillTries` times; the last one is kept either way. Returns the cost of all the tries.
+    package func drawMotionStill(_ c: Companion, request: String, scene: Scenario?, server: String, to file: URL,
+                                 progress: @escaping @MainActor (String) -> Void) async throws -> Double? {
+        let prompt = CharacterMedia.motionStillPrompt(c, request: request, scene: scene, context: artContext(c))
+        var spent: Double?
+        for n in 0..<CharacterMedia.motionStillTries {
+            let cost = try await drawPhoto(c, prompt: prompt, server: server, to: file, title: "\(c.name)'s video (picture)",
+                                           extraNegative: CharacterMedia.motionStillNegative,
+                                           faceStrength: CharacterMedia.motionFaceStrength(try: n),
+                                           size: CharacterMedia.motionStillSize, progress: progress)
+            if let cost { spent = (spent ?? 0) + cost }
+            if let joints = await Self.bodyJoints(file), CharacterMedia.standsFullBody(joints) { break }
+            if n + 1 < CharacterMedia.motionStillTries { progress("picture: not full body, drawing again") }
+        }
+        return spent
+    }
+
+    /// The body pose in a picture, by Vision's body-pose request: joints found with confidence ≥ 0.3, heights from
+    /// the bottom. Nil when no person is found.
+    package nonisolated static func bodyJoints(_ file: URL) async -> CharacterMedia.BodyJoints? {
+        await Task.detached(priority: .userInitiated) { () -> CharacterMedia.BodyJoints? in
+            guard let src = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+            let request = VNDetectHumanBodyPoseRequest()
+            try? VNImageRequestHandler(cgImage: image).perform([request])
+            // The biggest person: the one with the most joints found.
+            guard let body = request.results?.max(by: { ($0.availableJointNames.count) < ($1.availableJointNames.count) }),
+                  let points = try? body.recognizedPoints(.all) else { return nil }
+            func heights(_ names: [VNHumanBodyPoseObservation.JointName]) -> [Double] {
+                names.compactMap { points[$0] }.filter { $0.confidence >= 0.3 }.map { Double($0.location.y) }
+            }
+            return CharacterMedia.BodyJoints(head: heights([.nose, .neck]).max(), hips: heights([.leftHip, .rightHip]),
+                                             knees: heights([.leftKnee, .rightKnee]), ankles: heights([.leftAnkle, .rightAnkle]))
+        }.value
     }
 
     /// Designs a voice from the character's description saying the sample sentence, on `server` (the first GPU

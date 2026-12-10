@@ -286,10 +286,36 @@ public enum CharacterMedia {
         s.details.insert(PromptDetail(tag: "wide shot, full body, head to toe, standing, shoes",
                                       text: "A wide shot: they stand, and their whole body is in the picture, from the hair to the shoes",
                                       weight: 1.5), at: 0)
-        let req = clean(request)
-        if !req.isEmpty { s.place = CharacterArt.caption(req) }
-        if s.place.isEmpty { s.place = "in a bright, spacious room" }
+        s.place = motionPlace(c, request: request, scene: scene, context: context)
         return PromptWriter.write(s, for: CharacterArt.promptModel(c, context: context)).prompt
+    }
+
+    /// Where the motion still (and so the clip) happens: the reply's words, else the scene's place without its
+    /// seated or phone parts (`standingPlace`), else a bright room. The clip's prompt names it too, so H3 keeps it
+    /// rather than taking the user's clip's set.
+    public static func motionPlace(_ c: Character, request: String, scene: Scenario?,
+                                   context: CharacterArt.Context = .init()) -> String {
+        let req = clean(request)
+        if !req.isEmpty { return CharacterArt.caption(req) }
+        return standingPlace(CharacterArt.spec(c, request: "", scene: scene, context: context).place)
+    }
+
+    /// Words in a place that put someone in a seat or a phone in their hand.
+    static let seatedWords = ["sofa", "couch", "bed", "chair", "seat", "bench", "armchair", "desk", "texting", "phone",
+                              "sitting", "lying", "curled up"]
+
+    /// A scene's place as somewhere to stand and move: its comma parts that sit them down or hand them a phone are
+    /// left out. The default scene, "at home, on the sofa, texting", sat the first real run's still on a sofa, and in
+    /// the clip's prompt H3 followed the words (a seated woman texting) instead of the still and the user's clip.
+    /// A place with nothing left, or only "at home", gets a bright room.
+    public static func standingPlace(_ place: String) -> String {
+        let parts = place.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { part in
+            !part.isEmpty && !seatedWords.contains { part.lowercased().contains($0) }
+        }
+        let kept = parts.joined(separator: ", ")
+        if kept.isEmpty { return "in a bright, spacious room" }
+        if kept.lowercased() == "at home" { return "at home, in a bright, spacious living room" }
+        return kept
     }
 
     /// The face reference's strength for the still: weaker than photos' (0.6) and training pictures' (0.4), so the
@@ -301,6 +327,28 @@ public enum CharacterMedia {
     /// Said against the still: a seated or phone-holding pose, and framings that cut the legs off.
     public static let motionStillNegative = "sitting, sitting on the floor, kneeling, crouching, holding a phone, cropped legs, "
         + "feet out of frame, cut off at the knees, close-up, cowboy shot"
+    /// Stills drawn before giving up on the framing check (`standsFullBody`); the last one is used either way.
+    /// SDXL still sits or crops about half the time despite the prompt (the face reference pulls the portrait's pose in).
+    public static let motionStillTries = 3
+    /// The face reference's strength for each try: weaker after a failed one, so the portrait's pose lets go.
+    public static func motionFaceStrength(try n: Int) -> Double { n == 0 ? motionFaceStrength : 0.15 }
+
+    /// A body pose found in a picture (Vision's joints): heights from the bottom (0) to the top (1), nil where a joint
+    /// isn't found with confidence.
+    public struct BodyJoints: Equatable, Sendable {
+        public var head: Double?, hips: [Double], knees: [Double], ankles: [Double]
+        public init(head: Double?, hips: [Double] = [], knees: [Double] = [], ankles: [Double] = []) {
+            self.head = head; self.hips = hips; self.knees = knees; self.ankles = ankles
+        }
+    }
+
+    /// Whether a still shows someone standing, head to feet: a head, feet low in the picture, thighs upright (hips
+    /// well above the knees; seated, they're level), and the body filling most of the height. Measured on the real
+    /// run: standing frames had feet at 0.10, knees 0.35, hips 0.56, head 0.90; the seated close-up had no legs.
+    public static func standsFullBody(_ j: BodyJoints) -> Bool {
+        guard let head = j.head, let feet = j.ankles.min(), let knee = j.knees.min(), let hip = j.hips.max() else { return false }
+        return feet <= 0.25 && hip - knee >= 0.1 && knee - feet >= 0.1 && head - feet >= 0.6
+    }
 
     /// The reply's words as the motion clip's scene (a caption without "you"/"I").
     public static func motionScene(_ request: String) -> String { CharacterArt.caption(clean(request)) }
@@ -313,25 +361,31 @@ public enum CharacterMedia {
 
     /// The H3 references prompt for a motion clip, in MiniMax's reference form (`prompting.md`, MiniMax H3 video and
     /// references): `<Subject 1>` is the person of `<Picture 1>` (the still, also the opening frame) moving as the
-    /// person in `<Video 1>` does, whose look and setting never appear. The user's clip's sound is left out by the
-    /// server, so nobody speaks and the sound is the setting's ambience and the person's movement.
-    public static func motionClipPrompt(_ c: Character, scene: String) -> String {
+    /// person in `<Video 1>` does, whose look and setting never appear. `place` is the still's place (`motionPlace`),
+    /// named in the setting and kept for the whole shot: in the first real run, with the setting only "kept", the
+    /// user's clip's set took over the background from about 4 s. Only the body movement is taken from the clip and
+    /// the camera holds the still's framing (a moving camera brought the clip's set in with it). The clip's sound is
+    /// left out by the server, so nobody speaks and the sound is the setting's ambience and the person's movement.
+    public static func motionClipPrompt(_ c: Character, scene: String, place: String = "") -> String {
         let look = c.artModel.style == .anime ? "2D-animated, anime style" : "Cinematic, live-action"
-        let scene = clean(scene)
-        let place = scene.isEmpty ? "" : " The scene: \(scene)."
+        let scene = clean(scene), place = clean(place)
+        let setting = place.isEmpty ? "the setting of <Picture 1>" : "the setting of <Picture 1>, \(place)"
+        let action = scene.isEmpty || scene == place ? "" : " The scene: \(scene)."
         return """
-        subject_definitions: <Subject 1> is the person whose appearance comes from <Picture 1> and whose movement comes \
-        from <Video 1>: \(motionLook(c)). <Picture 1> is the first frame of [Shot 1]: the setting, framing and light. \
-        <Video 1> is the motion reference: the body movement, its timing and the camera movement.
-        summary: [keyframe completion + reference generation] One vertical shot that begins exactly on <Picture 1>, in \
-        which <Subject 1> performs the movement of <Video 1>.
+        subject_definitions: <Subject 1> is the person whose appearance comes from <Picture 1> and whose body movement \
+        comes from <Video 1>: \(motionLook(c)). <Picture 1> is the first frame of [Shot 1] and its only setting: \
+        \(setting). <Video 1> is only a body-movement reference: its person, clothing, background and set are not used.
+        summary: [keyframe completion + reference generation] One vertical shot that begins exactly on <Picture 1> \
+        and stays in \(setting) throughout, in which <Subject 1> performs the body movement of <Video 1>.
         retention_analysis: <Subject 1> (appears in [Shot 1]): fully_preserved - the face, hair, body and clothing from \
-        <Picture 1> are kept. <Picture 1> ([Shot 1] first frame): fully_preserved - the setting and light are kept. \
-        <Video 1> (body movement and camera movement): attribute_transfer - <Subject 1> performs its movement beat for \
-        beat; the person, clothing and place of <Video 1> never appear.
-        detailed_description: [Shot 1] \(look), a vertical video, one continuous take. It begins exactly on <Picture 1>, \
-        keeping the person, clothing, setting and light.\(place) <Subject 1> performs the same movement as the person \
-        in <Video 1>, with the same timing, and the camera moves as it does in <Video 1>. Nobody speaks.
+        <Picture 1> are kept. <Picture 1> ([Shot 1] first frame and background): fully_preserved - the same room, \
+        background, framing and light from the first frame to the last; the background never changes. <Video 1> \
+        (body movement only): attribute_transfer - <Subject 1> performs its body movement beat for beat; the person, \
+        clothing, background, set, signs and lighting of <Video 1> never appear.
+        detailed_description: [Shot 1] \(look), a vertical video, one continuous take on a steady camera that holds \
+        the framing of <Picture 1>. It begins exactly on <Picture 1>: \(motionLook(c)), in \(setting).\(action) \
+        <Subject 1> performs the same body movement as the person in <Video 1>, with the same timing, while the room \
+        behind them stays exactly as in <Picture 1> until the end. Nobody speaks.
         overall_soundscape: The quiet natural ambience of the setting and the sounds of the person's movement.
         non_diegetic_music: none
         """
