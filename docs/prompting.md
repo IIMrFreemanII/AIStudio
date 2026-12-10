@@ -507,6 +507,10 @@ wraps `motionPrompt` (the age and look, the request, then "Natural, smooth motio
 structured form, says nobody speaks, and asks for the setting's ambience with no music. Character motion videos ("Have
 her do this" on a clip; Wan-Animate-2 before 2026-12-09) are `h3-references` with a standing full-body still as
 `<Picture 1>` and the user's clip as `<Video 1>`, 5–10 s: `CharacterMedia.motionClipPrompt` writes the reference form.
+Name the still's place in the prompt and say the background never changes, take only the body movement from `<Video 1>`
+and keep the camera steady: with the setting only "kept", the first real run took the clip's set from about 4 s. SDXL
+draws the still seated or cropped about half the time, so Vision checks it stands head to feet and it is redrawn
+(`drawMotionStill`, up to 3 tries).
 Both run in the character's speed, Fastest (AnyFlow 2.0) by default. Licence: not for the US, EU, UK or Korea.
 
 ### LongCat-Video-Avatar 1.6

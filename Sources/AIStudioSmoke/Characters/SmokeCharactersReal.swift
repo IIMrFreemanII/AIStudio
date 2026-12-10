@@ -482,8 +482,8 @@ extension SmokeTest {
     /// Everything goes to the out folder; the costs are printed. Costs GPU time.
     /// `--smoke-characters-real <any> --smoke-real-motion <clip.mp4>`: the chat's motion video end to end on the real
     /// server. A template character (SDXL) gets a portrait; a chat with her gets the clip as the user's attachment;
-    /// "Have her do this" makes the waiting motion video, which is approved and made (the still, then Wan-Animate-2 on
-    /// up to 10 s of the clip). The character and the chat are deleted afterwards; the out folder keeps the portrait,
+    /// "Have her do this" makes the waiting motion video, which is approved and made (the still, then MiniMax H3 from
+    /// references with up to 10 s of the clip as <Video 1>, in her video speed: Fastest by default). The character and the chat are deleted afterwards; the out folder keeps the portrait,
     /// the still and the video.
     static func realMotion(_ model: AppModel, clip: URL, keep: (URL, String) -> Void,
                            say: @escaping (String) -> Void) async -> Bool {
@@ -507,12 +507,10 @@ extension SmokeTest {
                 var spent = 0.0
                 for i in 1...n {
                     let file = tmp.appendingPathComponent("still-\(i).png")
-                    spent += try await model.charactersModel.drawPhoto(c, prompt: CharacterMedia.motionStillPrompt(c, request: "", scene: nil,
-                                                                                                    context: model.charactersModel.artContext(c)),
-                                                       server: server, to: file, title: "motion still \(i)",
-                                                       extraNegative: CharacterMedia.motionStillNegative,
-                                                       faceStrength: CharacterMedia.motionFaceStrength,
-                                                       size: CharacterMedia.motionStillSize) { say("still \(i): \($0)") } ?? 0
+                    spent += try await model.charactersModel.drawMotionStill(c, request: "", scene: nil, server: server,
+                                                                             to: file) { say("still \(i): \($0)") } ?? 0
+                    let stands = await CharactersModel.bodyJoints(file).map(CharacterMedia.standsFullBody) ?? false
+                    say("still \(i): \(stands ? "stands, head to feet" : "NOT full body")")
                     keep(file, "still-\(i).png")
                 }
                 say("stills spent $\(String(format: "%.3f", spent))")
@@ -544,7 +542,11 @@ extension SmokeTest {
             if let file = media.file {
                 keep(folder.appendingPathComponent(file), "motion.mp4")
                 let still = folder.appendingPathComponent(file.replacingOccurrences(of: ".mp4", with: "-start.png"))
-                if FileManager.default.fileExists(atPath: still.path) { keep(still, "still.png") }
+                if FileManager.default.fileExists(atPath: still.path) {
+                    keep(still, "still.png")
+                    check(await CharactersModel.bodyJoints(still).map(CharacterMedia.standsFullBody) ?? false,
+                          "the still shows her standing, head to feet")
+                }
             }
             say("spent $\(String(format: "%.3f", media.costUSD ?? 0)) in \(Int(Date().timeIntervalSince(start))) s")
         } catch {

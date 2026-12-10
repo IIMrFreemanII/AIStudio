@@ -177,6 +177,41 @@ private var utc: Calendar {
         #expect(MediaAsk.asked(.motion, in: "can you do this dance?"))
     }
 
+    @Test func motionKeepsTheStillsRoomAndFraming() {
+        // The still's place is named in the clip's prompt and kept for the whole shot; the clip gives body movement only.
+        let place = CharacterMedia.motionPlace(hero(), request: "", scene: nil)
+        #expect(place == "in a bright, spacious room")
+        #expect(CharacterMedia.motionPlace(hero(), request: "You dance on a beach.", scene: nil).contains("beach"))
+        #expect(CharacterMedia.motionStillPrompt(hero(), request: "", scene: nil).contains(place))
+        let prompt = CharacterMedia.motionClipPrompt(hero(), scene: "", place: place)
+        #expect(prompt.contains("the setting of <Picture 1>, in a bright, spacious room"))
+        #expect(prompt.contains("the background never changes") && prompt.contains("steady camera"))
+        #expect(prompt.contains("body-movement reference") && !prompt.contains("the camera moves as it does"))
+        // A scene's seated or phone parts are left out (the default scene sat her on a sofa texting).
+        let texting = Scenario.builtIns.first { $0.id == Scenario.defaultID }
+        let home = CharacterMedia.motionPlace(hero(), request: "", scene: texting)
+        #expect(!home.contains("sofa") && !home.contains("texting") && home.contains("at home"))
+        #expect(!CharacterMedia.motionStillPrompt(hero(), request: "", scene: texting).contains("sofa"))
+        #expect(!CharacterMedia.motionClipPrompt(hero(), scene: "", place: home).contains("sofa"))
+        #expect(CharacterMedia.standingPlace("a sunny beach with white sand and calm waves") == "a sunny beach with white sand and calm waves")
+        #expect(CharacterMedia.standingPlace("on the bed, scrolling her phone") == "in a bright, spacious room")
+        // The same words as scene and place aren't said twice.
+        let beach = CharacterMedia.motionClipPrompt(hero(), scene: "On a beach", place: "On a beach")
+        #expect(!beach.contains("The scene:"))
+        // The framing check, on Vision's heights measured in the first real run.
+        let standing = CharacterMedia.BodyJoints(head: 0.90, hips: [0.56, 0.57], knees: [0.36, 0.34], ankles: [0.10, 0.10])
+        #expect(CharacterMedia.standsFullBody(standing))
+        #expect(!CharacterMedia.standsFullBody(.init(head: 0.76)))  // the seated close-up: no legs found
+        // Seated full body: thighs level (hips ≈ knees).
+        #expect(!CharacterMedia.standsFullBody(.init(head: 0.8, hips: [0.40], knees: [0.38], ankles: [0.10])))
+        // Feet cut off or the body small in the frame.
+        #expect(!CharacterMedia.standsFullBody(.init(head: 0.95, hips: [0.6], knees: [0.45], ankles: [0.32])))
+        #expect(!CharacterMedia.standsFullBody(.init(head: 0.55, hips: [0.35], knees: [0.22], ankles: [0.08])))
+        #expect(CharacterMedia.motionStillTries >= 2)
+        #expect(CharacterMedia.motionFaceStrength(try: 0) == CharacterMedia.motionFaceStrength)
+        #expect(CharacterMedia.motionFaceStrength(try: 1) < CharacterMedia.motionFaceStrength)
+    }
+
     @Test func prompts() {
         let p = CharacterMedia.motionPrompt(hero(), request: "You wave at the camera.")
         #expect(p.contains("adult") && p.contains("28") && p.contains("Wave at the camera") && !p.contains("You ") && !p.contains(".."))
