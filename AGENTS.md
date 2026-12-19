@@ -31,7 +31,10 @@ named otherwise (`METALGRAPHICS_PATH=../MetalGraphics-x`), delete `.build/xcode/
 Run only the tests a change can break: the related-tests skill picks them. Swift test targets that don't need MLX
 run in parallel with `python3 Tools/test.py <Target>…` (MetalGraphics' runner, byte-identical; `Tools/test.json`
 skips the targets that need MLX's Metal shaders, which only `xcodebuild` compiles); those run with
-`xcodebuild test -only-testing` (the related-tests skill's `--run`).
+`xcodebuild test -only-testing` (the related-tests skill's `--run`). Everything `Tools/test.py` can run is about
+1,500 tests in about a minute (`python3 Tools/test.py`); run it whole only when a change reaches most targets
+(`Package.swift`, a module most others depend on). `Tools/test.json` runs two Render3D
+suites with wall-clock bounds `alone`, after the parallel shards.
 
 | Change | Run |
 |---|---|
