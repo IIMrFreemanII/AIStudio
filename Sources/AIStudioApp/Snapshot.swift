@@ -237,10 +237,7 @@ enum Snapshot {
         await render(m, to: dir.appendingPathComponent("30-assets-input.png"))
         m.selection = []
         m.closeTab(edit.id)
-        let st = ModelStore()
-        st.adopt(m.modelPath)
-        await render(ModelManagerView().mgWindow("Models").environment(m).environment(st),
-                     to: dir.appendingPathComponent("28-models-window.png"), size: CGSize(width: 680, height: 900))
+        // 28. The Models window is MetalGraphics now: its goldens are MGSurfacesTests' models-window-*.png.
         m.loadedModels = [LoadedModel(key: "model:/Users/me/models/qwen-turbo-mlx", bytes: 24_100_000_000, pinned: false)]
         await render(onCanvas(MGPopoverSurface { LoadedModelsView().environment(m) }
                         .frame(width: 320, height: LoadedModelsView.height(m))),
@@ -1302,11 +1299,7 @@ enum Snapshot {
                 model.selection = []
                 model.closeTab(doc.id)
             }
-            // 56. The Models window with those LoRAs in its LoRAs section.
-            if let st = model.store {
-                await render(ModelManagerView().mgWindow("Models").environment(model).environment(st),
-                             to: dir.appendingPathComponent("56-models-loras.png"), size: CGSize(width: 760, height: 1400))
-            }
+            // 56. The Models window's LoRAs: MGSurfacesTests' models-window-*.png (MetalGraphics; a Metal layer isn't cached).
             try? FileManager.default.removeItem(at: ModelPaths.directory)
             ModelPaths.directory = savedModels
             lib.reload()

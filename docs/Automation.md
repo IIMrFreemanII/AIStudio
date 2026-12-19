@@ -43,6 +43,23 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `settings.editStyle` | `index`, `name` and/or `template` | as the style's row fields write it; `not_found` for an index out of range |
 | `settings.removeStyle` | `index` | as the row's Remove |
 | `settings.restoreStyles` | none | Restore Built-in Styles |
+| `models.open` | none | opens the Models window (Generate ▸ Models…, ⇧⌘M); returns `models.inspect` |
+| `models.inspect` | none | the window as the bridge keeps it: `modelsDirectory`, `catalog` (`id`, `name`, `state`: `notInstalled`/`checking`/`downloading`/`installed`/`failed`, `progress`, `supported`, `gated`, `resumable`, `failure`), `linkModels` and `loras` (`id`, `title`, `family`, `places`, `triggerWords`, `menu`: each command's `title`, `action`, `enabled`, `checked`), `folders` (`path`, `name`, `detail`, `usable`), `tokens` (`huggingFace`, `civitai`: saved or not), the sheets `download` (`shown`, `id`, `state`, `size`, `free`, `fits`, `licenses`, `accepted`), `trash`, `rename` (`shown`, `id`), and `add` (the SwiftUI Add sheet: `source` `link` with `input`, or `file` with `path`; null when closed) |
+| `models.download` | `id` | Download… or Resume…: the sheet, which fetches the file list first (network); `invalid_state` for an entry installed or coming later |
+| `models.startDownload` | `accept` (optional) | the sheet's license toggle, then Download: starts the download; `invalid_state` unless the sheet shows its file list, the license is accepted and it fits on disk |
+| `models.stop` | `id` | Stop: the download stops, its files stay to resume |
+| `models.use` | `id` | Use: an installed image model becomes the workflow's |
+| `models.trash` | `id` | Delete…: the confirmation dialog; its `Move to Trash` button moves the files |
+| `models.addFolder` | `path` | what Add Model Folder…'s panel does with the folder picked |
+| `models.removeFolder` | `path` | the folder's Remove |
+| `models.useFolder` | `path` | Use for Images; `invalid_state` for a folder with no model the app runs |
+| `models.addFromLink` | `kind` (`lora`, `model`) | Add LoRA from Link… / Add Model from Link…: the Add sheet (SwiftUI) |
+| `models.addFile` | `path` | what Add LoRA File…'s panel does with the file picked: the Add sheet for it |
+| `models.library` | `id`, `action` | a command of the item's Actions menu, by its `action` from `models.inspect` (`rename`, `family:<family>`, `installOnMac`, `installOn:<server>`, `removeFrom:<server>`, `copyLink`, `remove`…); `invalid_state` for one it doesn't have or that is off |
+| `models.rename` | `id`, `title` | Rename… in the item's menu, the sheet's field, then Rename |
+| `models.dismiss` | none | closes the window's sheets, its dialog and the Add sheet |
+
+The tokens have no commands: type into the secure fields and press their buttons, so no secret goes through automation.
 
 Before the window has opened, every command returns `not_ready`.
 
@@ -56,9 +73,19 @@ Before the window has opened, every command returns `not_ready`.
 | Settings ▸ General (scene `settings`) | the controls | their labels: `Appearance`, `Wires` (segments `System`/`Light`/`Dark`, `Right-angle`/`Curved`/`Straight`), `Show model wires`, `Snap nodes to the grid`, `Show minimap`, `Models may use` (slider), `Token` (secure field) |
 | | the buttons | their titles: `Show Library`, `Change Library…`, `Choose Qwen-Image Folder…`, `Choose Output Folder…`, `Get Claude Code`, `Update Claude Code…`, `Check Version Again`, `Save Token`, `Remove Token`, `Get a Token…`, `Start Server`, `Restart Server`, `Stop Server`, `Show Log`, `Get uv`, `Build llama.cpp…`, `Check Again`, `Show Models Folder`, `Add Style`, `Restore Built-in Styles`, `Open Wildcards Folder`, `Customize Enhance` / `Use Default Enhance` (and `… Reference Enhance`, `… Describe`) |
 | | a prompt style's row | its fields `Name` and `Template`, and `Remove` (use `within` the style's name) |
+| Models window (scene `models`) | the buttons | `Open Models Folder`, `Add Model from Link…`, `Add LoRA from Link…`, `Add LoRA File…`, `Add Model Folder…`, `Save Token`, `Remove Token`, `Save Key`, `Remove Key` |
+| | a catalog row | `Download…` or `Resume…`, `Stop`, `Use`, `Show in Finder`, `Delete…`, and its license (`.help` "Read the license"); use `within` the entry's name |
+| | a library row | its `Actions` menu (`.help` "Rename, install, copy or remove"), its items by title; use `within` the item's title |
+| | a folder's row | `Use for Images`, `Remove` |
+| | the sheets | download: `I accept the license`, `Read the License`, `Cancel`, `Download`; rename: `Name`, `Cancel`, `Rename`; the dialog: `Move to Trash`, `Cancel` |
+| | the fields | `Hugging Face token`, `Civitai API key` (secure fields) |
 
 The Settings window's Coding Agent tab is still SwiftUI (ChatKit's, until phase 5): reach it through `native` menus
 or computer use.
+
+The Models window's Add from Link and Add File sheet is still SwiftUI (`LibraryAddSheet`, shared with the main
+window's LoRA picker): `models.addFromLink` and `models.addFile` open it, `models.dismiss` closes it; fill it through
+computer use until the main window moves.
 
 ## Limits
 

@@ -183,6 +183,7 @@ package struct AIStudioApp: App {
             AppDelegate.model = model
             if MetalGraphicsPreview.isEnabled { TabsBridge.current = TabsBridge(model: model) }
             SettingsBridge.current = SettingsBridge(model: model)
+            ModelsBridge.current = ModelsBridge(model: model, modelStore: store)
         }
     }
 
@@ -200,6 +201,7 @@ package struct AIStudioApp: App {
                     store.adopt(model.modelPath)
                     if MetalGraphicsPreview.isEnabled, TabsBridge.current == nil { TabsBridge.current = TabsBridge(model: model) }
                     if SettingsBridge.current == nil { SettingsBridge.current = SettingsBridge(model: model) }
+                    if ModelsBridge.current == nil { ModelsBridge.current = ModelsBridge(model: model, modelStore: store) }
                 }
         }
         .defaultSize(width: 1440, height: 900)
@@ -208,7 +210,7 @@ package struct AIStudioApp: App {
         .commands { AppCommands(model: model) }
 
         Window("Models", id: "models") {
-            ModelManagerView()
+            ModelsWindow()
                 .mgWindow("Models")
                 .mgPresentationHost(modelsPresenter)
                 .environment(model)

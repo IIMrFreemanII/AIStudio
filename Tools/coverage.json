@@ -41,7 +41,9 @@
         "mode": "live"
       },
       "menus": {
-        "File > New Blank Workflow": "tabs.new"
+        "File > New Blank Workflow": "tabs.new",
+        "Generate > Models…": "models.open",
+        "Window > Models": "models.open"
       },
       "ignoreMenus": {
         "File > New Workflow from Preset…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
@@ -79,13 +81,11 @@
         "Generate > Queue Workflow": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Cancel Current": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Cancel All": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "Generate > Models…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Prompt Builder…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Load Model Now": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Unload Models": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Graph > *": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Window > AIStudio": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "Window > Models": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Window > Prompt Builder": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Window > Studio Agent": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Window > Welcome": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",

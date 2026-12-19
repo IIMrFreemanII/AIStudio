@@ -244,7 +244,33 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
   - The coverage check has no gaps.
   - Checked live through MCP: a toggle and a segment clicked by label reached `AppDefaults`, and Add Style added a
     style. The window idles; audit clean.
-- Next: the Models window.
+- Done: the Models window, on the same pattern.
+  - `ModelsPanel` in `MGSurfaces` binds `ModelsModel`: the catalog, Models from Links, LoRAs, folders added by hand,
+    the Hugging Face token and the Civitai key. Each row binds an item of its own (`ModelsCatalogItem`,
+    `ModelsLibraryItem`, `ModelsFolderItem`), kept by id so a row follows its download.
+  - `ModelsBridge` on main mirrors `ModelStore`, its `LinkLibrary` and the GPU servers (`withObservationTracking`,
+    one mirror per main-queue turn while a download reports progress). The tree's buttons post a `ModelsAction`, and
+    a library row's menu commands post their `action`.
+  - The download and rename sheets and the Trash dialog are MetalGraphics presentations bound to the model's flags,
+    so the bridge and automation present them.
+  - The Add from Link / Add File sheet stays SwiftUI (`LibraryAddSheet`, which the main window's LoRA picker shows
+    too): the window's SwiftUI host shows it from `ModelsBridge.addRequest`. It moves with the main window.
+  - Gone: `ModelManagerView`, `DownloadConfirmation`, `LibrarySection` and `LibraryRow`. The snapshot tool no longer
+    draws the window: a Metal layer isn't cached, so its goldens are `MGSurfacesTests`' `models-window-*.png`.
+  - **A library gap found here:** `Menu` and `.contextMenu` have no `TypeSpec`, so a body can't hold them. The rows
+    build their Actions menu by hand, in a one-row `VList` slot, from entries the bridge works out. The library
+    should give `Menu` a spec, with its items closure as a handler.
+  - Commands: `models.open` (Generate ▸ Models…), `models.inspect`, `models.download`, `models.startDownload`,
+    `models.stop`, `models.use`, `models.trash`, `models.addFolder`, `models.removeFolder`, `models.useFolder`,
+    `models.addFromLink`, `models.addFile`, `models.library`, `models.rename`, `models.dismiss`. The tokens have none.
+  - Checks:
+    - `ModelsPanelTests`: 7 tests, goldens light and dark.
+    - `--smoke-metalgraphics` checks the mirror and every command; the ones that would download or trash are checked
+      where they refuse.
+    - The coverage check has no gaps; Generate ▸ Models… and Window ▸ Models map to `models.open`.
+    - Checked live through MCP: a real click on Download… opened the sheet, which fetched the real file list, and
+      Cancel closed it. The window idles; the audit flags only a long LoRA title cut at its one line.
+- Next: Servers.
 
 ### 4. The workflow editor
 

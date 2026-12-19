@@ -121,6 +121,107 @@ package enum AIStudioAutomation {
                 try settingsBridge().perform(.restoreStyles)
                 return try settingsInspect()
             },
+            "models.open": { _ in
+                _ = try modelsBridge()
+                // Generate ▸ Models… (⇧⌘M), as the user opens it.
+                guard let (menu, index) = menuItem(titled: "Models…") else {
+                    throw AutomationError("not_found", "The menu bar has no Models… item.")
+                }
+                NSApp.activate(ignoringOtherApps: true)
+                menu.performActionForItem(at: index)
+                return try modelsInspect()
+            },
+            "models.inspect": { _ in try modelsInspect() },
+            "models.download": { a in
+                let bridge = try modelsBridge()
+                let id = try catalogID(a)
+                // Download… or Resume…: the sheet, which fetches the file list first.
+                try did(bridge.perform(.download(id)), "\(id) is installed, not supported or unknown.")
+                return try modelsInspect()
+            },
+            "models.startDownload": { a in
+                let bridge = try modelsBridge()
+                // The sheet's license toggle, then its Download button.
+                if let accept = a["accept"].bool { ModelsStore.shared.model.downloadAccepted = accept }
+                try did(bridge.perform(.startDownload),
+                        "The download sheet is not open with its file list, its license accepted and room on disk.")
+                return try modelsInspect()
+            },
+            "models.stop": { a in
+                let bridge = try modelsBridge()
+                let id = try catalogID(a)
+                try did(bridge.perform(.stop(id)), "\(id) is not downloading.")
+                return try modelsInspect()
+            },
+            "models.use": { a in
+                let bridge = try modelsBridge()
+                let id = try catalogID(a)
+                try did(bridge.perform(.use(id)), "\(id) is not an installed image model.")
+                return try modelsInspect()
+            },
+            "models.trash": { a in
+                let bridge = try modelsBridge()
+                let id = try catalogID(a)
+                // Delete…: the confirmation dialog; its Move to Trash button moves it.
+                try did(bridge.perform(.trash(id)), "\(id) is not installed.")
+                return try modelsInspect()
+            },
+            "models.addFolder": { a in
+                let bridge = try modelsBridge()
+                let url = try existingPath(a)
+                // What Add Model Folder… does with the folder picked.
+                bridge.addFolder(url)
+                return try modelsInspect()
+            },
+            "models.removeFolder": { a in
+                let bridge = try modelsBridge()
+                try did(bridge.perform(.removeFolder(try folderPath(a))), "No folder added by hand at that path.")
+                return try modelsInspect()
+            },
+            "models.useFolder": { a in
+                let bridge = try modelsBridge()
+                try did(bridge.perform(.useFolder(try folderPath(a))),
+                        "No folder at that path that holds a model the app runs.")
+                return try modelsInspect()
+            },
+            "models.addFromLink": { a in
+                let bridge = try modelsBridge()
+                guard let kind = a["kind"].string, ["lora", "model"].contains(kind) else {
+                    throw AutomationError("invalid_argument", "models.addFromLink takes kind lora or model.")
+                }
+                bridge.perform(.addFromLink(kind))
+                return try modelsInspect()
+            },
+            "models.addFile": { a in
+                let bridge = try modelsBridge()
+                let url = try existingPath(a)
+                // What Add LoRA File… does with the file picked: the Add sheet for it.
+                bridge.addFile(url)
+                return try modelsInspect()
+            },
+            "models.library": { a in
+                let bridge = try modelsBridge()
+                guard let id = a["id"].string, let action = a["action"].string else {
+                    throw AutomationError("invalid_argument", "models.library needs id and action (models.inspect lists each item's menu).")
+                }
+                try did(bridge.libraryAction(id, action), "No item \(id), or its menu has no \(action) now.")
+                return try modelsInspect()
+            },
+            "models.rename": { a in
+                let bridge = try modelsBridge()
+                guard let id = a["id"].string, let title = a["title"].string else {
+                    throw AutomationError("invalid_argument", "models.rename needs id and title.")
+                }
+                // Rename… in the item's menu, the sheet's field, then its Rename button.
+                try did(bridge.libraryAction(id, "rename"), "No library item \(id).")
+                ModelsStore.shared.model.renameDraft = title
+                try did(bridge.perform(.rename), "The title is empty.")
+                return try modelsInspect()
+            },
+            "models.dismiss": { _ in
+                try modelsBridge().dismissAll()
+                return try modelsInspect()
+            },
             "state.save": { _ in
                 let model = try ready()
                 let tabs: [AutomationValue] = try model.tabs.map { tab in
@@ -190,6 +291,86 @@ package enum AIStudioAutomation {
         ]
         result.merge(extra) { _, new in new }
         return .object(result)
+    }
+
+    /// The Models window's model and lists, as the bridge keeps them, and its sheets.
+    static func modelsInspect() throws -> AutomationValue {
+        let bridge = try modelsBridge()
+        let store = ModelsStore.shared
+        let m = store.model
+        func library(_ list: ModelsList) -> AutomationValue {
+            .array(store.libraryItems(list).map { item in
+                ["id": .string(item.id), "title": .string(item.title), "family": .string(item.family),
+                 "places": .string(item.places), "triggerWords": .string(item.triggerWords),
+                 "menu": .array(item.menu.filter { $0.kind != .separator }.map { e in
+                     ["title": .string(e.title), "action": .string(e.action), "enabled": .bool(e.enabled),
+                      "checked": .bool(e.checked)]
+                 })]
+            })
+        }
+        let add: AutomationValue = bridge.addRequest.map { r in
+            if case .file(let url) = r.source { return ["source": "file", "path": .string(url.path)] }
+            return ["source": "link", "input": .string(r.input)]
+        } ?? .null
+        return [
+            "modelsDirectory": .string(m.modelsDirectory),
+            "catalog": .array(store.catalogItems.map { item in
+                ["id": .string(item.id), "name": .string(item.name), "state": .string(item.state),
+                 "progress": .number(item.progress), "supported": .bool(item.supported), "gated": .bool(item.gated),
+                 "resumable": .bool(item.resumable), "failure": .string(item.failure)]
+            }),
+            "linkModels": library(.linkModels),
+            "loras": library(.loras),
+            "folders": .array(store.folderItems.map { f in
+                ["path": .string(f.path), "name": .string(f.name), "detail": .string(f.detail), "usable": .bool(f.usable)]
+            }),
+            "tokens": ["huggingFace": .bool(m.hfTokenSaved), "civitai": .bool(m.civitaiSaved)],
+            "download": ["shown": .bool(m.downloadShown), "id": .string(m.downloadID), "state": .string(m.downloadState),
+                         "size": .string(m.downloadSize), "free": .string(m.downloadFree), "fits": .bool(m.downloadFits),
+                         "licenses": .string(m.downloadLicenses), "accepted": .bool(m.downloadAccepted)],
+            "trash": ["shown": .bool(m.trashShown), "id": .string(m.trashID)],
+            "rename": ["shown": .bool(m.renameShown), "id": .string(m.renameID)],
+            "add": add,
+        ]
+    }
+
+    private static func modelsBridge() throws -> ModelsBridge {
+        guard let bridge = ModelsBridge.current else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        return bridge
+    }
+
+    private static func did(_ ok: Bool, _ why: String) throws {
+        if !ok { throw AutomationError("invalid_state", why) }
+    }
+
+    private static func catalogID(_ a: AutomationValue) throws -> String {
+        guard let id = a["id"].string, ModelsBridge.entry(id) != nil else {
+            throw AutomationError("not_found", "No catalog entry with that id (models.inspect lists them).")
+        }
+        return id
+    }
+
+    private static func folderPath(_ a: AutomationValue) throws -> String {
+        guard let path = a["path"].string, !path.isEmpty else { throw AutomationError("invalid_argument", "It needs a path.") }
+        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path
+    }
+
+    private static func existingPath(_ a: AutomationValue) throws -> URL {
+        let path = try folderPath(a)
+        guard FileManager.default.fileExists(atPath: path) else { throw AutomationError("not_found", "Nothing at \(path).") }
+        return URL(fileURLWithPath: path)
+    }
+
+    /// The menu bar's item titled `title`, in whichever menu holds it.
+    private static func menuItem(titled title: String) -> (NSMenu, Int)? {
+        func find(_ menu: NSMenu) -> (NSMenu, Int)? {
+            for (i, item) in menu.items.enumerated() {
+                if item.title == title { return (menu, i) }
+                if let sub = item.submenu, let found = find(sub) { return found }
+            }
+            return nil
+        }
+        return NSApp.mainMenu.flatMap(find)
     }
 
     private static func settingsBridge() throws -> SettingsBridge {
