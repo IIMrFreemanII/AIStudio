@@ -141,7 +141,8 @@ enum Snapshot {
         model.closeTab(inpaint.id)
 
         // 11. Settings; 12–14. the XY plot sheet, the preset gallery and save as preset, on the window.
-        await render(SettingsView().mgWindow("Settings").environment(model).environment(store),
+        // The Coding Agent tab: the General tab is drawn by MetalGraphics, which an offscreen SwiftUI render can't show.
+        await render(CodingAgentSettingsTab().mgWindow("Settings").environment(model).environment(store),
                      to: dir.appendingPathComponent("11-settings.png"), size: CGSize(width: 600, height: 900))
         panel(.workflows)
         for (n, id, view) in [(12, "plot", AnyView(PlotSheet())), (13, "gallery", AnyView(PresetGallery())),

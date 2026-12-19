@@ -312,104 +312,24 @@ struct NodeInspector: View {
     }
 }
 
+/// The Settings window: General, drawn by MetalGraphics (docs/metalgraphics-migration-plan.md, phase 3), and the
+/// coding agent's settings, which stay SwiftUI until ChatKit moves (phase 5).
 struct SettingsView: View {
-    @Environment(AppModel.self) private var model
-    private var undoManager: UndoManager? { model.activeUndoManager }
-    @AppStorage("wireStyle", store: AppDefaults.shared) private var wireStyle = WireStyle.rightAngle.rawValue
-    @AppStorage("showModelWires", store: AppDefaults.shared) private var showModelWires = false
-    @AppStorage("snapToGrid", store: AppDefaults.shared) private var snapToGrid = true
-    @AppStorage("showMinimap", store: AppDefaults.shared) private var showMinimap = true
-    @AppStorage("appearance", store: AppDefaults.shared) private var appearance = MGAppearance.system.rawValue
-
     var body: some View {
-        @Bindable var model = model
-        MGForm {
-            MGSection("Appearance") {
-                MGFormRow("Appearance") {
-                    MGSegmentedPicker(selection: $appearance,
-                                      options: MGAppearance.allCases.map { ($0.rawValue, $0.title) })
-                        .frame(width: 240)
-                }
-            } footer: {
-                Text("MetalGraphics Frosted Glass, in \(MGFonts.description). System follows macOS.")
-            }
-            MGSection("Library") {
-                LabeledContent("Workflows, presets") {
-                    HStack {
-                        Text(model.library.root.path).lineLimit(1).truncationMode(.middle)
-                        Button("Show") { NSWorkspace.shared.open(model.library.root) }
-                        Button("Change…") {
-                            let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
-                            p.canCreateDirectories = true
-                            p.message = "Choose the folder for your workflows and presets (used from the next launch)."
-                            if p.runModal() == .OK, let u = p.url { AppDefaults.shared.set(u.path, forKey: "libraryRoot") }
-                        }
-                    }
-                }
-            } footer: {
-                Text("Saved workflows live in its workflows folder, your presets in presets. Open workflows and their unsaved changes are kept separately and come back on the next launch.")
-            }
-            MGSection("Folders") {
-            LabeledContent("Qwen-Image folder") {
-                HStack {
-                    Text(model.modelPath).lineLimit(1).truncationMode(.middle)
-                    Button("Choose…") {
-                        let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
-                        if p.runModal() == .OK, let u = p.url { model.applyModelPath(u.path, undoManager: undoManager) }
-                    }
-                }
-            }
-            LabeledContent("Output folder") {
-                HStack {
-                    Text(model.outputDirectory).lineLimit(1).truncationMode(.middle)
-                    Button("Choose…") {
-                        let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
-                        p.canCreateDirectories = true
-                        if p.runModal() == .OK, let u = p.url { model.outputDirectory = u.path }
-                    }
-                }
-            }
-            } footer: {
-                Text("Each workflow saves into its own subfolder of the output folder; Save nodes pointed elsewhere keep their own directory.")
-            }
-            MGSection("Graph Editor") {
-                MGFormRow("Wires") {
-                    MGSegmentedPicker(selection: $wireStyle, options: WireStyle.allCases.map { ($0.rawValue, $0.title) })
-                        .frame(width: 340)
-                }
-                Toggle("Show model wires", isOn: $showModelWires)
-                Toggle("Snap nodes to the grid", isOn: $snapToGrid)
-                Toggle("Show minimap", isOn: $showMinimap)
-            } footer: {
-                Text("Hidden model wires show while you hover or select either end; the input names the model it comes from. Hold ⌘ while dragging to place a node freely.")
-            }
-            MGSection("Memory") {
-                @Bindable var model = model
-                let total = Double(ProcessInfo.processInfo.physicalMemory)
-                LabeledContent("Models may use") {
-                    HStack {
-                        MGSlider(value: $model.memoryBudget, in: 0.5...0.95, step: 0.05)
-                        Text(String(format: "%.0f GB", total * model.memoryBudget / 1e9)).monospacedDigit()
-                            .frame(width: 56, alignment: .trailing)
-                    }
-                }
-            } footer: {
-                Text("When a model doesn't fit, the least recently used one is unloaded first. Models used by the running job are never unloaded.")
-            }
-            AgentSettingsSection()
-            ClaudeSettingsSection()
-            ThisMacSettingsSection()
-            MGSection("Prompt Styles") {
-                StylesEditor()
-            }
-            MGSection("Prompt Assistant") {
-                AssistantPromptEditor(title: "Enhance", key: "enhance", fallback: PromptAssistant.enhanceSystem)
-                AssistantPromptEditor(title: "Enhance with a reference image", key: "edit",
-                                      fallback: PromptAssistant.editSystem)
-                AssistantPromptEditor(title: "Describe Image", key: "describe", fallback: PromptAssistant.describeSystem)
-            }
+        TabView {
+            SettingsGeneralTab()
+                .tabItem { Label("General", systemImage: "gearshape") }
+            CodingAgentSettingsTab()
+                .tabItem { Label("Coding Agent", systemImage: "terminal") }
         }
         .frame(width: 600, height: 720)
+    }
+}
+
+/// The Coding Agent tab: ChatKit's section in a form.
+struct CodingAgentSettingsTab: View {
+    var body: some View {
+        MGForm { AgentSettingsSection() }
     }
 }
 
@@ -455,74 +375,6 @@ extension Thumbnail {
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int
         else { return nil }
         return (w, h)
-    }
-}
-
-/// One editable assistant system prompt; empty means the built-in default.
-struct AssistantPromptEditor: View {
-    let title: String
-    let key: String
-    let fallback: String
-    @AppStorage private var text: String
-
-    init(title: String, key: String, fallback: String) {
-        self.title = title
-        self.key = key
-        self.fallback = fallback
-        _text = AppStorage(wrappedValue: "", AppModel.assistantDefaultsKey(key), store: AppDefaults.shared)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title).font(.mgCallout)
-                Spacer()
-                if !text.isEmpty { Button("Use Default") { text = "" }.controlSize(.small) }
-                else { Button("Customize") { text = fallback }.controlSize(.small) }
-            }
-            if text.isEmpty {
-                Text(fallback).font(.mgSubheadline).foregroundStyle(MG.secondaryLabel).lineLimit(3)
-            } else {
-                MGTextEditor(text: $text).font(.mgCallout).frame(minHeight: 80)
-            }
-        }
-    }
-}
-
-/// Add, rename, edit and remove prompt styles; `{prompt}` marks where the prompt goes.
-struct StylesEditor: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        @Bindable var model = model
-        ForEach($model.styles) { $style in
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    TextField("Name", text: $style.name).font(.mgCallout.weight(.medium))
-                    TextField("Template with {prompt}", text: $style.template, axis: .vertical)
-                        .font(.mgSubheadline).lineLimit(1...3)
-                }
-                Button(role: .destructive) { model.styles.removeAll { $0.id == style.id } } label: {
-                    Image(systemName: "minus.circle")
-                }
-                .buttonStyle(.mg(.icon))
-            }
-        }
-        HStack {
-            Button("Add Style") {
-                var name = "New Style"
-                var n = 2
-                while model.styles.contains(where: { $0.name == name }) { name = "New Style \(n)"; n += 1 }
-                model.styles.append(PromptStyle(name: name, template: "{prompt}, "))
-            }
-            Spacer()
-            Button("Restore Built-in Styles") { model.styles = PromptStyle.builtIn }
-            Button("Open Wildcards Folder") {
-                try? FileManager.default.createDirectory(at: AppModel.wildcardDirectory, withIntermediateDirectories: true)
-                NSWorkspace.shared.open(AppModel.wildcardDirectory)
-            }
-        }
-        .controlSize(.small)
     }
 }
 

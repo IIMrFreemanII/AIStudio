@@ -332,7 +332,7 @@ package final class AppModel {
     // MARK: batch & compare
 
     /// Prompt styles (built-in ones until edited); each Text Encode picks one (stored in the graph's metadata).
-    var styles: [PromptStyle] = PromptStyle.builtIn {
+    package var styles: [PromptStyle] = PromptStyle.builtIn {
         didSet { if persistSettings, let d = try? JSONEncoder().encode(styles) { AppDefaults.shared.set(d, forKey: "promptStyles") } }
     }
     /// XY plots in progress, by group ID.

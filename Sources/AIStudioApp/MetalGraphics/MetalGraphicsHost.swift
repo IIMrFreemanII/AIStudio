@@ -32,6 +32,13 @@ struct MetalGraphicsHost: NSViewRepresentable {
     }
 }
 
+/// The Settings window's General tab, drawn by MetalGraphics (`SettingsPanel`, kept in step by `SettingsBridge`).
+struct SettingsGeneralTab: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "settings") { SettingsPanel(store: .shared) }
+    }
+}
+
 /// The rail's MetalGraphics Preview panel.
 struct MetalGraphicsPreviewPanel: View {
     var body: some View {

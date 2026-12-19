@@ -1,6 +1,6 @@
 ---
 name: app-control
-description: Drive and check AIStudio through MCP. Use to launch the app live through MetalGraphics automation, call its commands (aistudio.inspect, tabs.*), act on and inspect its MetalGraphics surfaces (the MetalGraphics Preview panel), take captures, or check it goes idle; and to know which surfaces still need the --smoke runs or the UIControl ui_* tools instead.
+description: Drive and check AIStudio through MCP. Use to launch the app live through MetalGraphics automation, call its commands (aistudio.inspect, tabs.*), act on and inspect its MetalGraphics surfaces (the MetalGraphics Preview panel, Settings ▸ General), take captures, or check it goes idle; and to know which surfaces still need the --smoke runs or the UIControl ui_* tools instead.
 ---
 
 # Driving AIStudio
@@ -23,6 +23,10 @@ here. Commands, labels and limits: `docs/Automation.md`.
 
 - **State and setup through commands:** `aistudio.inspect` (tabs, `activeTab`, `revision`), `tabs.new`,
   `tabs.select {id}`, `state.save`/`state.restore`.
+- **Settings ▸ General** (MetalGraphics, scene `settings`): `settings.open` shows the window; `settings.inspect`,
+  `settings.set {key, value}`, `settings.chooseFolder {folder, path}` (no folder panel), `settings.addStyle`,
+  `settings.editStyle {index, name, template}`, `settings.removeStyle {index}`, `settings.restoreStyles`. Its controls
+  and buttons are found by their labels (docs/Automation.md ▸ Labels). The Coding Agent tab is still SwiftUI.
 - **The thing under test through real input:** `act` on the panel by label (`New Tab`, a tab's name with
   `type: "ListRow"`). Its actions hop to the main thread, so give `act` an `until` (`{"label": "2 tabs"}`) rather
   than reading its `changes`.
