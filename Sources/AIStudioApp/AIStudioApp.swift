@@ -40,6 +40,8 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Text fields' edit menu, drawn by the design system (event monitors need the running app).
         MainActor.assumeIsolated { MGTextMenu.install() }
+        // MetalGraphics' MCP automation, when its server launched the app (docs/Automation.md).
+        MainActor.assumeIsolated { AIStudioAutomation.enableIfRequested() }
         // Preview files only live for one session.
         try? FileManager.default.removeItem(at: previewDirectory)
         // LoRA links: the saved keys (Models window), read only when a site asks for one.
@@ -179,6 +181,7 @@ package struct AIStudioApp: App {
             model.store = store
             store.adopt(model.modelPath)
             AppDelegate.model = model
+            if MetalGraphicsPreview.isEnabled { TabsBridge.current = TabsBridge(model: model) }
         }
     }
 
@@ -187,12 +190,14 @@ package struct AIStudioApp: App {
             ContentView()
                 .environment(model)
                 .environment(store)
+                .defaultAppStorage(MetalGraphicsPreview.appStorage)
                 .mgRoot()
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear {
                     AppDelegate.model = model
                     model.store = store
                     store.adopt(model.modelPath)
+                    if MetalGraphicsPreview.isEnabled, TabsBridge.current == nil { TabsBridge.current = TabsBridge(model: model) }
                 }
         }
         .defaultSize(width: 1440, height: 900)

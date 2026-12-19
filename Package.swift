@@ -1,5 +1,21 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
+
+/// MetalGraphics, the UI library the app is moving to (docs/metalgraphics-migration-plan.md): its checkout beside this
+/// repository while developing. Found by walking up from here, so a worktree inside this repo (`.claude/worktrees/…`)
+/// finds the same `../MetalGraphics`; `METALGRAPHICS_PATH` overrides it.
+func metalGraphicsPath() -> String {
+    if let path = ProcessInfo.processInfo.environment["METALGRAPHICS_PATH"], !path.isEmpty { return path }
+    var folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    while folder.path != "/" {
+        let library = folder.deletingLastPathComponent().appendingPathComponent("MetalGraphics")
+        if FileManager.default.fileExists(atPath: library.appendingPathComponent("Package.swift").path) { return library.path }
+        folder = folder.deletingLastPathComponent()
+    }
+    return "../MetalGraphics"
+}
+func mg(_ product: String) -> Target.Dependency { .product(name: product, package: "MetalGraphics") }
 
 let package = Package(
     name: "AIStudio",
@@ -71,6 +87,7 @@ let package = Package(
         .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-markdown", exact: "0.5.4"),
         // python, javascript, css and yaml, vendored: see Packages/TreeSitterGrammars/Package.swift for why.
         .package(path: "Packages/TreeSitterGrammars"),
+        .package(name: "MetalGraphics", path: metalGraphicsPath()),
     ],
     targets: [
         .target(
@@ -436,6 +453,14 @@ let package = Package(
             dependencies: ["AIStudioLibrary"],
             resources: [.copy("Resources/Fonts")]   // JetBrains Mono (OFL)
         ),
+        // The app's surfaces drawn by MetalGraphics instead of SwiftUI, and the thread-safe stores they read
+        // (docs/metalgraphics-migration-plan.md). It never imports SwiftUI: the two UIs share names (Text, Button…).
+        .target(
+            name: "MGSurfaces",
+            dependencies: [mg("MetalGraphicsLib"), mg("ReactiveUI")],
+            swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+                            .enableUpcomingFeature("InferIsolatedConformances")]
+        ),
         // The 3D viewer the app shows models with (live Metal view, stills, turntables, thumbnails).
         .target(
             name: "Viewer3D",
@@ -527,6 +552,9 @@ let package = Package(
                 "MovieCore",
                 "CharacterCore",
                 "CodeEditing",
+                "MGSurfaces",
+                mg("MetalGraphicsLib"),
+                mg("MetalGraphicsAutomation"),
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
@@ -551,7 +579,8 @@ let package = Package(
             dependencies: [
                 "AIStudioAppCore", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
-                "Retopo", "RetopoIO", "CodeEditing", .product(name: "MLX", package: "mlx-swift"),
+                "Retopo", "RetopoIO", "CodeEditing", "MGSurfaces", mg("MetalGraphicsAutomation"),
+                .product(name: "MLX", package: "mlx-swift"),
             ]
         ),
         // The executable: hands the smoke runs to the app delegate and starts the app.
@@ -617,6 +646,11 @@ let package = Package(
         .testTarget(
             name: "CharacterCoreTests",
             dependencies: ["CharacterCore", "LLMClient", "Agent", "GraphRuntime", "MovieCore"]
+        ),
+        // MGSurfaces headless (UIHarness: no window, synthetic input): runs under `swift test` and Tools/test.py.
+        .testTarget(
+            name: "MGSurfacesTests",
+            dependencies: ["MGSurfaces", mg("MetalGraphicsLib"), mg("MetalGraphicsTesting")]
         ),
         .testTarget(
             name: "UIControlTests",

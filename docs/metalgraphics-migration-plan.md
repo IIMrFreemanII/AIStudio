@@ -1,7 +1,7 @@
 # Moving AIStudio's UI to MetalGraphics — plan
 
 Status: planned 2026-12-19. Phase 0 (the spike) is done: both embeddings work, with five fixes to make first
-(§0 Spike results, at the end). Next: phase 1, and the library's focus fix.
+(§0 Spike results, at the end). Phase 1 is under way (its status is under phase 1 below).
 
 AIStudio draws its windows with SwiftUI and AppKit, in the MetalGraphics Frosted Glass look copied into `MGDesign`.
 This plan moves them onto MetalGraphics' retained UI (`MetalGraphicsLib`, `../MetalGraphics`), one surface at a
@@ -106,6 +106,26 @@ A throwaway package, `Spikes/MGEmbedSpike` on `spike/metalgraphics-embedding`, a
 
 Done when the app builds and runs as before with the library linked, and a hello-world MetalGraphics panel shows in
 the rail behind a flag.
+
+**Status (2026-12-19), first PR:**
+- Done: the dependency (found by walking up to `../MetalGraphics`; `METALGRAPHICS_PATH` overrides), `MGSurfaces`
+  (the MetalGraphics trees; never imports SwiftUI), the MetalGraphics Preview panel in the rail behind the flag (the
+  open tabs through `TabsStore` and `TabsBridge`, New Tab, a click brings a tab in front), live MCP automation with
+  `aistudio.inspect`, `tabs.new`, `tabs.select`, `state.save`, `state.restore`, isolation of automation sessions,
+  `--smoke-metalgraphics`, `MGSurfacesTests` (`UIHarness`), `Tools/test.py` with `Tools/test.json`, the graph hooks
+  and the plugin in `.claude/settings.json`, `AGENTS.md`, `docs/Automation.md`, the `app-control` skill.
+- Found on the way, fixed in the library: its Agent app's target was named `Agent`, as is AIStudio's agent module,
+  and target names are unique across a package graph (now `AgentApp`, product still `Agent`); its test runner gained
+  `skip` for the targets that need MLX's shaders.
+- Found on the way, here: `launch` waits for a MetalGraphics window, so an automation session opens with the preview
+  panel shown, and its window's `@AppStorage` is the session's own suite.
+- Not yet: `Tools/coverage.py` (needs headless windows and menus on the library: phase 6), headless sessions and
+  `relaunch` (the app builds with `xcodebuild`), isolating what the app writes to `UserDefaults.standard` directly,
+  checking which other test targets pass under `Tools/test.py` (only `MGSurfacesTests` ran there), and the
+  `test-consumers` decision (today it does not pick AIStudio up: its manifest finds the library through a function).
+- Build time: a clean Release build (`scripts/build-app.sh`, packages already downloaded) takes 4 min 51 s with the
+  library against 4 min 55 s without, on the same Mac the same day; CPU time 1,267 s against 965 s (+31%), which
+  runs in parallel with MLX's.
 
 ### 2. Library components
 

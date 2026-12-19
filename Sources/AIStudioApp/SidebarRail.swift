@@ -15,7 +15,14 @@ import NodesRemote
 /// The panels the icon rail switches between.
 package enum SidebarPanel: String, CaseIterable, Identifiable {
     case workflows, movies, objects, chats, presets, assets, queue, nodes, servers
+    /// Drawn by MetalGraphics; only while `MetalGraphicsPreview.isEnabled`.
+    case metalGraphics = "metalgraphics"
     package var id: String { rawValue }
+
+    /// The panels the rail shows: the MetalGraphics preview only when it is on.
+    package static var visible: [SidebarPanel] {
+        allCases.filter { $0 != .metalGraphics || MetalGraphicsPreview.isEnabled }
+    }
 
     package var title: String {
         switch self {
@@ -28,11 +35,12 @@ package enum SidebarPanel: String, CaseIterable, Identifiable {
         case .queue: return "Queue"
         case .nodes: return "Node Library"
         case .servers: return "Servers"
+        case .metalGraphics: return "MetalGraphics Preview"
         }
     }
 
     /// The rail's caption under the icon (short enough for its width).
-    var caption: String { self == .nodes ? "Nodes" : self == .objects ? "3D" : title }
+    var caption: String { self == .nodes ? "Nodes" : self == .objects ? "3D" : self == .metalGraphics ? "MG" : title }
 
     var symbol: String {
         switch self {
@@ -45,6 +53,7 @@ package enum SidebarPanel: String, CaseIterable, Identifiable {
         case .queue: return "list.bullet.rectangle"
         case .nodes: return "point.3.connected.trianglepath.dotted"
         case .servers: return "server.rack"
+        case .metalGraphics: return "sparkles.rectangle.stack"
         }
     }
 }
@@ -66,7 +75,7 @@ struct SidebarRail: View {
                 model.showWelcome()
             }
             MGDivider().frame(width: 22).padding(.vertical, 3)
-            ForEach(SidebarPanel.allCases) { p in
+            ForEach(SidebarPanel.visible) { p in
                 SidebarRailItem(symbol: p.symbol, title: p.title, selected: open && selection == p,
                                 badge: p == .queue ? model.pendingCount + (model.isRunning ? 1 : 0) : 0,
                                 anchor: "sidebar-tab:\(p.rawValue)") {
@@ -153,6 +162,7 @@ struct SidebarPanelView: View {
         case .queue: QueuePanel()
         case .nodes: NodeLibraryPanel()
         case .servers: ServersPanel()
+        case .metalGraphics: MetalGraphicsPreviewPanel()
         }
     }
 }
