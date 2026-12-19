@@ -250,6 +250,13 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
+        if CommandLine.arguments.contains("--smoke-metalgraphics") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = await SmokeTest.runMetalGraphics(AppDelegate.model!)
+                exit(ok ? 0 : 1)
+            }
+        }
         if let url = SmokeTest.argument("--smoke-welcome") {
             Task { @MainActor in
                 await SmokeTest.waitForModel(store: true)

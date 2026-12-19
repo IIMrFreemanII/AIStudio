@@ -1,0 +1,13 @@
+{
+ "//": "The parallel runner (python3 Tools/test.py), byte-identical to MetalGraphics'. Targets run whole, one process each, until each is checked for state shared through UserDefaults.standard. `skip`: tests that call MLX need its Metal shaders, which only xcodebuild compiles: run them with the related-tests skill (xcodebuild test -only-testing).",
+ "split": [],
+ "skip": [
+  {"target": "FluxTests", "reason": "MLX: xcodebuild only"},
+  {"target": "LTX2Tests", "reason": "MLX: xcodebuild only"},
+  {"target": "MLXDiffusionCoreTests", "reason": "MLX: xcodebuild only"},
+  {"target": "ModelImportTests", "reason": "MLX: xcodebuild only"},
+  {"target": "NodesRemoteTests", "reason": "MLX: xcodebuild only"},
+  {"target": "StableAudioTests", "reason": "MLX: xcodebuild only"},
+  {"target": "WanTests", "reason": "MLX: xcodebuild only"}
+ ]
+}

@@ -1,0 +1,36 @@
+---
+name: app-control
+description: Drive and check AIStudio through MCP. Use to launch the app live through MetalGraphics automation, call its commands (aistudio.inspect, tabs.*), act on and inspect its MetalGraphics surfaces (the MetalGraphics Preview panel), take captures, or check it goes idle; and to know which surfaces still need the --smoke runs or the UIControl ui_* tools instead.
+---
+
+# Driving AIStudio
+
+AIStudio is half SwiftUI, half MetalGraphics while its UI moves (`docs/metalgraphics-migration-plan.md`). The
+library's own `app-control` skill (from the `metalgraphics` plugin) covers the MCP tools; this page is what differs
+here. Commands, labels and limits: `docs/Automation.md`.
+
+## Launch
+
+1. Build: `scripts/build-app.sh Debug` (unsandboxed). Not `launch` with `build: true`: SwiftPM cannot compile MLX's
+   shaders, so the app builds with `xcodebuild`.
+2. `launch` with `executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio` and `mode: "live"`. Headless does
+   not exist for this app.
+3. The session is isolated (throwaway library, its own preferences suite for the window's `@AppStorage`) and opens
+   with the MetalGraphics Preview panel shown.
+4. After a code change: rebuild with the script, `session_close`, `launch` again (`relaunch` would try `swift build`).
+
+## Drive
+
+- **State and setup through commands:** `aistudio.inspect` (tabs, `activeTab`, `revision`), `tabs.new`,
+  `tabs.select {id}`, `state.save`/`state.restore`.
+- **The thing under test through real input:** `act` on the panel by label (`New Tab`, a tab's name with
+  `type: "ListRow"`). Its actions hop to the main thread, so give `act` an `until` (`{"label": "2 tabs"}`) rather
+  than reading its `changes`.
+- `windows` lists MetalGraphics views only (scene `metalgraphics-preview`), titled with their SwiftUI window's title.
+- Then `perf` with `duration: 1` (should be idle), `audit`, `logs` with `errors: true`, and `capture` only for a visual
+  question.
+
+## The SwiftUI parts
+
+Not reachable through `inspect`/`act`. Use the `--smoke-…` runs (README ▸ App; `--smoke-metalgraphics` for the
+preview), or computer use on the running app. A surface gets commands and labels here when it moves to MetalGraphics.

@@ -13,6 +13,8 @@ extension AppModel {
     /// Smoke tests, snapshots and preset export run against a throwaway library and never restore or save tabs.
     package nonisolated static var isAutomatedRun: Bool {
         CommandLine.arguments.contains { $0.hasPrefix("--smoke") || $0.hasPrefix("--perf") || $0 == "--snapshot" || $0 == "--export-presets" }
+            // A session MetalGraphics automation launched (its MCP `launch`) is isolated the same way.
+            || ProcessInfo.processInfo.environment["METALGRAPHICS_AUTOMATION_MODE"] != nil
     }
 
     /// `--library-root <dir>`, a temporary library for automated runs, else the user's.

@@ -243,7 +243,7 @@ package final class StudioSession {
         let app = try appModel()
         let what = (a.string("what") ?? "").lowercased()
         let name = a.string("name")
-        if let panel = SidebarPanel.allCases.first(where: { $0.rawValue == what || $0.title.lowercased() == what }) {
+        if let panel = SidebarPanel.visible.first(where: { $0.rawValue == what || $0.title.lowercased() == what }) {
             try await studio.act(StudioStep(doing: "Opening the \(panel.title) panel", done: "Opened \(panel.title)",
                                             target: "sidebar-tab:\(panel.rawValue)"), at: .none, callID: id) {
                 await studio.go(.panel(panel))
@@ -331,7 +331,7 @@ package final class StudioSession {
             app.viewerResult = nil
             return "The viewer is closed."
         default:
-            throw ToolError("what: one of \((SidebarPanel.allCases.map(\.rawValue) + ["movie", "workflow", "object", "preset", "close_viewer"]).joined(separator: ", "))")
+            throw ToolError("what: one of \((SidebarPanel.visible.map(\.rawValue) + ["movie", "workflow", "object", "preset", "close_viewer"]).joined(separator: ", "))")
         }
     }
 

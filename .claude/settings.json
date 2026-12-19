@@ -1,0 +1,54 @@
+{
+  "extraKnownMarketplaces": {
+    "metalgraphics": {
+      "source": {
+        "source": "github",
+        "repo": "IIMrFreemanII/MetalGraphics"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "metalgraphics@metalgraphics": true
+  },
+  "permissions": {
+    "additionalDirectories": [
+      "../MetalGraphics"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 120,
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { [ -f graphify-out/graph.json ] || graphify update . >&2; } || true",
+            "statusMessage": "Building the code graph if it is missing"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard search",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "graphify hook-guard read --strict",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

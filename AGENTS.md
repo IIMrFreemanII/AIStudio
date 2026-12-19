@@ -1,0 +1,53 @@
+## graphify
+
+This project has a knowledge graph at graphify-out/ (local only, gitignored) with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- The graph is a map, not the source: confirm anything it says against the files before editing or reporting it as fact. INFERRED edges are guesses.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost). `.graphifyignore` keeps the Kokoro lexicon JSON out of the graph.
+
+## MetalGraphics
+
+The UI is moving from SwiftUI to MetalGraphics, the retained UI library in `../MetalGraphics` (a path dependency;
+`Package.swift` walks up to find it, `METALGRAPHICS_PATH` overrides it). Plan and status:
+`docs/metalgraphics-migration-plan.md`. Xcode names a path package after its folder: after building against a checkout in a folder
+named otherwise (`METALGRAPHICS_PATH=../MetalGraphics-x`), delete `.build/xcode/Build` and
+`.build/xcode/SourcePackages/workspace-state.json`, or the next build looks for `metalgraphics-x_…` products.
+
+- MetalGraphics trees live in `Sources/MGSurfaces`, which never imports SwiftUI: the two UIs share names (`Text`,
+  `Button`, `VStack`…) and a file importing both fails to compile. The SwiftUI glue that hosts a tree
+  (`Sources/AIStudioApp/MetalGraphics/MetalGraphicsHost.swift`) names nothing they share.
+- A tree runs on its own window thread: it reads app state from a thread-safe store (`TabsStore`), never from
+  `AppModel`, and asks main to change the model (the plan's "State bridge").
+- Before writing or changing MetalGraphics UI, load the plugin's `ui-authoring` and `design-system` skills; take every
+  colour, size and font from the theme, and use the library's components (a missing one goes into the library).
+- The preview surfaces are off for users: on with `--metalgraphics-preview`, `AISTUDIO_METALGRAPHICS_PREVIEW=1` or in
+  an automation session.
+
+## Tests
+
+Run only the tests a change can break: the related-tests skill picks them. Swift test targets that don't need MLX
+run in parallel with `python3 Tools/test.py <Target>…` (MetalGraphics' runner, byte-identical; `Tools/test.json`
+skips the targets that need MLX's Metal shaders, which only `xcodebuild` compiles); those run with
+`xcodebuild test -only-testing` (the related-tests skill's `--run`).
+
+| Change | Run |
+|---|---|
+| `Sources/MGSurfaces` (a MetalGraphics surface or store) | `python3 Tools/test.py MGSurfacesTests`, and `--smoke-metalgraphics` |
+| The bridge, the automation commands, the preview's rail panel (`Sources/AIStudioApp/MetalGraphics`) | `--smoke-metalgraphics`, and a live check through MCP (docs/Automation.md) |
+| A target with MLX in its tests (Flux, LTX2, MLXDiffusionCore, ModelImport, NodesRemote, StableAudio, Wan) | the related-tests skill (`xcodebuild test`) |
+| Any other target | `python3 Tools/test.py <its test targets>` |
+| `Package.swift` | the app builds (`scripts/build-app.sh Debug`) and `--smoke-metalgraphics` |
+
+There is no CI: name what was not run in the summary.
+
+## Automation
+
+Before adding or changing a feature, invoke the `automation-first` skill. MetalGraphics surfaces are driven through
+MetalGraphics' MCP server (the `metalgraphics` plugin) in a live session; SwiftUI surfaces through the `--smoke-…`
+runs and `UIControl`. How to launch and drive the app: `docs/Automation.md` and `.claude/skills/app-control/SKILL.md`.
+Every feature on a MetalGraphics surface ships with its command (on the UI's own path), labels, a line in both
+docs, a test, and a check in `--smoke-metalgraphics` (or a smoke run of its own). `Tools/coverage.py` is not run yet:
+it launches apps headless and checks every menu item, and the app's menus and windows are SwiftUI until phase 6.
