@@ -177,12 +177,18 @@ This runs in parallel with phase 3, which needs only what the library already ha
   `../MetalGraphics/docs/NodeGraph.md`.
 - Measured (release, a 1,000 × 600 view): a drawn frame while panning 1.6 ms for 7 cards, 3.8 ms for 200 cards all
   in view; idle at rest.
-- `NodeGraph` still lacks, for the editor: the right-angle and straight wire styles (moving `WireRouter` from
-  `AIStudioLibrary` into the library), groups, reroutes, collapsed cards, the zoomed-out level of detail (the title
-  alone below 0.6), the minimap, and the card's running, failed and result-preview states. Card widgets are drawn,
-  not edited: values are edited in the inspector, as multiline strings already are.
-- Next: the rest of `NodeGraph` (wire styles and level of detail first, then groups, reroutes, collapse, minimap,
-  card states), then `MediaPlayer`, `ImageViewer`, `MaskPainter`.
+- Done (MetalGraphics#185): the wire styles and the zoomed-out card. `NodeGraph(…wireStyle:)` takes the
+  `wireStyle` setting's three styles; `NodeWireRouter` is `WireRouter` in the library (backward detours, lanes,
+  shrinking stubs), allocation-free, and the hit tests follow the style. Below zoom 0.6 a card is a band of its hue
+  and its title, 13 points on screen, as `NodeView`'s detail 0 (the title in the body only, not the header too).
+  When the editor moves, `AIStudioLibrary/GraphGeometry/WireRouter.swift` goes; its tests have counterparts in
+  `NodeWireRouterTests`.
+- Measured (release): 200 cards and wires all in view, zoomed out, 1.9 to 2.4 ms a drawn frame by style.
+- `NodeGraph` still lacks, for the editor: groups, reroutes, collapsed cards, the minimap, and the card's running,
+  failed and result-preview states. Card widgets are drawn, not edited: values are edited in the inspector, as
+  multiline strings already are.
+- Next: the rest of `NodeGraph` (groups and reroutes, then collapse, the minimap, card states), then `MediaPlayer`,
+  `ImageViewer`, `MaskPainter`.
 
 ### 3. The small surfaces
 
