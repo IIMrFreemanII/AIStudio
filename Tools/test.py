@@ -17,7 +17,9 @@ It is project-agnostic: the same file runs any Swift package's tests (the librar
 package root, the folder above `Tools/`.
 
 A shard is a set of whole test targets. A target that alone takes longer than a shard should is
-split by class, and such a class by test method, unless `Tools/test.json` keeps it whole. Shards
+split by class, and such a class by test method, unless `Tools/test.json` keeps it whole. A
+target's swift-testing tests outside any suite (top-level `@Test func`s) count as one class of it,
+`<top level>`. Shards
 are packed from the last full run's times, longest first: `.build/test-times.json`, written by
 each full run that passes, or the committed seed `Tools/test-times.json` before the first
 (`--update-seed` rewrites it; a missing seed is fine).
@@ -142,6 +144,8 @@ class Unit:
             return f"{re.escape(self.target)}\\."
         if self.method:
             return f"{re.escape(self.target)}\\.{re.escape(self.cls)}/{re.escape(self.method)}$"
+        if self.cls == TOP_LEVEL:
+            return top_level_pattern(self.target)
         return f"{re.escape(self.target)}\\.{re.escape(self.cls)}/"
 
 
@@ -209,7 +213,21 @@ def list_tests(config: list[str]) -> list[str]:
     out = subprocess.run(swift(["test", "list", "--skip-build"], config), cwd=ROOT, capture_output=True, text=True)
     if out.returncode != 0:
         sys.exit(f"swift test list failed:\n{out.stdout}{out.stderr}")
-    return [line.strip() for line in out.stdout.splitlines() if re.match(r"^\w+\.\w+/", line.strip())]
+    return [line.strip() for line in out.stdout.splitlines() if LISTED.match(line.strip())]
+
+
+# `swift test list` lines: `Target.Class/method` (XCTest), `Target.Suite/test()` (swift-testing), and
+# `Target.test()` for a swift-testing test outside any suite (a top-level `@Test func`).
+LISTED = re.compile(r"^\w+\.\w+/|^\w+\.[^/\s(]+\(.*\)$")
+# The class a target's top-level swift-testing tests are put in. Not a name a test can have, so
+# `together` and `alone` cannot name it.
+TOP_LEVEL = "<top level>"
+
+
+def top_level_pattern(target: str) -> str:
+    """A filter for every top-level test of `target`. swift-testing matches it against the test's
+    ID, `Target.name` followed by its source location, so a name ends at its `(`."""
+    return f"{re.escape(target)}\\.[^/.(]+\\("
 
 
 CONFIG = ROOT / "Tools" / "test.json"
@@ -307,11 +325,17 @@ def load_times() -> tuple[dict[str, float], dict[str, float]]:
 
 def class_of(test: str) -> tuple[str, str]:
     target, rest = test.split(".", 1)
+    if "/" not in rest:
+        return target, TOP_LEVEL
     return target, rest.split("/", 1)[0]
 
 
 def class_pattern(target: str, cls: str, members: list[str], full: int) -> str:
     """A filter for these tests of one class: the class, or (part of an XCTest class selected) each method."""
+    if cls == TOP_LEVEL:
+        if len(members) < full:
+            return "|".join(f"{re.escape(t.split('(', 1)[0])}\\(" for t in members)
+        return top_level_pattern(target)
     if len(members) < full and not any("(" in t for t in members):
         return "|".join(f"{re.escape(t)}$" for t in members)
     return f"{re.escape(target)}\\.{re.escape(cls)}/"
@@ -420,7 +444,7 @@ def run_shard(shard: Shard, config: list[str], run_dir: Path, lock: threading.Lo
     result.tmp.mkdir(parents=True)
     result.log = run_dir / f"shard-{shard.index}.log"
     pattern = "^(" + "|".join(u.pattern for u in shard.units) + ")"
-    xunit = run_dir / f"shard-{shard.index}.xml"  # swift-testing writes shard-N-swift-testing.xml
+    xunit = run_dir / f"shard-{shard.index}.xml"  # swift-testing writes shard-N-swift-testing.xml (this one with XCTest off)
     args = ["test", "--skip-build", "--filter", pattern, "--xunit-output", str(xunit)]
     if not any(u.swift_testing for u in shard.units):
         args.append("--disable-swift-testing")
@@ -463,10 +487,14 @@ def run_shard(shard: Shard, config: list[str], run_dir: Path, lock: threading.Lo
                 result.failed.append(line.strip())
         result.code = proc.wait()
     swt = xunit.with_name(xunit.stem + "-swift-testing.xml")
+    if not swt.exists() and "--disable-xctest" in args:
+        swt = xunit  # with XCTest off, swift-testing writes the xunit file itself
     if swt.exists():
         try:
             for case in ET.parse(swt).getroot().iter("testcase"):
-                key = f"{case.get('classname')}/{case.get('name')}"
+                classname = case.get("classname") or ""
+                # A top-level test's class is its target: list it as `swift test list` does, `Target.test()`.
+                key = f"{classname}/{case.get('name')}" if "." in classname else f"{classname}.{case.get('name')}"
                 result.times[key] = result.times.get(key, 0) + float(case.get("time") or 0)
         except ET.ParseError:
             pass

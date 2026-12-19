@@ -9,5 +9,7 @@
   {"target": "NodesRemoteTests", "reason": "MLX: xcodebuild only"},
   {"target": "StableAudioTests", "reason": "MLX: xcodebuild only"},
   {"target": "WanTests", "reason": "MLX: xcodebuild only"}
- ]
+ ],
+ "alone": ["Render3DTests.EnvironmentTests", "Render3DTests.PerformanceTests"],
+ "//alone": "Wall-clock bounds (EnvironmentTests.timings: a decode under 1.5 s; PerformanceTests: a BVH build under 2 s) that fail while every core runs another shard."
 }
