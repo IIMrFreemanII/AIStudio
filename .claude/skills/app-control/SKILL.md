@@ -32,5 +32,12 @@ here. Commands, labels and limits: `docs/Automation.md`.
 
 ## The SwiftUI parts
 
-Not reachable through `inspect`/`act`. Use the `--smoke-…` runs (README ▸ App; `--smoke-metalgraphics` for the
-preview), or computer use on the running app. A surface gets commands and labels here when it moves to MetalGraphics.
+Not reachable through `inspect`/`act`. Their menu items are: `native` with `action: "menus"` lists the menu bar and
+`action: "menu"`, `path: "View > Wire Style > Curved"` runs one. Otherwise use the `--smoke-…` runs (README ▸ App;
+`--smoke-metalgraphics` for the preview), or computer use on the running app. A surface gets commands and labels here when it moves to MetalGraphics.
+
+## Check
+
+`python3 Tools/coverage.py` after a change to a command or a menu item (the built app, live, about 10 s): a new
+command needs a line here or in `docs/Automation.md` and a smoke check or test; a new menu item maps to its command
+in `Tools/coverage.json`, or is ignored there with its reason.

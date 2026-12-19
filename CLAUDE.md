@@ -43,7 +43,9 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 | Change | Run |
 |---|---|
 | `Sources/MGSurfaces` (a MetalGraphics surface or store) | `python3 Tools/test.py MGSurfacesTests`, and `--smoke-metalgraphics` |
-| The bridge, the automation commands, the preview's rail panel (`Sources/AIStudioApp/MetalGraphics`) | `--smoke-metalgraphics`, and a live check through MCP (docs/Automation.md) |
+| The bridge, the automation commands, the preview's rail panel (`Sources/AIStudioApp/MetalGraphics`) | `--smoke-metalgraphics`, `python3 Tools/coverage.py`, and a live check through MCP (docs/Automation.md) |
+| A new library checkout (a pull in `../MetalGraphics`) | the app builds, `python3 Tools/test.py MGSurfacesTests`, `--smoke-metalgraphics`, `python3 Tools/coverage.py` (the library's `test-consumers` does not check AIStudio) |
+| A menu item (`AppCommands`) | `python3 Tools/coverage.py` (map it to its command, or ignore it with a reason) |
 | A target with MLX in its tests (Flux, LTX2, MLXDiffusionCore, ModelImport, NodesRemote, StableAudio, Wan) | the related-tests skill (`xcodebuild test`) |
 | Any other target | `python3 Tools/test.py <its test targets>` |
 | `Package.swift` | the app builds (`scripts/build-app.sh Debug`) and `--smoke-metalgraphics` |
@@ -56,5 +58,8 @@ Before adding or changing a feature, invoke the `automation-first` skill. MetalG
 MetalGraphics' MCP server (the `metalgraphics` plugin) in a live session; SwiftUI surfaces through the `--smoke-…`
 runs and `UIControl`. How to launch and drive the app: `docs/Automation.md` and `.claude/skills/app-control/SKILL.md`.
 Every feature on a MetalGraphics surface ships with its command (on the UI's own path), labels, a line in both
-docs, a test, and a check in `--smoke-metalgraphics` (or a smoke run of its own). `Tools/coverage.py` is not run yet:
-it launches apps headless and checks every menu item, and the app's menus and windows are SwiftUI until phase 6.
+docs, a test, a check in `--smoke-metalgraphics` (or a smoke run of its own), and a passing coverage check:
+`python3 Tools/coverage.py` (the library's, byte-identical, with `mcp_client.py`; about 10 s) launches the built app
+live (`scripts/build-app.sh Debug` first) and fails on a command missing from the docs or from every smoke check and
+test, a menu item that neither maps to a command nor is ignored with a reason in `Tools/coverage.json`, or an app that
+doesn't go idle. The SwiftUI menus are ignored item by item until their surfaces move: a new menu item fails it.

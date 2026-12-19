@@ -1,7 +1,8 @@
 # Moving AIStudio's UI to MetalGraphics — plan
 
 Status: planned 2026-12-19. Phase 0 (the spike) is done: both embeddings work, with five fixes to make first
-(§0 Spike results, at the end). Phase 1 is under way (its status is under phase 1 below).
+(§0 Spike results, at the end). Phase 1 is done (its status is under phase 1 below; headless sessions wait for the
+app's windows to move); phase 2 is next.
 
 AIStudio draws its windows with SwiftUI and AppKit, in the MetalGraphics Frosted Glass look copied into `MGDesign`.
 This plan moves them onto MetalGraphics' retained UI (`MetalGraphicsLib`, `../MetalGraphics`), one surface at a
@@ -119,8 +120,16 @@ the rail behind a flag.
   `skip` for the targets that need MLX's shaders.
 - Found on the way, here: `launch` waits for a MetalGraphics window, so an automation session opens with the preview
   panel shown, and its window's `@AppStorage` is the session's own suite.
-- Not yet: `Tools/coverage.py` (needs headless windows and menus on the library: phase 6), headless sessions and
-  `relaunch` (the app builds with `xcodebuild`), and the `test-consumers` decision (today it does not pick AIStudio up: its manifest finds the library through a function).
+- Coverage (2026-12-19): `Tools/coverage.py` runs live (the library's script gained a `launch.mode` for apps with no
+  headless mode, MetalGraphics#182): 5 commands, 109 menu items, 0 gaps in about 10 s. The SwiftUI menu items are
+  ignored one by one with the reason that their surface has not moved, so a new item fails the check; each surface's
+  PR maps its items to its new commands.
+- `test-consumers` (decided 2026-12-19): AIStudio stays out of the library's consumer check for now. Its clean build
+  is about 5 minutes and its MLX tests need `xcodebuild`, against about 40 s for the other apps together, and what it
+  uses of the library is small (`MGSurfaces`, the automation host). After pulling a library change, AIStudio runs
+  `MGSurfacesTests`, `--smoke-metalgraphics` and the coverage check (CLAUDE.md's test table). Revisit in phase 3,
+  when real surfaces are on the library: the check would then take a consumer's own list of targets.
+- Not yet: headless sessions and `relaunch` (the app builds with `xcodebuild`).
 - Test targets (checked 2026-12-19): every target without MLX passes under `Tools/test.py`, 27 XCTest and 1,493
   swift-testing tests in about a minute, twice in a row. Seven targets need MLX and are skipped there (xcodebuild
   only). `Render3DTests.EnvironmentTests` and `.PerformanceTests` have wall-clock bounds that failed under the
