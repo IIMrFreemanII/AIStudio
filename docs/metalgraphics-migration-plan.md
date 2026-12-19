@@ -184,10 +184,16 @@ This runs in parallel with phase 3, which needs only what the library already ha
   When the editor moves, `AIStudioLibrary/GraphGeometry/WireRouter.swift` goes; its tests have counterparts in
   `NodeWireRouterTests`.
 - Measured (release): 200 cards and wires all in view, zoomed out, 1.9 to 2.4 ms a drawn frame by style.
-- `NodeGraph` still lacks, for the editor: groups, reroutes, collapsed cards, the minimap, and the card's running,
-  failed and result-preview states. Card widgets are drawn, not edited: values are edited in the inspector, as
-  multiline strings already are.
-- Next: the rest of `NodeGraph` (groups and reroutes, then collapse, the minimap, card states), then `MediaPlayer`,
+- Done (MetalGraphics#186): groups, as `GraphGroup`: `NodeGraph(…groups:)` with `NodeGraphGroup` (a card is in it
+  when its top-left corner is inside), dragged by the title (or the title floating above when zoomed out) with its
+  cards, snapped; resized by the corner (at least 120 × 80); the body lets pans and the marquee through. Edits:
+  `.moveGroup` and `.resizeGroup` once on release (AIStudio's live edit plus `commitLiveEdit` becomes one
+  `mutateEditor`), `.deleteGroup` (cards stay), `.group` for ⌘G (`NodeGraphGeometry.groupFrame(around:)` is
+  `groupSelection`'s rect). The group menu (colour, delete with its cards) stays the app's, on its context menu.
+- `NodeGraph` still lacks, for the editor: reroutes, collapsed cards, the minimap, and the card's running, failed
+  and result-preview states. Card widgets are drawn, not edited: values are edited in the inspector, as multiline
+  strings already are.
+- Next: the rest of `NodeGraph` (reroutes, then collapse, the minimap, card states), then `MediaPlayer`,
   `ImageViewer`, `MaskPainter`.
 
 ### 3. The small surfaces
