@@ -202,7 +202,18 @@ This runs in parallel with phase 3, which needs only what the library already ha
   - The minimap: `NodeGraph(…minimap:)` is `MinimapView`; a click or drag centres the view there.
 - Card widgets are drawn, not edited: values are edited in the inspector, as multiline strings already are. Notes and
   subgraph cards are the app's to draw, as cards.
-- Next: `MediaPlayer`, `ImageViewer`, `MaskPainter`.
+- Done (MetalGraphics#188): the viewers, in `docs/MediaViews.md`.
+  - `ImageViewer` is `ZoomableImage` plus `CompareView`. `ImageViewerZoom` is `ImageZoom`: the same range, steps
+    and pan limits. The modes are split (the divider), side by side and difference; `ImageDifference.make` is
+    `CompareView.difference`.
+  - `MaskPainter` is `MaskEditorView`'s canvas. `MaskStroke` is its `Stroke`, and `MaskRaster.render` is `save`'s
+    raster. The toolbar (Brush/Eraser, size, Undo Stroke, Clear, Use Mask) stays the app's.
+  - `MediaPlayer(url:)`: audio is drawn, replacing `AudioResultView` and `ChatAudioPlayer` (full, and compact
+    under 96 points). Video is AVKit's `AVPlayerView` in a `NativeView`, replacing `VideoResultView`.
+  - `Waveform` is `Waveform` and `AudioThumb`'s bars; `AudioWaveform.peaks` replaces `MediaIO.waveform`.
+  - Images go in as textures: `ImageManager.shared.texture(for: cgImage)`, now public.
+  - Not yet: the 3D poster and viewer (`Model3DView`) stay app-side; the immediate UI has none of these.
+- Phase 2's library pieces are all in. Next: phase 3, the small surfaces.
 
 ### 3. The small surfaces
 
