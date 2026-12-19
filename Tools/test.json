@@ -1,6 +1,7 @@
 {
- "//": "The parallel runner (python3 Tools/test.py), byte-identical to MetalGraphics'. Targets run whole, one process each, until each is checked for state shared through UserDefaults.standard. `skip`: tests that call MLX need its Metal shaders, which only xcodebuild compiles: run them with the related-tests skill (xcodebuild test -only-testing).",
+ "//": "The parallel runner (python3 Tools/test.py), byte-identical to MetalGraphics'. Targets run whole, one process each, until each is checked for state shared through UserDefaults.standard. `defaultsSuiteEnv`: each shard gets a preferences suite of its own, which AppDefaults.shared reads. `skip`: tests that call MLX need its Metal shaders, which only xcodebuild compiles: run them with the related-tests skill (xcodebuild test -only-testing).",
  "split": [],
+ "defaultsSuiteEnv": "METALGRAPHICS_DEFAULTS_SUITE",
  "skip": [
   {"target": "FluxTests", "reason": "MLX: xcodebuild only"},
   {"target": "LTX2Tests", "reason": "MLX: xcodebuild only"},

@@ -28,7 +28,7 @@ extension AppModel {
             studioAgent.chat = ChatDocument(transcript: t)
         }
         if studioAgent.chat == nil {
-            if let s = UserDefaults.standard.string(forKey: "studioAgentChat"), let uuid = UUID(uuidString: s), !Self.isAutomatedRun,
+            if let s = AppDefaults.shared.string(forKey: "studioAgentChat"), let uuid = UUID(uuidString: s), !Self.isAutomatedRun,
                var t = chatsModel.chatStore.load(uuid), t.studioAgent == true {
                 t.stopRunningTools()
                 studioAgent.chat = ChatDocument(transcript: t)
@@ -74,7 +74,7 @@ extension AppModel {
 
     private func rememberStudioChat() {
         guard persistSettings, !Self.isAutomatedRun, let id = studioAgent.chat?.id else { return }
-        UserDefaults.standard.set(id.uuidString, forKey: "studioAgentChat")
+        AppDefaults.shared.set(id.uuidString, forKey: "studioAgentChat")
     }
 
     // MARK: the reply

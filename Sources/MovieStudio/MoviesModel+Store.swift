@@ -1,5 +1,6 @@
 import ClaudeEngine
 import Agent
+import AIStudioLibrary
 import Foundation
 import LLMClient
 import MovieCore
@@ -29,7 +30,7 @@ extension MoviesModel {
 
     /// The model a new movie writes with: the last one used for a movie, else the first chat model there is.
     package var defaultMovieLLM: MovieLLM? {
-        if let s = UserDefaults.standard.string(forKey: "movieLLM"), let data = s.data(using: .utf8),
+        if let s = AppDefaults.shared.string(forKey: "movieLLM"), let data = s.data(using: .utf8),
            let key = try? JSONDecoder().decode(MovieLLM.self, from: data),
            host.writer(key) != nil {
             return key
@@ -39,7 +40,7 @@ extension MoviesModel {
 
     package func rememberMovieLLM(_ key: MovieLLM?) {
         guard let key, let data = try? JSONEncoder().encode(key) else { return }
-        UserDefaults.standard.set(String(data: data, encoding: .utf8), forKey: "movieLLM")
+        AppDefaults.shared.set(String(data: data, encoding: .utf8), forKey: "movieLLM")
     }
 
     package func openMovie(_ id: UUID) {
@@ -100,19 +101,19 @@ extension MoviesModel {
     package func saveMovies() {
         for doc in movies { saveMovie(doc) }
         guard host.persistSettings, !isAutomatedRun else { return }
-        UserDefaults.standard.set(movies.map(\.id.uuidString), forKey: "openMovies")
-        UserDefaults.standard.set(activeMovieID?.uuidString, forKey: "activeMovie")
+        AppDefaults.shared.set(movies.map(\.id.uuidString), forKey: "openMovies")
+        AppDefaults.shared.set(activeMovieID?.uuidString, forKey: "activeMovie")
     }
 
     package func restoreOpenMovies() {
         reloadMovies()
         guard host.persistSettings, !isAutomatedRun else { return }
-        for s in UserDefaults.standard.stringArray(forKey: "openMovies") ?? [] {
+        for s in AppDefaults.shared.stringArray(forKey: "openMovies") ?? [] {
             if let id = UUID(uuidString: s), let p = try? movieStore.load(id) {
                 movies.append(MovieDocument(movie: p, saved: p))
             }
         }
-        if let s = UserDefaults.standard.string(forKey: "activeMovie"), let id = UUID(uuidString: s),
+        if let s = AppDefaults.shared.string(forKey: "activeMovie"), let id = UUID(uuidString: s),
            movies.contains(where: { $0.id == id }), host.activeChatID == nil {
             activeMovieID = id
         }

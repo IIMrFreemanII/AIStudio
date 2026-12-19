@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import CharacterCore
 import Foundation
 import LLMClient
@@ -159,12 +160,12 @@ extension PromptsModel {
         }
         let keys = vision.map { "\($0.serverID)/\($0.modelID)" }
         let pick = PromptEngineLLM.pick(installed: keys,
-                                        saved: UserDefaults.standard.string(forKey: Self.promptEngineLLMKey))
+                                        saved: AppDefaults.shared.string(forKey: Self.promptEngineLLMKey))
         return pick.flatMap { p in vision.first { "\($0.serverID)/\($0.modelID)" == p } }
     }
 
     package func setPromptEngineLLM(_ key: LLMKey) {
         guard persistSettings else { return }
-        UserDefaults.standard.set("\(key.serverID)/\(key.modelID)", forKey: Self.promptEngineLLMKey)
+        AppDefaults.shared.set("\(key.serverID)/\(key.modelID)", forKey: Self.promptEngineLLMKey)
     }
 }

@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import Foundation
 
 /// The macOS sandbox (`sandbox-exec`) the agent's shell commands run in: they may write only in the project,
@@ -9,7 +10,7 @@ public struct CommandSandbox: Sendable, Equatable {
     public init(writable: [URL]) { self.writable = writable }
 
     public static let defaultsKey = "agent.sandboxCommands"
-    public static var enabledByUser: Bool { UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true }
+    public static var enabledByUser: Bool { AppDefaults.shared.object(forKey: defaultsKey) as? Bool ?? true }
 
     /// The note added to a failed sandboxed command's output when it looks like a sandbox denial.
     public static let deniedHint = "(This command ran in the sandbox, which lets commands write only in the project, temporary and cache folders. If it has to write somewhere else, run it again with sandbox: false; the user will be asked.)"

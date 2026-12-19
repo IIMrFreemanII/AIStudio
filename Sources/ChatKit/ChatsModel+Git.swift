@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import AppKit
 import ClaudeEngine
 import Foundation
@@ -17,7 +18,7 @@ extension ChatsModel {
 
     /// The co-author trailer the agent and the Commit button add (nil: the setting is off).
     package func gitCoAuthorLine(for doc: ChatDocument) -> String? {
-        guard UserDefaults.standard.object(forKey: "gitCoAuthor") as? Bool ?? true else { return nil }
+        guard AppDefaults.shared.object(forKey: "gitCoAuthor") as? Bool ?? true else { return nil }
         return Git.coAuthorLine(model: doc.transcript.modelID ?? "model")
     }
 

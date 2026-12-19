@@ -51,7 +51,7 @@ extension SmokeTest {
         model.chatsModel.lastChatModel = key
         let script = ScriptedObjectChat()
         model.chatsModel.object3DChatClient = script
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         let savedAsk = defaults.object(forKey: Objects3DModel.objectAskOverKey)
         defaults.set(1.0, forKey: Objects3DModel.objectAskOverKey)
         let scratch = fm.temporaryDirectory.appendingPathComponent("smoke-object3d-agent-\(UUID().uuidString)")

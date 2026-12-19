@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import AppKit
 import Foundation
 import LLMClient
@@ -27,10 +28,10 @@ extension ChatTranscript {
 /// Sessions: coding chats that run in the background, start each other, report back, and work in git worktrees.
 extension ChatsModel {
     package var worktreeBranchPrefix: String {
-        get { UserDefaults.standard.string(forKey: "worktreeBranchPrefix") ?? "aistudio/" }
+        get { AppDefaults.shared.string(forKey: "worktreeBranchPrefix") ?? "aistudio/" }
         set {
             guard host.persistSettings else { return }
-            UserDefaults.standard.set(newValue, forKey: "worktreeBranchPrefix")
+            AppDefaults.shared.set(newValue, forKey: "worktreeBranchPrefix")
         }
     }
 

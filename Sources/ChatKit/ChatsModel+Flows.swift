@@ -1,5 +1,6 @@
 import AIStudioProtocol
 import Agent
+import AIStudioLibrary
 import AppKit
 import Foundation
 import LLMClient
@@ -178,7 +179,7 @@ extension ChatsModel {
 
     /// Agents at a time and the most agents one run may start, from Settings (0: sized to the GPU's KV cache).
     package func flowLimits(for doc: ChatDocument) -> (concurrency: Int, maxAgents: Int) {
-        let d = UserDefaults.standard
+        let d = AppDefaults.shared
         var concurrency = d.integer(forKey: "flowConcurrency")
         if concurrency <= 0 {
             if let kv = doc.modelKey.flatMap({ llm.status($0)?.kvTokens }), kv > 0 {

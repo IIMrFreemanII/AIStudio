@@ -15,7 +15,7 @@ here. Commands, labels and limits: `docs/Automation.md`.
    shaders, so the app builds with `xcodebuild`.
 2. `launch` with `executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio` and `mode: "live"`. Headless does
    not exist for this app.
-3. The session is isolated (throwaway library, its own preferences suite for the window's `@AppStorage`) and opens
+3. The session is isolated (throwaway library; every setting and `@AppStorage` in its own preferences suite) and opens
    with the MetalGraphics Preview panel shown.
 4. After a code change: rebuild with the script, `session_close`, `launch` again (`relaunch` would try `swift build`).
 

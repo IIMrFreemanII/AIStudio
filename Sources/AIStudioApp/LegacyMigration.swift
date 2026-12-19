@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import Foundation
 import MLXDiffusionCore
 import Security
@@ -15,7 +16,7 @@ enum LegacyMigration {
     /// Copies the settings the old app saved (keys this app hasn't set yet), with paths under the old folders
     /// pointed at the new ones.
     static func migrateDefaults() {
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         guard !defaults.bool(forKey: doneKey) else { return }
         let own = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
         let current = defaults.persistentDomain(forName: own) ?? [:]

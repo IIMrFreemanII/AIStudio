@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import MGDesign
 import SwiftUI
@@ -9,7 +10,7 @@ package struct FileEditorArea: View {
     @Environment(ChatsModel.self) private var model
     @Bindable var doc: ChatDocument
     var expanded = false
-    @AppStorage("sidePanelWidths") private var paneWidths = ""
+    @AppStorage("sidePanelWidths", store: AppDefaults.shared) private var paneWidths = ""
 
     package init(doc: ChatDocument, expanded: Bool = false) { self.doc = doc; self.expanded = expanded }
 

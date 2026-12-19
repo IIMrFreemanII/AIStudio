@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import LLMClient
 import MGDesign
@@ -34,7 +35,7 @@ package struct SessionsPanel: View {
     @Environment(ChatsModel.self) private var model
     @State private var query = ""
     /// Folded groups ("project:/path", "pinned", "chats", "helpers", "archived"), kept between launches.
-    @AppStorage("foldedSessionGroups") private var foldedRaw = "archived"
+    @AppStorage("foldedSessionGroups", store: AppDefaults.shared) private var foldedRaw = "archived"
     @State private var renamingID: UUID?
     @State private var renameText = ""
     @State private var found: [UUID: String] = [:]

@@ -96,18 +96,18 @@ extension SmokeTest {
         check(doc.sidePanel == .changes, "clicking another item shows that pane")
 
         // A width each: resizing Changes leaves Plans' width alone.
-        let widths = UserDefaults.standard.string(forKey: "sidePanelWidths")
+        let widths = AppDefaults.shared.string(forKey: "sidePanelWidths")
         var json = ""
         let changesWidth = SidePanelWidths.binding(Binding(get: { json }, set: { json = $0 }), .changes)
         changesWidth.wrappedValue = 610
         check(SidePanelWidths.width(json, .changes) == 610 && SidePanelWidths.width(json, .plans) == SidePanelWidths.defaultWidth(.plans)
               && SidePanelWidths.width(json, .web) == 560, "each pane keeps its own width")
-        UserDefaults.standard.set("{\"terminal\":700}", forKey: "sidePanelWidths")
+        AppDefaults.shared.set("{\"terminal\":700}", forKey: "sidePanelWidths")
         model.chatsModel.showSidePanel(doc, .terminal)
         await settle()
         let shownWidth = MGTestAnchors.frame("side-panel")?.width ?? 0
         check(abs(shownWidth - 700) < 2, "the panel shows at the pane's width (\(shownWidth))")
-        UserDefaults.standard.set(widths, forKey: "sidePanelWidths")
+        AppDefaults.shared.set(widths, forKey: "sidePanelWidths")
 
         // A flow run is a pane of its own: its rail item comes with the run, switching away keeps it, Close Run goes
         // back to the pane shown before.
@@ -703,7 +703,7 @@ extension SmokeTest {
 
         // The sidebar: the rail of panel icons at the left edge, the Sessions panel with the project's group and a
         // one-line row.
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         let keptPanel = defaults.object(forKey: "sidebarPanel"), keptOpen = defaults.object(forKey: "sidebarOpen")
         defaults.set(SidebarPanel.chats.rawValue, forKey: "sidebarPanel")
         defaults.set(true, forKey: "sidebarOpen")
@@ -771,8 +771,8 @@ extension SmokeTest {
                let u = URL(string: CommandLine.arguments[i + 1]) {
                 model.chatsModel.openWebPage(doc, u)
             }
-            let keptPanel = UserDefaults.standard.object(forKey: "sidebarPanel")
-            UserDefaults.standard.set(SidebarPanel.chats.rawValue, forKey: "sidebarPanel")
+            let keptPanel = AppDefaults.shared.object(forKey: "sidebarPanel")
+            AppDefaults.shared.set(SidebarPanel.chats.rawValue, forKey: "sidebarPanel")
             // A run to look at: 25 s live (its box: thinking, reads, an edit, a command running), then finished (folded
             // into its header, the answer under it).
             doc.transcript.append(ChatTurn(role: .user, text: "Fix the failing test"))
@@ -815,7 +815,7 @@ extension SmokeTest {
                 ```
                 """))
             try? await Task.sleep(nanoseconds: 35_000_000_000)
-            if let keptPanel { UserDefaults.standard.set(keptPanel, forKey: "sidebarPanel") }
+            if let keptPanel { AppDefaults.shared.set(keptPanel, forKey: "sidebarPanel") }
         }
         model.chatsModel.deleteChat(doc.id)
         try? fm.removeItem(at: repo)

@@ -14,7 +14,7 @@ package struct Object3DView: View {
     @State private var draftName = ""
     /// The pin whose note the panel should be editing (just added on the model).
     @State private var editingPin: UUID?
-    @AppStorage(Objects3DModel.objectAskOverKey) private var askOver = Objects3DModel.objectAskOverDefault
+    @AppStorage(Objects3DModel.objectAskOverKey, store: AppDefaults.shared) private var askOver = Objects3DModel.objectAskOverDefault
 
     package init(doc: Object3DDocument) { self.doc = doc }
 

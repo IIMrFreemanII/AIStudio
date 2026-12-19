@@ -16,7 +16,7 @@ func socketType(_ g: Graph, _ r: NodeRegistry) -> (GraphNode, String, Bool) -> S
 }
 
 // Part of the serialized executor suite: these run counted test nodes too.
-extension ExecutorTests {
+extension SharedCounterTests.ExecutorTests {
     @Test func collapsingKeepsResultAndMapsPorts() async throws {
         let r = editorRegistry()
         let g = sumGraph(2, 3)
@@ -155,7 +155,7 @@ extension ExecutorTests {
     }
 }
 
-extension ExecutorTests {
+extension SharedCounterTests.ExecutorTests {
     @Test func setValueReachesIntoSubgraphs() async throws {
         let r = editorRegistry()
         let g = sumGraph(2, 3)

@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import AppKit
 import CharacterCore
 import Foundation
@@ -157,7 +158,7 @@ extension ChatsModel {
     package nonisolated static let promptAskOverDefault = 0.05
     package nonisolated static let promptAskOverChoices: [Double] = [0, 0.02, 0.05, 0.25, 1]
     nonisolated static var promptAskOverUSD: Double {
-        (UserDefaults.standard.object(forKey: promptAskOverKey) as? Double) ?? promptAskOverDefault
+        (AppDefaults.shared.object(forKey: promptAskOverKey) as? Double) ?? promptAskOverDefault
     }
 }
 

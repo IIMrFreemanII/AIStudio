@@ -1,5 +1,6 @@
 import AIStudioAppCore
 import Agent
+import AIStudioLibrary
 import AppKit
 import CharacterCore
 import Foundation
@@ -134,7 +135,7 @@ extension SmokeTest {
 
         // Navigation: the pointer goes to the rail's tab.
         var out = await call("studio_open", ["what": "movies"])
-        check(UserDefaults.standard.string(forKey: "sidebarPanel") == "movies", "studio_open shows the Movies panel (\(out.text))")
+        check(AppDefaults.shared.string(forKey: "sidebarPanel") == "movies", "studio_open shows the Movies panel (\(out.text))")
         check(studio.pointer != nil && studio.ring != nil, "the pointer and ring went to its tab")
         check(studio.revisits["smoke_\(n)"] != nil, "its step row can go back there")
 
@@ -242,10 +243,10 @@ extension SmokeTest {
             check(studio.gate.isPaused, "a click in the main window paused the agent")
             let paused = Task { @MainActor in await call("studio_open", ["what": "queue"]) }
             await settle(0.4)
-            check(UserDefaults.standard.string(forKey: "sidebarPanel") != "queue", "its next action waits")
+            check(AppDefaults.shared.string(forKey: "sidebarPanel") != "queue", "its next action waits")
             studio.gate.resume()
             let r = await paused.value
-            check(r.text.hasPrefix(StudioGate.rereadNote) && UserDefaults.standard.string(forKey: "sidebarPanel") == "queue",
+            check(r.text.hasPrefix(StudioGate.rereadNote) && AppDefaults.shared.string(forKey: "sidebarPanel") == "queue",
                   "after Resume it acts and is told to look again")
             chat.liveTurnID = nil
         }
@@ -257,7 +258,7 @@ extension SmokeTest {
         if case .awaitingNext = studio.gate.state { check(true, "Step pace waits for Next") } else { check(false, "Step pace waits for Next") }
         studio.gate.next()
         _ = await stepped.value
-        check(UserDefaults.standard.string(forKey: "sidebarPanel") == "presets", "Next let it go")
+        check(AppDefaults.shared.string(forKey: "sidebarPanel") == "presets", "Next let it go")
         studio.pace = .fast
 
         // A workflow on the cloud GPU: its own cost sheet.
@@ -744,7 +745,7 @@ extension SmokeTest {
         check(!looked.images.isEmpty, "with a picture of the window")
         out = await call("app_click", ["element": "sidebar-tab:assets"])
         await settle(0.5)
-        check(UserDefaults.standard.string(forKey: "sidebarPanel") == "assets", "app_click clicked the Assets tab (\(out.text))")
+        check(AppDefaults.shared.string(forKey: "sidebarPanel") == "assets", "app_click clicked the Assets tab (\(out.text))")
         check(!studio.gate.isPaused, "the agent's own clicks don't pause it")
 
         session.finish()

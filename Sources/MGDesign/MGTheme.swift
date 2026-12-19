@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import CoreText
 import SwiftUI
@@ -130,7 +131,7 @@ package enum MGAppearance: String, CaseIterable, Identifiable {
 
 /// Every window's root: the font, label colour, accent, control styles and appearance.
 package struct MGRoot: ViewModifier {
-    @AppStorage("appearance") private var appearance = MGAppearance.system.rawValue
+    @AppStorage("appearance", store: AppDefaults.shared) private var appearance = MGAppearance.system.rawValue
 
     package func body(content: Content) -> some View {
         content

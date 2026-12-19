@@ -10,7 +10,7 @@ struct GraphReaderNode: NodeImplementation {
     }
 }
 
-@Suite(.serialized) struct OutputEventTests {
+extension SharedCounterTests { @Suite struct OutputEventTests {
     @Test func outputNodesAnnounceTheirValuesAsTheyFinish() async throws {
         let r = registry()
         r.register(GraphReaderNode.self)
@@ -52,4 +52,4 @@ struct GraphReaderNode: NodeImplementation {
         let plain = try await GraphExecutor(registry: r).run(g)
         #expect(plain.outputs["read"]?["tag"].map { "\($0)" } == "\(Value.string("rewritten"))")
     }
-}
+} }

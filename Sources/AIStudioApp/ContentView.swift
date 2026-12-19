@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import MGDesign
 import MovieStudio
 import SwiftUI
@@ -12,14 +13,14 @@ import Object3DChats
 /// the inspector on the right, and the full-window viewer on top when it's open.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("showInspector") private var showInspector = true
-    @AppStorage("inspectorWidth") private var inspectorWidth = 330.0
-    @AppStorage("helperWidth") private var helperWidth = 380.0
+    @AppStorage("showInspector", store: AppDefaults.shared) private var showInspector = true
+    @AppStorage("inspectorWidth", store: AppDefaults.shared) private var inspectorWidth = 330.0
+    @AppStorage("helperWidth", store: AppDefaults.shared) private var helperWidth = 380.0
     @State private var dropTargeted = false
     @State private var showPlot = false
-    @AppStorage("sidebarPanel") private var panelRaw = SidebarPanel.workflows.rawValue
-    @AppStorage("sidebarOpen") private var panelOpen = true
-    @AppStorage("sidebarWidth") private var sidebarWidth = 270.0
+    @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
+    @AppStorage("sidebarOpen", store: AppDefaults.shared) private var panelOpen = true
+    @AppStorage("sidebarWidth", store: AppDefaults.shared) private var sidebarWidth = 270.0
 
     var graphEditor: some View {
         GraphEditorView(doc: model.active)

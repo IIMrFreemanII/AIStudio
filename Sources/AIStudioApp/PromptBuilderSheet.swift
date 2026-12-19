@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import CharacterCore
 import Characters
@@ -11,7 +12,7 @@ import SwiftUI
 /// launches.
 struct PromptBuilderWindow: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(PromptBuilderDraft.storageKey) private var stored = ""
+    @AppStorage(PromptBuilderDraft.storageKey, store: AppDefaults.shared) private var stored = ""
     @State private var draft = PromptBuilderDraft()
     @State private var loaded = false
 
@@ -37,7 +38,7 @@ struct PromptBuilderWindow: View {
 struct PromptBuilderSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.mgDismiss) private var dismiss
-    @AppStorage(PromptBuilderDraft.storageKey) private var stored = ""
+    @AppStorage(PromptBuilderDraft.storageKey, store: AppDefaults.shared) private var stored = ""
     let target: PromptBuilderTarget
     @State private var draft = PromptBuilderDraft()
 

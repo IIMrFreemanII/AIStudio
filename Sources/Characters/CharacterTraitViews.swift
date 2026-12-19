@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import CharacterCore
 import MGDesign
@@ -134,7 +135,7 @@ package struct TraitGroupView: View {
                  details: Binding<String>? = nil) {
         self.group = group; _c = c; self.detailsTitle = detailsTitle; self.details = details
     }
-    @AppStorage(CharactersModel.adultOptionsKey) private var adult = false
+    @AppStorage(CharactersModel.adultOptionsKey, store: AppDefaults.shared) private var adult = false
     /// Open look sections; nil until the user folds one: Hair and those with picks start open.
     @State private var open: Set<CharacterOptions.Section>?
 

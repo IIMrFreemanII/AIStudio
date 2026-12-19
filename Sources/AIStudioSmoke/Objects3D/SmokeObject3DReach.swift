@@ -41,7 +41,7 @@ extension SmokeTest {
         await model.connections.test(conn.id)
         guard case .gpuOnline? = model.connections.status[conn.id] else { say("server not reachable"); return false }
         try? FileManager.default.removeItem(at: model.gpuTimingsURL)
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         let savedAsk = defaults.object(forKey: Objects3DModel.objectAskOverKey)
         defaults.set(1.0, forKey: Objects3DModel.objectAskOverKey)
         let fm = FileManager.default

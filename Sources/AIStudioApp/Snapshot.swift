@@ -39,7 +39,7 @@ enum Snapshot {
 
     /// Shows one sidebar panel in the next renders.
     static func panel(_ p: SidebarPanel?) {
-        let d = UserDefaults.standard
+        let d = AppDefaults.shared
         if let p { d.set(p.rawValue, forKey: "sidebarPanel"); d.set(true, forKey: "sidebarOpen") }
         else { d.set(false, forKey: "sidebarOpen") }
     }
@@ -54,7 +54,7 @@ enum Snapshot {
         if SmokeTest.argument("--only") == "chat" { await renderChat(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-chat" { await renderPromptChat(to: dir); return }
         let projectOutputs = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs")
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         let saved = ["sidebarPanel", "sidebarOpen", "historyGrid", "assetsTab", "wireStyle", "showModelWires", "showMinimap",
                      "snapToGrid", "appearance"].map { ($0, defaults.object(forKey: $0)) }
         defer { for (k, v) in saved { if let v { defaults.set(v, forKey: k) } else { defaults.removeObject(forKey: k) } } }
@@ -399,7 +399,7 @@ enum Snapshot {
                      to: dir.appendingPathComponent("74-prompt-builder-preview.png"), size: CGSize(width: 1000, height: 1300))
         // 75: the look in sections (face and body details picked) with the 18+ options on: their switch, and the
         // Nudity row (left unpicked: these snapshots stay SFW).
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         let savedAdult = defaults.object(forKey: CharactersModel.adultOptionsKey)
         defaults.set(true, forKey: CharactersModel.adultOptionsKey)
         var f = d
@@ -1087,7 +1087,7 @@ enum Snapshot {
         }), to: dir.appendingPathComponent("43-tooltips.png"), size: CGSize(width: 480, height: 160))
 
         // The alert, the rename prompt and both file pickers, on the window.
-        UserDefaults.standard.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
+        AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
         _ = model.newTab()
         if let te = model.firstNode(ofType: "TextEncode") {
             model.setLiteral(.string("A lighthouse at dusk"), node: te.id, input: "prompt", undoManager: model.activeUndoManager)
@@ -1160,7 +1160,7 @@ enum Snapshot {
     /// 31–40: the graph editor on the inpaint preset with Outpaint and Hi-res added: before and after Arrange, each
     /// wire style, hidden and shown model wires, collapsed nodes, zoomed out with the minimap, the wire-drop palette.
     static func renderEditor(_ model: AppModel, _ doc: WorkflowDocument, to dir: URL) async {
-        let d = UserDefaults.standard
+        let d = AppDefaults.shared
         d.set(WireStyle.rightAngle.rawValue, forKey: "wireStyle")
         d.set(false, forKey: "showModelWires")
         d.set(true, forKey: "showMinimap")

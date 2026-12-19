@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import MGDesign
 import SwiftUI
 
@@ -9,15 +10,15 @@ package struct AgentSettingsSection: View {
     @State private var keySaved = false
     @State private var skills: [Skill] = []
     @State private var disabled: Set<String> = []
-    @AppStorage("notifySessions") private var notifySessions = true
-    @AppStorage("worktreeBranchPrefix") private var branchPrefix = "aistudio/"
-    @AppStorage("gitCoAuthor") private var gitCoAuthor = true
-    @AppStorage("codeGraph") private var codeGraph = true
-    @AppStorage(CommandSandbox.defaultsKey) private var sandboxCommands = true
-    @AppStorage("flowConcurrency") private var flowConcurrency = 0
-    @AppStorage("flowMaxAgents") private var flowMaxAgents = 30
+    @AppStorage("notifySessions", store: AppDefaults.shared) private var notifySessions = true
+    @AppStorage("worktreeBranchPrefix", store: AppDefaults.shared) private var branchPrefix = "aistudio/"
+    @AppStorage("gitCoAuthor", store: AppDefaults.shared) private var gitCoAuthor = true
+    @AppStorage("codeGraph", store: AppDefaults.shared) private var codeGraph = true
+    @AppStorage(CommandSandbox.defaultsKey, store: AppDefaults.shared) private var sandboxCommands = true
+    @AppStorage("flowConcurrency", store: AppDefaults.shared) private var flowConcurrency = 0
+    @AppStorage("flowMaxAgents", store: AppDefaults.shared) private var flowMaxAgents = 30
     /// Extra rules for auto mode's reviewer, in your words (see `AutoReviewer`).
-    @AppStorage("autoModeRules") private var autoModeRules = ""
+    @AppStorage("autoModeRules", store: AppDefaults.shared) private var autoModeRules = ""
     @State private var graphifyPath: String?
     @State private var installing = false
     @State private var installError: String?

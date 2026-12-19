@@ -418,7 +418,7 @@ struct NodeAddRequest: Equatable {
 /// generated).
 struct AssetsPanel: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("assetsTab") private var tab = "input"
+    @AppStorage("assetsTab", store: AppDefaults.shared) private var tab = "input"
 
     var body: some View {
         VStack(spacing: 0) {

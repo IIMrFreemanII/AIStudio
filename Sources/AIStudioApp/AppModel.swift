@@ -228,9 +228,9 @@ package final class AppModel {
     /// The smoke test's scripted model for the Studio agent's workers (nil: the chat's own client).
     @ObservationIgnored package var studioWorkerClient: (any ChatStreaming)?
     /// The graph helper panel next to the graph.
-    package var showHelper = UserDefaults.standard.bool(forKey: "showHelper") {
+    package var showHelper = AppDefaults.shared.bool(forKey: "showHelper") {
         didSet {
-            if persistSettings && !Self.isAutomatedRun { UserDefaults.standard.set(showHelper, forKey: "showHelper") }
+            if persistSettings && !Self.isAutomatedRun { AppDefaults.shared.set(showHelper, forKey: "showHelper") }
             // The helper and the engine chat share the spot beside the graph.
             if showHelper, promptDock != nil { closePromptDock() }
             chatsModel.markFrontViewed()
@@ -297,7 +297,7 @@ package final class AppModel {
     /// Share of RAM models may occupy before the least recently used is unloaded.
     var memoryBudget: Double = 0.8 {
         didSet {
-            if persistSettings { UserDefaults.standard.set(memoryBudget, forKey: "memoryBudget") }
+            if persistSettings { AppDefaults.shared.set(memoryBudget, forKey: "memoryBudget") }
             let f = memoryBudget
             Task { await engine.setBudget(fraction: f) }
         }
@@ -333,7 +333,7 @@ package final class AppModel {
 
     /// Prompt styles (built-in ones until edited); each Text Encode picks one (stored in the graph's metadata).
     var styles: [PromptStyle] = PromptStyle.builtIn {
-        didSet { if persistSettings, let d = try? JSONEncoder().encode(styles) { UserDefaults.standard.set(d, forKey: "promptStyles") } }
+        didSet { if persistSettings, let d = try? JSONEncoder().encode(styles) { AppDefaults.shared.set(d, forKey: "promptStyles") } }
     }
     /// XY plots in progress, by group ID.
     @ObservationIgnored package var plots: [UUID: PlotJob] = [:]
@@ -423,11 +423,11 @@ package final class AppModel {
     // MARK: settings
 
     package var modelPath: String {
-        didSet { if persistSettings { UserDefaults.standard.set(modelPath, forKey: "modelPath") } }
+        didSet { if persistSettings { AppDefaults.shared.set(modelPath, forKey: "modelPath") } }
     }
     package var outputDirectory: String {
         didSet {
-            if persistSettings { UserDefaults.standard.set(outputDirectory, forKey: "outputDirectory") }
+            if persistSettings { AppDefaults.shared.set(outputDirectory, forKey: "outputDirectory") }
             reloadHistory()
         }
     }
@@ -444,7 +444,7 @@ package final class AppModel {
         if !persistSettings || Self.isAutomatedRun { showHelper = false }
         connections = ConnectionStore(fileURL: persistSettings && !Self.isAutomatedRun ? ConnectionStore.defaultFileURL : nil,
                                       registry: RemoteNodes.makeRegistry())
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         let path = defaults.string(forKey: "modelPath") ?? AppModel.guessModelPath()
         let out = defaults.string(forKey: "outputDirectory")
             ?? (NSHomeDirectory() as NSString).appendingPathComponent("Pictures/AIStudio")
@@ -511,7 +511,7 @@ package final class AppModel {
     /// setups).
     static func guessModelPath() -> String {
         let candidates = [
-            (UserDefaults.standard.string(forKey: "modelsDirectory").map { URL(fileURLWithPath: $0) } ?? ModelPaths.directory)
+            (AppDefaults.shared.string(forKey: "modelsDirectory").map { URL(fileURLWithPath: $0) } ?? ModelPaths.directory)
                 .appendingPathComponent("qwen-turbo-mlx").path,
             FileManager.default.currentDirectoryPath + "/qwen-turbo-mlx",
         ]

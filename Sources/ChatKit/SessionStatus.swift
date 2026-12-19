@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import MovieCore
 import AppKit
 import Foundation
@@ -66,7 +67,7 @@ extension ChatsModel {
         else if let h = host.dockedHelper { h.transcript.lastViewed = Date() }
     }
 
-    var notifySessions: Bool { UserDefaults.standard.object(forKey: "notifySessions") as? Bool ?? true }
+    var notifySessions: Bool { AppDefaults.shared.object(forKey: "notifySessions") as? Bool ?? true }
 
     /// Models of every session that is working or waiting: kept warm.
     var workingModels: Set<LLMKey> {

@@ -18,7 +18,7 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
         // Messages, prompts and commands are typed for models and shells: "--name" must stay "--name", not "—name",
         // and quotes straight. Off by default in this app (before any text view exists); Edit › Substitutions still
         // turns them back on, and that choice is kept.
-        let d = UserDefaults.standard
+        let d = AppDefaults.shared
         let own = Bundle.main.bundleIdentifier.flatMap { d.persistentDomain(forName: $0) } ?? [:]
         for key in ["NSAutomaticDashSubstitutionEnabled", "NSAutomaticQuoteSubstitutionEnabled"] where own[key] == nil {
             d.set(false, forKey: key)
@@ -241,12 +241,12 @@ package struct AIStudioApp: App {
 struct AppCommands: Commands {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
-    @AppStorage("wireStyle") private var wireStyle = WireStyle.rightAngle.rawValue
-    @AppStorage("showModelWires") private var showModelWires = false
-    @AppStorage("showMinimap") private var showMinimap = true
-    @AppStorage("snapToGrid") private var snapToGrid = true
-    @AppStorage("appearance") private var appearance = MGAppearance.system.rawValue
-    @AppStorage("sidebarOpen") private var sidebarOpen = true
+    @AppStorage("wireStyle", store: AppDefaults.shared) private var wireStyle = WireStyle.rightAngle.rawValue
+    @AppStorage("showModelWires", store: AppDefaults.shared) private var showModelWires = false
+    @AppStorage("showMinimap", store: AppDefaults.shared) private var showMinimap = true
+    @AppStorage("snapToGrid", store: AppDefaults.shared) private var snapToGrid = true
+    @AppStorage("appearance", store: AppDefaults.shared) private var appearance = MGAppearance.system.rawValue
+    @AppStorage("sidebarOpen", store: AppDefaults.shared) private var sidebarOpen = true
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {

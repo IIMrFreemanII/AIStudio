@@ -357,7 +357,7 @@ let package = Package(
         // and the loop that drives a model's tool calls.
         .target(
             name: "Agent",
-            dependencies: ["LLMClient"]
+            dependencies: ["LLMClient", "AIStudioLibrary"]
         ),
         // Claude on the user's subscription: the installed `claude` CLI run headless, our tools served to it over MCP,
         // streamed back as ChatEvents so the agent loop and every feature use it like any chat model.

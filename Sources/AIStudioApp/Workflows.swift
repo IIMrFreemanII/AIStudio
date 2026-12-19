@@ -26,7 +26,7 @@ extension AppModel {
             return LibraryPaths(root: FileManager.default.temporaryDirectory
                 .appendingPathComponent("AIStudio-library-\(ProcessInfo.processInfo.processIdentifier)"))
         }
-        if let custom = UserDefaults.standard.string(forKey: "libraryRoot") {
+        if let custom = AppDefaults.shared.string(forKey: "libraryRoot") {
             return LibraryPaths(root: URL(fileURLWithPath: (custom as NSString).expandingTildeInPath),
                                 sessionDirectory: LibraryPaths.defaultSessionDirectory)
         }

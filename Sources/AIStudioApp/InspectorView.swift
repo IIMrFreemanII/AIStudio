@@ -315,11 +315,11 @@ struct NodeInspector: View {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     private var undoManager: UndoManager? { model.activeUndoManager }
-    @AppStorage("wireStyle") private var wireStyle = WireStyle.rightAngle.rawValue
-    @AppStorage("showModelWires") private var showModelWires = false
-    @AppStorage("snapToGrid") private var snapToGrid = true
-    @AppStorage("showMinimap") private var showMinimap = true
-    @AppStorage("appearance") private var appearance = MGAppearance.system.rawValue
+    @AppStorage("wireStyle", store: AppDefaults.shared) private var wireStyle = WireStyle.rightAngle.rawValue
+    @AppStorage("showModelWires", store: AppDefaults.shared) private var showModelWires = false
+    @AppStorage("snapToGrid", store: AppDefaults.shared) private var snapToGrid = true
+    @AppStorage("showMinimap", store: AppDefaults.shared) private var showMinimap = true
+    @AppStorage("appearance", store: AppDefaults.shared) private var appearance = MGAppearance.system.rawValue
 
     var body: some View {
         @Bindable var model = model
@@ -342,7 +342,7 @@ struct SettingsView: View {
                             let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
                             p.canCreateDirectories = true
                             p.message = "Choose the folder for your workflows and presets (used from the next launch)."
-                            if p.runModal() == .OK, let u = p.url { UserDefaults.standard.set(u.path, forKey: "libraryRoot") }
+                            if p.runModal() == .OK, let u = p.url { AppDefaults.shared.set(u.path, forKey: "libraryRoot") }
                         }
                     }
                 }
@@ -469,7 +469,7 @@ struct AssistantPromptEditor: View {
         self.title = title
         self.key = key
         self.fallback = fallback
-        _text = AppStorage(wrappedValue: "", AppModel.assistantDefaultsKey(key))
+        _text = AppStorage(wrappedValue: "", AppModel.assistantDefaultsKey(key), store: AppDefaults.shared)
     }
 
     var body: some View {

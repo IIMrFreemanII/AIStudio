@@ -1,6 +1,7 @@
 import AIStudioAppCore
 import AVFoundation
 import Agent
+import AIStudioLibrary
 import CharacterCore
 import Foundation
 import LLMClient
@@ -48,7 +49,7 @@ extension SmokeTest {
         model.promptChatClient = script
         defer { model.promptChatClient = nil }
         // Every draft asks first while the cards are tested (step 4b puts the cheap-draft line back).
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         let savedAskOver = defaults.object(forKey: AppModel.promptAskOverKey)
         defaults.set(0.0, forKey: AppModel.promptAskOverKey)
         defer {

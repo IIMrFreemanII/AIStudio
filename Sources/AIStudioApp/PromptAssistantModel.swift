@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import Foundation
 import GraphRuntime
 import MLXDiffusionCore
@@ -14,7 +15,7 @@ extension AppModel {
         guard persistSettings else { return [:] }
         var out: [String: String] = [:]
         for k in Self.assistantOverrideKeys {
-            if let s = UserDefaults.standard.string(forKey: Self.assistantDefaultsKey(k)) { out[k] = s }
+            if let s = AppDefaults.shared.string(forKey: Self.assistantDefaultsKey(k)) { out[k] = s }
         }
         return out
     }
