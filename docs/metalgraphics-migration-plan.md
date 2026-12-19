@@ -2,7 +2,7 @@
 
 Status: planned 2026-12-19. Phase 0 (the spike) is done: both embeddings work, with five fixes to make first
 (§0 Spike results, at the end). Phase 1 is done (its status is under phase 1 below; headless sessions wait for the
-app's windows to move); phase 2 is next.
+app's windows to move). Phase 2 is under way: `NativeView` is in the library.
 
 AIStudio draws its windows with SwiftUI and AppKit, in the MetalGraphics Frosted Glass look copied into `MGDesign`.
 This plan moves them onto MetalGraphics' retained UI (`MetalGraphicsLib`, `../MetalGraphics`), one surface at a
@@ -153,6 +153,21 @@ In MetalGraphics, each with its story, immediate story, goldens and a line in th
 unused scrolls, and its lag and cost measured. Before phase 3, `MetalWindowView` drops the tree's focus when it
 resigns first responder.
 This runs in parallel with phase 3, which needs only what the library already has.
+
+**Status (2026-12-19):**
+- Done (MetalGraphics#183): `NativeView(host)` and the immediate `ui.nativeView(host)`, with the spike's fixes: the
+  view is cut to the clip around it, faded with the opacity above it, hidden when not drawn (scrolled out, unmounted,
+  its window closed); a scroll over a view that does not scroll reaches the tree, and `scrolling: .ui` sends every
+  scroll there. `MetalWindowView` now drops the tree's focus when another view in the window becomes first responder
+  (the phase-3 prerequisite). Guide: `../MetalGraphics/docs/NativeViews.md`.
+- Measured live: the view follows the tree 0.05 to 0.1 ms after each frame (3 to 5 ms for the first placement, which
+  makes the view), and the window still idles.
+- Still to measure: several embedded `RetainedWindowContent` views in one window, each with its own thread and
+  display link (the first AIStudio surface that embeds two).
+- A view that scrolls itself (`WKWebView`, `NSScrollView`) keeps every scroll over it, at its edges too: AppKit gives
+  no way to tell a used scroll from an unused one. Panes that only show (a preview card in a list) use
+  `scrolling: .ui`.
+- Next: `NodeGraph`, then `MediaPlayer`, `ImageViewer`, `MaskPainter`.
 
 ### 3. The small surfaces
 
