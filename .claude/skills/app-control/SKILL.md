@@ -27,6 +27,13 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `settings.set {key, value}`, `settings.chooseFolder {folder, path}` (no folder panel), `settings.addStyle`,
   `settings.editStyle {index, name, template}`, `settings.removeStyle {index}`, `settings.restoreStyles`. Its controls
   and buttons are found by their labels (docs/Automation.md ▸ Labels). The Coding Agent tab is still SwiftUI.
+- **Models window** (MetalGraphics, scene `models`): `models.open`, `models.inspect`; the catalog's
+  `models.download {id}` (the sheet; fetches the file list), `models.startDownload {accept}`, `models.stop`,
+  `models.use`, `models.trash` (the dialog); the folders' `models.addFolder`/`removeFolder`/`useFolder {path}`; the
+  library's `models.library {id, action}` (an Actions menu command, as `models.inspect` lists it), `models.rename
+  {id, title}`; `models.addFromLink {kind}` and `models.addFile {path}` open the SwiftUI Add sheet; `models.dismiss`
+  closes any sheet. Never `models.startDownload` or press `Move to Trash` unasked: they download gigabytes or trash
+  the user's models. The tokens have no commands.
 - **The thing under test through real input:** `act` on the panel by label (`New Tab`, a tab's name with
   `type: "ListRow"`). Its actions hop to the main thread, so give `act` an `until` (`{"label": "2 tabs"}`) rather
   than reading its `changes`.

@@ -6,6 +6,8 @@ import GraphRuntime
 import MetalGraphicsAutomation
 import MGDesign
 import MGSurfaces
+import MLXDiffusionCore
+import NodesStandard
 
 extension SmokeTest {
     /// `--smoke-metalgraphics` (no model needed): the MetalGraphics preview (docs/metalgraphics-migration-plan.md,
@@ -155,7 +157,111 @@ extension SmokeTest {
         } catch {
             check(false, "settings.set: \(error)")
         }
+        await checkModelsWindow(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
+    }
+}
+
+extension SmokeTest {
+    /// The Models window (MetalGraphics): the bridge mirrors the catalog, the library and the folders; the `models.*`
+    /// commands do what its buttons and menus do. Nothing is downloaded or moved to the Trash: the commands that would
+    /// are checked where they refuse.
+    @MainActor
+    static func checkModelsWindow(
+        _ model: AppModel, check: (Bool, String) -> Void,
+        run: (String, AutomationValue) async -> AutomationValue?,
+        commands: [String: AutomationHost.Command]
+    ) async {
+        func refuses(_ name: String, _ arguments: AutomationValue, _ code: String, _ what: String) async {
+            do {
+                _ = try await commands[name]!(arguments)
+                check(false, what)
+            } catch let error as AutomationError {
+                check(error.code == code, "\(what) (\(code))")
+            } catch {
+                check(false, "\(name): \(error)")
+            }
+        }
+        guard let bridge = ModelsBridge.current else { return check(false, "the window's model has a models bridge") }
+        let store = ModelsStore.shared
+        check(store.catalogItems.map(\.id) == ModelCatalog.entries.map(\.id), "the models bridge mirrors the catalog")
+        check(store.model.modelsDirectory == bridge.modelStore.modelsDirectory.path, "and the models folder")
+        if let r = await run("models.inspect", .object([:])) {
+            check(r["catalog"].array?.count == ModelCatalog.entries.count, "models.inspect reports the catalog")
+        }
+        if await run("models.open", .object([:])) != nil {
+            try? await Task.sleep(for: .milliseconds(500))
+            check(NSApp.windows.contains { $0.isVisible && $0.title == "Models" }, "models.open shows the Models window")
+        }
+
+        // A folder added by hand: added, not recognized (so not usable), removed.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-models-folder")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let path = folder.standardizedFileURL.path
+        if let r = await run("models.addFolder", ["path": .string(path)]) {
+            let added = r["folders"].array?.first { $0["path"].string == path }
+            check(added?["usable"].bool == false, "models.addFolder adds the folder, not recognized")
+        }
+        await refuses("models.useFolder", ["path": .string(path)], "invalid_state", "models.useFolder refuses a folder with no model")
+        if let r = await run("models.removeFolder", ["path": .string(path)]) {
+            check(r["folders"].array?.contains { $0["path"].string == path } == false, "models.removeFolder removes it")
+        }
+
+        // The catalog's commands where they refuse: nothing is fetched, downloaded or trashed.
+        await refuses("models.download", ["id": "nope"], "not_found", "models.download refuses an unknown entry")
+        if let unsupported = ModelCatalog.entries.first(where: { !$0.supported }) {
+            await refuses("models.download", ["id": .string(unsupported.id)], "invalid_state",
+                          "models.download refuses an entry that is coming later")
+        }
+        let absent = store.catalogItems.first { $0.state == "notInstalled" && $0.supported }
+        if let absent {
+            await refuses("models.use", ["id": .string(absent.id)], "invalid_state", "models.use refuses a model not installed")
+            await refuses("models.trash", ["id": .string(absent.id)], "invalid_state", "models.trash refuses a model not installed")
+            await refuses("models.stop", ["id": .string(absent.id)], "invalid_state", "models.stop refuses one not downloading")
+        }
+        await refuses("models.startDownload", ["accept": true], "invalid_state", "models.startDownload needs the sheet")
+
+        // The Add sheet (SwiftUI): asked for, then dismissed.
+        if let r = await run("models.addFromLink", ["kind": "lora"]) {
+            check(r["add"]["input"].string == "lora", "models.addFromLink asks for the Add sheet")
+        }
+        if let r = await run("models.addFile", ["path": .string(path)]) {
+            check(r["add"]["path"].string == path, "models.addFile asks for it with the file")
+        }
+        if let r = await run("models.dismiss", .object([:])) {
+            check(r["add"] == .null, "models.dismiss closes it")
+        }
+
+        // The library, in a folder of its own: an item's menu, renamed, its family set, removed.
+        let lib = bridge.modelStore.library
+        let real = ModelPaths.directory
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-models-library-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        ModelPaths.directory = tmp
+        lib.reload()
+        defer {
+            ModelPaths.directory = real
+            lib.reload()
+            try? FileManager.default.removeItem(at: tmp)
+            bridge.mirror()
+        }
+        lib.insert(LibraryEntry(id: "smoke-models-lora", kind: .lora, family: "flux.1", title: "Smoke LoRA", link: nil,
+                                source: nil, fileName: "smoke.safetensors", sha256: nil, bytes: 1_000_000, baseModel: nil,
+                                triggerWords: ["smokey"]))
+        bridge.mirror()
+        let lora = store.libraryItems(.loras).first { $0.id == "smoke-models-lora" }
+        check(lora?.title == "Smoke LoRA" && lora?.triggerWords == "smokey", "the bridge mirrors a library item")
+        check(lora?.menu.contains { $0.action == "remove" } == true, "with its menu")
+        if let r = await run("models.rename", ["id": "smoke-models-lora", "title": "Smoke Renamed"]) {
+            check(r["loras"].array?.first?["title"].string == "Smoke Renamed", "models.rename renames it")
+        }
+        _ = await run("models.library", ["id": "smoke-models-lora", "action": "family:sdxl"])
+        check(lib.item("smoke-models-lora")?.family == "sdxl", "models.library runs a menu command (Family)")
+        await refuses("models.library", ["id": "smoke-models-lora", "action": "nope"], "invalid_state",
+                      "models.library refuses a command its menu doesn't have")
+        _ = await run("models.library", ["id": "smoke-models-lora", "action": "remove"])
+        check(lib.item("smoke-models-lora") == nil && store.libraryItems(.loras).isEmpty,
+              "models.library's Remove from Library removes it")
     }
 }

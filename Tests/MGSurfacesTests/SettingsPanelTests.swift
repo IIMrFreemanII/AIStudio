@@ -134,6 +134,9 @@ final class SettingsPanelTests: XCTestCase {
         let store = self.store()
         store.setStyles([PromptStyleItem(name: "Cinematic", template: "{prompt}, film")])
         let h = UIHarness(size: float2(600, 720)) { SettingsPanel(store: store) }
+        // The theme is the process's: start light, and leave it light for the tests after this one.
+        h.context.setTheme(.light)
+        defer { h.context.setTheme(.light) }
         XCTAssertNotNil(h.settle())
         assertSnapshot(h.snapshot(), named: "settings-general-light", testCase: self)
         h.context.setTheme(.dark)
