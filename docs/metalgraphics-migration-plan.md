@@ -1,0 +1,202 @@
+# Moving AIStudio's UI to MetalGraphics — plan
+
+Status: planned 2026-12-19. Phase 0 (the spike) is done: both embeddings work, with five fixes to make first
+(§0 Spike results, at the end). Next: phase 1, and the library's focus fix.
+
+AIStudio draws its windows with SwiftUI and AppKit, in the MetalGraphics Frosted Glass look copied into `MGDesign`.
+This plan moves them onto MetalGraphics' retained UI (`MetalGraphicsLib`, `../MetalGraphics`), one surface at a
+time, while the app keeps shipping. The models, the engine and the agents stay as they are.
+
+## Decisions
+
+- **Gradual, not a rewrite.** The app runs half SwiftUI and half MetalGraphics for a while: a MetalGraphics view
+  hosted inside a SwiftUI window, and native views (web, PDF, terminal, video) hosted inside MetalGraphics trees.
+  Phase 0 checks that both work before anything else is built.
+- **Retained UI**, as the Renderer and the Editor use. Immediate mode only for what changes every frame (a live
+  step preview, a meter), as an `ImmediateRegion` inside a retained tree.
+- **Missing components go into the library**, public, with stories, as the design-system rule says. `MGDesign` is
+  an app-local copy of the library's components; it shrinks as each piece moves and is deleted at the end.
+- **The agents stay AIStudio's.** `Agent`, `ClaudeEngine`, `LLMClient`, `StudioAgent` keep their own loop and
+  backends. Only their UI (`ChatKit`) moves, and it is built from the library's chat components (shared with
+  `MetalGraphicsAgentUI`), not as a second chat UI.
+- **The Agent app** (`swift run Agent` in MetalGraphics) is a developer tool. Once AIStudio's windows are on the
+  library, AIStudio serves the agent link (`AgentSessionHost`, `AgentLinkServer.serveIfEnabled`) so the Agent app
+  can drive it while developing. Users never see it.
+- **Path dependency** on `../MetalGraphics` while developing (the repo moved beside it on 2026-12-19), as every app on
+  the library does (`MetalGraphics/docs/ConsumerProjectsPlan.md`).
+
+## What there is today
+
+| Module | Lines | What it draws |
+|---|---|---|
+| `AIStudioApp` | 16.8k (most of it UI) | the main window: rail, workflow tabs, graph editor, minimap, inspector, results pane, viewer, presets, assets, queue, servers, models window, settings |
+| `ChatKit` | 17.1k | chats and coding chats: transcript, tool cards, sessions, plans, flows, git, terminal, web pane, file editor, memory, settings sections |
+| `MovieStudio` | 4.9k | movie pages |
+| `Characters`, `CharacterChats` | 3.4k | character gallery, editor, creator, chat header and media bar |
+| `StudioAgent` | 4.0k | Studio panel, overlay, plan and prompt cards |
+| `Objects3D`, `Object3DChats`, `Viewer3D` | 6.4k | 3D object panels, viewer, retopo |
+| `PromptStudio` | part of 2.5k | prompt builder and engine views |
+| `StudioUI` | 1.2k | audio player, zoomable image, cost sheet, orb, trail |
+| `MGDesign` | 4.3k | the design system copy: controls, menus, tooltips, glass, scroll, forms, file picker, window chrome |
+
+About 135 files import SwiftUI. Four windows: main, Models, Prompt Builder, Settings.
+
+**Native views** inside SwiftUI (`NSViewRepresentable`): `WebViewHost`, `WidgetWebView` (WebKit), `PDFPreview`,
+`QuickLookPreview`, `TerminalHost` (SwiftTerm), `CodeEditorHost` (`NSTextView`), and the system's video player (AVKit).
+The rest (`MGVisualEffect`, `MGWindowConfigurator`, `MGContextCatcher`, `MGDoubleClickWatcher`, `MGScrollFinder`,
+`FocusKeyArea`, `MGAnchorView`, `MGWindowDragArea`, `ScrollProbeView`) are workarounds for SwiftUI that the library
+does not need.
+
+**State.** `AppModel` and `ChatsModel` are `@MainActor @Observable`. A MetalGraphics tree runs on its window's own
+thread (`MetalGraphics/docs/Threading.md`) and reads shared state through a `@Model` (locked, not main-actor) or a
+hand-written store with `ModelObservers`. So every model a migrated surface reads needs a thread-safe store or a
+bridge.
+
+## What the library lacks
+
+| Needed | Library today | Plan |
+|---|---|---|
+| A native NSView inside a tree (web, PDF, Quick Look, terminal, video) | nothing | a `NativeView` element: phase 0 tries it app-side, phase 2 puts it in the library |
+| Node graph canvas: wires (right-angled, curved, straight), ports, reroutes, groups, minimap, collapse, zoom levels | `NodeCard` (one node's card) | `NodeGraph` in the library, with stories: phase 2 |
+| Video player with controls, waveform, audio player | nothing | phase 2 (on `NativeView` for AVKit first, Metal later if needed) |
+| Zoomable image viewer, compare view, mask painter | nothing | phase 2 |
+| Markdown transcript, tool cards, sessions list | `MetalGraphicsLib/Chat`, `MetalGraphicsAgentUI` | phase 5 grows the library's chat components |
+| Menus, tooltips, sheets, alerts, file picker, tabs, forms, sliders | yes | use the library's; delete `MGDesign`'s |
+| Code editor | `TextEditor` | replaces `CodeTextView`/`NSTextView` |
+| Charts (plot sheet) | `Charts` | replaces `PlotSheet` |
+
+## State bridge
+
+While a model has both SwiftUI and MetalGraphics readers, it lives in one of two ways:
+
+1. **A store both sides read.** The state moves into a locked store with `ModelObservers` (as
+   `MetalGraphicsAgentUI`'s `AgentHover` does) or a `@Model`. MetalGraphics trees subscribe as usual. SwiftUI reads
+   through a small `@MainActor @Observable` mirror that the store updates with a main-queue post on every change.
+   Used for state the migrated surfaces own (the graph, the selection, the results).
+2. **A mirror of the main-actor model.** The `@Observable` model stays the truth, and a `withObservationTracking`
+   loop on main copies what a tree reads into a `@Model`; edits from the tree go back to main as a posted call.
+   Used for models that stay main-actor until the end (`ChatsModel` until phase 5).
+
+Phase 0 checks the first. When a surface's last SwiftUI reader is gone, its mirror goes.
+
+## Phases
+
+Each phase lands as its own PRs, each a surface that works end to end, with its tests, smoke checks and automation
+(below). The app ships between them.
+
+### 0. Spike (no merge)
+
+A throwaway package, `Spikes/MGEmbedSpike` on `spike/metalgraphics-embedding`, answers:
+
+- **A.** Does a `RetainedWindowContent` view work as one view among others in a SwiftUI window: sizing, resizing,
+  clicks, typing in a field, keys, the theme, two of them in one window, a shared store edited from both sides?
+- **B.** Can a native view (a `WKWebView`) sit inside a tree: placed by layout, following a scroll and a resize,
+  taking its own input, hidden when its element unmounts? What doesn't work (clipping, z-order over overlays)?
+
+### 1. Join the library
+
+- `Package.swift` depends on `../MetalGraphics` (`MetalGraphicsLib`, `MetalGraphicsAutomation`,
+  `MetalGraphicsTesting`, `MetalGraphicsSmoke`). Measure the clean and incremental build before and after.
+- `Tools/test.py` and `Tools/test.json` (byte-identical runner), the area-to-tests table in CLAUDE.md, the graph
+  hooks in `.claude/settings.json`, the Claude plugin, `AGENTS.md` beside CLAUDE.md.
+- The app's process starts `MetalGraphicsAutomation` beside today's `UIControl`, so MCP sees the MetalGraphics
+  surfaces as they arrive; `Tools/coverage.py` with its `coverage.json`.
+- `Tools/test-consumers.py` in MetalGraphics picks up siblings that depend on it. AIStudio's package is heavy
+  (mlx-swift, tree-sitter): decide whether it joins that check, or only its UI targets do.
+
+Done when the app builds and runs as before with the library linked, and a hello-world MetalGraphics panel shows in
+the rail behind a flag.
+
+### 2. Library components
+
+In MetalGraphics, each with its story, immediate story, goldens and a line in the design system docs:
+`NativeView`, `NodeGraph`, `MediaPlayer` (video and audio, waveform), `ImageViewer` (zoom, pan, compare), `MaskPainter`.
+`NativeView` comes first and carries the spike's fixes: clipping to the tree's clip, hiding when not drawn, forwarding
+unused scrolls, and its lag and cost measured. Before phase 3, `MetalWindowView` drops the tree's focus when it
+resigns first responder.
+This runs in parallel with phase 3, which needs only what the library already has.
+
+### 3. The small surfaces
+
+In this order, each replacing its SwiftUI view in place: Settings, Models window, Servers, Queue, Presets gallery,
+Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets and the file picker, and they read
+`AppModel` through the bridge.
+
+### 4. The workflow editor
+
+The main window's centre: workflow tabs, the graph canvas on `NodeGraph`, inspector, results pane, viewer, minimap,
+mask editor, prompt assistant. The graph model (`GraphRuntime`'s documents, undo) moves to a thread-safe store here;
+it is the biggest single piece. Then the main window's frame itself (rail, bars, chrome) becomes a `RetainedScene`.
+
+### 5. Chats and studios
+
+`ChatKit` on the library's chat components (grown in MetalGraphics where generic, kept in AIStudio where not:
+coding-chat panes, git, flows), with terminal, web and file panes on `NativeView` and the code editor on `TextEditor`.
+Then `StudioAgent`, `MovieStudio`, `Characters`, `Objects3D` (the 3D viewer as a `RenderViewport` over `Render3D`).
+
+### 6. Finish
+
+Delete `MGDesign`, the SwiftUI workarounds and the bridges; the app is `RetainedApplication.run(scenes:…)`. Serve the
+agent link so the Agent app can drive AIStudio. Replace `UIControl`'s accessibility-based `ui_*` tools for the app's
+own windows with the in-process automation ones.
+
+## Automation and tests
+
+Every moved surface keeps working through MCP from its first PR (global rule): its actions as registered commands,
+its controls labelled, a line in the automation docs and the app-control skill, a test, and a smoke check. Headless
+tests run it with `HeadlessApp`/`UIHarness` (no window, synthetic input, goldens). The existing `AIStudioSmoke`
+checks of a surface are ported when the surface moves, not before.
+
+## Costs and risks
+
+- **Size.** Roughly 45–50k lines of SwiftUI. Phases 3–5 are most of the work; phase 4 alone is the largest PR series.
+- **Threading.** SwiftUI code assumes one thread. Every handler that touches `AppModel` from a tree goes through the
+  bridge; a missed one is a data race. Phase 0 and the bridge's tests set the pattern.
+- **Native views over a Metal layer** cannot be clipped by the tree or drawn under its overlays (menus and popovers
+  open in windows of their own, so those are fine; in-tree overlays are not). Phase 0 measures how much this matters.
+- **Two UI systems in one process** for months: two theme sources (keep `MGDesign`'s tokens synced from the library
+  until it goes), two automation layers.
+- **Build time.** The library adds its own build (shaders plugin, macros) to an already heavy package.
+
+## 0. Spike results
+
+Run 2026-12-19 on the local branch `spike/metalgraphics-embedding`, which is not merged (`Spikes/MGEmbedSpike`: `./bundle.sh`, then open
+`.build/MGEmbedSpike.app`), checked by hand with real mouse and keyboard input. Screenshots in
+`Spikes/MGEmbedSpike/screenshots/`.
+
+**Verdict: the gradual path works.** Both kinds of embedding do what the plan needs. Five things need fixing first,
+four of them in the library.
+
+What works:
+
+- **A MetalGraphics view as a SwiftUI view.** `RetainedWindowContent(sceneID:root:).view` returned from an
+  `NSViewRepresentable` draws, lays out and resizes with SwiftUI's layout. Two of them in one window work, each on its
+  own window thread. Clicks and typing in a MetalGraphics `TextField` work, the theme matches, and closing the content
+  in `dismantleNSView` (a SwiftUI `if` turning off) tears it down cleanly; turning it on again builds a fresh one.
+- **The shared store (state bridge §1).** A locked store with `ModelObservers` plus a main-actor `@Observable` mirror:
+  a write from SwiftUI shows in the tree, and a write from the tree's button shows in SwiftUI.
+- **A native view in a tree.** A `WKWebView` placed by an app-side element (`NativeViewHost`: reports where it drew,
+  main moves the view, a subview of the flipped `MetalWindowView`) sits where layout puts it, follows the tree's
+  scrolling and a window resize, and takes its own clicks and typing.
+- **Occluded windows.** A covered window pauses drawing as designed, and catches up (with the shared count) when shown.
+
+What doesn't, and the fix:
+
+| Found | Fix | Where |
+|---|---|---|
+| SwiftUI and `MetalGraphicsLib` share names (`Text`, `Button`, `VStack`, `Toggle`…): a file importing both fails to type-check, with a compiler crash rather than an ambiguity error | Each file imports one UI; the hosting glue lives in its own files that name nothing shared | AIStudio convention, phase 1 |
+| The tree keeps its focus when the view stops being first responder: clicking a SwiftUI field leaves the MetalGraphics field with its focus ring and caret (keys go to the right place) | `MetalWindowView.resignFirstResponder` tells the tree it lost key focus | library, before phase 3 |
+| A native view is not clipped: scrolled past the scroll view's edge it draws over the header. The tree's clip is package-only (`Graphics2D.currentClipBounds`), so an app cannot clip it | A library `NativeView` element that clips its view to the tree's clip (a clipping container view), and hides it when it is not drawn | library, phase 2 |
+| A scroll with the pointer over the web view never reaches the tree's scroll view, so the list stops scrolling there | `NativeView`'s container forwards scrolls the native view doesn't use to the `MetalWindowView` | library, phase 2 |
+| Native views always draw above the tree, so an in-tree overlay (a toast, a drag preview) is hidden under them. Menus, popovers and sheets are windows of their own and are fine | Accept, and keep in-tree overlays away from native panes; `NativeView` documents it | library docs, phase 2 |
+
+Also learned:
+
+- **The library adds about 20 s of build** to a clean spike build (1.4 s incremental); measure it in AIStudio's own
+  package in phase 1.
+- **Computer use sees nothing inside a MetalGraphics view** (no accessibility elements; a background click did not land).
+  Live checks of migrated surfaces go through the library's MCP automation, which phase 1 adds; computer use stays
+  for the remaining SwiftUI parts.
+- **Not measured:** how many frames the native view lags behind a fast scroll (it is one main-queue hop per drawn
+  frame), and the cost of several embedded views each with its own thread and display link. `NativeView` in phase 2
+  measures both with the Profiler.
