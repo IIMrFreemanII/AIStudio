@@ -1,4 +1,5 @@
 import AIStudioAppCore
+import AIStudioLibrary
 import AppKit
 import Foundation
 import MetalGraphicsAutomation
@@ -32,7 +33,7 @@ extension SmokeTest {
         }
 
         // The rail's panel: shown (and opened here) because the preview is on in this run.
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.shared
         let savedPanel = defaults.object(forKey: "sidebarPanel"), savedOpen = defaults.object(forKey: "sidebarOpen")
         defer {
             defaults.set(savedPanel, forKey: "sidebarPanel")

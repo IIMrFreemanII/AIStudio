@@ -1,5 +1,6 @@
 import AIStudioAppCore
 import Agent
+import AIStudioLibrary
 import AppKit
 import MGDesign
 import MovieCore
@@ -95,7 +96,7 @@ package final class StudioCursor: Identifiable {
 /// its actions pass (paused when you use the window; Step pace's Next), and what each step can revisit or revert.
 @MainActor @Observable
 package final class StudioController {
-    package let gate = StudioGate(pace: StudioPace(rawValue: UserDefaults.standard.string(forKey: "studioPace") ?? "") ?? .watchable)
+    package let gate = StudioGate(pace: StudioPace(rawValue: AppDefaults.shared.string(forKey: "studioPace") ?? "") ?? .watchable)
     @ObservationIgnored package weak var model: AppModel?
     /// The app that made it (the port's calls go there; `model` is set when the panel opens).
     @ObservationIgnored package weak var app: AppModel?
@@ -121,9 +122,9 @@ package final class StudioController {
     /// The plan card waiting on the user, and the note they typed for Change….
     package var pendingPlan: (plan: StudioPlan, callID: String, answer: (StudioPlanAnswer) -> Void)?
     /// The icons wander around the screen while the app is idle (Studio menu › Wander when idle).
-    var wanders: Bool = AppModel.isAutomatedRun ? false : (UserDefaults.standard.object(forKey: "studioWanders") as? Bool ?? true) {
+    var wanders: Bool = AppModel.isAutomatedRun ? false : (AppDefaults.shared.object(forKey: "studioWanders") as? Bool ?? true) {
         didSet {
-            if !AppModel.isAutomatedRun { UserDefaults.standard.set(wanders, forKey: "studioWanders") }
+            if !AppModel.isAutomatedRun { AppDefaults.shared.set(wanders, forKey: "studioWanders") }
             scheduleWander()
         }
     }
@@ -212,7 +213,7 @@ package final class StudioController {
         get { gate.pace }
         set {
             gate.pace = newValue
-            if !AppModel.isAutomatedRun { UserDefaults.standard.set(newValue.rawValue, forKey: "studioPace") }
+            if !AppModel.isAutomatedRun { AppDefaults.shared.set(newValue.rawValue, forKey: "studioPace") }
         }
     }
 
@@ -315,7 +316,7 @@ package final class StudioController {
         guard let model else { return true }
         switch place {
         case .none: return true
-        case .panel(let p): return UserDefaults.standard.string(forKey: "sidebarPanel") == p.rawValue
+        case .panel(let p): return AppDefaults.shared.string(forKey: "sidebarPanel") == p.rawValue
         case .movie(let id, let stage):
             guard case .movie(let front) = model.frontItem, front == id else { return false }
             return stage == nil || model.activeMovie?.stage == stage
@@ -424,8 +425,8 @@ package final class StudioController {
         switch place {
         case .none: break
         case .panel(let p):
-            UserDefaults.standard.set(p.rawValue, forKey: "sidebarPanel")
-            UserDefaults.standard.set(true, forKey: "sidebarOpen")
+            AppDefaults.shared.set(p.rawValue, forKey: "sidebarPanel")
+            AppDefaults.shared.set(true, forKey: "sidebarOpen")
         case .movie(let id, let stage):
             if model.activeMovieID != id { model.moviesModel.openMovie(id) }
             if let stage, let doc = model.activeMovie, doc.id == id, doc.stage != stage { doc.stage = stage }

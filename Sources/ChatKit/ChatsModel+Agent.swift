@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import AppKit
 import ClaudeEngine
 import Foundation
@@ -11,19 +12,19 @@ extension ChatsModel {
 
     /// Skills the user turned off (by name).
     package var disabledSkills: Set<String> {
-        get { Set(UserDefaults.standard.stringArray(forKey: "disabledSkills") ?? []) }
+        get { Set(AppDefaults.shared.stringArray(forKey: "disabledSkills") ?? []) }
         set {
             guard host.persistSettings, !Self.isAutomatedRun else { return }
-            UserDefaults.standard.set(newValue.sorted(), forKey: "disabledSkills")
+            AppDefaults.shared.set(newValue.sorted(), forKey: "disabledSkills")
         }
     }
 
     /// Whether agents keep a memory across chats (`memory_*` tools and the index in the system prompt).
     package var memoryEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: "agentMemory") as? Bool ?? true }
+        get { AppDefaults.shared.object(forKey: "agentMemory") as? Bool ?? true }
         set {
             guard host.persistSettings, !Self.isAutomatedRun else { return }
-            UserDefaults.standard.set(newValue, forKey: "agentMemory")
+            AppDefaults.shared.set(newValue, forKey: "agentMemory")
         }
     }
 

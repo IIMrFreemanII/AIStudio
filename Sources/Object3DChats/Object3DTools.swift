@@ -906,8 +906,8 @@ package enum Object3DTools {
 
     /// The user's Ask-over line (the same setting as `Objects3DModel.objectAskOver`).
     private static var askOver: Double {
-        UserDefaults.standard.object(forKey: Objects3DModel.objectAskOverKey) != nil
-            ? UserDefaults.standard.double(forKey: Objects3DModel.objectAskOverKey) : Objects3DModel.objectAskOverDefault
+        AppDefaults.shared.object(forKey: Objects3DModel.objectAskOverKey) != nil
+            ? AppDefaults.shared.double(forKey: Objects3DModel.objectAskOverKey) : Objects3DModel.objectAskOverDefault
     }
 
     /// What `object_state` returns and the instructions end with.

@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import CharacterCore
 import Foundation
 import ImageIO
@@ -19,7 +20,7 @@ extension CharactersModel {
 
     /// The user's "Show 18+ options" switch (creator, editor, Prompt Builder).
     package nonisolated static let adultOptionsKey = "showAdultOptions"
-    package nonisolated static var adultOptions: Bool { Self.adultOverride ?? UserDefaults.standard.bool(forKey: adultOptionsKey) }
+    package nonisolated static var adultOptions: Bool { Self.adultOverride ?? AppDefaults.shared.bool(forKey: adultOptionsKey) }
 
     // MARK: portraits
 

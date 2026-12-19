@@ -43,7 +43,7 @@ package enum SidePanelWidths {
     package static let range: ClosedRange<Double> = 300...1000
 
     package static func defaultWidth(_ pane: SidePanel) -> Double {
-        let d = UserDefaults.standard
+        let d = AppDefaults.shared
         switch pane {
         case .files: return 340
         case .changes: return d.object(forKey: "changesWidth") as? Double ?? 440
@@ -239,7 +239,7 @@ struct FilesPane: View {
     @State private var cursor: String?
     @FocusState private var listFocused: Bool
     /// The tree's height while a file is previewed under it (the preview gets the rest).
-    @AppStorage("filesTreeHeight") private var treeHeight = 200.0
+    @AppStorage("filesTreeHeight", store: AppDefaults.shared) private var treeHeight = 200.0
 
     var body: some View {
         VStack(spacing: 0) {

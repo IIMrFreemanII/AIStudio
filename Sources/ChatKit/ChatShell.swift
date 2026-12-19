@@ -15,7 +15,7 @@ package struct ChatView: View {
     /// False while kept built but hidden behind the chat in front (see the app's `keptChats`).
     var inFront = true
     /// Each side pane's width (`SidePanelWidths`), as JSON: a terminal or a page wants more room than Plans.
-    @AppStorage("sidePanelWidths") private var paneWidths = ""
+    @AppStorage("sidePanelWidths", store: AppDefaults.shared) private var paneWidths = ""
 
     package init(doc: ChatDocument, compact: Bool = false, inFront: Bool = true) {
         self.doc = doc

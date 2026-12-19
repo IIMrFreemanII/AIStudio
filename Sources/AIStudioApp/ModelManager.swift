@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import Foundation
 import MGDesign
@@ -38,7 +39,7 @@ package final class ModelStore {
 
     package var modelsDirectory: URL {
         didSet {
-            UserDefaults.standard.set(modelsDirectory.path, forKey: "modelsDirectory")
+            AppDefaults.shared.set(modelsDirectory.path, forKey: "modelsDirectory")
             ModelPaths.directory = modelsDirectory
             refresh()
             library.reload()
@@ -47,7 +48,7 @@ package final class ModelStore {
     /// LoRAs (and models) added from links and files: `<models>/library.json`.
     package let library: LinkLibrary
     var manualFolders: [ManualFolder] {
-        didSet { if let d = try? JSONEncoder().encode(manualFolders) { UserDefaults.standard.set(d, forKey: "modelFolders") } }
+        didSet { if let d = try? JSONEncoder().encode(manualFolders) { AppDefaults.shared.set(d, forKey: "modelFolders") } }
     }
     private(set) var status: [String: Status] = [:]
     /// File lists fetched for a pending download, keyed by catalog id.
@@ -56,7 +57,7 @@ package final class ModelStore {
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
 
     package init() {
-        let d = UserDefaults.standard
+        let d = AppDefaults.shared
         let dir = d.string(forKey: "modelsDirectory").map { URL(fileURLWithPath: $0) } ?? ModelPaths.defaultDirectory
         ModelPaths.directory = dir
         library = LinkLibrary(models: { ModelPaths.directory })
@@ -126,7 +127,7 @@ package final class ModelStore {
     /// The video model a new Video graph starts with: the family last chosen in the Video panel, if installed.
     func preferredVideoPath() -> String? {
         let c = videoChoices
-        if UserDefaults.standard.string(forKey: "videoFamily") == VideoFamily.wan.rawValue, let u = c.wanT2V ?? c.wanI2V {
+        if AppDefaults.shared.string(forKey: "videoFamily") == VideoFamily.wan.rawValue, let u = c.wanT2V ?? c.wanI2V {
             return u.path
         }
         return (c.ltx ?? c.wanT2V ?? c.wanI2V ?? installed(.video))?.path

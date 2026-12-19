@@ -157,8 +157,8 @@ package final class StudioSession {
     package func state() throws -> String {
         let app = try appModel()
         var out: [String] = []
-        let panel = SidebarPanel(rawValue: UserDefaults.standard.string(forKey: "sidebarPanel") ?? "") ?? .workflows
-        let open = UserDefaults.standard.object(forKey: "sidebarOpen") as? Bool ?? true
+        let panel = SidebarPanel(rawValue: AppDefaults.shared.string(forKey: "sidebarPanel") ?? "") ?? .workflows
+        let open = AppDefaults.shared.object(forKey: "sidebarOpen") as? Bool ?? true
         switch app.frontItem {
         case .movie:
             if let d = app.activeMovie { out.append("In front: the movie “\(d.movie.title)” on its \(d.stage.title) page.") }

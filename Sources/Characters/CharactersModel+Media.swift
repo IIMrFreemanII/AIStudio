@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import CharacterCore
 import Foundation
 import ImageIO
@@ -12,11 +13,11 @@ extension CharactersModel {
     package var characterAutoMediaUSD: Double {
         get {
             if isAutomatedRun { return Self.automatedAutoMediaUSD }
-            return UserDefaults.standard.object(forKey: "characterAutoPhotoUSD") as? Double ?? 0.05
+            return AppDefaults.shared.object(forKey: "characterAutoPhotoUSD") as? Double ?? 0.05
         }
         set {
             if isAutomatedRun { Self.automatedAutoMediaUSD = newValue }
-            else { UserDefaults.standard.set(newValue, forKey: "characterAutoPhotoUSD") }
+            else { AppDefaults.shared.set(newValue, forKey: "characterAutoPhotoUSD") }
         }
     }
 

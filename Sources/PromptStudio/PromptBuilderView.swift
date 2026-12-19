@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import CharacterCore
 import MGDesign
@@ -31,7 +32,7 @@ package struct PromptBuilderView: View {
     }
 
     @State private var copied: String?
-    @AppStorage(CharactersModel.adultOptionsKey) private var adult = false
+    @AppStorage(CharactersModel.adultOptionsKey, store: AppDefaults.shared) private var adult = false
     /// The look options take room (photo tiles): folded until opened; open at first when something is picked.
     @State private var lookOpen = false
 

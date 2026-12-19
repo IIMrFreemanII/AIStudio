@@ -120,14 +120,18 @@ the rail behind a flag.
 - Found on the way, here: `launch` waits for a MetalGraphics window, so an automation session opens with the preview
   panel shown, and its window's `@AppStorage` is the session's own suite.
 - Not yet: `Tools/coverage.py` (needs headless windows and menus on the library: phase 6), headless sessions and
-  `relaunch` (the app builds with `xcodebuild`), isolating what the app writes to `UserDefaults.standard` directly,
-  and the `test-consumers` decision (today it does not pick AIStudio up: its manifest finds the library through a function).
+  `relaunch` (the app builds with `xcodebuild`), and the `test-consumers` decision (today it does not pick AIStudio up: its manifest finds the library through a function).
 - Test targets (checked 2026-12-19): every target without MLX passes under `Tools/test.py`, 27 XCTest and 1,493
   swift-testing tests in about a minute, twice in a row. Seven targets need MLX and are skipped there (xcodebuild
   only). `Render3DTests.EnvironmentTests` and `.PerformanceTests` have wall-clock bounds that failed under the
   parallel load, so they run `alone`. Found on the way, fixed in the library's runner: swift-testing tests outside a
   suite were never listed (116 of AIStudio's, and six whole targets), and a shard with only swift-testing tests left
   no times to pack shards with.
+- Settings isolated (2026-12-19): every setting goes through `AppDefaults.shared` and every `@AppStorage` names it as
+  its store, so a session automation launched, and each `Tools/test.py` shard (`defaultsSuiteEnv`), keeps its settings
+  in a suite of its own. Checked live: menu and window settings changed in a session landed in its suite, and the
+  user's preferences were byte-for-byte the same after it. `.defaultAppStorage` alone had missed the menu bar's
+  `Commands`. `AppDefaultsTests` fails on a new `UserDefaults.standard` or a store-less `AppStorage`.
 - Build time: a clean Release build (`scripts/build-app.sh`, packages already downloaded) takes 4 min 51 s with the
   library against 4 min 55 s without, on the same Mac the same day; CPU time 1,267 s against 965 s (+31%), which
   runs in parallel with MLX's.

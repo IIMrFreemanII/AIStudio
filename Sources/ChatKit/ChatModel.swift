@@ -519,8 +519,8 @@ package final class LLMCatalog {
 
     // GPU fallback (LLMGPUFallback.swift): each model's presets to try when its GPU doesn't come within 2 min, saved
     // by "serverID|modelID"; the model's own settings while a start runs on another preset, and what the chip says.
-    package var gpuFallbacks: [String: [GPUPreset]] = GPUFallback.decode(UserDefaults.standard.string(forKey: "gpuFallbacks")) {
-        didSet { if !ChatsModel.isAutomatedRun { UserDefaults.standard.set(GPUFallback.encode(gpuFallbacks), forKey: "gpuFallbacks") } }
+    package var gpuFallbacks: [String: [GPUPreset]] = GPUFallback.decode(AppDefaults.shared.string(forKey: "gpuFallbacks")) {
+        didSet { if !ChatsModel.isAutomatedRun { AppDefaults.shared.set(GPUFallback.encode(gpuFallbacks), forKey: "gpuFallbacks") } }
     }
     package var gpuNotes: [LLMKey: String] = [:]
     @ObservationIgnored package var fallbackRuns: [LLMKey: (original: LLMModel, tried: Set<GPUPreset>)] = [:]

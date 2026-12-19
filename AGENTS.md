@@ -23,6 +23,10 @@ named otherwise (`METALGRAPHICS_PATH=../MetalGraphics-x`), delete `.build/xcode/
   `AppModel`, and asks main to change the model (the plan's "State bridge").
 - Before writing or changing MetalGraphics UI, load the plugin's `ui-authoring` and `design-system` skills; take every
   colour, size and font from the theme, and use the library's components (a missing one goes into the library).
+- Settings go through `AppDefaults.shared` (`AIStudioLibrary`), never `UserDefaults.standard`: it is a session's or a
+  test shard's own suite when `METALGRAPHICS_DEFAULTS_SUITE` names one. Every `@AppStorage` names it as its store
+  (`store: AppDefaults.shared`; `.defaultAppStorage` misses `Commands` and views AppKit hosts). `AppDefaultsTests` fails
+  on a `UserDefaults.standard` or an `AppStorage` without it in `Sources/`; a deliberate one carries `// defaults: <reason>`.
 - The preview surfaces are off for users: on with `--metalgraphics-preview`, `AISTUDIO_METALGRAPHICS_PREVIEW=1` or in
   an automation session.
 

@@ -40,10 +40,10 @@ struct GraphEditorView: View {
     let doc: WorkflowDocument
     private var undoManager: UndoManager? { model.activeUndoManager }
 
-    @AppStorage("wireStyle") private var wireStyleRaw = WireStyle.rightAngle.rawValue
-    @AppStorage("showModelWires") private var showModelWires = false
-    @AppStorage("snapToGrid") private var snapToGrid = true
-    @AppStorage("showMinimap") private var showMinimap = true
+    @AppStorage("wireStyle", store: AppDefaults.shared) private var wireStyleRaw = WireStyle.rightAngle.rawValue
+    @AppStorage("showModelWires", store: AppDefaults.shared) private var showModelWires = false
+    @AppStorage("snapToGrid", store: AppDefaults.shared) private var snapToGrid = true
+    @AppStorage("showMinimap", store: AppDefaults.shared) private var showMinimap = true
 
     @State private var zoom: CGFloat = 0.9
     @State private var pan = CGSize(width: 40, height: 60)

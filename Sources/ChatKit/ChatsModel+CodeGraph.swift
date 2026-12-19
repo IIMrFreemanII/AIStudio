@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import Foundation
 import ChatKit
 
@@ -6,7 +7,7 @@ import ChatKit
 extension ChatsModel {
     /// Coding chats get code_graph when the setting is on (the default) and graphify is installed.
     package var codeGraphEnabled: Bool {
-        (UserDefaults.standard.object(forKey: "codeGraph") as? Bool ?? true) && ProjectGraphs.findBinary() != nil
+        (AppDefaults.shared.object(forKey: "codeGraph") as? Bool ?? true) && ProjectGraphs.findBinary() != nil
     }
 
     /// Brings the project's map up to date in the background (incremental: only changed files are parsed again), so

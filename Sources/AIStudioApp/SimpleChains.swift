@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import Foundation
 import GraphRuntime
 import NodesRemote
@@ -538,7 +539,7 @@ extension AppModel {
               old != path else { return }
         let family = VideoFamily.of(path: path), changed = family != VideoFamily.of(path: old)
         let latent = firstNode(ofType: "EmptyVideoLatent")
-        UserDefaults.standard.set(family.rawValue, forKey: "videoFamily")
+        AppDefaults.shared.set(family.rawValue, forKey: "videoFamily")
         mutate(changed ? "Change Video Model" : "Switch Wan Variant", undoManager: undoManager) { g in
             try? g.setValue(.string(path), node: loader.id, input: "path")
             guard changed, let latent else { return }

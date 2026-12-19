@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import CharacterCore
 import LLMClient
@@ -14,7 +15,7 @@ import StudioUI
 package struct PromptHeaderItems: View {
     @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
-    @AppStorage(ChatsModel.promptAskOverKey) private var askOver = ChatsModel.promptAskOverDefault
+    @AppStorage(ChatsModel.promptAskOverKey, store: AppDefaults.shared) private var askOver = ChatsModel.promptAskOverDefault
 
     package static func askTitle(_ usd: Double) -> String {
         usd <= 0 ? "Always ask" : "Ask over \(CostEstimate.format(usd))"

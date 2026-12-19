@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import AppKit
 import ClaudeEngine
 import Foundation
@@ -52,7 +53,7 @@ extension ChatsModel {
         panel.prompt = "Open in Chat"
         panel.message = "The coding agent reads, edits and runs commands in this folder (asking first, by default)."
         let box = NSButton(checkboxWithTitle: "Work in a new git worktree", target: nil, action: nil)
-        box.state = (UserDefaults.standard.object(forKey: "newChatWorktree") as? Bool ?? true) ? .on : .off
+        box.state = (AppDefaults.shared.object(forKey: "newChatWorktree") as? Bool ?? true) ? .on : .off
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 36))
         box.frame = NSRect(x: 10, y: 6, width: 280, height: 24)
         holder.addSubview(box)
@@ -60,14 +61,14 @@ extension ChatsModel {
         panel.isAccessoryViewDisclosed = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let wanted = box.state == .on
-        if host.persistSettings { UserDefaults.standard.set(wanted, forKey: "newChatWorktree") }
+        if host.persistSettings { AppDefaults.shared.set(wanted, forKey: "newChatWorktree") }
         startCodingSession(in: url, worktree: wanted)
     }
 
     /// A new coding session in `url`, in a git worktree of its own when `worktree` (default: the choice last made in
     /// the folder panel).
     func startCodingSession(in url: URL, worktree: Bool? = nil) {
-        let wanted = worktree ?? (UserDefaults.standard.object(forKey: "newChatWorktree") as? Bool ?? true)
+        let wanted = worktree ?? (AppDefaults.shared.object(forKey: "newChatWorktree") as? Bool ?? true)
         guard wanted, !Self.isAutomatedRun || worktree == true else { newCodingChat(project: url); return }
         Task { @MainActor in
             guard let repo = await GitWorktree.repoRoot(url) else { newCodingChat(project: url); return }
@@ -159,12 +160,12 @@ extension ChatsModel {
 
     package var lastChatModel: LLMKey? {
         get {
-            guard let d = UserDefaults.standard.data(forKey: "lastChatModel") else { return nil }
+            guard let d = AppDefaults.shared.data(forKey: "lastChatModel") else { return nil }
             return try? JSONDecoder().decode(LLMKey.self, from: d)
         }
         set {
             guard host.persistSettings else { return }
-            UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "lastChatModel")
+            AppDefaults.shared.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "lastChatModel")
         }
     }
 
@@ -547,7 +548,7 @@ extension ChatsModel {
         // Made in every mode: the user may switch to auto while the reply runs.
         if setup.coding {
             let efforts = llm.model(key)?.efforts ?? []
-            let rules = UserDefaults.standard.string(forKey: "autoModeRules")
+            let rules = AppDefaults.shared.string(forKey: "autoModeRules")
             let claude = ClaudeSource.isClaude(key)
             config.reviewer = AutoReviewer(client: client.chat, model: ClaudeSource.helperModel(for: key),
                                            reasoningEffort: claude ? "low" : efforts.contains("off") ? "off" : nil,
@@ -988,21 +989,21 @@ extension ChatsModel {
     package func saveOpenChats() {
         guard host.persistSettings, !Self.isAutomatedRun else { return }
         let ids = chats.filter { $0.isRecent && !$0.transcript.turns.isEmpty }.map(\.id.uuidString)
-        UserDefaults.standard.set(ids, forKey: "openChats")
-        UserDefaults.standard.set(activeChatID?.uuidString, forKey: "activeChat")
+        AppDefaults.shared.set(ids, forKey: "openChats")
+        AppDefaults.shared.set(activeChatID?.uuidString, forKey: "activeChat")
     }
 
     package func restoreOpenChats() {
         reloadChats()
         host.charactersModel.reloadCharacters()
         guard host.persistSettings, !Self.isAutomatedRun else { return }
-        for s in UserDefaults.standard.stringArray(forKey: "openChats") ?? [] {
+        for s in AppDefaults.shared.stringArray(forKey: "openChats") ?? [] {
             if let id = UUID(uuidString: s), var t = chatStore.load(id) {
                 t.stopRunningTools()
                 chats.append(ChatDocument(transcript: t))
             }
         }
-        if let s = UserDefaults.standard.string(forKey: "activeChat"), let id = UUID(uuidString: s),
+        if let s = AppDefaults.shared.string(forKey: "activeChat"), let id = UUID(uuidString: s),
            chats.contains(where: { $0.id == id }) {
             activeChatID = id
         }

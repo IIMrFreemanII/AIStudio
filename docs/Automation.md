@@ -19,9 +19,9 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
   build it (SwiftPM cannot compile MLX's Metal shaders; the app builds with `xcodebuild`). `relaunch` rebuilds the
   same way, so rebuild with the script and `launch` again.
 - **Isolated.** A session automation launched uses a throwaway library (no restored tabs, nothing saved to your
-  workflows), throwaway chats and server settings, as the `--smoke-…` runs do, and its main window's `@AppStorage`
-  (sidebar, panel) is the session's own preferences suite. Settings the app writes to `UserDefaults.standard`
-  directly are not isolated yet.
+  workflows), throwaway chats and server settings, as the `--smoke-…` runs do, and every setting it reads or
+  writes, its windows' `@AppStorage` included, is in the session's own preferences suite (`AppDefaults.shared`,
+  `METALGRAPHICS_DEFAULTS_SUITE`, removed when the session closes): your preferences stay as they were.
 - **The preview is on** in such a session, and its window opens with the MetalGraphics Preview panel shown:
   `launch` waits until the app shows a MetalGraphics window, and `windows` lists the MetalGraphics views (each a
   "window" with its own id and scene), not the SwiftUI windows around them.

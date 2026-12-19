@@ -29,10 +29,10 @@ extension Objects3DModel {
     /// Jobs costing more than this show the cost sheet first (0 or less: always).
     package var objectAskOver: Double {
         get {
-            UserDefaults.standard.object(forKey: Self.objectAskOverKey) != nil
-                ? UserDefaults.standard.double(forKey: Self.objectAskOverKey) : Self.objectAskOverDefault
+            AppDefaults.shared.object(forKey: Self.objectAskOverKey) != nil
+                ? AppDefaults.shared.double(forKey: Self.objectAskOverKey) : Self.objectAskOverDefault
         }
-        set { UserDefaults.standard.set(newValue, forKey: Self.objectAskOverKey) }
+        set { AppDefaults.shared.set(newValue, forKey: Self.objectAskOverKey) }
     }
 
     package func reloadObjects() { objectSummaries = objectStore.list() }
@@ -163,21 +163,21 @@ extension Objects3DModel {
     package func saveObjects3D() {
         for doc in objects { saveObject3D(doc) }
         guard host.persistsSettings, !host.isAutomatedRunNow else { return }
-        UserDefaults.standard.set(objects.map(\.id.uuidString), forKey: "openObjects3D")
-        UserDefaults.standard.set(activeObjectID?.uuidString, forKey: "activeObject3D")
+        AppDefaults.shared.set(objects.map(\.id.uuidString), forKey: "openObjects3D")
+        AppDefaults.shared.set(activeObjectID?.uuidString, forKey: "activeObject3D")
     }
 
     package func restoreOpenObjects() {
         reloadObjects()
         guard host.persistsSettings, !host.isAutomatedRunNow else { return }
-        for s in UserDefaults.standard.stringArray(forKey: "openObjects3D") ?? [] {
+        for s in AppDefaults.shared.stringArray(forKey: "openObjects3D") ?? [] {
             if let id = UUID(uuidString: s), let p = try? objectStore.load(id) {
                 let doc = Object3DDocument(project: p, saved: p, folder: objectStore.folder(id))
                 objects.append(doc)
                 host.openAgentChat(doc)
             }
         }
-        if let s = UserDefaults.standard.string(forKey: "activeObject3D"), let id = UUID(uuidString: s),
+        if let s = AppDefaults.shared.string(forKey: "activeObject3D"), let id = UUID(uuidString: s),
            objects.contains(where: { $0.id == id }), host.activeChatID == nil, host.activeMovieID == nil {
             activeObjectID = id
         }

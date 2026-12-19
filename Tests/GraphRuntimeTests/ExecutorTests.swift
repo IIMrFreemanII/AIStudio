@@ -100,8 +100,11 @@ func sinkResult(_ r: RunResult) -> Int? {
     return nil
 }
 
-// Tests touch a shared counter, so run them one at a time.
-@Suite(.serialized) struct ExecutorTests {
+/// The suites that run graphs through `registry()`, whose nodes count into `Counter.shared`: one at a time, all of
+/// them, or one suite's graph lands in another's count between its `reset()` and its check.
+@Suite(.serialized) enum SharedCounterTests {}
+
+extension SharedCounterTests { @Suite struct ExecutorTests {
 
     @Test func runsAndReturnsOutputs() async throws {
         Counter.shared.reset()
@@ -272,7 +275,7 @@ func sinkResult(_ r: RunResult) -> Int? {
         let g = Graph(nodes: [GraphNode(id: "c", type: "Const", inputs: ["value": .value(.string("nope"))])])
         #expect(throws: GraphError.self) { try GraphExecutor(registry: registry()).validate(g) }
     }
-}
+} }
 
 actor CreationCounter {
     var count = 0

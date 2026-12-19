@@ -87,7 +87,7 @@ private struct MGWindowDragArea: NSViewRepresentable {
         override var mouseDownCanMoveWindow: Bool { true }
         override func mouseDown(with e: NSEvent) {
             if e.clickCount == 2 {
-                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize" {
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize" { // defaults: the system's setting, in the global domain
                 case "Minimize": window?.performMiniaturize(nil)
                 case "None": break
                 default: window?.performZoom(nil)

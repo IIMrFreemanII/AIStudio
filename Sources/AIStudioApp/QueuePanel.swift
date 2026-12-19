@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import ImageIO
 import MGDesign
@@ -75,8 +76,8 @@ struct OutputList: View {
     @Environment(AppModel.self) private var model
     @State private var query = ""
     @State private var workflow: String? = nil
-    @AppStorage("historyFavoritesOnly") private var favoritesOnly = false
-    @AppStorage("historyGrid") private var gridLayout = false
+    @AppStorage("historyFavoritesOnly", store: AppDefaults.shared) private var favoritesOnly = false
+    @AppStorage("historyGrid", store: AppDefaults.shared) private var gridLayout = false
 
     var filteredHistory: [HistoryItem] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()

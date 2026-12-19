@@ -26,8 +26,8 @@ enum SmokeChrome {
         }
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        UserDefaults.standard.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
-        UserDefaults.standard.set(true, forKey: "sidebarOpen")
+        AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
+        AppDefaults.shared.set(true, forKey: "sidebarOpen")
         _ = model.saveAs(model.active, name: "Chrome Test")
         model.reloadWorkflows()
         await settle(1.5)
@@ -181,8 +181,8 @@ enum SmokeChrome {
 
         // MARK: a pop-up picker
 
-        UserDefaults.standard.set(SidebarPanel.assets.rawValue, forKey: "sidebarPanel")
-        UserDefaults.standard.set("input", forKey: "assetsTab")
+        AppDefaults.shared.set(SidebarPanel.assets.rawValue, forKey: "sidebarPanel")
+        AppDefaults.shared.set("input", forKey: "assetsTab")
         await settle(0.8)
         if let filter = MGTestAnchors.frame("assets-filter") {
             await click(center(filter))
@@ -196,7 +196,7 @@ enum SmokeChrome {
         } else {
             check(false, "the assets filter is on screen")
         }
-        UserDefaults.standard.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
+        AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
         await settle(0.5)
 
         // MARK: alerts

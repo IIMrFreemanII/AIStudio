@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import AppKit
 import Foundation
 
@@ -11,10 +12,10 @@ extension ChatsModel {
 
     /// Whether agents run hooks at all.
     package var hooksEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: "agentHooks") as? Bool ?? true }
+        get { AppDefaults.shared.object(forKey: "agentHooks") as? Bool ?? true }
         set {
             guard host.persistSettings, !Self.isAutomatedRun else { return }
-            UserDefaults.standard.set(newValue, forKey: "agentHooks")
+            AppDefaults.shared.set(newValue, forKey: "agentHooks")
         }
     }
 

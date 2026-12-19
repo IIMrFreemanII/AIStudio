@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import Foundation
 import MGSurfaces
 import Observation
@@ -12,7 +13,7 @@ package enum MetalGraphicsPreview {
         return args.contains("--metalgraphics-preview") || args.contains("--smoke-metalgraphics")
             || env["AISTUDIO_METALGRAPHICS_PREVIEW"] == "1"
             || env["METALGRAPHICS_AUTOMATION_MODE"] != nil
-            || UserDefaults.standard.bool(forKey: "metalGraphicsPreview")
+            || AppDefaults.shared.bool(forKey: "metalGraphicsPreview")
     }
 
     /// Whether MetalGraphics automation (its MCP server) launched this process: such a run is isolated like a smoke
@@ -21,18 +22,16 @@ package enum MetalGraphicsPreview {
         ProcessInfo.processInfo.environment["METALGRAPHICS_AUTOMATION_MODE"] != nil
     }
 
-    /// Where the windows' `@AppStorage` lives: in a session automation launched, the session's own preferences suite
-    /// (`METALGRAPHICS_DEFAULTS_SUITE`, removed when the session closes), so the run neither reads nor changes the
-    /// user's layout. It starts with the MetalGraphics Preview panel open: automation finds the app by its
-    /// MetalGraphics windows. Otherwise the user's defaults.
+    /// The main window's `.defaultAppStorage`: `AppDefaults.shared` (every `@AppStorage` names it too), seeded in a
+    /// session automation launched with the MetalGraphics Preview panel open: automation finds the app by its
+    /// MetalGraphics windows.
     @MainActor package static let appStorage: UserDefaults = {
-        guard isAutomationLaunch, let name = ProcessInfo.processInfo.environment["METALGRAPHICS_DEFAULTS_SUITE"],
-              let suite = UserDefaults(suiteName: name) else { return .standard }
-        if suite.object(forKey: "sidebarPanel") == nil {
-            suite.set(SidebarPanel.metalGraphics.rawValue, forKey: "sidebarPanel")
-            suite.set(true, forKey: "sidebarOpen")
+        let defaults = AppDefaults.shared
+        if isAutomationLaunch, AppDefaults.isIsolated, defaults.object(forKey: "sidebarPanel") == nil {
+            defaults.set(SidebarPanel.metalGraphics.rawValue, forKey: "sidebarPanel")
+            defaults.set(true, forKey: "sidebarOpen")
         }
-        return suite
+        return defaults
     }()
 }
 

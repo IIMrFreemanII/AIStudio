@@ -1,4 +1,5 @@
 import Agent
+import AIStudioLibrary
 import AppKit
 import Foundation
 
@@ -13,19 +14,19 @@ extension ChatsModel {
 
     /// MCP servers the user turned off (by name).
     package var mcpDisabled: Set<String> {
-        get { Set(UserDefaults.standard.stringArray(forKey: "mcpDisabled") ?? []) }
+        get { Set(AppDefaults.shared.stringArray(forKey: "mcpDisabled") ?? []) }
         set {
             guard host.persistSettings, !Self.isAutomatedRun else { return }
-            UserDefaults.standard.set(newValue.sorted(), forKey: "mcpDisabled")
+            AppDefaults.shared.set(newValue.sorted(), forKey: "mcpDisabled")
         }
     }
 
     /// Whether agents use MCP servers at all.
     package var mcpEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: "mcpEnabled") as? Bool ?? true }
+        get { AppDefaults.shared.object(forKey: "mcpEnabled") as? Bool ?? true }
         set {
             guard host.persistSettings, !Self.isAutomatedRun else { return }
-            UserDefaults.standard.set(newValue, forKey: "mcpEnabled")
+            AppDefaults.shared.set(newValue, forKey: "mcpEnabled")
         }
     }
 

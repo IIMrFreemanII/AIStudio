@@ -16,8 +16,8 @@ import NodesRemote
 /// An idea box for the Studio Agent, a start button per kind of work, and what was used lately.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("sidebarPanel") private var panelRaw = SidebarPanel.workflows.rawValue
-    @AppStorage("sidebarOpen") private var panelOpen = true
+    @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
+    @AppStorage("sidebarOpen", store: AppDefaults.shared) private var panelOpen = true
     @State private var idea = ""
     @State private var recents: WelcomeRecents?
     @FocusState private var ideaFocused: Bool
