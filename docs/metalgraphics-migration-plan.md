@@ -2,7 +2,7 @@
 
 Status: planned 2026-12-19. Phase 0 (the spike) is done: both embeddings work, with five fixes to make first
 (§0 Spike results, at the end). Phase 1 is done (its status is under phase 1 below; headless sessions wait for the
-app's windows to move). Phase 2 is under way: `NativeView` is in the library.
+app's windows to move). Phase 2 is under way: `NativeView` and the first `NodeGraph` are in the library.
 
 AIStudio draws its windows with SwiftUI and AppKit, in the MetalGraphics Frosted Glass look copied into `MGDesign`.
 This plan moves them onto MetalGraphics' retained UI (`MetalGraphicsLib`, `../MetalGraphics`), one surface at a
@@ -167,7 +167,22 @@ This runs in parallel with phase 3, which needs only what the library already ha
 - A view that scrolls itself (`WKWebView`, `NSScrollView`) keeps every scroll over it, at its edges too: AppKit gives
   no way to tell a used scroll from an unused one. Panes that only show (a preview card in a list) use
   `scrolling: .ui`.
-- Next: `NodeGraph`, then `MediaPlayer`, `ImageViewer`, `MaskPainter`.
+- Done (MetalGraphics#184): `NodeGraph`, the canvas's first part. Cards (`NodeCardDrawing`) and curved wires over a
+  dot grid; pan (drag, scroll), zoom 0.2 to 2.5 round the pointer (⌘-scroll, pinch, keys), select (click, ⇧/⌘,
+  marquee, a wire), drag cards snapped to the grid, wire typed sockets (`NodeSocket.type`, picked up from a linked
+  input, dropped on canvas for the node search), Delete, Esc, F, ⌘A, double click. It is controlled: every change is
+  a `NodeGraphEdit` for the app to apply as one undo step (a move once, on release), so AIStudio keeps its `Graph`,
+  undo and cycle check, mapping edits to `AppModel.mutate`. Each card and socket in view is an automation item, and
+  the `graph.*` commands run through the graph's own paths (an app merges `NodeGraphAutomation.commands`). Guide:
+  `../MetalGraphics/docs/NodeGraph.md`.
+- Measured (release, a 1,000 × 600 view): a drawn frame while panning 1.6 ms for 7 cards, 3.8 ms for 200 cards all
+  in view; idle at rest.
+- `NodeGraph` still lacks, for the editor: the right-angle and straight wire styles (moving `WireRouter` from
+  `AIStudioLibrary` into the library), groups, reroutes, collapsed cards, the zoomed-out level of detail (the title
+  alone below 0.6), the minimap, and the card's running, failed and result-preview states. Card widgets are drawn,
+  not edited: values are edited in the inspector, as multiline strings already are.
+- Next: the rest of `NodeGraph` (wire styles and level of detail first, then groups, reroutes, collapse, minimap,
+  card states), then `MediaPlayer`, `ImageViewer`, `MaskPainter`.
 
 ### 3. The small surfaces
 
