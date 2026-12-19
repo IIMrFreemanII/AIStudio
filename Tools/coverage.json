@@ -1,0 +1,97 @@
+{
+  "//": "The automation coverage check (python3 Tools/coverage.py, the library's, byte-identical, with mcp_client.py). AIStudio has no headless mode, so it launches the app live: build it first (scripts/build-app.sh Debug). The SwiftUI menus are ignored item by item until their surfaces move to MetalGraphics; a new menu item fails the check.",
+  "server": {
+    "command": "${CLAUDE_PROJECT_DIR}/../MetalGraphics/ClaudePlugin/scripts/mcp-server.sh"
+  },
+  "docs": [
+    "docs/Automation.md",
+    ".claude/skills/app-control/SKILL.md"
+  ],
+  "docsRequire": "any",
+  "exercised": [
+    "Sources/AIStudioSmoke/**/*.swift",
+    "Tests/**/*.swift"
+  ],
+  "require": [
+    "*.inspect",
+    "state.save",
+    "state.restore"
+  ],
+  "ignoreMenus": {
+    "{app} > *": "the application menu: About, Services, Hide, Quit (AppKit's own)",
+    "Edit > AutoFill*": "AppKit's own",
+    "Edit > Start Dictation…": "AppKit's own",
+    "Edit > Emoji & Symbols": "AppKit's own",
+    "View > Enter Full Screen": "AppKit windowing: the window tool",
+    "Window > Minimize": "AppKit windowing: the window tool",
+    "Window > Zoom": "AppKit windowing: the window tool",
+    "Window > Bring All to Front": "AppKit windowing: the window tool",
+    "Edit > Cut": "reaches the focused text control: act key x with command",
+    "Edit > Copy": "reaches the focused text control: act key c with command",
+    "Edit > Paste": "reaches the focused text control: act key v with command",
+    "Edit > Select All": "reaches the focused text control: act key a with command",
+    "Edit > Writing Tools > *": "AppKit's own",
+    "Edit > Undo": "the workflow editor's history, SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+    "Edit > Redo": "the workflow editor's history, SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)"
+  },
+  "apps": {
+    "AIStudio": {
+      "executable": "build/AIStudio.app/Contents/MacOS/AIStudio",
+      "launch": {
+        "mode": "live"
+      },
+      "menus": {
+        "File > New Blank Workflow": "tabs.new"
+      },
+      "ignoreMenus": {
+        "File > New Workflow from Preset…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > New Chat": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > New Character Chat…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > New Coding Chat…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > New Prompt Chat": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > New Movie": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > New 3D Object": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > Open…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > Close Workflow": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > Save": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > Save As…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "File > Save as Preset…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Edit > Delete": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Edit > Reply with Selection": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Sidebar": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Results Pane": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Graph Helper": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > Open Result in Viewer": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Side Panel": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Files": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Changes": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Plans": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Browser": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > Terminal": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Every Step": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > Appearance > *": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > Wire Style > *": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Model Wires": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > * Minimap": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > Switch to Last Used": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > Show Next Open Item": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "View > Show Previous Open Item": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Generate > Queue Workflow": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Generate > Cancel Current": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Generate > Cancel All": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Generate > Models…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Generate > Prompt Builder…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Generate > Load Model Now": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Generate > Unload Models": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Graph > *": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Window > AIStudio": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Window > Models": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Window > Prompt Builder": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Window > Studio Agent": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Window > Welcome": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
+        "Window > Untitled*": "the window list's entry for the main window, titled after its active workflow: the window tools",
+        "Help > AIStudio Help": "opens the help book: AppKit's own"
+      }
+    }
+  }
+}

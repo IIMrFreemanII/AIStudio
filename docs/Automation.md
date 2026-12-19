@@ -50,11 +50,12 @@ Before the window has opened, every command returns `not_ready`.
 
 - The panel's buttons and rows ask the main thread to change the model, and the panel updates from it a moment
   later, so an `act` on them may return no `changes`: pass `until` (for example `{"label": "2 tabs"}`).
-- `coverage` (`Tools/coverage.py` in the library) is not run here yet: it launches apps headless and checks every
-  menu item, and AIStudio's menus and windows are SwiftUI until phase 6 of the plan.
 
 ## Checks
 
 - `build/AIStudio.app/Contents/MacOS/AIStudio --smoke-metalgraphics` (no model needed): the preview panel in the rail,
   the store mirroring the tabs, the panel's requests, and every command above.
 - `python3 Tools/test.py MGSurfacesTests`: the panel and its store headless (`UIHarness`).
+- `python3 Tools/coverage.py` (about 10 s, the built app, live): every command in this page or the app-control skill
+  and in a smoke check or test, every menu item mapped to its command or ignored with its reason in
+  `Tools/coverage.json` (the SwiftUI menus, until their surfaces move), and the app idle when left alone.
