@@ -2,6 +2,7 @@ import AIStudioAppCore
 import AIStudioLibrary
 import AppKit
 import Foundation
+import GraphRuntime
 import MetalGraphicsAutomation
 import MGDesign
 import MGSurfaces
@@ -97,6 +98,63 @@ extension SmokeTest {
         }
         await settle()
         check(mirrored(), "the store mirrors the restored tabs")
+
+        // Settings' General tab: the bridge mirrors the app's settings into its model and applies its edits back.
+        let settings = SettingsStore.shared.model
+        check(SettingsBridge.current != nil, "the window's model has a settings bridge")
+        check(settings.outputDirectory == model.outputDirectory, "the settings model mirrors the output folder")
+        check(SettingsStore.shared.styles.map(\.name) == model.styles.map(\.name), "and the prompt styles")
+        if let r = await run("settings.inspect") {
+            check(r["outputDirectory"].string == model.outputDirectory && r["styles"].array?.count == model.styles.count,
+                  "settings.inspect reports the settings")
+        }
+        if await run("settings.open") != nil {
+            await settle()
+            // Titled with its tab, General.
+            let window = NSApp.windows.first { $0.isVisible && ($0.title == "General" || $0.title.contains("Settings")) }
+            check(window != nil, "settings.open shows the Settings window")
+            window?.close()
+        }
+        let savedSnap = settings.snapToGrid, savedWires = settings.wireStyle, savedOutput = model.outputDirectory
+        let savedStyles = model.styles
+        if let r = await run("settings.set", ["key": "snapToGrid", "value": .bool(!savedSnap)]) {
+            check(r["snapToGrid"].bool == !savedSnap, "settings.set writes the model")
+            check(AppDefaults.shared.bool(forKey: "snapToGrid") == !savedSnap, "and the bridge applies it to the setting")
+        }
+        _ = await run("settings.set", ["key": "wireStyle", "value": "curved"])
+        check(AppDefaults.shared.string(forKey: "wireStyle") == "curved", "the wire style reaches the setting")
+        AppDefaults.shared.set(savedWires, forKey: "wireStyle")
+        await settle()
+        check(settings.wireStyle == savedWires, "a setting changed elsewhere reaches the model")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-settings-output").path
+        if let r = await run("settings.chooseFolder", ["folder": "output", "path": .string(folder)]) {
+            check(model.outputDirectory == folder && r["outputDirectory"].string == folder, "settings.chooseFolder sets the output folder")
+        }
+        if let r = await run("settings.addStyle") {
+            check(model.styles.count == savedStyles.count + 1, "settings.addStyle adds a style")
+            let index = model.styles.count - 1
+            await settle()
+            _ = await run("settings.editStyle", ["index": .number(Double(index)), "name": "Smoke Style", "template": "{prompt}!"])
+            await settle()
+            check(model.styles.last?.name == "Smoke Style" && model.styles.last?.template == "{prompt}!",
+                  "settings.editStyle edits it, through its row's item")
+            _ = await run("settings.removeStyle", ["index": .number(Double(index))])
+            check(model.styles.count == savedStyles.count, "settings.removeStyle removes it")
+            _ = r
+        }
+        _ = await run("settings.restoreStyles")
+        check(model.styles == PromptStyle.builtIn, "settings.restoreStyles brings the built-in styles back")
+        model.styles = savedStyles
+        _ = await run("settings.set", ["key": "snapToGrid", "value": .bool(savedSnap)])
+        model.outputDirectory = savedOutput
+        do {
+            _ = try await commands["settings.set"]!(["key": "nope", "value": true])
+            check(false, "settings.set refuses an unknown key")
+        } catch let error as AutomationError {
+            check(error.code == "invalid_argument", "settings.set refuses an unknown key (invalid_argument)")
+        } catch {
+            check(false, "settings.set: \(error)")
+        }
         say(ok ? "PASS" : "FAILED")
         return ok
     }

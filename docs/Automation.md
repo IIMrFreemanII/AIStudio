@@ -35,6 +35,14 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `tabs.select` | `id` | that tab in front, as a click on its row; `not_found` for an id that is not open |
 | `state.save` | none | the open tabs (`name`, `graph` as JSON) and `active` (an index) |
 | `state.restore` | what `state.save` returned | those tabs, replacing the open ones, with the same one in front |
+| `settings.open` | none | opens the Settings window (⌘,), General first; returns `settings.inspect` |
+| `settings.inspect` | none | the General tab's values as the bridge keeps them: `appearance`, `wireStyle`, `showModelWires`, `snapToGrid`, `showMinimap`, `memoryBudget`, `memoryTotalGB`, `libraryPath`, `libraryNext` (the folder for the next launch), `modelPath`, `outputDirectory`, `claude` (`installed`, `version`, `outdated`, `tokenSaved`), `server` (`state`, `status`, `available`, `uv`, `llamaCommit`), `assistant` (which prompts are customized), `styles` (`name`, `template`) |
+| `settings.set` | `key`, `value` | as the tab's control writes it, applied by the bridge: `appearance` (`system`, `light`, `dark`), `wireStyle` (`rightAngle`, `curved`, `straight`), `showModelWires`, `snapToGrid`, `showMinimap` (booleans), `memoryBudget` (0.5 to 0.95), `enhancePrompt`, `editPrompt`, `describePrompt` (`""` is the built-in prompt); `invalid_argument` otherwise |
+| `settings.chooseFolder` | `folder` (`library`, `model`, `output`), `path` | what the folder panel does with the folder picked: the library from the next launch, the Qwen-Image folder (one undo step), the output folder |
+| `settings.addStyle` | none | Add Style: "New Style", "New Style 2"…; `added` names it |
+| `settings.editStyle` | `index`, `name` and/or `template` | as the style's row fields write it; `not_found` for an index out of range |
+| `settings.removeStyle` | `index` | as the row's Remove |
+| `settings.restoreStyles` | none | Restore Built-in Styles |
 
 Before the window has opened, every command returns `not_ready`.
 
@@ -45,6 +53,12 @@ Before the window has opened, every command returns `not_ready`.
 | MetalGraphics Preview (scene `metalgraphics-preview`) | New Tab button | `New Tab` |
 | | a tab's row (`ListRow`) | the tab's name |
 | | the tab count | `1 tab`, `2 tabs`… |
+| Settings ▸ General (scene `settings`) | the controls | their labels: `Appearance`, `Wires` (segments `System`/`Light`/`Dark`, `Right-angle`/`Curved`/`Straight`), `Show model wires`, `Snap nodes to the grid`, `Show minimap`, `Models may use` (slider), `Token` (secure field) |
+| | the buttons | their titles: `Show Library`, `Change Library…`, `Choose Qwen-Image Folder…`, `Choose Output Folder…`, `Get Claude Code`, `Update Claude Code…`, `Check Version Again`, `Save Token`, `Remove Token`, `Get a Token…`, `Start Server`, `Restart Server`, `Stop Server`, `Show Log`, `Get uv`, `Build llama.cpp…`, `Check Again`, `Show Models Folder`, `Add Style`, `Restore Built-in Styles`, `Open Wildcards Folder`, `Customize Enhance` / `Use Default Enhance` (and `… Reference Enhance`, `… Describe`) |
+| | a prompt style's row | its fields `Name` and `Template`, and `Remove` (use `within` the style's name) |
+
+The Settings window's Coding Agent tab is still SwiftUI (ChatKit's, until phase 5): reach it through `native` menus
+or computer use.
 
 ## Limits
 

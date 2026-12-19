@@ -221,6 +221,31 @@ In this order, each replacing its SwiftUI view in place: Settings, Models window
 Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets and the file picker, and they read
 `AppModel` through the bridge.
 
+**Status (2026-12-20):**
+- Done: Settings. The window has two tabs.
+  - **General** is MetalGraphics: `SettingsPanel` in `MGSurfaces`, the library's `Form`. It holds Appearance,
+    Library, Folders, Graph Editor, Memory, Claude, This Mac, Prompt Styles and Prompt Assistant.
+  - **Coding Agent** stays SwiftUI (ChatKit's section, with its MCP, schedule, hooks and skills editors and the Tool
+    Use and Studio Memory sheets) until ChatKit moves in phase 5.
+  - `ClaudeSettingsSection`, `ThisMacSettingsSection`, `StylesEditor` and `AssistantPromptEditor` are gone.
+- **The bridge pattern** for a surface that edits settings:
+  - The tree binds a `@Model` (`SettingsModel`; each style a `PromptStyleItem` of its own).
+  - `SettingsBridge` on main mirrors `AppDefaults`, `AppModel` and `LocalServer` into it: `UserDefaults`
+    notifications and `withObservationTracking`.
+  - It hears the tree's writes through a `ModelWatcher`, a `UIElement` no tree holds, subscribed to the model's
+    observers from main, and applies them back.
+  - Buttons that open a panel, Finder or Terminal post a `SettingsAction` to main.
+- **Commands:** `settings.open` (runs the app menu's ⌘, item: SwiftUI's Settings window opens no other way),
+  `settings.inspect`, `settings.set`, `settings.chooseFolder`, `settings.addStyle`, `settings.editStyle`,
+  `settings.removeStyle`, `settings.restoreStyles`.
+- **Checks:**
+  - `SettingsPanelTests`: 6 tests, goldens light and dark.
+  - `--smoke-metalgraphics` checks the bridge both ways and every command.
+  - The coverage check has no gaps.
+  - Checked live through MCP: a toggle and a segment clicked by label reached `AppDefaults`, and Add Style added a
+    style. The window idles; audit clean.
+- Next: the Models window.
+
 ### 4. The workflow editor
 
 The main window's centre: workflow tabs, the graph canvas on `NodeGraph`, inspector, results pane, viewer, minimap,
