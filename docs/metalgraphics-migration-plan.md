@@ -190,11 +190,19 @@ This runs in parallel with phase 3, which needs only what the library already ha
   `.moveGroup` and `.resizeGroup` once on release (AIStudio's live edit plus `commitLiveEdit` becomes one
   `mutateEditor`), `.deleteGroup` (cards stay), `.group` for ⌘G (`NodeGraphGeometry.groupFrame(around:)` is
   `groupSelection`'s rect). The group menu (colour, delete with its cards) stays the app's, on its context menu.
-- `NodeGraph` still lacks, for the editor: reroutes, collapsed cards, the minimap, and the card's running, failed
-  and result-preview states. Card widgets are drawn, not edited: values are edited in the inspector, as multiline
-  strings already are.
-- Next: the rest of `NodeGraph` (reroutes, then collapse, the minimap, card states), then `MediaPlayer`,
-  `ImageViewer`, `MaskPainter`.
+- Done (MetalGraphics#187): the rest of the canvas.
+  - Reroutes: `NodeCardContent.reroute` (the 44 × 22 pill, `RerouteView`). ⌥-click on a wire is `.insertReroute`,
+    which `insertReroute(into:input:at:)` applies; the app gives the pill the type it resolves (`resolvedType`).
+  - Collapsed cards: `isCollapsed` (the header alone, 180 wide, one dot at each end, the link count). The chevron
+    and ⌥C are `.collapse`.
+  - Run states: `NodeCardState` is `NodeRunState`: pending → `.queued`, `running(step:total:)`, `cached`,
+    `done(seconds:)`, `failed`. The status text stays `status`. The ring fills with the steps and does not spin.
+  - Previews: `NodeCardPreview`. `.inside` is a Save or Preview node's result (`NodeResultView`, images; video,
+    audio and 3D posters are images the app makes). `.below` is the sampler's `livePreview`.
+  - The minimap: `NodeGraph(…minimap:)` is `MinimapView`; a click or drag centres the view there.
+- Card widgets are drawn, not edited: values are edited in the inspector, as multiline strings already are. Notes and
+  subgraph cards are the app's to draw, as cards.
+- Next: `MediaPlayer`, `ImageViewer`, `MaskPainter`.
 
 ### 3. The small surfaces
 
