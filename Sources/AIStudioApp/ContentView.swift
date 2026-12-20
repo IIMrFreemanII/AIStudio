@@ -13,12 +13,14 @@ import Object3DChats
 /// the inspector on the right, and the full-window viewer on top when it's open.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    /// The snapshot tool's render: the SwiftUI the tree hosts, laid out (`SnapshotWindow`), for the tree.
+    var snapshot = false
 
     var body: some View {
         @Bindable var model = model
         // The whole window, its title bar row included: one MetalGraphics tree (phase 4.7), with the window's
         // SwiftUI sheets and alerts drawn over it.
-        MainWindowHost()
+        Group { if snapshot { SnapshotWindow() } else { MainWindowHost() } }
         .overlay {
             if model.chatViewer != nil { ChatMediaViewer().transition(.opacity) }
         }

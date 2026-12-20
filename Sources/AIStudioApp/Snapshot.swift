@@ -18,7 +18,9 @@ import StudioUI
 import ChatKit
 
 /// `AIStudioApp --snapshot <dir>` renders the main window offscreen in a few representative states and exits.
-/// Used to check layouts without driving the GUI by hand. Runs against a throwaway library.
+/// Used to check layouts without driving the GUI by hand. Runs against a throwaway library. The window's MetalGraphics
+/// tree is a Metal layer, which an offscreen render can't capture: the shots draw the SwiftUI it hosts (a chat, the
+/// Graph Helper, a SwiftUI sidebar panel) with `SnapshotWindow`, and the window's sheets over it.
 @MainActor
 enum Snapshot {
     static let store = ModelStore()
@@ -50,7 +52,6 @@ enum Snapshot {
         if SmokeTest.argument("--only") == "characters" { await renderCharacters(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-builder" { await renderPromptBuilder(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-engine" { await renderPromptEngine(to: dir); return }
-        if SmokeTest.argument("--only") == "prompt-engine-node" { await renderPromptEngineNode(to: dir); return }
         if SmokeTest.argument("--only") == "chat" { await renderChat(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-chat" { await renderPromptChat(to: dir); return }
         let projectOutputs = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs")
@@ -62,174 +63,15 @@ enum Snapshot {
         defaults.set(MGAppearance.system.rawValue, forKey: "appearance")
         print("font: \(MGFonts.description)")
 
+        // 1–30, the main window's workflow states (the canvas with its run states and live preview, the inspector on
+        // each node, the results pane and its A/B compare, the viewer, media results, the sidebar's panels and the
+        // Models window), are MetalGraphics now: a Metal layer isn't captured offscreen, so their goldens are
+        // MGSurfacesTests' (main-window-*, graph-canvas-*, inspector-*, results-*, viewer-*, and each panel's).
+        // 11 is the Settings window's SwiftUI tab (its General tab is MetalGraphics).
         let model = makeModel(projectOutputs)
-        // Start from the newest image (smoke tests leave audio and video items on top of the history).
-        let newestImage = model.history.first { $0.kind == .image }
-        if let newestImage { model.show(newestImage) }
-        // A couple of saved workflows for the library panel.
-        _ = model.saveAs(model.active, name: "Fox at Sunrise")
-        let v = model.openPreset(model.preset(id: "ltx-t2v")!)
-        _ = model.saveAs(v, name: "Clips/Snow Walk")
-        model.newWorkflowFolder(in: nil)
-        model.activate(model.tabs[0].id)
-
-        // 1. A workflow tab with its result in the results pane, the library open.
-        panel(nil)  // the Workflows panel is MetalGraphics: an offscreen SwiftUI render can't show it
-        await render(model, to: dir.appendingPathComponent("1-workflow.png"))
-
-        // 2. Mid-run: node states, the live preview under the sampler, a second (unsaved) tab. The Queue panel is
-        // MetalGraphics now (a Metal layer isn't cached), so the sidebar is closed: its goldens are MGSurfacesTests'
-        // `queue-panel-*.png`.
-        let g = model.graph
-        model.queue = [
-            QueueItem(graph: g, title: "A red fox standing in fresh snow at sunrise", seed: 1,
-                      status: .done(seconds: 52.6), workflow: "Fox at Sunrise"),
-            QueueItem(graph: g, title: "A cozy coffee shop storefront with a wooden sign", seed: 7,
-                      status: .running(step: 3, total: 8), docID: model.activeTabID, workflow: "Fox at Sunrise"),
-            QueueItem(graph: g, title: "A lighthouse at dusk, long exposure", seed: 42, workflow: "Untitled 2"),
-        ]
-        model.runningDocID = model.activeTabID
-        model.nodeStates = ["model": .done(seconds: 0.1, peakMemory: nil), "prompt": .cached,
-                            "latent": .cached, "sampler": .running(step: 3, total: 8)]
-        model.active.previewImage = model.displayedImage
-        model.active.previewNode = "sampler"
-        model.setLiteral(.string("A cozy coffee shop storefront with a wooden sign"), node: "prompt", input: "prompt", undoManager: nil)
-        panel(nil)
-        await render(model, to: dir.appendingPathComponent("2-running.png"))
-        model.queue = []
-        model.runningDocID = nil
-        model.active.previewImage = nil
-        model.active.previewNode = nil
-
-        // 3. A selected sampler; 4. the Text Encode inspector (assistant, style); 5. the Load Model menu.
-        model.nodeStates = ["model": .done(seconds: 0.1, peakMemory: nil), "prompt": .done(seconds: 3.3, peakMemory: 22_600_000_000),
-                            "latent": .cached, "sampler": .done(seconds: 41.2, peakMemory: 24_000_000_000)]
-        if let newestImage { model.active.record([EngineOutput(node: "save", kind: .image, image: model.displayedImage, url: newestImage.url)]) }
-        model.selection = ["sampler"]
-        panel(nil)
-        await render(model, to: dir.appendingPathComponent("3-sampler-selected.png"))
-        model.setStyle("Cinematic", node: "prompt", undoManager: nil)
-        model.selection = ["prompt"]
-        await render(model, to: dir.appendingPathComponent("4-text-encode.png"))
-        model.selection = ["model"]
-        await render(model, to: dir.appendingPathComponent("5-load-model.png"))
-        model.setStyle(nil, node: "prompt", undoManager: nil)
-        model.selection = []
-
-        // 6–10. Add to Workflow chains on the inpaint preset with a generated picture; the mask editor on its own.
-        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let ref = newestImage?.url ?? cwd.appendingPathComponent("examples/inpaint-mask.png")
-        let mask = cwd.appendingPathComponent("examples/inpaint-mask.png")
-        let inpaint = model.openPreset(model.preset(id: "qwen-inpaint")!)
-        if let src = model.referenceImageNode?.id {
-            model.setLiteral(.string(ref.path), node: src, input: "path", undoManager: nil)
-            if let m = model.graph[AppModel.inpaintIDs.mask]?.id { model.setLiteral(.string(mask.path), node: m, input: "path", undoManager: nil) }
-            panel(nil)  // the Presets panel is MetalGraphics: an offscreen SwiftUI render can't show it
-            await render(model, to: dir.appendingPathComponent("6-inpaint-preset.png"))
-            model.selection = [src]
-            await render(model, to: dir.appendingPathComponent("7-load-image-inspector.png"))
-            model.selection = []
-            // 8, the mask editor, is MetalGraphics now: its goldens are MGSurfacesTests' mask-editor-*.png.
-            model.add(.outpaint)
-            model.setHiRes(true, undoManager: nil)
-            model.groupAddedChain(.hires)
-            await render(model, to: dir.appendingPathComponent("9-outpaint-hires.png"))
-            panel(nil)
-            await render(model, to: dir.appendingPathComponent("10-workflow-inspector.png"))
-            print("graph: " + model.graph.jsonString())
-            await renderEditor(model, inpaint, to: dir)
-        }
-        model.closeTab(inpaint.id)
-
-        // 11. Settings; 12. the XY plot sheet, on the window. (13–14, the preset gallery and Save as Preset, are drawn by
-        // MetalGraphics: their goldens are MGSurfacesTests' preset-*.png.)
-        // The Coding Agent tab: the General tab is drawn by MetalGraphics, which an offscreen SwiftUI render can't show.
         await render(CodingAgentSettingsTab().mgWindow("Settings").environment(model).environment(store),
                      to: dir.appendingPathComponent("11-settings.png"), size: CGSize(width: 600, height: 900))
-        panel(nil)  // the Workflows panel is MetalGraphics: an offscreen SwiftUI render can't show it
-        // 12, the XY plot sheet, is MetalGraphics now: its goldens are MGSurfacesTests' plot-sheet-*.png.
-
-        // 15–17. A/B compare in the results pane; 18. the viewer; 19. history as a grid in the Queue panel.
-        let images = model.history.indices.filter { model.history[$0].kind == .image }
-        if images.count >= 2 {
-            model.history[images[1]].isFavorite = true
-            model.show(model.history[images[0]])
-            model.compare(with: model.history[images[1]].url)
-            panel(nil)
-            for (i, mode) in CompareMode.allCases.enumerated() {
-                model.compareMode = mode
-                await render(model, to: dir.appendingPathComponent("\(15 + i)-compare-\(mode.rawValue.lowercased().replacingOccurrences(of: " ", with: "-")).png"))
-            }
-            model.endCompare()
-            model.openViewer()
-            await render(model, to: dir.appendingPathComponent("18-viewer.png"))
-            model.viewerResult = nil
-        }
-        // 19. The Assets panel is MetalGraphics now: its goldens are MGSurfacesTests' assets-*.png.
-
-        // 20–22. Graph structure on a fresh default graph, built with the same AppModel calls as the editor:
-        // a Reroute on the model wire, a Note, a group, then prompt/latent/sampler collapsed into a subgraph.
-        let s = makeModel(projectOutputs)
-        s.insertReroute(into: "sampler", input: "model", at: GraphPoint(x: 470, y: 230), undoManager: nil)
-        s.addNode(type: "Note", at: GraphPoint(x: 40, y: 360), undoManager: nil)
-        if let note = s.selection.first {
-            s.setEditorLiteral(.string("Prompt, size and sampler live in the subgraph. Double-click it to edit."),
-                               node: note, input: "text", undoManager: nil)
-        }
-        s.selection = ["model"]
-        s.groupSelection(undoManager: nil)
-        s.updateGroup(s.selectedGroup ?? "", actionName: "", undoManager: nil) { $0.title = "Model" }
-        s.selectedGroup = nil
-        s.selection = ["prompt", "latent", "sampler"]
-        s.collapseSelection(undoManager: nil)
-        s.selection = []
-        panel(nil)  // the Node Library is MetalGraphics: an offscreen SwiftUI render can't show it
-        // 20–21, the structured graph and inside its subgraph, are the MetalGraphics canvas now (a Metal layer isn't
-        // cached): its goldens are MGSurfacesTests' graph-canvas-*.png.
-        if let inst = s.graph.nodes.first(where: { $0.type == Graph.subgraphType })?.id {
-            s.selection = [inst]
-            await render(s, to: dir.appendingPathComponent("22-subgraph-inspector.png"))
-        }
-        print("structured: " + s.graph.jsonString())
-        print("structured-valid: \(s.validationError ?? "ok")")
-
-        // 23–28. Media presets with results: video, sound, music and speech tabs; the Models window; loaded models.
         let m = makeModel(projectOutputs)
-        let tone = MediaOps.mix(MediaOps.tone(frequency: 220, seconds: 3, sampleRate: 48000),
-                                MediaOps.tone(frequency: 660, seconds: 1, sampleRate: 48000, amplitude: 0.6), offset: 1)
-        let audioURL = dir.appendingPathComponent("snapshot-audio.wav")
-        try? await MediaIO.writeAudio(tone, to: audioURL)
-        let videoURL = dir.appendingPathComponent("snapshot-video.mp4")
-        try? await MediaIO.writeVideo(MediaOps.testPattern(width: 640, height: 360, frames: 48, fps: 24), audio: tone, to: videoURL)
-        let poster = await MediaIO.posterFrame(videoURL)
-        let vt = m.openPreset(m.preset(id: "ltx-t2v")!)
-        vt.record([EngineOutput(node: "save", kind: .video, image: poster, url: videoURL)])
-        panel(nil)  // the Presets panel is MetalGraphics: an offscreen SwiftUI render can't show it
-        await render(m, to: dir.appendingPathComponent("23-video-result.png"))
-        m.openViewer()
-        await render(m, to: dir.appendingPathComponent("24-video-viewer.png"))
-        m.viewerResult = nil
-        for (i, id) in ["sound", "music", "speech"].enumerated() {
-            let t = m.openPreset(m.preset(id: id)!)
-            t.record([EngineOutput(node: "save", kind: .audio, image: nil, url: audioURL)])
-            if id == "speech" { m.selection = ["speak"] }
-            await render(m, to: dir.appendingPathComponent("\(25 + i)-\(id)-result.png"))
-        }
-        // 30. Assets › Input with an image, a mask, a video and a sound; a Load Image node using one.
-        let cwdURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        m.importAssets([audioURL, videoURL] + (newestImage.map { [$0.url] } ?? []))
-        m.importAssets([cwdURL.appendingPathComponent("examples/inpaint-mask.png")], asMask: true)
-        let edit = m.openPreset(m.preset(id: "qwen-edit")!)
-        if let ref = m.referenceImageNode?.id, let img = m.assets.first(where: { $0.kind == .image }) {
-            m.setLiteral(.string(img.relativePath), node: ref, input: "path", undoManager: nil)
-            m.selection = [ref]
-        }
-        panel(nil)  // the Assets panel is MetalGraphics: an offscreen SwiftUI render can't show it
-        await render(m, to: dir.appendingPathComponent("30-assets-input.png"))
-        m.selection = []
-        m.closeTab(edit.id)
-        // 28. The Models window is MetalGraphics now: its goldens are MGSurfacesTests' models-window-*.png.
-        // 29, the loaded models, is the main window's toolbar menu now (MetalGraphics).
 
         await renderChat(to: dir)
         await renderInteractiveChat(to: dir)
@@ -244,36 +86,6 @@ enum Snapshot {
         await renderCharacters(to: dir)
         await renderPromptBuilder(to: dir)
         await renderPromptEngine(to: dir)
-        await renderPromptEngineNode(to: dir)
-    }
-
-    /// 80: the Prompt Engine node in the graph (the cloud-prompt-engine preset) wired into Cloud SDXL, selected so the
-    /// inspector shows its section and character picker, with a flat dummy picture as the run's result.
-    static func renderPromptEngineNode(to dir: URL) async {
-        let m = makeModel(dir)
-        var mia = AppModel.Companion(name: "Mia", age: 29, gender: "woman")
-        mia.artModel = ArtModel(family: .sdxl)
-        _ = m.charactersModel.saveCharacter(mia)
-        m.charactersModel.reloadCharacters()
-        guard let preset = m.preset(id: "cloud-prompt-engine") else { print("no cloud-prompt-engine preset"); return }
-        let tab = m.openPreset(preset)
-        let url = dir.appendingPathComponent("engine-node-result.png")
-        let img = NSImage(size: NSSize(width: 416, height: 608))
-        img.lockFocus()
-        NSColor(hue: 0.11, saturation: 0.22, brightness: 0.93, alpha: 1).setFill()
-        NSRect(x: 0, y: 0, width: 416, height: 608).fill()
-        NSColor(hue: 0.11, saturation: 0.45, brightness: 0.5, alpha: 1).setFill()
-        NSBezierPath(ovalIn: NSRect(x: 178, y: 440, width: 60, height: 72)).fill()
-        NSBezierPath(roundedRect: NSRect(x: 163, y: 60, width: 90, height: 370), xRadius: 26, yRadius: 26).fill()
-        img.unlockFocus()
-        if let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-            try? png.write(to: url)
-        }
-        let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        tab.record([EngineOutput(node: "save", kind: .image, image: cg, url: url)])
-        m.selection = ["engine"]
-        panel(nil)
-        await render(m, to: dir.appendingPathComponent("80-prompt-engine-node.png"))
     }
 
     /// 78–79: a prompt engine run's card (the Studio panel's Prompt drafts card shows it), part way with two tries
@@ -1140,90 +952,6 @@ enum Snapshot {
         }
     }
 
-    /// 31–40, the graph editor (before and after Arrange, the wire styles, model wires, collapsed nodes, zoomed out,
-    /// the wire-drop palette), are the MetalGraphics canvas now (a Metal layer isn't cached): its goldens are
-    /// MGSurfacesTests' graph-canvas-*.png. Arrange still runs here, so its result is printed.
-    static func renderEditor(_ model: AppModel, _ doc: WorkflowDocument, to dir: URL) async {
-        model.arrange(selectionOnly: false, undoManager: nil)
-        doc.viewport = nil
-        model.showResultsPane = true
-
-        // 49–52, the Servers panel and its editor, are MetalGraphics now (a Metal layer isn't cached): their goldens are
-        // MGSurfacesTests' `servers-panel-*.png` and `server-editor-*.png`.
-        // 53. A Cloud GPU preset with its node selected (the inspector's server picker), after a run.
-        let gpu = ServerConnection(name: "Modal", kind: .gpu, baseURL: "https://you--aistudio-gpu-api.modal.run")
-        model.connections.save(gpu, token: "snapshot")
-        model.connections.checksOnAppear = false
-        if let preset = model.preset(id: "cloud-wan-t2v") {
-            let doc = model.openPreset(preset)
-            doc.nodeStates = ["cloud": .done(seconds: 61.4, peakMemory: nil), "save": .done(seconds: 0.2, peakMemory: nil)]
-            doc.nodeStatus = ["cloud": "GPU 23.5 s + 48 s loading · ≈ $0.078"]
-            model.selection = ["cloud"]
-            panel(nil)
-            await render(model, to: dir.appendingPathComponent("53-cloud-node.png"))
-            model.selection = []
-            model.closeTab(doc.id)
-        }
-        // 54. The Cloud GPU speech node: voice picker and the clone / design / built-in rule.
-        if let preset = model.preset(id: "cloud-speech") {
-            let doc = model.openPreset(preset)
-            doc.nodeStates = ["cloud": .done(seconds: 4.1, peakMemory: nil), "save": .done(seconds: 0.1, peakMemory: nil)]
-            doc.nodeStatus = ["cloud": "GPU 3.2 s · ≈ $0.0017"]
-            model.selection = ["cloud"]
-            panel(nil)
-            await render(model, to: dir.appendingPathComponent("54-cloud-speech.png"))
-            model.selection = []
-            model.closeTab(doc.id)
-        }
-        // 55. A LoRA from the library, picked in the Cloud GPU LoRA node (a throwaway library, no network).
-        if model.store == nil { model.store = Self.store }
-        if let preset = model.preset(id: "cloud-flux-lora"), let lib = model.store?.library {
-            let savedModels = ModelPaths.directory
-            ModelPaths.directory = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-library-\(UUID().uuidString)")
-            let thumbDir = ModelPaths.directory.appendingPathComponent("library/thumbs")
-            try? FileManager.default.createDirectory(at: thumbDir, withIntermediateDirectories: true)
-            try? ImageArray.savePNG(MLXArray.ones([64, 64, 4]) * MLXArray([0.85, 0.55, 0.35, 1.0] as [Float]),
-                                    to: thumbDir.appendingPathComponent("hands.png"))
-            try? Library.save([LibraryEntry(
-                id: "hands", kind: .lora, family: "flux.1", title: "Hands XL · Hand F1D v2.0",
-                link: "https://civitai.com/models/200255?modelVersionId=804967", source: nil, fileName: "Hand v2.safetensors",
-                sha256: nil, bytes: 343_805_376, baseModel: "Flux.1 D", triggerWords: ["Detailed hand", "Hand", "Perfect hand"],
-                thumbnail: "library/thumbs/hands.png", localFile: nil),
-                LibraryEntry(
-                id: "motion-booster", kind: .lora, family: "minimax-h3", title: "H3 Motion Booster (V0.2)",
-                link: "https://civitai.com/models/2840146?modelVersionId=3228867", source: nil,
-                fileName: "H3_Motion_BoosterV2.safetensors", sha256: nil, bytes: 150_000_000, baseModel: "MiniMax H3",
-                triggerWords: [], thumbnail: nil, localFile: nil)])
-            lib.reload()
-            let doc = model.openPreset(preset)
-            model.setLiteral(.string("hands"), node: "lora1", input: "lora", undoManager: nil)
-            model.selection = ["lora1"]
-            panel(nil)
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            await render(model, to: dir.appendingPathComponent("55-lora-library.png"))
-            model.selection = []
-            model.closeTab(doc.id)
-            // 57. A MiniMax H3 LoRA picked for the H3 video node (its menu lists only MiniMax H3 LoRAs).
-            if let h3 = model.preset(id: "cloud-h3-t2v") {
-                let doc = model.openPreset(h3)
-                model.addCloudLoRA(nil, strength: 0.8, undoManager: nil)
-                model.setLiteral(.string("motion-booster"), node: "lora1", input: "lora", undoManager: nil)
-                model.selection = ["lora1"]
-                panel(nil)
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                await render(model, to: dir.appendingPathComponent("57-h3-lora.png"))
-                model.selection = []
-                model.closeTab(doc.id)
-            }
-            // 56. The Models window's LoRAs: MGSurfacesTests' models-window-*.png (MetalGraphics; a Metal layer isn't cached).
-            try? FileManager.default.removeItem(at: ModelPaths.directory)
-            ModelPaths.directory = savedModels
-            lib.reload()
-        }
-        model.connections.checksOnAppear = true
-        model.connections.remove(gpu.id)
-    }
-
     static let appearances: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
 
     /// `foo.png` → `foo-light.png` / `foo-dark.png`.
@@ -1257,7 +985,8 @@ enum Snapshot {
                                   backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: appearance)
-            let host = NSHostingView(rootView: ContentView().environment(model).environment(store).mgRoot()
+            let host = NSHostingView(rootView: ContentView(snapshot: true).environment(model).environment(store)
+                .environment(model.presenter).defaultAppStorage(MetalGraphicsPreview.appStorage).mgRoot()
                 .frame(width: size.width, height: size.height))
             window.contentView = host
             window.orderFrontRegardless()
@@ -1271,5 +1000,34 @@ enum Snapshot {
             window.close()
             print("wrote \(out.path)")
         }
+    }
+}
+
+/// The main window as the snapshot can draw it: the SwiftUI its tree hosts, side by side as the tree places it (the
+/// sidebar's SwiftUI panel, what is in front instead of the workflow, the Graph Helper or the prompt dock). The tree's
+/// own surfaces are left blank: their goldens are MGSurfacesTests'.
+struct SnapshotWindow: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
+    @AppStorage("sidebarOpen", store: AppDefaults.shared) private var sidebarOpen = true
+
+    var body: some View {
+        let swiftUIPanel = [SidebarPanel.movies, .objects, .chats, .servers].contains(SidebarPanel(rawValue: panelRaw))
+        let helper = model.workflowInFront && ((model.promptDock.map { $0.workflowID == model.activeTabID } ?? false) || model.showHelper)
+        HStack(spacing: 0) {
+            Color.clear.frame(width: 44)
+            if sidebarOpen {
+                Group { if swiftUIPanel { MainSidebarPanel() } else { Color.clear } }.frame(width: 270)
+                Divider()
+            }
+            Group { if model.workflowInFront || model.welcomeInFront { Color.clear } else { MainCentre() } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if helper {
+                Divider()
+                MainHelper().frame(width: 380)
+            }
+        }
+        .padding(.top, 52)
+        .background(MG.windowBackground)
     }
 }
