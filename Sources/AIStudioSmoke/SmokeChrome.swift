@@ -5,9 +5,9 @@ import AIStudioLibrary
 import MGDesign
 import SwiftUI
 
-/// `--smoke-chrome` (no model needed; a throwaway library): the design-system chrome driven with real events posted
-/// to the app's queue — context menus and their keyboard, a pop-up picker, the title bar, alerts, the save picker,
-/// tooltips and the text edit menu — and that no system menu ever opens.
+/// `--smoke-chrome` (no model needed; a throwaway library): the chrome driven with real events posted to the app's
+/// queue — the canvas's menus and their keyboard, the title bar, alerts, the save picker, tooltips, a pop-up menu in a
+/// popover — and that no system menu ever opens.
 @MainActor
 enum SmokeChrome {
     static func run(_ model: AppModel) async -> Bool {
@@ -163,26 +163,8 @@ enum SmokeChrome {
             check(false, "the graph canvas and its default nodes are there")
         }
 
-        // MARK: a pop-up picker: a Load Mask node's channel, in the inspector
-
-        let savedGraph = model.active.graph
-        model.addNode(type: "LoadMask", at: GraphPoint(x: 40, y: 380), undoManager: nil)
-        model.selection = ["loadmask"]
-        await settle(0.8)
-        if let picker = MGTestAnchors.frame("inspector-choice:channel") {
-            await click(center(picker))
-            check(menuTitles == ["luminance", "alpha", "red"]
-                  && MGFloating.shared.menu?.root.items.first?.checked == true, "the picker opens its options with the value checked")
-            await key(125, "\u{F701}"); await key(125, "\u{F701}"); await key(36, "\r")
-            check(!MGFloating.shared.isMenuOpen, "Return picks an option and closes the menu")
-            await click(center(picker))
-            check(MGFloating.shared.menu?.root.items.first(where: \.checked)?.title == "alpha", "the picker now shows alpha")
-            await key(53, "\u{1B}")
-        } else {
-            check(false, "the inspector's channel picker is on screen")
-        }
-        model.selection = []
-        model.active.graph = savedGraph
+        // (The inspector's pop-up picker and its name field's edit menu were SwiftUI chrome; the inspector is
+        // MetalGraphics now, checked by --smoke-metalgraphics through inspector.*.)
         AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
         await settle(0.5)
 
@@ -246,46 +228,10 @@ enum SmokeChrome {
             say("– tooltip check skipped: the app is in the background")
         }
 
-        // MARK: the text edit menu
-
         model.selection = []
         model.selectedGroup = nil
         MGFloating.shared.closeAll()
         await settle(0.6)
-
-        if let field = MGTestAnchors.frame("inspector-name") {
-            let pb = NSPasteboard.general
-            let savedItems = pb.pasteboardItems?.map { item -> [NSPasteboard.PasteboardType: Data] in
-                Dictionary(uniqueKeysWithValues: item.types.compactMap { t in item.data(forType: t).map { (t, $0) } })
-            } ?? []
-            await rightClick(center(field))
-            if !MGFloating.shared.isMenuOpen {
-                await settle(0.5)
-                say("edit menu not open: open now \(MGFloating.shared.isMenuOpen), last close “\(MGFloating.shared.lastCloseReason)”, responder \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"), target \(MGTestAnchors.frame("inspector-name").map { "\($0)" } ?? "gone")")
-            }
-            check(menuTitles.contains("Select All") && menuTitles.contains("Paste"), "right-click in a text field opens the edit menu")
-            if let session = MGFloating.shared.menu, let i = session.root.visible.firstIndex(where: { $0.title == "Select All" }) {
-                session.activate(session.root, i)
-                await settle()
-                await rightClick(center(field))
-                if let s2 = MGFloating.shared.menu, let c = s2.root.visible.firstIndex(where: { $0.title == "Copy" }) {
-                    check(s2.root.visible[c].enabled, "Copy is enabled once the text is selected")
-                    s2.activate(s2.root, c)
-                    await settle()
-                }
-                // (The clipboard's contents aren't printed: they're restored below and may be the user's.)
-                check(pb.string(forType: .string) == model.active.name, "Select All then Copy copies the field")
-            }
-            MGFloating.shared.closeAll()
-            pb.clearContents()
-            pb.writeObjects(savedItems.map { d in
-                let item = NSPasteboardItem()
-                for (t, data) in d { item.setData(data, forType: t) }
-                return item
-            })
-        } else {
-            check(false, "the inspector's name field is on screen")
-        }
 
         // MARK: a pop-up menu inside a popover (the 3D object's Make 3D… and Adjust… popovers)
 

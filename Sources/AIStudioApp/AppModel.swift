@@ -305,7 +305,7 @@ package final class AppModel {
     package var lastError: String?
     package var history: [HistoryItem] = []
     package var randomizeSeed = true
-    var batchCount = 1
+    package var batchCount = 1
     package var showPalette = false
     var paletteLocation: GraphPoint?
 
