@@ -701,7 +701,43 @@ are the Workflows panel's (phase 3).
   - Moved to 4.7: the three cost gates and Add from Link / Add File. The gates open while the welcome page, a chat
     or a movie is in front, where the canvas's tree is not mounted, and the Models window shows Add from Link too;
     in 4.7 one tree is always there to present them.
-- Next: 4.7, the spike of SwiftUI inside a tree, then the window's frame.
+- Done (spike, not merged; branch `spike/nativeview-hosting`): SwiftUI inside a tree through
+  `NativeView(NSHostingView)`, a real chat and a pane of controls side by side, the pane in a tree `ScrollView`. Tried
+  with real input:
+  - typing works in the tree's field, the SwiftUI field (its Return submits) and the chat's composer (⇧↩ lines);
+  - focus moves between them on a click, one focus at a time; a SwiftUI button doesn't take the keyboard, so the
+    tree's field keeps it after one;
+  - SwiftUI menus, pickers and popovers open above everything, their fields take the keys;
+  - the pane's own list scrolls, a scroll of the tree carries the pane, a resized window lays it out again;
+  - two hosting views at once, and the same chat in a second window, stay in step;
+  - `.mgSheet`s need the window-wide SwiftUI overlay above the tree (a presenter in the pane confines them to it);
+  - inside the tree's view a hosted pane's `.keyboardShortcut(.cancelAction)` (Escape) never fires, the overlay's
+    does: a library follow-up (key routing through `MetalWindowView` to a native view).
+  - Idle at rest, no log errors.
+- Done: 4.7a, the window under its title bar as one tree.
+  - `MainWindow` (MGSurfaces): the rail (`RailButton`s, Home and the panels, the queue's badge, the shown one's
+    accent bar), the sidebar (phase 3's panels in the tree; Movies, 3D Objects, Sessions and Servers in a
+    `NativeView`), the canvas over the results with handles that drag their widths and height, the run pill and the
+    error over the canvas, the Graph Helper in a `NativeView`, the inspector, the window-wide file drop; the preset
+    gallery and Save as Preset presented by it.
+  - What is in front instead of the workflow (the welcome page, a chat, a movie, a 3D object) is one `NativeView`;
+    a 3D result is a `NativeView` in the results pane. Their sheets go to the window's presenter, drawn over the whole
+    window by ContentView.
+  - `MainWindowBridge` mirrors what is in front, the columns and the settings, writes dragged widths back, keeps the
+    rail and the Studio agent's anchors (`sidebar-rail`, `app-sidebar`, `rail-welcome`, `sidebar-tab:<panel>`) from the
+    tree's frames. The canvas reports its origin in the window, so the editor's screen points and anchors still land.
+  - One window thread for the window's content, where phase 3 and 4.2–4.5 left about a dozen hosts.
+  - Gone: `SidebarRail`, `AppSidebar`, `SidebarPanelView`, `RunStatusPill`, `ErrorBanner`, `MainSheetsHost` and the
+    per-panel hosts; ContentView keeps the SwiftUI title bar, the viewer overlays and the `.mgSheet`s.
+  - Commands: `window.inspect`, `window.sidebar`, `window.panel`, `window.home`, `window.toggle`, `window.resize`
+    (coverage: 175 commands, no gaps).
+  - Checks: `MainWindowTests` (3: a rail click, handle drags clamped, goldens light and dark); `--smoke-metalgraphics`
+    (the window's commands, the settings restored) and `--smoke-chrome` pass; checked live with real input: the
+    Sessions panel and the welcome page in their native views, a SwiftUI menu from the welcome page, Blank Workflow
+    back to the canvas, the inspector's handle dragged to its 460 limit; idle, no log errors.
+- Next: 4.7b, the title bar in the tree (with the library's drag regions), the welcome page, the three cost gates and
+  Add from Link / Add File (one sheet for the main and Models windows), the viewer over the window in the tree, and
+  the snapshot tool's remaining shots of the window.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the

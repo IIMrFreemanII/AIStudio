@@ -1,0 +1,446 @@
+import AppKit
+import Foundation
+import MetalGraphicsLib
+import ReactiveUI
+
+/// The main window's content under its title bar, as one MetalGraphics tree (docs/metalgraphics-migration-plan.md,
+/// phase 4.7): the rail, the sidebar's panel, the canvas over the results (or what is in front instead: the welcome
+/// page, a chat, a movie, a 3D object), the Graph Helper and the inspector, in columns whose widths drag. What hasn't
+/// moved yet is SwiftUI in `NativeView`s the store holds.
+
+/// The window's layout and what its columns show. Widths are points.
+@Model
+public final class MainWindowModel {
+    public var sidebarOpen: Bool = true
+    /// `MainPanel`'s raw value.
+    public var panel: String = "workflows"
+    /// The panel is SwiftUI (Movies, 3D Objects, Sessions, Servers): shown in the sidebar's native view.
+    public var swiftUIPanel: Bool = false
+    public var sidebarWidth: Float = 270
+    /// The workflow is in front: the canvas over the results; else the centre's native view.
+    public var workflowInFront: Bool = true
+    public var helperShown: Bool = false
+    public var helperWidth: Float = 380
+    public var inspectorShown: Bool = true
+    public var inspectorWidth: Float = 330
+    public var resultsShown: Bool = true
+    /// The results have something to show: a pane whose height drags; else its title bar alone.
+    public var resultsExpanded: Bool = false
+    public var resultsHeight: Float = 280
+    /// "Sampler · step 3 of 8 · +2 queued" while a job runs; empty hides the pill.
+    public var runStatus: String = ""
+    public var error: String = ""
+    /// A file is dragged over the window.
+    public var dropTargeted: Bool = false
+    /// The rail's and the open sidebar's frames in the window (x, y, width, height): what the Studio agent points at.
+    public var railFrame: SIMD4<Float> = .zero
+    public var sidebarFrame: SIMD4<Float> = .zero
+
+    public init() {}
+}
+
+/// The rail's panels, in its order (Home first, apart).
+public enum MainPanel: String, CaseIterable, Sendable {
+    case workflows, movies, objects, chats, presets, assets, queue, nodes, servers
+    case metalGraphics = "metalgraphics"
+
+    public var title: String {
+        switch self {
+        case .workflows: "Workflows"
+        case .movies: "Movies"
+        case .objects: "3D Objects"
+        case .chats: "Sessions"
+        case .presets: "Presets"
+        case .assets: "Assets"
+        case .queue: "Queue"
+        case .nodes: "Node Library"
+        case .servers: "Servers"
+        case .metalGraphics: "MetalGraphics Preview"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .workflows: "folder"
+        case .movies: "film.stack"
+        case .objects: "cube"
+        case .chats: "bubble.left.and.bubble.right"
+        case .presets: "square.grid.2x2"
+        case .assets: "photo.stack"
+        case .queue: "list.bullet.rectangle"
+        case .nodes: "point.3.connected.trianglepath.dotted"
+        case .servers: "server.rack"
+        case .metalGraphics: "sparkles.rectangle.stack"
+        }
+    }
+
+    /// Still SwiftUI: shown in the sidebar's native view.
+    public var isSwiftUI: Bool { [.movies, .objects, .chats, .servers].contains(self) }
+}
+
+/// One icon on the rail: Home, or a panel.
+@Model
+public final class RailItem: Identifiable {
+    public let id: String
+    public var title: String = ""
+    public var image: NSImage = NSImage()
+    public var selected: Bool = false
+    /// The queue's count.
+    public var badge: Int = 0
+    /// Its frame in the window (x, y, width, height).
+    public var frame: SIMD4<Float> = .zero
+
+    public init(id: String) { self.id = id }
+
+    /// An SF Symbol as the rail draws it: 13.5 pt medium, a template the role tints.
+    public static func symbol(_ name: String) -> NSImage {
+        let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) ?? NSImage()
+        image.isTemplate = true
+        return image
+    }
+}
+
+public enum MainWindowAction: Sendable, Equatable {
+    /// A rail icon: Home, or a panel (the open one closes the sidebar).
+    case rail(String)
+    /// The run pill: the running workflow to the front.
+    case showRunning
+    case dismissError
+    /// Files dropped on the window.
+    case open([URL])
+}
+
+/// The window's model, its rail, the SwiftUI it hosts and the way back to main. Thread-safe.
+public final class MainWindowStore: @unchecked Sendable {
+    public static let shared = MainWindowStore()
+
+    public let model = MainWindowModel()
+    private let lock = NSLock()
+    private var railIDs: [String] = []
+    private var railItems: [String: RailItem] = [:]
+    private let observers = ModelObservers()
+    private var perform: @MainActor @Sendable (MainWindowAction) -> Void = { _ in }
+    /// The SwiftUI not moved yet: what is in front instead of the workflow, the Graph Helper (or the prompt dock), and
+    /// the SwiftUI panels. Set on main by the bridge before the tree is built.
+    public private(set) var centre: NativeViewHost?
+    public private(set) var helper: NativeViewHost?
+    public private(set) var sidebar: NativeViewHost?
+
+    public init() {}
+
+    public func setHosts(centre: NativeViewHost, helper: NativeViewHost, sidebar: NativeViewHost) {
+        self.lock.withLock {
+            self.centre = centre
+            self.helper = helper
+            self.sidebar = sidebar
+        }
+    }
+
+    public var changes: ModelObservers { self.observers }
+    public var railRows: [ModelsRowID] { self.lock.withLock { self.railIDs.map(ModelsRowID.init) } }
+    public func railItem(_ id: String) -> RailItem? { self.lock.withLock { self.railItems[id] } }
+
+    public func setRail(_ new: [RailItem]) {
+        let ids = new.map(\.id)
+        let changed: Bool = self.lock.withLock {
+            for item in new where self.railItems[item.id] == nil { self.railItems[item.id] = item }
+            let changed = self.railIDs != ids
+            self.railIDs = ids
+            return changed
+        }
+        if changed { self.observers.notify() }
+    }
+
+    public func setActions(perform: @escaping @MainActor @Sendable (MainWindowAction) -> Void) {
+        self.lock.withLock { self.perform = perform }
+    }
+
+    public func request(_ action: MainWindowAction) {
+        let perform = self.lock.withLock { self.perform }
+        DispatchQueue.main.async { perform(action) }
+    }
+}
+
+/// The window under its title bar.
+@Component
+public final class MainWindow: SingleChildElement {
+    @Bindable let model: MainWindowModel
+    let store: MainWindowStore
+    let centreHost: NativeViewHost
+    let helperHost: NativeViewHost
+    let sidebarHost: NativeViewHost
+    /// A one-row list: where a component of the app's goes in a body.
+    @State var slot: [ModelsRowID] = [ModelsRowID("slot")]
+    /// The width or height a handle's drag started from.
+    private var dragBase: Float = -1
+
+    public init(store: MainWindowStore = .shared) {
+        self.model = store.model
+        self.store = store
+        self.centreHost = store.centre ?? NativeViewHost(label: "Centre") { NSView() }
+        self.helperHost = store.helper ?? NativeViewHost(label: "Graph Helper") { NSView() }
+        self.sidebarHost = store.sidebar ?? NativeViewHost(label: "Sidebar") { NSView() }
+        super.init()
+    }
+
+    @UIElementBuilder public var body: [UIElement] {
+        ZStack(alignment: .topLeading) {
+            HStack(spacing: 0) {
+                VStack(spacing: 2) {
+                    VList(spacing: 2, items: self.slot) { _ in MainRail(store: self.store) }
+                    Spacer()
+                }
+                .padding(.vertical, 8)
+                .frame(width: 44)
+                .frame(maxHeight: .infinity)
+                .background(.sidebarTint)
+                .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.railPlaced)
+                Divider()
+                if self.model.sidebarOpen {
+                    ZStack(alignment: .topLeading) {
+                        if self.model.panel == "workflows" {
+                            VList(spacing: 0, items: self.slot) { _ in WorkflowsPanel(store: .shared) }
+                        }
+                        if self.model.panel == "presets" {
+                            VList(spacing: 0, items: self.slot) { _ in PresetsPanel(store: .shared) }
+                        }
+                        if self.model.panel == "assets" {
+                            VList(spacing: 0, items: self.slot) { _ in AssetsPanel(store: .shared) }
+                        }
+                        if self.model.panel == "queue" {
+                            VList(spacing: 0, items: self.slot) { _ in QueuePanel(store: .shared) }
+                        }
+                        if self.model.panel == "nodes" {
+                            VList(spacing: 0, items: self.slot) { _ in NodeLibraryPanel(store: .shared) }
+                        }
+                        if self.model.panel == "metalgraphics" {
+                            VList(spacing: 0, items: self.slot) { _ in PreviewPanel(store: .shared) }
+                        }
+                        if self.model.swiftUIPanel {
+                            NativeView(self.sidebarHost).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                    .frame(width: self.model.sidebarWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(.sidebarTint)
+                    .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.sidebarPlaced)
+                    EmptyElement()
+                        .frame(width: 5)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(.rect)
+                        .pointerStyle(.columnResize)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .onChanged(self.dragSidebar)
+                            .onEnded(self.endDrag))
+                        .help("Drag to change the sidebar's width")
+                }
+                Divider()
+                if self.model.workflowInFront {
+                    VStack(spacing: 0) {
+                        ZStack(alignment: .top) {
+                            VList(spacing: 0, items: self.slot) { _ in GraphCanvas(store: .shared) }
+                            if !self.model.runStatus.isEmpty {
+                                Button(action: { self.store.request(.showRunning) }) {
+                                    HStack(spacing: 10) {
+                                        AnimatedIcon(.spinner, trigger: .none, loop: true).foregroundColor(.accent).iconSize(14)
+                                        Text(self.model.runStatus).font(Theme.current.typography.callout)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .glass(.floatingPanel, in: .capsule)
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.top, 12)
+                                .help("The running job: click to show its workflow")
+                            }
+                            if !self.model.error.isEmpty {
+                                VStack(spacing: 0) {
+                                    Spacer()
+                                    HStack(alignment: .top, spacing: 8) {
+                                        Text(self.model.error).font(Theme.current.typography.callout).lineLimit(4)
+                                        Spacer()
+                                        Button(action: { self.store.request(.dismissError) }) {
+                                            Image(icon: .xmark).frame(width: 18, height: 18)
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Dismiss the error")
+                                    }
+                                    .padding(10)
+                                    .glass(.floatingPanel, in: .rect(cornerRadius: 10))
+                                    .frame(maxWidth: 640)
+                                    .padding(12)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if self.model.resultsShown {
+                            if self.model.resultsExpanded {
+                                EmptyElement()
+                                    .frame(height: 5)
+                                    .frame(maxWidth: .infinity)
+                                    .contentShape(.rect)
+                                    .pointerStyle(.rowResize)
+                                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                        .onChanged(self.dragResults)
+                                        .onEnded(self.endDrag))
+                                    .help("Drag to change the results pane's height")
+                            }
+                            VList(spacing: 0, items: self.slot) { _ in ResultsPanel(store: .shared) }
+                                .frame(height: self.model.resultsExpanded ? self.model.resultsHeight : 32)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.contentBackground)
+                } else {
+                    NativeView(self.centreHost).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                if self.model.helperShown {
+                    Divider()
+                    EmptyElement()
+                        .frame(width: 5)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(.rect)
+                        .pointerStyle(.columnResize)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .onChanged(self.dragHelper)
+                            .onEnded(self.endDrag))
+                        .help("Drag to change the Graph Helper's width")
+                    NativeView(self.helperHost).frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
+                }
+                if self.model.inspectorShown {
+                    Divider()
+                    EmptyElement()
+                        .frame(width: 5)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(.rect)
+                        .pointerStyle(.columnResize)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .onChanged(self.dragInspector)
+                            .onEnded(self.endDrag))
+                        .help("Drag to change the inspector's width")
+                    VList(spacing: 0, items: self.slot) { _ in InspectorPanel(store: .shared) }
+                        .frame(width: self.model.inspectorWidth)
+                        .frame(maxHeight: .infinity)
+                        .background(.groupedBackground)
+                }
+            }
+            // The preset gallery and Save as Preset: sheets this tree presents.
+            VList(spacing: 0, items: self.slot) { _ in PresetSheets(store: .shared) }.frame(width: 1, height: 1)
+        }
+        .dropDestination(for: ExternalItem.self, action: self.dropped, isTargeted: self.targeted)
+    }
+
+    private func drag(_ value: DragGesture.Value, _ current: Float, _ delta: Float) -> Float {
+        if self.dragBase < 0 { self.dragBase = current }
+        return self.dragBase + delta
+    }
+
+    func dragSidebar(_ value: DragGesture.Value) {
+        self.model.sidebarWidth = min(max(self.drag(value, self.model.sidebarWidth, value.translation.x), 240), 420)
+    }
+
+    func dragHelper(_ value: DragGesture.Value) {
+        self.model.helperWidth = min(max(self.drag(value, self.model.helperWidth, -value.translation.x), 320), 600)
+    }
+
+    func dragInspector(_ value: DragGesture.Value) {
+        self.model.inspectorWidth = min(max(self.drag(value, self.model.inspectorWidth, -value.translation.x), 280), 460)
+    }
+
+    func dragResults(_ value: DragGesture.Value) {
+        self.model.resultsHeight = min(max(self.drag(value, self.model.resultsHeight, -value.translation.y), 150), 900)
+    }
+
+    func endDrag(_ value: DragGesture.Value) { self.dragBase = -1 }
+
+    func railPlaced(_ frame: SIMD4<Float>) { self.model.railFrame = frame }
+    func sidebarPlaced(_ frame: SIMD4<Float>) { self.model.sidebarFrame = frame }
+
+    func dropped(_ items: [ExternalItem], _ point: SIMD2<Float>) -> Bool {
+        let urls = items.compactMap { item -> URL? in if case .file(let url) = item { return url }; return nil }
+        guard !urls.isEmpty else { return false }
+        self.store.request(.open(urls))
+        return true
+    }
+
+    func targeted(_ on: Bool) { self.model.dropTargeted = on }
+}
+
+/// The rail's icons, refreshed from the store by hand.
+@Component
+public final class MainRail: SingleChildElement {
+    let store: MainWindowStore
+    @State var rows: [ModelsRowID] = []
+
+    public init(store: MainWindowStore) {
+        self.store = store
+        super.init()
+    }
+
+    @UIElementBuilder public var body: [UIElement] {
+        VList(spacing: 2, items: self.rows) { row in
+            RailButton(item: self.store.railItem(row.id) ?? RailItem(id: row.id), store: self.store)
+        }
+    }
+
+    public override func onMount(_ context: UIContext) {
+        self.store.changes.add(self, token: 0)
+        self.refresh()
+    }
+
+    public override func onUnmount(_ context: UIContext) {
+        self.store.changes.remove(self)
+    }
+
+    public override func __modelDidChange(_ token: Int, _ animated: Bool) { self.refresh() }
+
+    private func refresh() {
+        let rows = self.store.railRows
+        if rows != self.rows { self.rows = rows }
+    }
+}
+
+/// One icon on the rail: 30 pt, the shown one in the accent with a bar on the edge facing the panel, the queue's
+/// count as a badge.
+@Component
+public final class RailButton: SingleChildElement {
+    @Bindable let item: RailItem
+    let store: MainWindowStore
+
+    public init(item: RailItem, store: MainWindowStore) {
+        self.item = item
+        self.store = store
+        super.init()
+    }
+
+    @UIElementBuilder public var body: [UIElement] {
+        Button(action: { self.store.request(.rail(self.item.id)) }) {
+            ZStack(alignment: .trailing) {
+            ZStack(alignment: .topTrailing) {
+                Image(nsImage: self.item.image)
+                    .renderingMode(.template)
+                    .foregroundColor(self.item.selected ? .accent : .secondaryLabel)
+                    .frame(width: 30, height: 30)
+                if self.item.badge > 0 {
+                    Text("\(self.item.badge)")
+                        .font(Theme.current.typography.footnote)
+                        .foregroundColor(.accentForeground)
+                        .padding(.horizontal, 3.5)
+                        .background(.warning, in: .capsule)
+                }
+            }
+            .frame(width: 44, height: 34)
+            if self.item.selected {
+                EmptyElement().frame(width: 2, height: 18).background(.accent, in: .capsule)
+            }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(self.item.title)
+        .help(self.item.title)
+        .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.placed)
+    }
+
+    func placed(_ frame: SIMD4<Float>) { self.item.frame = frame }
+}

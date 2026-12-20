@@ -194,6 +194,7 @@ package struct AIStudioApp: App {
             InspectorBridge.current = InspectorBridge(model: model)
             ResultsBridge.current = ResultsBridge(model: model)
             SheetsBridge.current = SheetsBridge(model: model)
+            MainWindowBridge.ensure(model: model, modelStore: store)
         }
     }
 

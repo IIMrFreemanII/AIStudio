@@ -77,89 +77,20 @@ struct ServersListHost: View {
     }
 }
 
-/// The sidebar's Queue panel, drawn by MetalGraphics (`QueuePanel`, kept in step by `QueueBridge`).
-struct QueuePanelHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "queue") { QueuePanel(store: .shared) }
-    }
-}
-
-/// The sidebar's Presets panel, drawn by MetalGraphics (`PresetsPanel`, kept in step by `PresetsBridge`).
-struct PresetsPanelHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "presets") { PresetsPanel(store: .shared) }
-    }
-}
-
-/// The sidebar's Assets panel, drawn by MetalGraphics (`AssetsPanel`, kept in step by `AssetsBridge`).
-struct AssetsPanelHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "assets") { AssetsPanel(store: .shared) }
-            .onAppear { AssetsBridge.current?.appeared() }
-    }
-}
-
-/// The sidebar's Workflows panel, drawn by MetalGraphics (`WorkflowsPanel`, kept in step by `WorkflowsBridge`).
-struct WorkflowsPanelHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "workflows") { WorkflowsPanel(store: .shared) }
-            .onAppear { WorkflowsBridge.current?.appeared() }
-    }
-}
-
-/// The sidebar's Node Library, drawn by MetalGraphics (`NodeLibraryPanel`, kept in step by `NodeLibraryBridge`).
-struct NodeLibraryPanelHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "nodes") { NodeLibraryPanel(store: .shared) }
-    }
-}
-
-/// The main window's MetalGraphics sheets (the preset gallery, Save as Preset), until the window itself moves: a point
-/// in the window whose tree presents them in AppKit sheets on it, and draws nothing.
-struct MainSheetsHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "main-sheets") { PresetSheets(store: .shared) }
-            .frame(width: 1, height: 1)
-            .allowsHitTesting(false)
-    }
-}
-
-/// The rail's MetalGraphics Preview panel.
-struct MetalGraphicsPreviewPanel: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "metalgraphics-preview") { PreviewPanel(store: .shared) }
-    }
-}
-
-/// The workflow editor's canvas, drawn by MetalGraphics (`GraphCanvas`, kept in step by `EditorBridge`).
-struct GraphCanvasHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "editor", onView: { EditorBridge.canvasView = $0 }) { GraphCanvas(store: .shared) }
-            .onAppear { EditorBridge.current?.mirror() }
-    }
-}
-
-/// The main window's inspector, drawn by MetalGraphics (`InspectorPanel`, kept in step by `InspectorBridge`).
-struct InspectorHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "inspector") { InspectorPanel(store: .shared) }
-            .onAppear { InspectorBridge.current?.mirror() }
-    }
-}
-
-/// The results pane under the canvas, drawn by MetalGraphics (`ResultsPanel`, kept in step by `ResultsBridge`). A 3D
-/// model is the SwiftUI viewer's, laid over it until the window moves (phase 4.7).
-struct ResultsHost: View {
+/// The main window under its title bar: one MetalGraphics tree (`MainWindow`, kept in step by `MainWindowBridge`) with
+/// the canvas, the results, the inspector, the sidebar's panels, and the SwiftUI not moved yet in native views.
+struct MainWindowHost: View {
     @SwiftUI.Environment(AppModel.self) private var model
+    @SwiftUI.Environment(ModelStore.self) private var store
 
     var body: some View {
-        let doc = model.active
-        MetalGraphicsHost(sceneID: "results") { ResultsPanel(store: .shared) }
-            .onAppear { ResultsBridge.current?.mirror() }
-            .overlay {
-                if doc.previewImage == nil, let url = doc.displayedMediaURL, doc.displayedMediaKind == .model3d {
-                    MediaCanvas(url: url, kind: .model3d).id(url).padding(.top, 32)
-                }
+        let _ = MainWindowBridge.ensure(model: model, modelStore: store)
+        MetalGraphicsHost(sceneID: "main", onView: { EditorBridge.canvasView = $0 }) { MainWindow(store: .shared) }
+            .onAppear {
+                MainWindowBridge.current?.mirror()
+                EditorBridge.current?.mirror()
+                InspectorBridge.current?.mirror()
+                ResultsBridge.current?.mirror()
             }
     }
 }

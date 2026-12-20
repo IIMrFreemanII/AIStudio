@@ -34,7 +34,7 @@ here. Commands, labels and limits: `docs/Automation.md`.
   {id, title}`; `models.addFromLink {kind}` and `models.addFile {path}` open the SwiftUI Add sheet; `models.dismiss`
   closes any sheet. Never `models.startDownload` or press `Move to Trash` unasked: they download gigabytes or trash
   the user's models. The tokens have no commands.
-- **Servers panel** (MetalGraphics, scene `servers`, in the rail): `servers.open` opens the rail on it;
+- **Servers panel** (MetalGraphics, scene `main`, the list in its own view, scene `servers`, in the rail): `servers.open` opens the rail on it;
   `servers.inspect`, `servers.show {tab}` (the Servers / Language Models switch; Language Models is SwiftUI),
   `servers.refresh`, `servers.target {id}` (`local` is This Mac), `servers.check {id}`, `servers.dashboard {id}`
   (returns the URL, opens nothing when automated), `servers.functions {id, open}`, and the editor: `servers.add
@@ -42,14 +42,18 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `servers.dismiss`; `servers.remove {id}`. The editor is a window of its own (scene `presentation`): its fields are
   found by their prompts (docs/Automation.md ▸ Labels). A token is typed into its secure field only, never through a
   command, so a new server can't be saved by commands alone. Never `servers.remove` a server the user saved unasked.
-- **Queue panel** (MetalGraphics, scene `queue`, in the rail): `queue.open`, `queue.inspect`, `queue.clearFinished`,
+- **Queue panel** (MetalGraphics, scene `main`, in the rail): `queue.open`, `queue.inspect`, `queue.clearFinished`,
   `queue.cancelAll`, `queue.cancel {id}` (a running job, or an XY plot's cells left), `queue.remove {id}`,
   `queue.move {from, to}` (a drag's arguments; refused with an XY plot queued). Queuing a job is the main window's
   ⌘↩, still SwiftUI. Never `queue.cancelAll` or cancel a job the user started unasked.
-- **Node Library** (MetalGraphics, scene `nodes`, in the rail): `nodes.open`, `nodes.inspect`, `nodes.search {query}`,
+- **Node Library** (MetalGraphics, scene `main`, in the rail): `nodes.open`, `nodes.inspect`, `nodes.search {query}`,
   `nodes.add {type}` (a click: at the centre of the graph). Dropping a node where it should go is a drag onto the
   SwiftUI graph editor: real input only.
-- **Workflow editor** (MetalGraphics, scene `editor`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
+- **The main window** (MetalGraphics, scene `main`): one tree under the SwiftUI title bar; `window.inspect`,
+  `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.toggle {what, on}`, `window.resize {column, to}`.
+  The SwiftUI not moved yet shows in `NativeView`s (`Centre`, `Graph Helper`, `Sidebar panel`): automation sees the
+  element, not its content.
+- **Workflow editor** (MetalGraphics, scene `main`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
   `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
   `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,
   `graph.edit`, `graph.menu`, each with `graph: "Workflow"`: one undo step each), and `editor.inspect`,
@@ -60,26 +64,26 @@ here. Commands, labels and limits: `docs/Automation.md`.
   so `act` addresses its window), `editor.groupColor`, `editor.deleteGroup`, `editor.addOn`, `editor.drop`.
   Real input: drag cards by their titles' labels (`GraphNode`), sockets by `Title.socket` (`GraphSocket`), right-click
   for menus; a field opened on a card takes `type` and Return.
-- **Inspector** (MetalGraphics, scene `inspector`): `inspector.inspect` (the rows for the selection),
+- **Inspector** (MetalGraphics, scene `main`): `inspector.inspect` (the rows for the selection),
   `inspector.set {label|id, value}`, `inspector.press {label|id, button}`. Real input: rows are labelled by their
   label's text; a field keeps its text on Return or after a pause.
-- **Results and the viewer** (MetalGraphics, scenes `results` and `viewer`): `results.inspect`, `results.show {id|index,
+- **Results and the viewer** (MetalGraphics, scene `main`; the viewer is scene `viewer`): `results.inspect`, `results.show {id|index,
   open}`, `results.reveal`, `results.copy`, `results.hide`, `viewer.open`, `viewer.step {by}`, `viewer.zoom {to}`,
   `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model.
-- **The editor's sheets** (MetalGraphics, on the `editor` scene): the XY plot, `plot.open`, `plot.inspect`,
+- **The editor's sheets** (MetalGraphics, on scene `main`): the XY plot, `plot.open`, `plot.inspect`,
   `plot.set {axis, input, values, replace}`, `plot.queue`, `plot.cancel`; the mask editor, `maskEditor.open {node}`,
   `maskEditor.inspect`, `maskEditor.stroke {points, width, erase}`, `maskEditor.brush {size, erasing}`,
   `maskEditor.undo`, `maskEditor.clear`, `maskEditor.use`, `maskEditor.cancel`; the library's `mask.list`,
   `mask.inspect`, `mask.stroke {mask: "Mask", points}` paint through the painter itself. `plot.queue` queues real jobs and
   `maskEditor.use` writes a mask into the workflow: check them where they refuse unless the user asks.
-- **Workflows panel** (MetalGraphics, scene `workflows`, in the rail): `workflows.open`, `workflows.inspect`,
+- **Workflows panel** (MetalGraphics, scene `main`, in the rail): `workflows.open`, `workflows.inspect`,
   `workflows.search {query}`, `workflows.refresh`, `workflows.toggle {path}`, `workflows.openFile {path}`, the open
   workflows by tab id (`workflows.activate`, `workflows.close`, `workflows.closeOthers`, `workflows.save`,
   `workflows.duplicateTab`), the library by path (`workflows.newFolder {in}`, `workflows.rename {path, name}`,
   `workflows.duplicate`, `workflows.move {path, to}`, `workflows.trash`, `workflows.import {paths}`),
   `workflows.dismiss`. Closing a workflow with changes asks in a SwiftUI alert. Never trash or move the user's
   workflows unasked.
-- **Assets panel** (MetalGraphics, scene `assets`, in the rail): `assets.open {tab}`, `assets.inspect`, `assets.set
+- **Assets panel** (MetalGraphics, scene `main`, in the rail): `assets.open {tab}`, `assets.inspect`, `assets.set
   {tab, inputQuery, inputFilter, outputQuery, favoritesOnly, grid, workflow}`, `assets.import {paths}`,
   `assets.refresh`, `assets.show {id, viewer, compare}`, `assets.addToWorkflow {id}`, `assets.useAsReference {id}`,
   `assets.useAsFirstFrame {id}`, `assets.rename {id, name}`, `assets.trash {id}`, `assets.restore {id}`,
@@ -87,15 +91,15 @@ here. Commands, labels and limits: `docs/Automation.md`.
   the SwiftUI graph editor as an AppKit drag (it leaves the panel's view): drive that with real input. Output lists
   the user's real output folder even in an isolated session: never `assets.trash` or `assets.favorite` a result
   unasked. Import, Reveal and the Finder buttons open nothing in an automated run.
-- **Presets** (MetalGraphics; the panel is scene `presets`, in the rail; the gallery and Save as Preset are sheets on
-  the main window, scene `presentation`, presented by a one-point view, scene `main-sheets`): `presets.open`,
+- **Presets** (MetalGraphics; the panel is scene `main`, in the rail; the gallery and Save as Preset are sheets on
+  the main window, scene `presentation`, presented by the window's tree): `presets.open`,
   `presets.inspect`, `presets.gallery` (⌘N), `presets.search {query}`, `presets.use {id}`, `presets.getModel {id}`,
   `presets.delete {id}` (yours only), `presets.blank`, `presets.saveSheet`, `presets.save {name, category, summary}`,
   `presets.dismiss`. Never `presets.delete` or `presets.save` in the user's library unasked.
 - **The thing under test through real input:** `act` on the panel by label (`New Tab`, a tab's name with
   `type: "ListRow"`). Its actions hop to the main thread, so give `act` an `until` (`{"label": "2 tabs"}`) rather
   than reading its `changes`.
-- `windows` lists MetalGraphics views only (scene `metalgraphics-preview`), titled with their SwiftUI window's title.
+- `windows` lists MetalGraphics views only (the main window's tree is scene `main`), titled with their SwiftUI window's title.
 - Then `perf` with `duration: 1` (should be idle), `audit`, `logs` with `errors: true`, and `capture` only for a visual
   question.
 

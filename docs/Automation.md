@@ -127,7 +127,25 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `presets.save` | `name`, `category` (`image`, `video`, `sound`, `music`, `speech`, `model3d`), `summary`, all optional | fills the sheet and presses Save Preset; `invalid_state` with the sheet down or no name |
 | `presets.dismiss` | none | Cancel on the gallery or the sheet |
 
-### Workflow editor (MetalGraphics, scene `editor`)
+### The main window (MetalGraphics, scene `main`)
+
+Under the SwiftUI title bar the window is one MetalGraphics tree: the rail (Home and a button per panel, by its title;
+the queue's count as a badge), the sidebar (the MetalGraphics panels in the tree; Movies, 3D Objects, Sessions and
+Servers are SwiftUI in a `NativeView` labelled `Sidebar panel`), the canvas over the results (or what is in front
+instead, in the `NativeView` labelled `Centre`: the welcome page, a chat, a movie, a 3D object), the Graph Helper
+(`NativeView` `Graph Helper`) and the inspector. The column handles are found by `.help` ("Drag to change the …").
+Files dropped on the window open, as before.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `window.inspect` | none | `front` (`workflow`, `welcome`, `chat`, `movie`, `object`), `sidebar` (`open`, `panel`, `swiftUI`, `width`), `helper` and `inspector` (`shown`, `width`), `results` (`shown`, `expanded`, `height`), `running` (the run pill's text), `lastError`, `rail` (`id`, `title`, `selected`, `badge`) |
+| `window.sidebar` | `open` | the title bar's sidebar button, ⌃⌘S |
+| `window.panel` | `panel` (a raw value or title) | a rail button: opens the sidebar on it |
+| `window.home` | none | the rail's Home: the welcome page in front |
+| `window.toggle` | `what` (`results`, `helper`, `inspector`), `on` | the title bar's Results, Graph Helper and Inspector buttons |
+| `window.resize` | `column` (`sidebar`, `helper`, `inspector`, `results`), `to` (points) | a handle's drag, clamped the same (240–420, 320–600, 280–460, 150–900); saved in the settings |
+
+### Workflow editor (MetalGraphics, scene `main`)
 
 The canvas is the library's `NodeGraph`, labelled `Workflow` (docs/metalgraphics-migration-plan.md, phase 4). Its `graph.*` commands are the library's
 (MetalGraphics' docs/Automation.md ▸ Node graphs; pass `graph: "Workflow"`), run through the paths its pointer and keys
@@ -162,7 +180,7 @@ Reroute, Delete Wire), a group's (Color, Delete Group, Delete Group and Its Node
 Workflow, Paste, Arrange Graph, Fit Graph to Window). Cards edit in place: a toggle on a click, a number or short string
 in a field laid over it (Return keeps it, Escape gives it up), a choice from a menu; a note's words on a double click.
 
-### Inspector (MetalGraphics, scene `inspector`)
+### Inspector (MetalGraphics, scene `main`)
 
 The inspector beside the canvas is rows the bridge describes for the selection: the workflow (Name, File, Save,
 Batch, Randomize seed, Add to Workflow, Model), one node (Title, Type, ID, Last run, its extras — model, size, prompt
@@ -177,7 +195,7 @@ Delete), or several nodes.
 
 Typing in a field is kept on Return, or after a pause.
 
-### Results and the viewer (MetalGraphics, scenes `results` and `viewer`)
+### Results and the viewer (MetalGraphics, scene `main`; the viewer is scene `viewer`)
 
 The pane under the canvas shows the front tab's live preview or its shown result (a picture in the library's
 `ImageViewer`, two compared, a video or a sound in `MediaPlayer`; a 3D model is still the SwiftUI viewer, laid over
@@ -195,7 +213,7 @@ the tab's results, Escape to close.
 | `viewer.zoom` | `to`: `in`, `out`, `actual`, `fit` | the bar's −, +, 1:1, Fit (and the keys −, =, 1, 0) |
 | `viewer.close` | none | Escape, the bar's ×; `invalid_state` with it closed |
 
-### The editor's sheets (MetalGraphics, on the `editor` scene)
+### The editor's sheets (MetalGraphics, on scene `main`)
 
 The mask editor (the inspector's Paint Mask… on a Load Image) and the XY plot (the title bar's XY Plot button) are
 sheets the canvas's tree presents. The cost gates and Add from Link / Add File are still SwiftUI sheets until 4.7.
@@ -227,7 +245,7 @@ Before the window has opened, every command returns `not_ready`.
 
 | Surface | Control | Label |
 | --- | --- | --- |
-| MetalGraphics Preview (scene `metalgraphics-preview`) | New Tab button | `New Tab` |
+| MetalGraphics Preview (scene `main`) | New Tab button | `New Tab` |
 | | a tab's row (`ListRow`) | the tab's name |
 | | the tab count | `1 tab`, `2 tabs`… |
 | Settings ▸ General (scene `settings`) | the controls | their labels: `Appearance`, `Wires` (segments `System`/`Light`/`Dark`, `Right-angle`/`Curved`/`Straight`), `Show model wires`, `Snap nodes to the grid`, `Show minimap`, `Models may use` (slider), `Token` (secure field) |
@@ -239,20 +257,20 @@ Before the window has opened, every command returns `not_ready`.
 | | a folder's row | `Use for Images`, `Remove` |
 | | the sheets | download: `I accept the license`, `Read the License`, `Cancel`, `Download`; rename: `Name`, `Cancel`, `Rename`; the dialog: `Move to Trash`, `Cancel` |
 | | the fields | `Hugging Face token`, `Civitai API key` (secure fields) |
-| Servers panel (scene `servers`, in the rail) | the header | `Check every server` (`Checking the servers…` while it runs), `Add a server` (icon buttons, by `.help`) |
+| Servers panel (scene `main`, the list in its own view, scene `servers`, in the rail) | the header | `Check every server` (`Checking the servers…` while it runs), `Add a server` (icon buttons, by `.help`) |
 | | a server's row | a click on a Mac row runs the tab there; its menu (right click): `Run This Tab Here`, `Check Connection` (`Checking…`), `Open Dashboard`, `Edit…`, `Remove`; a GPU server's functions are a disclosure titled with their summary |
 | | the editor (a window of its own, scene `presentation`, attached to the app's) | `Kind` (segments `Mac server`/`GPU server`, new servers only); the fields by their prompts: name `Studio Mac` or `Modal`, URL `https://studio.tail1234.ts.net` or `https://you--aistudio-gpu-api.modal.run`, token (secure field) `from aistudio-cli serve`, `wk-….ws-… (Modal proxy token)` or `unchanged`; `Test`, `Cancel`, `Save` |
-| Queue panel (scene `queue`, in the rail) | the header | `Clear Finished`, `Cancel All` |
+| Queue panel (scene `main`, in the rail) | the header | `Clear Finished`, `Cancel All` |
 | | a row | its button by `.help`: `Cancel` (running), `Remove`, `Stop the plot (finished cells are still saved as a grid)`; use `within` the row's title. Drag a row (`act` `drag`) to reorder |
-| Node Library (scene `nodes`, in the rail) | | the search by its prompt `Search nodes`; a node's row (`.help` "Click to add at the centre of the graph, or drag onto it"): a click adds it on release; a drag carries it onto the graph editor (an AppKit drag once it leaves the panel: real input only) |
-| Workflows panel (scene `workflows`, in the rail) | the header | `New folder`, `Open the workflows folder in Finder`, `Refresh` (icon buttons, by `.help`); the search by its prompt `Search workflows`; OPEN's + by `.help` "New workflow from a preset (⌘N)…" |
+| Node Library (scene `main`, in the rail) | | the search by its prompt `Search nodes`; a node's row (`.help` "Click to add at the centre of the graph, or drag onto it"): a click adds it on release; a drag carries it onto the graph editor (an AppKit drag once it leaves the panel: real input only) |
+| Workflows panel (scene `main`, in the rail) | the header | `New folder`, `Open the workflows folder in Finder`, `Refresh` (icon buttons, by `.help`); the search by its prompt `Search workflows`; OPEN's + by `.help` "New workflow from a preset (⌘N)…" |
 | | an open workflow | its row (`type: "ListRow"`, by its name) brings it in front; while hovered its × (`.help` "Close (⌘W)"); its menu: `Close`, `Close Others`, `Save`/`Save…`, `Duplicate`, `Reveal in Finder` |
 | | the library | a folder's row shows or hides it; a workflow's row opens it on release, and drags (`act` `drag`) onto a folder to move there; a folder's menu: `New Folder Inside`, `Rename…`, `Reveal in Finder`, `Move to Trash`; a workflow's: `Open`, `Rename…`, `Duplicate`, `Move to` (`Workflows` and each folder), `Reveal in Finder`, `Move to Trash`; the rename sheet: `Name`, `Cancel`, `Rename` |
-| Assets panel (scene `assets`, in the rail) | the header | `Import files into the input folder`, `Open the input folder in Finder`, `Refresh the input folder`; on Output `Open the output folder in Finder`, `Refresh the results` (icon buttons, by `.help`); the tabs `Input`, `Output` (segments, `.accessibilityLabel` "Assets tab") |
+| Assets panel (scene `main`, in the rail) | the header | `Import files into the input folder`, `Open the input folder in Finder`, `Refresh the input folder`; on Output `Open the output folder in Finder`, `Refresh the results` (icon buttons, by `.help`); the tabs `Input`, `Output` (segments, `.accessibilityLabel` "Assets tab") |
 | | Input | the search by its prompt `Search files`, the `Kind` picker (`All`, `Images`, `Masks`, `Videos`, `Sounds`, `3D Models`); a file's cell by its `.help` (its path, "— drag onto the graph…"): a click shows it, a double click opens the viewer, a drag (`act` `drag`, or a real one) carries its file onto the graph editor; its menu: `Add to Workflow as Load …`, `Use as Reference Image`, `Use as First Frame`, `Rename…`, `Reveal in Finder`, `Move to Trash` |
 | | Output | the search `Search prompts`, `Grid`, `Favorites` (toggle chips), the workflow menu (`All workflows` or one); a result's row or cell: a click shows it, ⌘-click compares, double click opens the viewer; its menu: `Show in Results`, `Open in Viewer`, `Compare with Shown Image`, `Restore Graph as New Workflow`, `Copy to Assets › Input`, `Add to Favorites`/`Remove from Favorites`, `Reveal in Finder`, `Move to Trash` |
 | | the rename sheet (scene `presentation`) | the field by its prompt `Name`, `Cancel`, `Rename` |
-| Presets panel (scene `presets`, in the rail) | the header and foot | `Gallery…`, `Save Current Workflow as Preset…` |
+| Presets panel (scene `main`, in the rail) | the header and foot | `Gallery…`, `Save Current Workflow as Preset…` |
 | | a preset's row | a click opens it (`type: "ListRow"`, by its name); `Get` (`.help` "Get … in the Models window") or `Add` (`.help` "Add a GPU server (Servers panel)") on one that can't run; its menu (right click): `Open`, `Delete Preset` (yours only) |
 | The gallery (a sheet on the main window, scene `presentation`) | | the search field by its prompt `Search presets`; a card by its name (click opens it), `Get Model…`, `Add GPU Server…`; `Blank Text to Image (⌘T)`, `Open Workflow…`, `Cancel` |
 | Save as Preset (a sheet on the main window, scene `presentation`) | | `Name`, `Category` (a menu picker), `Description` (prompt `What it makes`), `Cancel`, `Save Preset` |

@@ -27,6 +27,8 @@ public final class EditorModel {
     public var addOns: [EditorMenuEntry] = []
     /// The canvas's size, written by the tree: what a fit frames.
     public var size: SIMD2<Float> = .zero
+    /// The canvas's top left in its window: where its points are in the window's view.
+    public var origin: SIMD2<Float> = .zero
     /// The run in progress, over the canvas ("Running Sampler 12/20"), or nil.
     public var runStatus: String? = nil
     /// The last error, under the canvas, or nil.
