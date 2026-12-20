@@ -11,6 +11,8 @@ import ReactiveUI
 public final class ModelsPanel: SingleChildElement {
     @Bindable let model: ModelsModel
     let store: ModelsStore
+    /// Add from Link and Add LoRA File: a sheet this window shares with the main one.
+    @Bindable let libraryAdd: LibraryAddModel
     /// One row per list: each list, a component of its own, is built in a list's row closure.
     @State var catalogList: [ModelsRowID] = [ModelsRowID("catalog")]
     @State var linkModelsList: [ModelsRowID] = [ModelsRowID("linkModels")]
@@ -20,6 +22,7 @@ public final class ModelsPanel: SingleChildElement {
     public init(store: ModelsStore = .shared) {
         self.model = store.model
         self.store = store
+        self.libraryAdd = LibraryAddStore.shared.model
         super.init()
     }
 
@@ -109,6 +112,7 @@ public final class ModelsPanel: SingleChildElement {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $model.downloadShown) { DownloadSheet(store: self.store) }
         .sheet(isPresented: $model.renameShown) { RenameSheet(store: self.store) }
+        .sheet(isPresented: $libraryAdd.modelsShown) { LibraryAddPanel(store: .shared) }
         .confirmationDialog(self.model.trashTitle, isPresented: $model.trashShown) {
             Button("Move to Trash", role: .destructive) { self.store.request(.confirmTrash) }
             Button("Cancel", role: .cancel) {}

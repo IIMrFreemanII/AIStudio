@@ -31,7 +31,9 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `models.download {id}` (the sheet; fetches the file list), `models.startDownload {accept}`, `models.stop`,
   `models.use`, `models.trash` (the dialog); the folders' `models.addFolder`/`removeFolder`/`useFolder {path}`; the
   library's `models.library {id, action}` (an Actions menu command, as `models.inspect` lists it), `models.rename
-  {id, title}`; `models.addFromLink {kind}` and `models.addFile {path}` open the SwiftUI Add sheet; `models.dismiss`
+  {id, title}`; `models.addFromLink {kind}` and `models.addFile {path}` open the Add sheet (MetalGraphics, shared with the main
+  window's LoRA rows: `libraryAdd.inspect`, `libraryAdd.set {link, name, family, targets}`, `libraryAdd.lookUp`,
+  `libraryAdd.add`, `libraryAdd.cancel`; never `libraryAdd.add` unasked: it downloads); `models.dismiss`
   closes any sheet. Never `models.startDownload` or press `Move to Trash` unasked: they download gigabytes or trash
   the user's models. The tokens have no commands.
 - **Servers panel** (MetalGraphics, scene `main`, the list in its own view, scene `servers`, in the rail): `servers.open` opens the rail on it;

@@ -759,8 +759,10 @@ are the Workflows panel's (phase 3).
   box, the start cards (Workflow's menu a popover), four columns of recents and the strip of what was made, their
   pictures read once per file off main. The Studio agent's anchors come from the tree's frames, as the rail's do;
   the commands are `welcome.*`. Departure: the header's animated orb is the Studio agent's icon.
-- Next: the rest of 4.7b, Add from Link / Add File (one sheet for the main and Models windows), and the snapshot
-  tool's remaining shots of the window.
+- Done: Add from Link / Add LoRA File is one MetalGraphics sheet (`LibraryAddPanel`, kept by `LibraryAddBridge`),
+  presented by the main window's tree (the inspector's LoRA and cloud model rows) and the Models window's, each
+  through a flag of its own; `LibraryAddSheet` and `LinkCard` are gone. The commands are `libraryAdd.*`.
+- Next: the rest of 4.7b, the snapshot tool's remaining shots of the window.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the

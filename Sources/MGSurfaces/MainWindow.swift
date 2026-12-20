@@ -237,6 +237,8 @@ public final class MainWindow: SingleChildElement {
     @Bindable let gate: CostGateModel
     /// The full-window viewer, over everything.
     @Bindable let viewer: ViewerModel
+    /// Add from Link and Add LoRA File, from the inspector's LoRA and cloud model rows.
+    @Bindable let libraryAdd: LibraryAddModel
     let centreHost: NativeViewHost
     let helperHost: NativeViewHost
     let sidebarHost: NativeViewHost
@@ -250,6 +252,7 @@ public final class MainWindow: SingleChildElement {
         self.store = store
         self.gate = SheetsStore.shared.gate
         self.viewer = ResultsStore.shared.viewer
+        self.libraryAdd = LibraryAddStore.shared.model
         self.centreHost = store.centre ?? NativeViewHost(label: "Centre") { NSView() }
         self.helperHost = store.helper ?? NativeViewHost(label: "Graph Helper") { NSView() }
         self.sidebarHost = store.sidebar ?? NativeViewHost(label: "Sidebar") { NSView() }
@@ -502,6 +505,7 @@ public final class MainWindow: SingleChildElement {
         }
         .dropDestination(for: ExternalItem.self, action: self.dropped, isTargeted: self.targeted)
         .sheet(isPresented: $gate.shown) { CostGatePanel(store: .shared) }
+        .sheet(isPresented: $libraryAdd.mainShown) { LibraryAddPanel(store: .shared) }
         .presentationWindow(.attached)
     }
 

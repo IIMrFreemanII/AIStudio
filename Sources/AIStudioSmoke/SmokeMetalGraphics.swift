@@ -235,13 +235,37 @@ extension SmokeTest {
         }
         await refuses("models.startDownload", ["accept": true], "invalid_state", "models.startDownload needs the sheet")
 
-        // The Add sheet (SwiftUI): asked for, then dismissed.
+        // The Add sheet (MetalGraphics, on the Models window): asked for, filled in, cancelled, dismissed.
         if let r = await run("models.addFromLink", ["kind": "lora"]) {
             check(r["add"]["input"].string == "lora", "models.addFromLink asks for the Add sheet")
+        }
+        if let r = await run("libraryAdd.inspect", .object([:])) {
+            check(r["shown"].bool == true && r["window"].string == "models" && r["title"].string == "Add from Link"
+                  && r["targets"].array?.first?["id"].string == "mac", "the Add sheet shows on the Models window, This Mac first")
+        }
+        await refuses("libraryAdd.lookUp", .object([:]), "invalid_argument", "libraryAdd.lookUp needs a link typed")
+        await refuses("libraryAdd.add", .object([:]), "invalid_argument", "libraryAdd.add is off before a lookup")
+        if let r = await run("libraryAdd.set", ["link": "https://example.invalid/lora"]) {
+            check(r["link"].string == "https://example.invalid/lora" && r["lookup"].string == "idle", "libraryAdd.set types the link")
         }
         if let r = await run("models.addFile", ["path": .string(path)]) {
             check(r["add"]["path"].string == path, "models.addFile asks for it with the file")
         }
+        if let r = await run("libraryAdd.inspect", .object([:])) {
+            let mac = r["targets"].array?.first
+            check(r["title"].string == "Add LoRA File" && r["file"]["name"].string == URL(fileURLWithPath: path).lastPathComponent
+                  && mac?["on"].bool == true && mac?["enabled"].bool == false,
+                  "a file replaces the link: its name, This Mac on and fixed")
+        }
+        await refuses("libraryAdd.set", ["targets": ["mac": false]], "invalid_argument", "libraryAdd.set can't turn a fixed target off")
+        await refuses("libraryAdd.set", ["family": "no-such-family"], "invalid_argument", "libraryAdd.set refuses an unknown family")
+        if let r = await run("libraryAdd.cancel", .object([:])) {
+            check(r["shown"].bool == false, "libraryAdd.cancel closes the sheet")
+        }
+        if let r = await run("models.inspect", .object([:])) {
+            check(r["add"] == .null, "…and clears the Models window's request")
+        }
+        _ = await run("models.addFile", ["path": .string(path)])
         if let r = await run("models.dismiss", .object([:])) {
             check(r["add"] == .null, "models.dismiss closes it")
         }

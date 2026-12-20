@@ -44,7 +44,7 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `settings.removeStyle` | `index` | as the row's Remove |
 | `settings.restoreStyles` | none | Restore Built-in Styles |
 | `models.open` | none | opens the Models window (Generate ▸ Models…, ⇧⌘M); returns `models.inspect` |
-| `models.inspect` | none | the window as the bridge keeps it: `modelsDirectory`, `catalog` (`id`, `name`, `state`: `notInstalled`/`checking`/`downloading`/`installed`/`failed`, `progress`, `supported`, `gated`, `resumable`, `failure`), `linkModels` and `loras` (`id`, `title`, `family`, `places`, `triggerWords`, `menu`: each command's `title`, `action`, `enabled`, `checked`), `folders` (`path`, `name`, `detail`, `usable`), `tokens` (`huggingFace`, `civitai`: saved or not), the sheets `download` (`shown`, `id`, `state`, `size`, `free`, `fits`, `licenses`, `accepted`), `trash`, `rename` (`shown`, `id`), and `add` (the SwiftUI Add sheet: `source` `link` with `input`, or `file` with `path`; null when closed) |
+| `models.inspect` | none | the window as the bridge keeps it: `modelsDirectory`, `catalog` (`id`, `name`, `state`: `notInstalled`/`checking`/`downloading`/`installed`/`failed`, `progress`, `supported`, `gated`, `resumable`, `failure`), `linkModels` and `loras` (`id`, `title`, `family`, `places`, `triggerWords`, `menu`: each command's `title`, `action`, `enabled`, `checked`), `folders` (`path`, `name`, `detail`, `usable`), `tokens` (`huggingFace`, `civitai`: saved or not), the sheets `download` (`shown`, `id`, `state`, `size`, `free`, `fits`, `licenses`, `accepted`), `trash`, `rename` (`shown`, `id`), and `add` (the Add sheet's request: `source` `link` with `input`, or `file` with `path`; null when closed; `libraryAdd.inspect` has the sheet) |
 | `models.download` | `id` | Download… or Resume…: the sheet, which fetches the file list first (network); `invalid_state` for an entry installed or coming later |
 | `models.startDownload` | `accept` (optional) | the sheet's license toggle, then Download: starts the download; `invalid_state` unless the sheet shows its file list, the license is accepted and it fits on disk |
 | `models.stop` | `id` | Stop: the download stops, its files stay to resume |
@@ -53,7 +53,7 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `models.addFolder` | `path` | what Add Model Folder…'s panel does with the folder picked |
 | `models.removeFolder` | `path` | the folder's Remove |
 | `models.useFolder` | `path` | Use for Images; `invalid_state` for a folder with no model the app runs |
-| `models.addFromLink` | `kind` (`lora`, `model`) | Add LoRA from Link… / Add Model from Link…: the Add sheet (SwiftUI) |
+| `models.addFromLink` | `kind` (`lora`, `model`) | Add LoRA from Link… / Add Model from Link…: the Add sheet (MetalGraphics, on this window) |
 | `models.addFile` | `path` | what Add LoRA File…'s panel does with the file picked: the Add sheet for it |
 | `models.library` | `id`, `action` | a command of the item's Actions menu, by its `action` from `models.inspect` (`rename`, `family:<family>`, `installOnMac`, `installOn:<server>`, `removeFrom:<server>`, `copyLink`, `remove`…); `invalid_state` for one it doesn't have or that is off |
 | `models.rename` | `id`, `title` | Rename… in the item's menu, the sheet's field, then Rename |
@@ -309,9 +309,21 @@ or computer use.
 The Servers panel's Language Models tab is still SwiftUI (ChatKit's section and its sheets, until phase 5):
 `servers.show {tab: "languageModels"}` switches to it; drive it through computer use. The tab switch itself is SwiftUI.
 
-The Models window's Add from Link and Add File sheet is still SwiftUI (`LibraryAddSheet`, shared with the main
-window's LoRA picker): `models.addFromLink` and `models.addFile` open it, `models.dismiss` closes it; fill it through
-computer use until the main window moves.
+### Add from Link and Add LoRA File (MetalGraphics, a sheet on scene `main` or `models`)
+
+One sheet, shown on the window that asked: the Models window (`models.addFromLink`, `models.addFile`) or the main
+window (the inspector's LoRA and cloud model rows). Its controls: the link field (prompt `Civitai model page or Hugging
+Face link`, Return looks it up), `Look Up`, the name field, the family menu (titled with the family), a switch per
+target (`This Mac`, each GPU server by name), `Cancel`, and `Add` (`Use Existing` when the link's file is in the
+library already). Escape closes it.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `libraryAdd.inspect` | none | `shown`, `window` (`main`, `models`), `title`, `file` (`name`, `size`), `link`, `lookup` (`idle`, `looking`, `failed`, `found`), `failure`, `found` (`title`, `detail`, `base`, `trigger`, `existing`), `name`, `family`, `families` (`id`, `title`), `targets` (`id`, `name`, `on`, `enabled`, `note`), `warning`, `canAdd`, `addTitle` |
+| `libraryAdd.set` | `link`, `name`, `family` (an id from `families`, empty for none), `targets` (`{id: on}`) | typed in the fields, chosen in the menu, a switch flipped (a fixed target refuses) |
+| `libraryAdd.lookUp` | none | Look Up (Return in the link field): waits for the lookup, up to 30 s; it reaches Civitai or Hugging Face |
+| `libraryAdd.add` | none | Add: into the library, installing on the targets on (a download); a LoRA row's request points the row at it |
+| `libraryAdd.cancel` | none | Cancel: closes the sheet and clears the request |
 
 ## Limits
 
