@@ -1271,6 +1271,36 @@ the library's docs)
       chat, and deletes it through the sheet's alert; portraits and voices only where they refuse;
     - `--smoke-characters`, `--smoke-chat`, `--smoke-chrome` pass;
     - checked live: the nested sheets, real clicks, the alert in the editor, idle, no log errors.
+- Done: 5.9, the Prompt Builder, in `MGStudios`.
+  - `PromptBuilderPanel`: Model and subject (Start from and Write for menus, the person's gender, age and subject,
+    MiniMax's face reference), the LoRAs, the look (the character sheets' trait lists, `TraitLists`, shared with
+    `CharactersBridge`), the place chips, the catalog's chip groups, Extras, then the written prompt and negative
+    (read-only `TextEditor`s), Copy, Use in Node or Refine in Chat, and the preview (aspect, seed, Keep seed, Fast,
+    Fine-tune, Preview/Stop, the picture with its menu, Compare, Use These Choices, the strip).
+  - Where it shows: the Prompt Builder window's content is one MetalGraphics host in its SwiftUI `Window` scene, as the
+    Models window's is (`PromptBuilderWindow`, scene `prompt-builder`); the node's sheet is presented by the main
+    window's tree (`addSheetHost("promptBuilder")`), with Engine Chat… (the prompt dock) and Cancel. ContentView's
+    `prompt-builder` `.mgSheet` is gone.
+  - `PromptBuilderBridge` (one for the window, one for the sheet) keeps a `PromptBuilderDraft` each, saved in
+    `AppDefaults` on every change as the `@AppStorage` was; Use in Node is one `mutate` undo step.
+  - The chips are laid out in rows by width for the left column's width (in 40-point steps) until the library's
+    wrapping layout lands (5.2; the TODO on `ChipRows`).
+  - `PromptEngineRunView` and `PromptEngineTryCard` are MGStudios components (with `PromptEngineStore`), for the
+    prompt chat's bar (5.4) and the Studio agent's prompt card (5.10), which fill them from a `PromptEngineRecord`.
+    Their SwiftUI versions stay in `PromptStudio` while `PromptChatViews` (ChatKit) and `StudioPromptCard`
+    (StudioAgent) use them, and so do the snapshot tool's engine shots (78–79).
+  - Deleted: `PromptBuilderView`, `ChoiceChips`, `PromptBuilderCharacterPicker`, `PromptPreviewPanel`,
+    `PromptBuilderSheet`/`PromptBuilderWindow`'s SwiftUI, and `CharacterTraitViews` (nothing else used it). The
+    snapshot tool's Prompt Builder shots (70–76) go; `PromptBuilderTests`' goldens replace them.
+  - Departure: no ⌘R on Preview (a retained sheet takes no `.keyboardShortcut`).
+  - Anchors from the tree: `prompt-builder-engine-chat`, `prompt-builder-refine`, `prompt-builder-add-lora`,
+    `prompt-preview-fast`.
+  - Commands `promptBuilder.*`; Generate ▸ Prompt Builder… and Window ▸ Prompt Builder map to `promptBuilder.open`.
+  - Checks: `PromptBuilderTests` (14, goldens light and dark of the window, the sheet and a run's card running and
+    finished); `--smoke-metalgraphics` drives the sheet (fields, chips, look, Copy, Use in Node and its undo, Engine
+    Chat…, Cancel) and the window (Write for, Clear All, a preview without a server, Refine in Chat, close);
+    `--smoke-prompt-engine-fake`, `--smoke-prompt-chat`, `--smoke-characters` pass; checked live: the window and the
+    sheet, real clicks on chips, the look and Copy, audit clean, no log errors.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

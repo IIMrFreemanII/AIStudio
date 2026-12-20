@@ -87,7 +87,9 @@
         "Graph > Align > Distribute Vertically": "editor.align",
         "View > Open Result in Viewer": "viewer.open",
         "View > Hide Results Pane": "results.hide",
-        "File > New Character Chat…": "characters.gallery"
+        "File > New Character Chat…": "characters.gallery",
+        "Generate > Prompt Builder…": "promptBuilder.open",
+        "Window > Prompt Builder": "promptBuilder.open"
       },
       "ignoreMenus": {
         "File > New Chat": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
@@ -118,11 +120,9 @@
         "Generate > Queue Workflow": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Cancel Current": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Cancel All": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "Generate > Prompt Builder…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Load Model Now": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Generate > Unload Models": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Window > AIStudio": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "Window > Prompt Builder": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Window > Studio Agent": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Window > Welcome": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Window > Untitled*": "the window list's entry for the main window, titled after its active workflow: the window tools",

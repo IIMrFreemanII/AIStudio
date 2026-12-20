@@ -47,6 +47,7 @@ package final class MainWindowBridge {
         store.setSheet(LanguageModelsBridge.settingsSheet) { LLMSettingsPanel(store: .shared) }
         // Sheets the window's tree presents itself, nested ones too: the character sheets (MGStudios).
         store.addSheetHost("characters") { CharacterSheets(store: .shared) }
+        store.addSheetHost("promptBuilder") { PromptBuilderSheetHost(store: .sheet) }
         store.setHosts(centre: NativeViewHost(views.centre, label: "Centre"),
                        helper: NativeViewHost(views.helper, label: "Graph Helper"),
                        sidebar: NativeViewHost(views.sidebar, label: "Sidebar panel"))
