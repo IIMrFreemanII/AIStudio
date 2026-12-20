@@ -116,6 +116,7 @@ package final class MainWindowBridge {
         self.mirroring = true
         defer { self.mirroring = false }
         put(self.window, \.workflowInFront, state.workflow)
+        put(self.window, \.welcomeInFront, state.welcome)
         put(self.window, \.resultsShown, state.results)
         put(self.window, \.resultsExpanded, state.expanded)
         put(self.window, \.helperShown, state.helper)
