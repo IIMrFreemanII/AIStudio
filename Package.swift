@@ -457,7 +457,7 @@ let package = Package(
         // (docs/metalgraphics-migration-plan.md). It never imports SwiftUI: the two UIs share names (Text, Button…).
         .target(
             name: "MGSurfaces",
-            dependencies: [mg("MetalGraphicsLib"), mg("ReactiveUI")],
+            dependencies: ["GraphRuntime", mg("MetalGraphicsLib"), mg("ReactiveUI")],
             swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
                             .enableUpcomingFeature("InferIsolatedConformances")]
         ),
@@ -650,7 +650,7 @@ let package = Package(
         // MGSurfaces headless (UIHarness: no window, synthetic input): runs under `swift test` and Tools/test.py.
         .testTarget(
             name: "MGSurfacesTests",
-            dependencies: ["MGSurfaces", mg("MetalGraphicsLib"), mg("MetalGraphicsTesting")]
+            dependencies: ["MGSurfaces", "GraphRuntime", mg("MetalGraphicsLib"), mg("MetalGraphicsTesting")]
         ),
         .testTarget(
             name: "UIControlTests",

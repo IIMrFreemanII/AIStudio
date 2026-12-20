@@ -49,6 +49,18 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - **Node Library** (MetalGraphics, scene `nodes`, in the rail): `nodes.open`, `nodes.inspect`, `nodes.search {query}`,
   `nodes.add {type}` (a click: at the centre of the graph). Dropping a node where it should go is a drag onto the
   SwiftUI graph editor: real input only.
+- **Workflow editor** (MetalGraphics, scene `editor`, behind `editor.useMetalGraphics {on}` until it replaces the
+  SwiftUI editor): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
+  `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
+  `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,
+  `graph.edit`, `graph.menu`, each with `graph: "Workflow"`: one undo step each), and `editor.inspect`,
+  `editor.enterSubgraph`, `editor.exitSubgraph`, `editor.expandSubgraph`, `editor.collapseSubgraph`, `editor.copy`,
+  `editor.cut`, `editor.paste`, `editor.duplicate`, `editor.group`, `editor.toggleCollapse`, `editor.align {mode}`,
+  `editor.arrange`, `editor.undo`, `editor.redo`, `editor.view {wireStyle, modelWires, minimap, snap}`, `editor.fit`,
+  `editor.zoom {by}`, the node search (`editor.palette`, `editor.search`, `editor.choose`, `editor.dismiss`: a sheet,
+  so `act` addresses its window), `editor.groupColor`, `editor.deleteGroup`, `editor.addOn`, `editor.drop`.
+  Real input: drag cards by their titles' labels (`GraphNode`), sockets by `Title.socket` (`GraphSocket`), right-click
+  for menus; a field opened on a card takes `type` and Return.
 - **Workflows panel** (MetalGraphics, scene `workflows`, in the rail): `workflows.open`, `workflows.inspect`,
   `workflows.search {query}`, `workflows.refresh`, `workflows.toggle {path}`, `workflows.openFile {path}`, the open
   workflows by tab id (`workflows.activate`, `workflows.close`, `workflows.closeOthers`, `workflows.save`,

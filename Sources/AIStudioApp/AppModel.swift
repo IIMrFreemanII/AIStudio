@@ -253,7 +253,7 @@ package final class AppModel {
         get { active.selection }
         set { active.selection = newValue }
     }
-    var editingPath: [String] {
+    package var editingPath: [String] {
         get { active.editingPath }
         set { active.editingPath = newValue }
     }
