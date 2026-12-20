@@ -88,6 +88,14 @@ struct PresetsPanelHost: View {
     }
 }
 
+/// The sidebar's Assets panel, drawn by MetalGraphics (`AssetsPanel`, kept in step by `AssetsBridge`).
+struct AssetsPanelHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "assets") { AssetsPanel(store: .shared) }
+            .onAppear { AssetsBridge.current?.appeared() }
+    }
+}
+
 /// The main window's MetalGraphics sheets (the preset gallery, Save as Preset), until the window itself moves: a point
 /// in the window whose tree presents them in AppKit sheets on it, and draws nothing.
 struct MainSheetsHost: View {

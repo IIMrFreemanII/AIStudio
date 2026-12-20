@@ -80,6 +80,20 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `queue.cancel` | `id` | a running row's button: Cancel a job, Stop an XY plot with cells left (finished cells are still saved as a grid) |
 | `queue.remove` | `id` | a finished or waiting row's button: Remove (an XY plot only once all its cells are done) |
 | `queue.move` | `from` (row indices), `to` (an offset) | what dragging a row does, with SwiftUI's `move(fromOffsets:toOffset:)` arguments; `invalid_state` with an XY plot queued or out of range |
+| `assets.open` | `tab` (`input`, `output`), optional | opens the rail on the Assets panel (on that tab) and reads the input folder again, as showing the panel does; returns `assets.inspect` |
+| `assets.inspect` | none | `tab`; `input` (`query`, `filter`, `empty`, `folder`, `columns`, `files` as shown: `id` = the path, `title`, `kind`, `selected`, `thumbnail`); `output` (`query`, `favoritesOnly`, `grid`, `workflow`, `workflows`, `empty`, `noMatch`, `results` as shown, with `detail`, `favorite`, `compared`); `rename` (the sheet's `title` and `name`, or null) |
+| `assets.set` | any of `tab`, `inputQuery`, `inputFilter` (`all` or a kind), `outputQuery`, `favoritesOnly`, `grid`, `workflow` (`""` for all) | what the panel's controls set; the tab, Favorites and Grid are kept in the app's defaults |
+| `assets.import` | `paths` | what a drop from Finder on the Input grid (or Import) does: copies the files into the input folder |
+| `assets.refresh` | none | both tabs' Refresh |
+| `assets.show` | `id`; `viewer`, `compare` (results only) | a click on a file (shows it in the results pane), a double click (`viewer`), a ⌘-click on a result (`compare`: with the image shown; `invalid_state` with none) |
+| `assets.addToWorkflow` | `id` (an input file) | its menu's Add to Workflow as Load …; returns `aistudio.inspect` with `assets` |
+| `assets.useAsReference`, `assets.useAsFirstFrame` | `id` (an input image) | its menu's items; `invalid_state` when the workflow takes none now |
+| `assets.rename` | `id` (an input file); `name` | Rename…: shows the sheet; with `name` fills it and presses Rename |
+| `assets.trash` | `id` | Move to Trash (an input file or a result) |
+| `assets.restore` | `id` (a result) | Restore Graph as New Workflow; returns `aistudio.inspect` |
+| `assets.copyToInput` | `id` (a result) | Copy to Assets › Input |
+| `assets.favorite` | `id` (a result) | Add to (or Remove from) Favorites |
+| `assets.dismiss` | none | Cancel on the rename sheet |
 | `presets.open` | none | opens the rail on the Presets panel; returns `presets.inspect` |
 | `presets.inspect` | none | `presets` in the panel's order (`id`, `name`, `model`, `category`, `available`, `missing`: what its button says when it can't run, `builtIn`, `thumbnail`), `gallery` (`shown`, `query`, `matches`: the cards the search shows, by id), `save` (the sheet's `name`, `category`, `summary`, `folder`; null while it is down) |
 | `presets.gallery` | none | File ▸ New Workflow from Preset… (⌘N), the panel's Gallery…: shows the gallery |
@@ -118,6 +132,10 @@ Before the window has opened, every command returns `not_ready`.
 | | the editor (a window of its own, scene `presentation`, attached to the app's) | `Kind` (segments `Mac server`/`GPU server`, new servers only); the fields by their prompts: name `Studio Mac` or `Modal`, URL `https://studio.tail1234.ts.net` or `https://you--aistudio-gpu-api.modal.run`, token (secure field) `from aistudio-cli serve`, `wk-….ws-… (Modal proxy token)` or `unchanged`; `Test`, `Cancel`, `Save` |
 | Queue panel (scene `queue`, in the rail) | the header | `Clear Finished`, `Cancel All` |
 | | a row | its button by `.help`: `Cancel` (running), `Remove`, `Stop the plot (finished cells are still saved as a grid)`; use `within` the row's title. Drag a row (`act` `drag`) to reorder |
+| Assets panel (scene `assets`, in the rail) | the header | `Import files into the input folder`, `Open the input folder in Finder`, `Refresh the input folder`; on Output `Open the output folder in Finder`, `Refresh the results` (icon buttons, by `.help`); the tabs `Input`, `Output` (segments, `.accessibilityLabel` "Assets tab") |
+| | Input | the search by its prompt `Search files`, the `Kind` picker (`All`, `Images`, `Masks`, `Videos`, `Sounds`, `3D Models`); a file's cell by its `.help` (its path, "— drag onto the graph…"): a click shows it, a double click opens the viewer, a drag (`act` `drag`, or a real one) carries its file onto the graph editor; its menu: `Add to Workflow as Load …`, `Use as Reference Image`, `Use as First Frame`, `Rename…`, `Reveal in Finder`, `Move to Trash` |
+| | Output | the search `Search prompts`, `Grid`, `Favorites` (toggle chips), the workflow menu (`All workflows` or one); a result's row or cell: a click shows it, ⌘-click compares, double click opens the viewer; its menu: `Show in Results`, `Open in Viewer`, `Compare with Shown Image`, `Restore Graph as New Workflow`, `Copy to Assets › Input`, `Add to Favorites`/`Remove from Favorites`, `Reveal in Finder`, `Move to Trash` |
+| | the rename sheet (scene `presentation`) | the field by its prompt `Name`, `Cancel`, `Rename` |
 | Presets panel (scene `presets`, in the rail) | the header and foot | `Gallery…`, `Save Current Workflow as Preset…` |
 | | a preset's row | a click opens it (`type: "ListRow"`, by its name); `Get` (`.help` "Get … in the Models window") or `Add` (`.help` "Add a GPU server (Servers panel)") on one that can't run; its menu (right click): `Open`, `Delete Preset` (yours only) |
 | The gallery (a sheet on the main window, scene `presentation`) | | the search field by its prompt `Search presets`; a card by its name (click opens it), `Get Model…`, `Add GPU Server…`; `Blank Text to Image (⌘T)`, `Open Workflow…`, `Cancel` |

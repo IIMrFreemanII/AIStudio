@@ -66,7 +66,7 @@ package struct HistoryItem: Identifiable, Hashable {
     package var kind: MediaKind = .image
     /// The first Text Encode prompt from the embedded graph (filled in the background).
     package var prompt: String?
-    var isFavorite = false
+    package var isFavorite = false
     /// The workflow subfolder it was saved in (nil: the output folder itself).
     package var workflow: String? = nil
     package var id: URL { url }

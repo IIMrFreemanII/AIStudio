@@ -336,7 +336,27 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
   - Commands: `presets.open`, `presets.inspect`, `presets.gallery`, `presets.search`, `presets.use`,
     `presets.getModel`, `presets.delete`, `presets.blank`, `presets.saveSheet`, `presets.save`, `presets.dismiss`;
     File ▸ New Workflow from Preset… and Save as Preset… map to `presets.gallery` and `presets.saveSheet`.
-- Next: Assets.
+- Done: the sidebar's Assets panel, on the same pattern.
+  - `AssetsPanel` in `MGSurfaces` binds `AssetsModel` (the tab, the searches and filters, the rename sheet); each file
+    binds an `AssetCell` of its own, kept by path. Input is a grid with as many columns as fit the panel's width;
+    Output is a list or a grid. Rows are built only near what shows (`LazyVStack`), and a cell asks for its thumbnail
+    as it comes into view; the bridge reads it once, off the main thread (a picture, a video's first frame, a sound's
+    waveform, a 3D model's poster).
+  - Files drag onto the graph editor, still SwiftUI, as their URL: **a library gap found here, now closed:**
+    MetalGraphics#192 lets a `.draggable` payload that is a file `URL` or a `String` go on as an AppKit drag once the
+    pointer leaves the tree's view, as SwiftUI's does. Finder drops on Input arrive as `ExternalItem`s.
+  - `AssetsBridge` on main mirrors `AppModel.assets`, the history, what the results pane shows and what the workflow
+    can take (`withObservationTracking`), keeps the tab, Favorites and Grid in `AppDefaults`, and does what the panel
+    asks (`AssetsAction`).
+  - Gone: the SwiftUI `AssetsPanel`, `InputAssetsView`, `AssetThumb` and `OutputList.swift` (`OutputList`,
+    `HistoryActions`, `HistoryRow`, `HistoryThumb`); the snapshot tool's shot 19, and shot 30 has the sidebar closed.
+    The goldens are `MGSurfacesTests`' `assets-*.png`.
+  - Commands: `assets.open`, `assets.inspect`, `assets.set`, `assets.import`, `assets.refresh`, `assets.show`,
+    `assets.addToWorkflow`, `assets.useAsReference`, `assets.useAsFirstFrame`, `assets.rename`, `assets.trash`,
+    `assets.restore`, `assets.copyToInput`, `assets.favorite`, `assets.dismiss`.
+  - **A library gap found here, now closed:** an unlabelled `TextField` (a search field) kept a label's 12-point gap
+    before its box; MetalGraphics#193 drops it (the Editor's and Renderer's goldens followed, Editor#6, Renderer#9).
+- Next: Workflows list.
 
 ### 4. The workflow editor
 
