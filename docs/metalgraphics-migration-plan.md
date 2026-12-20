@@ -356,7 +356,25 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
     `assets.restore`, `assets.copyToInput`, `assets.favorite`, `assets.dismiss`.
   - **A library gap found here, now closed:** an unlabelled `TextField` (a search field) kept a label's 12-point gap
     before its box; MetalGraphics#193 drops it (the Editor's and Renderer's goldens followed, Editor#6, Renderer#9).
-- Next: Workflows list.
+- Done: the sidebar's Workflows panel, on the same pattern.
+  - `WorkflowsPanel` in `MGSurfaces` lists the open workflows (a spinner while one runs, a dot for unsaved changes,
+    × to close while hovered), then the library's folders and saved workflows, flattened by which folders are open
+    (or what the search finds); each row binds a `WorkflowRowItem` of its own. A saved workflow drags onto a folder
+    (an in-tree drag) or onto the panel to move, and out of the panel as its file; Finder drops move workflows in.
+    It opens on the click's release (`.onTapGesture`), so a press that becomes a drag opens nothing.
+  - `WorkflowsBridge` on main mirrors `AppModel.tabs`, the front tab, the running one and `workflowTree`
+    (`withObservationTracking`), keeps which folders are open, and does what the panel asks (`WorkflowsAction`);
+    closing and saving still go through `TabCommands` (their alerts and file picker are SwiftUI).
+  - Gone: the SwiftUI `WorkflowsPanel`, `OpenWorkflowsSection` and `OpenWorkflowRow`; `TabCommands` stays in
+    `OpenWorkflows.swift`. The snapshot tool's shots 1 and 12 have the sidebar closed; the goldens are
+    `MGSurfacesTests`' `workflows-panel-*.png`.
+  - `--smoke-chrome` checked the design-system menus on a workflow row and the pop-up picker on Assets' kind filter;
+    both moved to SwiftUI surfaces that stay (the canvas's menu, the inspector's choice picker, anchored
+    `inspector-choice:<input>`). The Studio agent's Open Workflow step points at the panel (`app-sidebar`), as the
+    rows have no SwiftUI anchor now.
+  - Commands: `workflows.open`, `inspect`, `search`, `refresh`, `toggle`, `openFile`, `activate`, `close`,
+    `closeOthers`, `save`, `duplicateTab`, `newFolder`, `rename`, `duplicate`, `move`, `trash`, `import`, `dismiss`.
+- Next: Node Library.
 
 ### 4. The workflow editor
 

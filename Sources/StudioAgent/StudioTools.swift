@@ -281,7 +281,9 @@ package final class StudioSession {
                 throw ToolError("no workflow called “\(name)”. Saved: \(all.map(\.name).joined(separator: ", ")); open: \(app.tabs.map(\.name).joined(separator: ", "))")
             }
             try await studio.act(StudioStep(doing: "Opening “\(w.name)”", done: "Opened “\(w.name)”",
-                                            target: "workflow-row:\(w.name)"), at: .panel(.workflows), callID: id) {
+                                            // The Workflows panel is MetalGraphics: its rows have no SwiftUI anchor, so
+                                            // the pointer goes to the panel.
+                                            target: "app-sidebar"), at: .panel(.workflows), callID: id) {
                 _ = app.open(w.url)
                 await studio.settle("graph-canvas")
             }

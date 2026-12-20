@@ -80,6 +80,23 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `queue.cancel` | `id` | a running row's button: Cancel a job, Stop an XY plot with cells left (finished cells are still saved as a grid) |
 | `queue.remove` | `id` | a finished or waiting row's button: Remove (an XY plot only once all its cells are done) |
 | `queue.move` | `from` (row indices), `to` (an offset) | what dragging a row does, with SwiftUI's `move(fromOffsets:toOffset:)` arguments; `invalid_state` with an XY plot queued or out of range |
+| `workflows.open` | none | opens the rail on the Workflows panel and reads the library again, as showing the panel does; returns `workflows.inspect` |
+| `workflows.inspect` | none | `query`, `libraryEmpty`, `root` (the library's folder); `open` (each open workflow: `id`, `name`, `front`, `running`, `dirty`, `saved`); `library` as listed (`kind` folder or workflow, `name`, `depth`, `path`; a folder's `expanded`, a workflow's `open` and `front`); `rename` (the sheet's `title`, `name`, or null) |
+| `workflows.search` | `query` (`""` clears it) | types into the panel's search: the saved workflows whose name has it |
+| `workflows.refresh` | none | Refresh |
+| `workflows.toggle` | `path` (a folder) | a click on a folder: shows or hides what is in it |
+| `workflows.openFile` | `path` (a saved workflow) | a click on it: opens it (or brings its tab in front); returns `aistudio.inspect` with `workflows` |
+| `workflows.activate` | `id` (an open workflow) | a click on an open workflow |
+| `workflows.close`, `workflows.closeOthers` | `id` | its × and its menu's Close Others; one with changes asks Save / Don't Save / Cancel in the window first (SwiftUI's alert) |
+| `workflows.save` | `id` (a saved workflow's tab) | its menu's Save; `invalid_state` for one not saved yet (its Save… asks for a name in the window's file picker) |
+| `workflows.duplicateTab` | `id` | its menu's Duplicate: a copy in a new tab |
+| `workflows.newFolder` | `in` (a folder), optional | the header's New folder, or a folder's New Folder Inside |
+| `workflows.rename` | `path`; `name` | Rename…: shows the sheet; with `name` fills it and presses Rename |
+| `workflows.duplicate` | `path` (a saved workflow) | its menu's Duplicate |
+| `workflows.move` | `path`, `to` (a folder, or `root` for the top) | what dragging it onto a folder (or the panel) or its Move to menu does; `invalid_state` into itself or where it is |
+| `workflows.trash` | `path` | Move to Trash (a workflow or a folder) |
+| `workflows.import` | `paths` | what a drop of workflow files from Finder does: moves them into the library's top |
+| `workflows.dismiss` | none | Cancel on the rename sheet |
 | `assets.open` | `tab` (`input`, `output`), optional | opens the rail on the Assets panel (on that tab) and reads the input folder again, as showing the panel does; returns `assets.inspect` |
 | `assets.inspect` | none | `tab`; `input` (`query`, `filter`, `empty`, `folder`, `columns`, `files` as shown: `id` = the path, `title`, `kind`, `selected`, `thumbnail`); `output` (`query`, `favoritesOnly`, `grid`, `workflow`, `workflows`, `empty`, `noMatch`, `results` as shown, with `detail`, `favorite`, `compared`); `rename` (the sheet's `title` and `name`, or null) |
 | `assets.set` | any of `tab`, `inputQuery`, `inputFilter` (`all` or a kind), `outputQuery`, `favoritesOnly`, `grid`, `workflow` (`""` for all) | what the panel's controls set; the tab, Favorites and Grid are kept in the app's defaults |
@@ -132,6 +149,9 @@ Before the window has opened, every command returns `not_ready`.
 | | the editor (a window of its own, scene `presentation`, attached to the app's) | `Kind` (segments `Mac server`/`GPU server`, new servers only); the fields by their prompts: name `Studio Mac` or `Modal`, URL `https://studio.tail1234.ts.net` or `https://you--aistudio-gpu-api.modal.run`, token (secure field) `from aistudio-cli serve`, `wk-….ws-… (Modal proxy token)` or `unchanged`; `Test`, `Cancel`, `Save` |
 | Queue panel (scene `queue`, in the rail) | the header | `Clear Finished`, `Cancel All` |
 | | a row | its button by `.help`: `Cancel` (running), `Remove`, `Stop the plot (finished cells are still saved as a grid)`; use `within` the row's title. Drag a row (`act` `drag`) to reorder |
+| Workflows panel (scene `workflows`, in the rail) | the header | `New folder`, `Open the workflows folder in Finder`, `Refresh` (icon buttons, by `.help`); the search by its prompt `Search workflows`; OPEN's + by `.help` "New workflow from a preset (⌘N)…" |
+| | an open workflow | its row (`type: "ListRow"`, by its name) brings it in front; while hovered its × (`.help` "Close (⌘W)"); its menu: `Close`, `Close Others`, `Save`/`Save…`, `Duplicate`, `Reveal in Finder` |
+| | the library | a folder's row shows or hides it; a workflow's row opens it on release, and drags (`act` `drag`) onto a folder to move there; a folder's menu: `New Folder Inside`, `Rename…`, `Reveal in Finder`, `Move to Trash`; a workflow's: `Open`, `Rename…`, `Duplicate`, `Move to` (`Workflows` and each folder), `Reveal in Finder`, `Move to Trash`; the rename sheet: `Name`, `Cancel`, `Rename` |
 | Assets panel (scene `assets`, in the rail) | the header | `Import files into the input folder`, `Open the input folder in Finder`, `Refresh the input folder`; on Output `Open the output folder in Finder`, `Refresh the results` (icon buttons, by `.help`); the tabs `Input`, `Output` (segments, `.accessibilityLabel` "Assets tab") |
 | | Input | the search by its prompt `Search files`, the `Kind` picker (`All`, `Images`, `Masks`, `Videos`, `Sounds`, `3D Models`); a file's cell by its `.help` (its path, "— drag onto the graph…"): a click shows it, a double click opens the viewer, a drag (`act` `drag`, or a real one) carries its file onto the graph editor; its menu: `Add to Workflow as Load …`, `Use as Reference Image`, `Use as First Frame`, `Rename…`, `Reveal in Finder`, `Move to Trash` |
 | | Output | the search `Search prompts`, `Grid`, `Favorites` (toggle chips), the workflow menu (`All workflows` or one); a result's row or cell: a click shows it, ⌘-click compares, double click opens the viewer; its menu: `Show in Results`, `Open in Viewer`, `Compare with Shown Image`, `Restore Graph as New Workflow`, `Copy to Assets › Input`, `Add to Favorites`/`Remove from Favorites`, `Reveal in Finder`, `Move to Trash` |

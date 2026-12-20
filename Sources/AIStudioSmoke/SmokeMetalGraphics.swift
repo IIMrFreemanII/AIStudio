@@ -163,6 +163,7 @@ extension SmokeTest {
         await checkQueuePanel(model, check: check, run: run, commands: commands)
         await checkPresetsPanel(model, check: check, run: run, commands: commands)
         await checkAssetsPanel(model, check: check, run: run, commands: commands)
+        await checkWorkflowsPanel(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
@@ -695,5 +696,120 @@ extension SmokeTest {
         await refuses("assets.set", ["inputFilter": "nope"], "invalid_argument", "assets.set refuses an unknown kind")
         await refuses("assets.set", ["workflow": "No Such Workflow"], "not_found", "assets.set refuses an unknown workflow")
         await refuses("assets.dismiss", .object([:]), "invalid_state", "assets.dismiss refuses with no sheet up")
+    }
+
+    /// The Workflows panel (MetalGraphics): the bridge mirrors the open workflows and the library, and the
+    /// `workflows.*` commands do what its rows, buttons, menus, drags and drops do. The library is changed only when it
+    /// is in the temporary folder.
+    @MainActor
+    static func checkWorkflowsPanel(
+        _ model: AppModel, check: (Bool, String) -> Void,
+        run: (String, AutomationValue) async -> AutomationValue?,
+        commands: [String: AutomationHost.Command]
+    ) async {
+        func refuses(_ name: String, _ arguments: AutomationValue, _ code: String, _ what: String) async {
+            do {
+                _ = try await commands[name]!(arguments)
+                check(false, what)
+            } catch let error as AutomationError {
+                check(error.code == code, "\(what) (\(code))")
+            } catch {
+                check(false, "\(name): \(error)")
+            }
+        }
+        func until(_ done: (AutomationValue) -> Bool) async -> AutomationValue? {
+            for _ in 0..<30 {
+                if let r = await run("workflows.inspect", .object([:])), done(r) { return r }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return await run("workflows.inspect", .object([:]))
+        }
+        func entry(_ r: AutomationValue?, _ name: String) -> AutomationValue? {
+            r?["library"].array?.first { $0["name"].string == name }
+        }
+        guard WorkflowsBridge.current != nil else { return check(false, "the window's model has a workflows bridge") }
+        if let r = await run("workflows.open", .object([:])) {
+            check(AppDefaults.shared.string(forKey: "sidebarPanel") == "workflows", "workflows.open opens the rail on the panel")
+            check(r["open"].array?.count == model.tabs.count, "the workflows bridge mirrors the open workflows")
+        }
+        await refuses("workflows.activate", ["id": "nope"], "not_found", "workflows.activate refuses an unknown tab")
+        await refuses("workflows.closeOthers", ["id": "nope"], "not_found", "workflows.closeOthers refuses an unknown tab")
+        await refuses("workflows.dismiss", .object([:]), "invalid_state", "workflows.dismiss refuses with no sheet up")
+        _ = await run("workflows.refresh", .object([:]))
+
+        let root = model.library.workflows.standardizedFileURL
+        guard root.path.hasPrefix(FileManager.default.temporaryDirectory.standardizedFileURL.path) else {
+            print("[smoke-metalgraphics] skip: the workflows library is not in the temporary folder")
+            return
+        }
+        // A tab saved into the library, then a folder to move it into.
+        let tab = model.newTab()
+        _ = model.saveAs(tab, name: "Smoke Workflow")
+        model.reloadWorkflows()
+        let saved = await until { entry($0, "Smoke Workflow") != nil }
+        guard let path = entry(saved, "Smoke Workflow")?["path"].string else { return check(false, "a saved workflow is listed") }
+        check(saved?["open"].array?.contains { $0["name"].string == "Smoke Workflow" && $0["saved"].bool == true } == true,
+              "and its tab is listed as open and saved")
+        let tabID = tab.id.uuidString
+        _ = await run("workflows.save", ["id": .string(tabID)])
+        let unsaved = model.newTab()
+        await refuses("workflows.save", ["id": .string(unsaved.id.uuidString)], "invalid_state",
+                      "workflows.save refuses a workflow not saved yet (its Save… asks for a name)")
+        if await run("workflows.activate", ["id": .string(tabID)]) != nil {
+            check(model.activeTabID == tab.id, "workflows.activate brings a tab in front")
+        }
+        let before = model.tabs.count
+        if await run("workflows.duplicateTab", ["id": .string(tabID)]) != nil {
+            check(model.tabs.count == before + 1, "workflows.duplicateTab opens a copy")
+        }
+        if let copy = model.tabs.last, copy.id != tab.id {
+            _ = await run("workflows.close", ["id": .string(copy.id.uuidString)])
+            check(!model.tabs.contains { $0.id == copy.id }, "workflows.close closes a tab with no changes")
+        }
+        _ = await run("workflows.close", ["id": .string(unsaved.id.uuidString)])
+
+        _ = await run("workflows.newFolder", .object([:]))
+        let foldered = await until { entry($0, "New Folder") != nil }
+        guard let folder = entry(foldered, "New Folder")?["path"].string else { return check(false, "workflows.newFolder adds a folder") }
+        check(entry(foldered, "New Folder")?["kind"].string == "folder", "workflows.newFolder adds a folder")
+        if let r = await run("workflows.toggle", ["path": .string(folder)]) {
+            check(entry(r, "New Folder")?["expanded"].bool == true, "workflows.toggle opens it")
+        }
+        _ = await run("workflows.move", ["path": .string(path), "to": .string(folder)])
+        let moved = await until { entry($0, "Smoke Workflow")?["depth"].number == 1 }
+        let inside = entry(moved, "Smoke Workflow")?["path"].string ?? ""
+        check(inside.hasPrefix(folder + "/") && tab.fileURL?.path == inside,
+              "workflows.move moves it into the folder, and its tab follows")
+        await refuses("workflows.move", ["path": .string(folder), "to": .string(folder)], "invalid_state",
+                      "workflows.move refuses a folder into itself")
+        if let r = await run("workflows.search", ["query": "smoke work"]) {
+            check(r["library"].array?.map { $0["name"].string } == ["Smoke Workflow"], "workflows.search finds it by name")
+        }
+        _ = await run("workflows.search", ["query": ""])
+        _ = await run("workflows.rename", ["path": .string(inside), "name": "Smoke Renamed"])
+        let renamed = await until { entry($0, "Smoke Renamed") != nil }
+        let renamedPath = entry(renamed, "Smoke Renamed")?["path"].string ?? ""
+        check(!renamedPath.isEmpty && renamed?["rename"] == .null, "workflows.rename renames it and closes the sheet")
+        _ = await run("workflows.duplicate", ["path": .string(renamedPath)])
+        let duplicated = await until { ($0["library"].array?.filter { $0["name"].string?.hasPrefix("Smoke Renamed") == true }.count ?? 0) == 2 }
+        check((duplicated?["library"].array?.filter { $0["name"].string?.hasPrefix("Smoke Renamed") == true }.count ?? 0) == 2,
+              "workflows.duplicate copies it")
+        model.closeTab(tab.id)
+        if await run("workflows.openFile", ["path": .string(renamedPath)]) != nil {
+            check(model.active.fileURL?.path == renamedPath, "workflows.openFile opens it, as a click does")
+            model.closeTab(model.active.id)
+        }
+
+        // A workflow dropped from Finder moves into the library's top.
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("Smoke Dropped \(UUID().uuidString.prefix(4)).json")
+        try? Graph().jsonString().write(to: outside, atomically: true, encoding: .utf8)
+        _ = await run("workflows.import", ["paths": [.string(outside.path)]])
+        let dropped = await until { entry($0, outside.deletingPathExtension().lastPathComponent) != nil }
+        let droppedPath = entry(dropped, outside.deletingPathExtension().lastPathComponent)?["path"].string
+        check(droppedPath?.hasPrefix(root.path + "/") == true, "workflows.import moves a dropped workflow into the library")
+        if let droppedPath { _ = await run("workflows.trash", ["path": .string(droppedPath)]) }
+        _ = await run("workflows.trash", ["path": .string(folder)])
+        let trashed = await until { entry($0, "New Folder") == nil }
+        check(entry(trashed, "New Folder") == nil, "workflows.trash moves the folder to the Trash")
     }
 }

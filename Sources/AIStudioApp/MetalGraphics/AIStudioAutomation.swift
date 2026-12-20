@@ -366,6 +366,113 @@ package enum AIStudioAutomation {
                         "Rows can't move with an XY plot queued, or the indices are out of range.")
                 return try queueInspect()
             },
+            "workflows.open": { _ in
+                let bridge = try workflowsBridge()
+                // The rail's Workflows icon, as the user opens the panel.
+                AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
+                AppDefaults.shared.set(true, forKey: "sidebarOpen")
+                bridge.appeared()
+                return try workflowsInspect()
+            },
+            "workflows.inspect": { _ in try workflowsInspect() },
+            "workflows.search": { a in
+                let bridge = try workflowsBridge()
+                guard let query = a["query"].string else {
+                    throw AutomationError("invalid_argument", "workflows.search needs a query (\"\" clears it).")
+                }
+                bridge.search(query)
+                return try workflowsInspect()
+            },
+            "workflows.refresh": { _ in
+                try workflowsBridge().perform(.refresh)
+                return try workflowsInspect()
+            },
+            "workflows.toggle": { a in
+                try did(try workflowsBridge().perform(.toggleFolder(try workflowPath(a))), "That is not a folder of the library.")
+                return try workflowsInspect()
+            },
+            "workflows.openFile": { a in
+                try did(try workflowsBridge().perform(.open(try workflowPath(a))), "That workflow could not be opened.")
+                return try inspect(adding: ["workflows": try workflowsInspect()])
+            },
+            "workflows.activate": { a in
+                try did(try workflowsBridge().perform(.activate(try workflowTab(a))), "No open workflow with that id.")
+                return try inspect(adding: ["workflows": try workflowsInspect()])
+            },
+            "workflows.close": { a in
+                // A workflow with changes asks Save / Don't Save / Cancel first, in the window (SwiftUI's alert).
+                try did(try workflowsBridge().perform(.close(try workflowTab(a))), "No open workflow with that id.")
+                return try inspect(adding: ["workflows": try workflowsInspect()])
+            },
+            "workflows.closeOthers": { a in
+                try did(try workflowsBridge().perform(.closeOthers(try workflowTab(a))), "No other workflow is open.")
+                return try inspect(adding: ["workflows": try workflowsInspect()])
+            },
+            "workflows.save": { a in
+                let bridge = try workflowsBridge()
+                let id = try workflowTab(a)
+                try did(try ready().tabs.first { $0.id.uuidString == id }?.fileURL != nil,
+                        "It is not saved yet: its Save… asks for a name in the window's file picker (File ▸ Save As…).")
+                bridge.perform(.save(id))
+                return try workflowsInspect()
+            },
+            "workflows.duplicateTab": { a in
+                try did(try workflowsBridge().perform(.duplicateTab(try workflowTab(a))), "No open workflow with that id.")
+                return try inspect(adding: ["workflows": try workflowsInspect()])
+            },
+            "workflows.newFolder": { a in
+                let bridge = try workflowsBridge()
+                let parent = a["in"].string
+                try did(bridge.perform(.newFolder(parent)), "That is not a folder of the library.")
+                return try workflowsInspect()
+            },
+            "workflows.rename": { a in
+                let bridge = try workflowsBridge()
+                try did(bridge.perform(.rename(try workflowPath(a))), "That is not in the library.")
+                if let name = a["name"].string {
+                    WorkflowsStore.shared.model.renameDraft = name
+                    try did(bridge.perform(.confirmRename), "It needs a name.")
+                }
+                return try workflowsInspect()
+            },
+            "workflows.duplicate": { a in
+                try did(try workflowsBridge().perform(.duplicate(try workflowPath(a))), "Only a saved workflow duplicates.")
+                return try workflowsInspect()
+            },
+            "workflows.move": { a in
+                let bridge = try workflowsBridge()
+                let path = try workflowPath(a)
+                guard let to = a["to"].string else {
+                    throw AutomationError("invalid_argument", "workflows.move needs to: a folder of the library, or its top.")
+                }
+                try did(bridge.perform(.move(path, to: (to as NSString).expandingTildeInPath)),
+                        "It can't move there (not a folder of the library, itself, or where it is).")
+                return try workflowsInspect()
+            },
+            "workflows.trash": { a in
+                try did(try workflowsBridge().perform(.trash(try workflowPath(a))), "That is not in the library.")
+                return try workflowsInspect()
+            },
+            "workflows.import": { a in
+                let bridge = try workflowsBridge()
+                guard let paths = a["paths"].array?.compactMap(\.string), !paths.isEmpty else {
+                    throw AutomationError("invalid_argument", "workflows.import needs paths (workflow files to move into the library).")
+                }
+                let urls = paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+                for url in urls where !FileManager.default.fileExists(atPath: url.path) {
+                    throw AutomationError("not_found", "Nothing at \(url.path).")
+                }
+                // What a drop from Finder on the panel does: the files move into the library's top.
+                try did(bridge.perform(.moveToTop(urls)), "They are in the library's top already.")
+                return try workflowsInspect()
+            },
+            "workflows.dismiss": { _ in
+                _ = try workflowsBridge()
+                let m = WorkflowsStore.shared.model
+                try did(m.renameShown, "The rename sheet is not up.")
+                m.renameShown = false
+                return try workflowsInspect()
+            },
             "assets.open": { a in
                 let bridge = try assetsBridge()
                 if let tab = a["tab"].string {
@@ -745,6 +852,54 @@ package enum AIStudioAutomation {
                  "progress": .number(item.progress)]
             }),
         ]
+    }
+
+    /// The Workflows panel's rows, as the bridge keeps them.
+    static func workflowsInspect() throws -> AutomationValue {
+        _ = try workflowsBridge()
+        let store = WorkflowsStore.shared
+        let m = store.model
+        let items = store.allItems
+        return [
+            "query": .string(m.query), "libraryEmpty": .bool(m.libraryEmpty), "root": .string(store.libraryRoot),
+            "open": .array(items.filter { $0.kind == "open" }.map { i in
+                ["id": .string(String(i.id.dropFirst(5))), "name": .string(i.name), "front": .bool(i.selected),
+                 "running": .bool(i.running), "dirty": .bool(i.dirty), "saved": .bool(i.saved)]
+            }),
+            "library": .array(items.filter { $0.kind == "folder" || $0.kind == "workflow" }.map { i in
+                let folder = i.kind == "folder"
+                var o: [String: AutomationValue] = [
+                    "kind": .string(i.kind), "name": .string(i.name), "depth": .number(Double(i.depth)),
+                    "path": .string(String(i.id.dropFirst(folder ? 7 : 3))),
+                ]
+                if folder { o["expanded"] = .bool(i.expanded) } else { o["open"] = .bool(i.isOpen); o["front"] = .bool(i.selected) }
+                return .object(o)
+            }),
+            "rename": m.renameShown ? ["title": .string(m.renameTitle), "name": .string(m.renameDraft)] : .null,
+        ]
+    }
+
+    private static func workflowsBridge() throws -> WorkflowsBridge {
+        guard let bridge = WorkflowsBridge.current else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        return bridge
+    }
+
+    private static func workflowPath(_ a: AutomationValue) throws -> String {
+        guard let path = a["path"].string, !path.isEmpty else {
+            throw AutomationError("invalid_argument", "It needs a path (workflows.inspect lists them).")
+        }
+        let p = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path
+        guard FileManager.default.fileExists(atPath: p) else { throw AutomationError("not_found", "Nothing at \(p).") }
+        return p
+    }
+
+    /// An open workflow's id. Looked up in the app, not the panel's mirror, which follows a turn later.
+    private static func workflowTab(_ a: AutomationValue) throws -> String {
+        let model = try ready()
+        guard let id = a["id"].string, model.tabs.contains(where: { $0.id.uuidString == id }) else {
+            throw AutomationError("not_found", "No open workflow with that id (workflows.inspect lists them).")
+        }
+        return id
     }
 
     /// Both tabs of the Assets panel, as the bridge keeps them.

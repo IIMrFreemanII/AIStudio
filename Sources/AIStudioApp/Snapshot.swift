@@ -74,7 +74,7 @@ enum Snapshot {
         model.activate(model.tabs[0].id)
 
         // 1. A workflow tab with its result in the results pane, the library open.
-        panel(.workflows)
+        panel(nil)  // the Workflows panel is MetalGraphics: an offscreen SwiftUI render can't show it
         await render(model, to: dir.appendingPathComponent("1-workflow.png"))
 
         // 2. Mid-run: node states, the live preview under the sampler, a second (unsaved) tab. The Queue panel is
@@ -147,7 +147,7 @@ enum Snapshot {
         // The Coding Agent tab: the General tab is drawn by MetalGraphics, which an offscreen SwiftUI render can't show.
         await render(CodingAgentSettingsTab().mgWindow("Settings").environment(model).environment(store),
                      to: dir.appendingPathComponent("11-settings.png"), size: CGSize(width: 600, height: 900))
-        panel(.workflows)
+        panel(nil)  // the Workflows panel is MetalGraphics: an offscreen SwiftUI render can't show it
         model.presenter.present(id: "plot") { PlotSheet() }
         await render(model, to: dir.appendingPathComponent("12-plot-sheet.png"))
         model.presenter.dismiss("plot")
