@@ -762,7 +762,11 @@ are the Workflows panel's (phase 3).
 - Done: Add from Link / Add LoRA File is one MetalGraphics sheet (`LibraryAddPanel`, kept by `LibraryAddBridge`),
   presented by the main window's tree (the inspector's LoRA and cloud model rows) and the Models window's, each
   through a flag of its own; `LibraryAddSheet` and `LinkCard` are gone. The commands are `libraryAdd.*`.
-- Next: the rest of 4.7b, the snapshot tool's remaining shots of the window.
+- Done: the snapshot tool's shots of the window. The window's tree is a Metal layer, which an offscreen render can't
+  capture: the shots of its surfaces (1–30, 53–57, 80) are gone, their goldens being MGSurfacesTests'; the chat, Graph
+  Helper and SwiftUI panel shots draw what the tree hosts with `SnapshotWindow` (`ContentView(snapshot: true)`), the
+  window's sheets over it, as before.
+- Next: the library's Escape (`.cancelAction`) in a SwiftUI pane inside a tree, then phase 5.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the
