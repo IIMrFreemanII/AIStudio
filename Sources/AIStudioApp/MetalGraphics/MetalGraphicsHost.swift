@@ -146,3 +146,38 @@ struct InspectorHost: View {
             .onAppear { InspectorBridge.current?.mirror() }
     }
 }
+
+/// The results pane under the canvas, drawn by MetalGraphics (`ResultsPanel`, kept in step by `ResultsBridge`). A 3D
+/// model is the SwiftUI viewer's, laid over it until the window moves (phase 4.7).
+struct ResultsHost: View {
+    @SwiftUI.Environment(AppModel.self) private var model
+
+    var body: some View {
+        let doc = model.active
+        MetalGraphicsHost(sceneID: "results") { ResultsPanel(store: .shared) }
+            .onAppear { ResultsBridge.current?.mirror() }
+            .overlay {
+                if doc.previewImage == nil, let url = doc.displayedMediaURL, doc.displayedMediaKind == .model3d {
+                    MediaCanvas(url: url, kind: .model3d).id(url).padding(.top, 32)
+                }
+            }
+    }
+}
+
+/// The full-window viewer, drawn by MetalGraphics (`ViewerPanel`, kept in step by `ResultsBridge`), over the window
+/// until it moves (phase 4.7); it takes the keyboard when it opens. A 3D model is the SwiftUI viewer's, over it.
+struct ViewerHost: View {
+    @SwiftUI.Environment(AppModel.self) private var model
+
+    var body: some View {
+        MetalGraphicsHost(sceneID: "viewer", onView: { view in
+            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+        }) { ViewerPanel(store: .shared) }
+            .onAppear { ResultsBridge.current?.mirror() }
+            .overlay {
+                if let r = model.viewerResult, r.kind == .model3d, let url = r.url {
+                    MediaCanvas(url: url, kind: .model3d).id(url).padding(.vertical, 64).padding(.horizontal, 40)
+                }
+            }
+    }
+}

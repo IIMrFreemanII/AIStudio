@@ -5,6 +5,13 @@ import MGDesign
 // SwiftUI shares): the menus' items it reads, and the Studio agent's anchors it registers.
 
 extension AppModel {
+    /// Whether the tab's results pane has anything to show: a result, a live preview, a file shown from Assets, or a
+    /// run going.
+    func resultsHaveContent(_ doc: WorkflowDocument) -> Bool {
+        doc.previewImage != nil || doc.displayedImage != nil || doc.displayedURL != nil
+            || doc.displayedMediaURL != nil || !doc.outputs.isEmpty || runningDocID == doc.id
+    }
+
     /// Workflow ▸ Add to Workflow's items as the canvas menu shows them: their titles and whether they can run now.
     func addOnEntries() -> [(title: String, enabled: Bool)] {
         addToWorkflowItems().map { ($0.title, $0.enabled) }

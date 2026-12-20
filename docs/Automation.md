@@ -177,6 +177,24 @@ Delete), or several nodes.
 
 Typing in a field is kept on Return, or after a pause.
 
+### Results and the viewer (MetalGraphics, scenes `results` and `viewer`)
+
+The pane under the canvas shows the front tab's live preview or its shown result (a picture in the library's
+`ImageViewer`, two compared, a video or a sound in `MediaPlayer`; a 3D model is still the SwiftUI viewer, laid over
+the pane), with a strip of the tab's results. The viewer covers the window: the result zoomed and panned, ← → through
+the tab's results, Escape to close.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `results.inspect` | none | `pane` (`shown`, `collapsed`, `shows`: `empty`, `running`, `image`, `compare`, `video`, `audio`, `model3d`; `title`, `canReveal`, `canOpenViewer`, `results` newest first with `id`, `kind`, `file`) and `viewer` (`shown`, `shows`, `title`, `position`, `size`, `zoom`, `percent`, `canPrevious`, `canNext`) |
+| `results.show` | `id`, or `index` (0 the newest); `open: true` opens it in the viewer too | a click on the strip (a double click with `open`) |
+| `results.reveal`, `results.copy` | none | the title bar's Reveal in Finder, the picture's Copy Image; `invalid_state` with no file or picture shown |
+| `results.hide` | none | the title bar's chevron, View ▸ Hide Results Pane |
+| `viewer.open` | none | Open in Viewer (⌘Y, the title bar's button, the picture's menu); `invalid_state` with no result |
+| `viewer.step` | `by` (1 or -1) | → and ←, the side buttons |
+| `viewer.zoom` | `to`: `in`, `out`, `actual`, `fit` | the bar's −, +, 1:1, Fit (and the keys −, =, 1, 0) |
+| `viewer.close` | none | Escape, the bar's ×; `invalid_state` with it closed |
+
 The tokens have no commands (the Models window's, a server's): type into the secure fields and press their buttons, so
 no secret goes through automation.
 

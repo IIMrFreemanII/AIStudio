@@ -56,8 +56,8 @@ package final class WorkflowDocument: Identifiable {
     /// Every result this tab produced, oldest first (the viewer steps through them).
     package var outputs: [NodeResult] = []
     /// The result shown in the results pane and viewer.
-    var displayedImage: CGImage?
-    var displayedURL: URL?
+    package var displayedImage: CGImage?
+    package var displayedURL: URL?
     var displayedMediaURL: URL?
     var displayedMediaKind: MediaKind = .image
     /// A/B compare: the image shown against the displayed one.
