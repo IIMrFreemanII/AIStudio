@@ -96,6 +96,14 @@ struct AssetsPanelHost: View {
     }
 }
 
+/// The sidebar's Workflows panel, drawn by MetalGraphics (`WorkflowsPanel`, kept in step by `WorkflowsBridge`).
+struct WorkflowsPanelHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "workflows") { WorkflowsPanel(store: .shared) }
+            .onAppear { WorkflowsBridge.current?.appeared() }
+    }
+}
+
 /// The main window's MetalGraphics sheets (the preset gallery, Save as Preset), until the window itself moves: a point
 /// in the window whose tree presents them in AppKit sheets on it, and draws nothing.
 struct MainSheetsHost: View {

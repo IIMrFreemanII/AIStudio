@@ -257,6 +257,7 @@ struct NodeInspector: View {
         case (.string, .choice(let options)?):
             MGFormRow(spec.name) {
                 MGPicker(selection: b.string(node.id, spec.name), options: options.map { ($0, $0) })
+                    .mgTestAnchor("inspector-choice:\(spec.name)")
             }
         case (.string, _):
             MGFormRow(spec.name) { TextField(spec.name, text: b.string(node.id, spec.name)).frame(maxWidth: 180) }

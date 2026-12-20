@@ -306,7 +306,7 @@ package final class AppModel {
     package var history: [HistoryItem] = []
     package var randomizeSeed = true
     var batchCount = 1
-    var showPalette = false
+    package var showPalette = false
     var paletteLocation: GraphPoint?
 
     // MARK: engine state

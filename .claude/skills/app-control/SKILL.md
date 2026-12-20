@@ -46,6 +46,13 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `queue.cancelAll`, `queue.cancel {id}` (a running job, or an XY plot's cells left), `queue.remove {id}`,
   `queue.move {from, to}` (a drag's arguments; refused with an XY plot queued). Queuing a job is the main window's
   ⌘↩, still SwiftUI. Never `queue.cancelAll` or cancel a job the user started unasked.
+- **Workflows panel** (MetalGraphics, scene `workflows`, in the rail): `workflows.open`, `workflows.inspect`,
+  `workflows.search {query}`, `workflows.refresh`, `workflows.toggle {path}`, `workflows.openFile {path}`, the open
+  workflows by tab id (`workflows.activate`, `workflows.close`, `workflows.closeOthers`, `workflows.save`,
+  `workflows.duplicateTab`), the library by path (`workflows.newFolder {in}`, `workflows.rename {path, name}`,
+  `workflows.duplicate`, `workflows.move {path, to}`, `workflows.trash`, `workflows.import {paths}`),
+  `workflows.dismiss`. Closing a workflow with changes asks in a SwiftUI alert. Never trash or move the user's
+  workflows unasked.
 - **Assets panel** (MetalGraphics, scene `assets`, in the rail): `assets.open {tab}`, `assets.inspect`, `assets.set
   {tab, inputQuery, inputFilter, outputQuery, favoritesOnly, grid, workflow}`, `assets.import {paths}`,
   `assets.refresh`, `assets.show {id, viewer, compare}`, `assets.addToWorkflow {id}`, `assets.useAsReference {id}`,

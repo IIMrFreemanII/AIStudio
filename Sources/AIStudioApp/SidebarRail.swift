@@ -153,7 +153,7 @@ struct SidebarPanelView: View {
 
     var body: some View {
         switch panel {
-        case .workflows: WorkflowsPanel()
+        case .workflows: WorkflowsPanelHost()
         case .movies: MoviesPanel()
         case .objects: Objects3DPanel()
         case .chats: SessionsPanel()
@@ -170,135 +170,7 @@ struct SidebarPanelView: View {
 
 // MARK: - workflows
 
-struct WorkflowsPanel: View {
-    @Environment(AppModel.self) private var model
-    @State private var query = ""
-    @State private var expanded = Set<URL>()
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PanelHeader(title: "Workflows") {
-                Button { model.newWorkflowFolder(in: nil) } label: { Image(systemName: "folder.badge.plus") }
-                    .mgHelp("New folder")
-                Button { NSWorkspace.shared.open(model.library.workflows) } label: { Image(systemName: "arrow.up.forward.app") }
-                    .mgHelp("Open the workflows folder in Finder")
-                Button { model.reloadWorkflows() } label: { Image(systemName: "arrow.clockwise") }
-                    .mgHelp("Refresh")
-            }
-            MGSearchField(prompt: "Search workflows", text: $query)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    OpenWorkflowsSection()
-                    let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-                    if q.isEmpty {
-                        folderContents(model.workflowTree, depth: 0)
-                    } else {
-                        ForEach(model.workflowTree.allWorkflows.filter { $0.name.lowercased().contains(q) }) { w in
-                            row(w, depth: 0)
-                        }
-                    }
-                    if model.workflowTree.allWorkflows.isEmpty {
-                        Text("Saved workflows appear here. Press ⌘S to save the current workflow.")
-                            .font(.mgCallout).foregroundStyle(MG.secondaryLabel)
-                            .padding(.horizontal, 16).padding(.vertical, 6)
-                    }
-                }
-                .padding(.bottom, 8)
-            }
-            .mgScrollIndicators()
-            .dropDestination(for: URL.self) { urls, _ in
-                for u in urls where u.pathExtension == "json" { model.moveWorkflow(u, to: model.library.workflows) }
-                return true
-            }
-        }
-        .onAppear { model.reloadWorkflows() }
-    }
-
-    func rename(_ url: URL, name: String) {
-        model.presenter.present(id: "rename") {
-            MGPromptSheet(title: "Rename “\(name)”", actionTitle: "Rename", text: name) { model.renameWorkflow(url, to: $0) }
-        }
-    }
-
-    func folderContents(_ folder: WorkflowFolder, depth: Int) -> AnyView {
-        AnyView(Group {
-            ForEach(folder.folders) { sub in
-                let isOpen = expanded.contains(sub.url)
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(MG.secondaryLabel)
-                        .rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .frame(width: 12)
-                    Image(systemName: isOpen ? "folder.fill" : "folder").foregroundStyle(MG.hueFolder)
-                    Text(sub.name).lineLimit(1)
-                    Spacer()
-                }
-                .mgRow(indent: CGFloat(depth) * 14)
-                .onTapGesture {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        if isOpen { expanded.remove(sub.url) } else { expanded.insert(sub.url) }
-                    }
-                }
-                .mgContextMenu { folderMenu(sub) }
-                .dropDestination(for: URL.self) { urls, _ in
-                    for u in urls { model.moveWorkflow(u, to: sub.url) }
-                    return true
-                }
-                if isOpen { folderContents(sub, depth: depth + 1) }
-            }
-            ForEach(folder.workflows) { w in row(w, depth: depth) }
-        })
-    }
-
-    func row(_ w: WorkflowEntry, depth: Int) -> some View {
-        let open = model.tabs.first { $0.fileURL == w.url }
-        let active = open?.id == model.activeTabID
-        return HStack(spacing: 6) {
-            Image(systemName: "doc.text").foregroundStyle(active ? MG.accent : MG.secondaryLabel)
-            Text(w.name).lineLimit(1)
-            Spacer()
-            if let open {
-                Circle().fill(open.id == model.activeTabID ? MG.accent : MG.tertiaryLabel)
-                    .frame(width: 6, height: 6).mgHelp("Open")
-            }
-        }
-        .mgRow(selected: active, indent: CGFloat(depth) * 14 + 16)
-        .mgTestAnchor("workflow-row:\(w.name)")
-        .onTapGesture { model.open(w.url) }
-        .draggable(w.url)
-        .mgContextMenu {
-            MGMenuItem.button("Open") { model.open(w.url) }
-            MGMenuItem.button("Rename…") { rename(w.url, name: w.name) }
-            MGMenuItem.button("Duplicate") { model.duplicateWorkflow(w.url) }
-            MGMenuItem.menu("Move to", icon: nil) {
-                MGMenuItem.button("Workflows", icon: "folder") { model.moveWorkflow(w.url, to: model.library.workflows) }
-                for f in allFolders(model.workflowTree) {
-                    MGMenuItem.button(f.path.replacingOccurrences(of: model.library.workflows.path + "/", with: ""),
-                                      icon: "folder") { model.moveWorkflow(w.url, to: f) }
-                }
-            }
-            MGMenuItem.divider
-            MGMenuItem.button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([w.url]) }
-            MGMenuItem.button("Move to Trash", destructive: true) { model.trashWorkflow(w.url) }
-        }
-    }
-
-    func folderMenu(_ f: WorkflowFolder) -> [MGMenuItem] {
-        [
-            .button("New Folder Inside") { model.newWorkflowFolder(in: f.url) },
-            .button("Rename…") { rename(f.url, name: f.name) },
-            .button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([f.url]) },
-            .divider,
-            .button("Move to Trash", destructive: true) { model.trashWorkflow(f.url) },
-        ]
-    }
-
-    func allFolders(_ f: WorkflowFolder) -> [URL] {
-        f.folders.flatMap { [$0.url] + allFolders($0) }
-    }
-}
+// The Workflows panel is MetalGraphics: `WorkflowsPanel` in MGSurfaces, kept in step by `WorkflowsBridge`.
 
 // MARK: - node library
 

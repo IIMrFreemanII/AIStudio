@@ -67,44 +67,40 @@ enum SmokeChrome {
         func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
         var menuTitles: [String] { MGFloating.shared.menu?.root.items.map(\.title) ?? [] }
 
-        // MARK: context menu on a sidebar row
+        // MARK: a context menu and its keyboard, on the empty canvas (the sidebar's panels are MetalGraphics now)
 
-        guard var row = MGTestAnchors.frame("workflow-row:Chrome Test") else { say("no workflow row"); return false }
-        await rightClick(center(row))
-        check(MGFloating.shared.isMenuOpen && menuTitles.contains("Rename…") && menuTitles.contains("Move to Trash"),
-              "right-click on a workflow opens its design-system menu (\(menuTitles.filter { !$0.isEmpty }.joined(separator: ", ")))")
+        guard let canvasFrame = MGTestAnchors.frame("graph-canvas") else { say("no graph canvas"); return false }
+        let empty = CGPoint(x: canvasFrame.maxX - 30, y: canvasFrame.maxY - 90)
+        await rightClick(empty)
+        check(MGFloating.shared.isMenuOpen && menuTitles.contains("Add Node…") && menuTitles.contains("Fit Graph to Window"),
+              "right-click on the canvas opens its design-system menu (\(menuTitles.filter { !$0.isEmpty }.joined(separator: ", ")))")
         await key(125, "\u{F701}")
         check(MGFloating.shared.menu?.root.highlighted == 0, "↓ highlights the first item")
         await key(53, "\u{1B}")
         check(!MGFloating.shared.isMenuOpen, "Esc closes the menu")
-        await rightClick(center(row))
+        await rightClick(empty)
         await click(CGPoint(x: window.frame.midX, y: window.frame.minY + 40))
         check(!MGFloating.shared.isMenuOpen, "a click outside closes the menu")
 
-        // Left-clicks go through the catcher: opening the workflow from its row.
-        let blank = model.newTab()
-        check(model.activeTabID == blank.id, "a new tab is active")
-        // The new workflow joins the Open list above the saved ones, so the row moved down.
-        await settle()
-        row = MGTestAnchors.frame("workflow-row:Chrome Test") ?? row
-        check(MGTestAnchors.frame("open-workflow:\(blank.name)") != nil, "the new workflow is listed under Open")
-        await click(center(row))
-        check(model.active.fileURL?.lastPathComponent == "Chrome Test.json", "a left-click on the row still opens the workflow")
-
-        // ↓ ↓ Return runs the second item: Rename… shows the prompt.
-        await rightClick(center(row))
-        await key(125, "\u{F701}"); await key(125, "\u{F701}")
+        // ↓ Return runs the first item: Add Node… shows the palette.
+        await rightClick(empty)
+        await key(125, "\u{F701}")
         await key(36, "\r")
         await settle()
-        check(model.presenter.top?.id == "rename", "↓ ↓ Return chooses Rename…, which shows the rename prompt")
-        model.presenter.dismiss("rename")
+        check(model.showPalette, "↓ Return chooses Add Node…, which shows the node palette")
+        model.showPalette = false
+        await settle()
+        // A blank workflow beside the saved one, the saved one in front: what the alerts below close.
+        let chrome = model.active
+        _ = model.newTab()
+        model.activate(chrome.id)
         await settle()
 
         // A SwiftUI overlay on top (the viewer) keeps right-clicks from reaching the catchers under it.
         model.viewerResult = NodeResult(node: "save", kind: .image, image: nil, url: nil)
         await settle(0.5)
-        await rightClick(center(row))
-        check(!MGFloating.shared.isMenuOpen, "the viewer covers the sidebar: no row menu opens through it")
+        await rightClick(empty)
+        check(!MGFloating.shared.isMenuOpen, "the viewer covers the canvas: no menu opens through it")
         MGFloating.shared.closeAll()
         model.viewerResult = nil
         await settle(0.4)
@@ -179,23 +175,26 @@ enum SmokeChrome {
             check(false, "the graph canvas and its default nodes are there")
         }
 
-        // MARK: a pop-up picker
+        // MARK: a pop-up picker: a Load Mask node's channel, in the inspector
 
-        AppDefaults.shared.set(SidebarPanel.assets.rawValue, forKey: "sidebarPanel")
-        AppDefaults.shared.set("input", forKey: "assetsTab")
+        let savedGraph = model.active.graph
+        model.addNode(type: "LoadMask", at: GraphPoint(x: 40, y: 380), undoManager: nil)
+        model.selection = ["loadmask"]
         await settle(0.8)
-        if let filter = MGTestAnchors.frame("assets-filter") {
-            await click(center(filter))
-            check(menuTitles == ["All", "Images", "Masks", "Videos", "Sounds", "3D Models"]
-                  && MGFloating.shared.menu?.root.items.first?.checked == true, "the picker opens its options with All checked")
+        if let picker = MGTestAnchors.frame("inspector-choice:channel") {
+            await click(center(picker))
+            check(menuTitles == ["luminance", "alpha", "red"]
+                  && MGFloating.shared.menu?.root.items.first?.checked == true, "the picker opens its options with the value checked")
             await key(125, "\u{F701}"); await key(125, "\u{F701}"); await key(36, "\r")
             check(!MGFloating.shared.isMenuOpen, "Return picks an option and closes the menu")
-            await click(center(filter))
-            check(MGFloating.shared.menu?.root.items.first(where: \.checked)?.title == "Images", "the picker now shows Images")
+            await click(center(picker))
+            check(MGFloating.shared.menu?.root.items.first(where: \.checked)?.title == "alpha", "the picker now shows alpha")
             await key(53, "\u{1B}")
         } else {
-            check(false, "the assets filter is on screen")
+            check(false, "the inspector's channel picker is on screen")
         }
+        model.selection = []
+        model.active.graph = savedGraph
         AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
         await settle(0.5)
 
@@ -209,7 +208,7 @@ enum SmokeChrome {
         let alert = model.presenter.top
         check(alert?.kind == .alert && alert?.actions.map(\.label) == ["Save", "Don't Save", "Cancel"],
               "closing a dirty tab asks Save / Don't Save / Cancel")
-        await rightClick(center(row))
+        await rightClick(empty)
         check(!MGFloating.shared.isMenuOpen, "context menus stay shut under an alert")
         await key(53, "\u{1B}")
         await settle()
