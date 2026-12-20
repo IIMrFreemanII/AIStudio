@@ -169,6 +169,8 @@ public final class MainWindow: SingleChildElement {
     let store: MainWindowStore
     /// The cost gates: sheets on the window, whatever is in front.
     @Bindable let gate: CostGateModel
+    /// The full-window viewer, over everything.
+    @Bindable let viewer: ViewerModel
     let centreHost: NativeViewHost
     let helperHost: NativeViewHost
     let sidebarHost: NativeViewHost
@@ -181,6 +183,7 @@ public final class MainWindow: SingleChildElement {
         self.model = store.model
         self.store = store
         self.gate = SheetsStore.shared.gate
+        self.viewer = ResultsStore.shared.viewer
         self.centreHost = store.centre ?? NativeViewHost(label: "Centre") { NSView() }
         self.helperHost = store.helper ?? NativeViewHost(label: "Graph Helper") { NSView() }
         self.sidebarHost = store.sidebar ?? NativeViewHost(label: "Sidebar") { NSView() }
@@ -220,7 +223,7 @@ public final class MainWindow: SingleChildElement {
                         if self.model.panel == "metalgraphics" {
                             VList(spacing: 0, items: self.slot) { _ in PreviewPanel(store: .shared) }
                         }
-                        if self.model.swiftUIPanel {
+                        if self.model.swiftUIPanel && !self.viewer.shown {
                             NativeView(self.sidebarHost).frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -296,7 +299,11 @@ public final class MainWindow: SingleChildElement {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.contentBackground)
                 } else {
-                    NativeView(self.centreHost).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if self.viewer.shown {
+                        EmptyElement().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        NativeView(self.centreHost).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
                 if self.model.helperShown {
                     Divider()
@@ -309,7 +316,11 @@ public final class MainWindow: SingleChildElement {
                             .onChanged(self.dragHelper)
                             .onEnded(self.endDrag))
                         .help("Drag to change the Graph Helper's width")
-                    NativeView(self.helperHost).frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
+                    if self.viewer.shown {
+                        EmptyElement().frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
+                    } else {
+                        NativeView(self.helperHost).frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
+                    }
                 }
                 if self.model.inspectorShown {
                     Divider()
@@ -330,6 +341,17 @@ public final class MainWindow: SingleChildElement {
             }
             // The preset gallery and Save as Preset: sheets this tree presents.
             VList(spacing: 0, items: self.slot) { _ in PresetSheets(store: .shared) }.frame(width: 1, height: 1)
+            if self.viewer.shown {
+                VList(spacing: 0, items: self.slot) { _ in ViewerPanel(store: .shared) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if self.model.dropTargeted {
+                EmptyElement()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .border(.accent, width: 3, in: .rect(cornerRadius: 12))
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
         }
         .dropDestination(for: ExternalItem.self, action: self.dropped, isTargeted: self.targeted)
         .sheet(isPresented: $gate.shown) { CostGatePanel(store: .shared) }

@@ -41,6 +41,7 @@ package final class MainWindowBridge {
                        helper: NativeViewHost(views.helper, label: "Graph Helper"),
                        sidebar: NativeViewHost(views.sidebar, label: "Sidebar panel"))
         ResultsStore.shared.model3D = NativeViewHost(views.result3D, label: "3D model")
+        ResultsStore.shared.viewer3D = NativeViewHost(views.viewer3D, label: "3D model in the viewer")
         store.setActions(perform: { [weak self] action in self?.perform(action) })
         let watcher = ModelWatcher { [weak self] in self?.treeChanged() }
         store.model.__observers(named: "*").add(watcher, token: 0)

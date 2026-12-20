@@ -740,8 +740,14 @@ are the Workflows panel's (phase 3).
   `SheetsBridge` whichever gate waits and closed when the app clears it. `CostGateSheet` stays SwiftUI for the Movie
   studio and the prompt chats' card (phase 5). Commands `gate.inspect`, `gate.choose`, `gate.run`, `gate.cancel`;
   checks: a golden light and dark, `--smoke-metalgraphics` on a gate it makes (its Run only notes that it ran).
-- Next: 4.7b, the title bar in the tree (with the library's drag regions), the welcome page, Add from Link / Add File (one sheet for the main and Models windows), the viewer over the window in the tree, and
-  the snapshot tool's remaining shots of the window.
+- Done: the viewer is in the window's tree, over everything (its own host goes); a 3D result in it is a `NativeView`.
+  While it is open the native views under it (a SwiftUI sidebar panel, the Graph Helper, what is in front, a 3D result
+  in the pane) hide, since they would draw above it, and its background takes the clicks it doesn't use. It takes the
+  keyboard when it opens. Checked live: open on a picture, a click on the rail under it does nothing, Escape closes
+  it; idle, no log errors. The audit reports the elements under it as overlapping (a false positive: they are covered).
+  `--smoke-chrome` not re-run (the screen was locked).
+- Next: 4.7b, the title bar in the tree (with the library's drag regions), the welcome page, Add from Link / Add File (one sheet for the main and Models windows), and the snapshot tool's remaining shots of the
+  window.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the

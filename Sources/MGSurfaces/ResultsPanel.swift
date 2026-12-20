@@ -37,6 +37,9 @@ public final class ResultsModel {
     public var canOpenViewer: Bool = false
     public var showsStrip: Bool = false
 
+    /// The viewer covers the pane: its native view (a 3D model), which would draw above the viewer, hides.
+    public var underViewer: Bool = false
+
     public init() {}
 }
 
@@ -107,6 +110,12 @@ public final class ResultsStore: @unchecked Sendable {
         set { self.lock.withLock { self.model3DHost = newValue } }
     }
     private var model3DHost: NativeViewHost?
+    /// The viewer's 3D model: the SwiftUI viewer, as `model3D`.
+    public var viewer3D: NativeViewHost? {
+        get { self.lock.withLock { self.viewer3DHost } }
+        set { self.lock.withLock { self.viewer3DHost = newValue } }
+    }
+    private var viewer3DHost: NativeViewHost?
     private let lock = NSLock()
     private var ids: [String] = []
     private var items: [String: ResultThumbItem] = [:]
@@ -214,7 +223,7 @@ public final class ResultsPanel: SingleChildElement {
                     if self.model.shows == .audio {
                         MediaPlayer("Result", url: self.model.media, kind: .audio)
                     }
-                    if self.model.shows == .model3d {
+                    if self.model.shows == .model3d && !self.model.underViewer {
                         NativeView(self.model3D).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
         
@@ -313,18 +322,24 @@ public final class ResultThumb: SingleChildElement {
 public final class ViewerPanel: SingleChildElement {
     @Bindable let model: ViewerModel
     let store: ResultsStore
+    let model3D: NativeViewHost
 
     public init(store: ResultsStore = .shared) {
         self.model = store.viewer
         self.store = store
+        self.model3D = store.viewer3D ?? NativeViewHost(label: "3D model") { NSView() }
         super.init()
     }
 
     @UIElementBuilder public var body: [UIElement] {
         ZStack(alignment: .top) {
+            // Takes the clicks the result doesn't: nothing under the viewer is reached through it.
             EmptyElement()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.windowBackground)
+                .contentShape(.rect)
+                .onTap { _ in }
+                .help("The viewer")
             if self.model.shows == .image {
                 ImageViewer("Viewer", image: self.model.image, zoom: $model.zoom)
                     .onGeometryChange(for: SIMD2<Float>.self, of: { $0.size }) { size in self.model.viewSize = size }
@@ -337,6 +352,9 @@ public final class ViewerPanel: SingleChildElement {
             }
             if self.model.shows == .video {
                 MediaPlayer("Viewer", url: self.model.media, kind: .video).padding(40)
+            }
+            if self.model.shows == .model3d {
+                NativeView(self.model3D).padding(.vertical, 64).padding(.horizontal, 40)
             }
             if self.model.shows == .audio {
                 MediaPlayer("Viewer", url: self.model.media, kind: .audio).padding(40)

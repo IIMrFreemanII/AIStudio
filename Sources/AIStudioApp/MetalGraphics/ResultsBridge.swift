@@ -125,6 +125,7 @@ package final class ResultsBridge {
     // MARK: The viewer
 
     private func mirrorViewer(_ model: AppModel) {
+        put(self.results, \.underViewer, model.viewerResult != nil)
         guard let current = model.viewerResult else {
             put(self.viewer, \.shown, false)
             self.viewed = nil
@@ -132,6 +133,10 @@ package final class ResultsBridge {
         }
         let items = model.viewerItems
         let index = items.firstIndex { $0.id == current.id || ($0.url != nil && $0.url == current.url) }
+        if !self.viewer.shown, let view = EditorBridge.canvasView {
+            // The viewer takes the keyboard when it opens (← →, Escape), from a SwiftUI field or a hosted pane.
+            view.window?.makeFirstResponder(view)
+        }
         put(self.viewer, \.shown, true)
         put(self.viewer, \.title, current.url?.lastPathComponent ?? "Preview")
         put(self.viewer, \.position, index.map { "\($0 + 1) of \(items.count)" } ?? "")

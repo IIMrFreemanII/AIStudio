@@ -63,7 +63,6 @@ struct ContentView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .overlay {
-            if model.viewerResult != nil { ViewerHost().transition(.opacity) }
             if model.chatViewer != nil { ChatMediaViewer().transition(.opacity) }
         }
         .navigationTitle(model.active.name + (model.active.isDirty ? " — Edited" : ""))
