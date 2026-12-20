@@ -19,6 +19,8 @@ public final class MainWindowModel {
     public var sidebarWidth: Float = 270
     /// The workflow is in front: the canvas over the results; else the centre's native view.
     public var workflowInFront: Bool = true
+    /// The welcome page is in front: drawn by the tree.
+    public var welcomeInFront: Bool = false
     public var helperShown: Bool = false
     public var helperWidth: Float = 380
     public var inspectorShown: Bool = true
@@ -439,6 +441,9 @@ public final class MainWindow: SingleChildElement {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.contentBackground)
+                } else if self.model.welcomeInFront {
+                    VList(spacing: 0, items: self.slot) { _ in WelcomePage(store: .shared) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     if self.viewer.shown {
                         EmptyElement().frame(maxWidth: .infinity, maxHeight: .infinity)

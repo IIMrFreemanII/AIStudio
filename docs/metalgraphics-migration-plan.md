@@ -755,8 +755,12 @@ are the Workflows panel's (phase 3).
   `MemoryGauge` and `LoadedModelsView` go, and the snapshot tool's shot 29. The Studio agent's anchors
   (`studio-agent-button`, `generate-button`, `results-button`) come from the toolbar's frames. Checked live with real
   input: a drag on the bar moves the window, the sidebar button, the run target's menu; idle; `--smoke-chrome` passes.
-- Next: 4.7b, the welcome page, Add from Link / Add File (one sheet for the main and Models windows), and the snapshot tool's remaining shots of the
-  window.
+- Done: the welcome page is in the window's tree (`MGSurfaces.WelcomePage`, kept in step by `WelcomeBridge`): the idea
+  box, the start cards (Workflow's menu a popover), four columns of recents and the strip of what was made, their
+  pictures read once per file off main. The Studio agent's anchors come from the tree's frames, as the rail's do;
+  the commands are `welcome.*`. Departure: the header's animated orb is the Studio agent's icon.
+- Next: the rest of 4.7b, Add from Link / Add File (one sheet for the main and Models windows), and the snapshot
+  tool's remaining shots of the window.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the

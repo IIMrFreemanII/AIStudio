@@ -55,6 +55,10 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.toggle {what, on}`, `window.resize {column, to}`.
   The SwiftUI not moved yet shows in `NativeView`s (`Centre`, `Graph Helper`, `Sidebar panel`): automation sees the
   element, not its content.
+- **The welcome page** (MetalGraphics, scene `main`, in front with nothing open): `welcome.inspect`,
+  `welcome.ask {text}` (the Studio Agent: needs a language model), `welcome.start {kind}`, `welcome.showAll {panel}`,
+  `welcome.open {id}`, `welcome.made {index|file}`, `welcome.reload`; its controls by label (the idea box's prompt,
+  `Ask the Studio Agent`, the start cards' titles, `Show All <column>`, each recent's and tile's title).
 - **Workflow editor** (MetalGraphics, scene `main`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
   `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
   `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,

@@ -136,7 +136,7 @@ with its name, `Generate` (`Queue` while one runs, with the batch count), `Resul
 empty parts drag the window), the rail (Home and a button per panel, by its title;
 the queue's count as a badge), the sidebar (the MetalGraphics panels in the tree; Movies, 3D Objects, Sessions and
 Servers are SwiftUI in a `NativeView` labelled `Sidebar panel`), the canvas over the results (or what is in front
-instead, in the `NativeView` labelled `Centre`: the welcome page, a chat, a movie, a 3D object), the Graph Helper
+instead: the welcome page, in the tree; a chat, a movie or a 3D object, in the `NativeView` labelled `Centre`), the Graph Helper
 (`NativeView` `Graph Helper`) and the inspector. The column handles are found by `.help` ("Drag to change the …").
 Files dropped on the window open, as before.
 
@@ -148,6 +148,25 @@ Files dropped on the window open, as before.
 | `window.home` | none | the rail's Home: the welcome page in front |
 | `window.toggle` | `what` (`results`, `helper`, `inspector`), `on` | the title bar's Results, Graph Helper and Inspector buttons |
 | `window.resize` | `column` (`sidebar`, `helper`, `inspector`, `results`), `to` (points) | a handle's drag, clamped the same (240–420, 320–600, 280–460, 150–900); saved in the settings |
+
+### The welcome page (MetalGraphics, scene `main`)
+
+In front when nothing else is open (`window.home`, ⌘0). The idea box (prompt `What do you want to make?`, then Return
+or `Ask the Studio Agent`), the start cards by title (`Character Chat`, `Movie`, `3D Object`, `Prompt Chat`, and
+`Workflow`, whose popover holds `Blank Workflow`, `From a Preset…`, `Open…`), four columns of recents (`Show All Chats`,
+`Show All Movies`, `Show All 3D Objects`, `Show All Workflows`; each recent by its title) and the strip of what was made
+lately (each tile by its title). The Studio agent's anchors: `welcome-page`, `welcome-ask`, `welcome-start:<kind>`,
+`welcome-recent:<id>`, `welcome-made:<file name>`.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `welcome.inspect` | none | `shown`, `idea`, `agentReady`, `note` (the line under the box), `needsServer`, `loaded`, `chats`, `movies`, `objects`, `workflows` (`id`, `title`, `detail`, `picture`), `made` (`file`, `title`, `badge`, `picture`) |
+| `welcome.ask` | `text` | typed in the idea box, then Return: the Studio Agent opens with it and starts (a language model must be set: `not_ready` otherwise) |
+| `welcome.start` | `kind` (`character`, `movie`, `object3d`, `prompt`, `blank`, `preset`, `open`) | a start card (the last three: the Workflow card's menu); `movie`, `object3d` and `prompt` make one |
+| `welcome.showAll` | `panel` (`chats`, `movies`, `objects`, `workflows`) | a column's Show All: the sidebar on that panel |
+| `welcome.open` | `id` (from `welcome.inspect`) | a click on a recent |
+| `welcome.made` | `index` or `file` | a click on a tile: the viewer over the strip, ← → and Go to Source |
+| `welcome.reload` | none | reads the recents again (they are read when the page shows and when something new could be in them) |
 
 ### Workflow editor (MetalGraphics, scene `main`)
 

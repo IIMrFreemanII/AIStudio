@@ -194,6 +194,7 @@ package struct AIStudioApp: App {
             InspectorBridge.current = InspectorBridge(model: model)
             ResultsBridge.current = ResultsBridge(model: model)
             SheetsBridge.current = SheetsBridge(model: model)
+            WelcomeBridge.current = WelcomeBridge(model: model)
             MainWindowBridge.ensure(model: model, modelStore: store)
         }
     }
@@ -223,6 +224,7 @@ package struct AIStudioApp: App {
                     if InspectorBridge.current == nil { InspectorBridge.current = InspectorBridge(model: model) }
                     if ResultsBridge.current == nil { ResultsBridge.current = ResultsBridge(model: model) }
                     if SheetsBridge.current == nil { SheetsBridge.current = SheetsBridge(model: model) }
+                    if WelcomeBridge.current == nil { WelcomeBridge.current = WelcomeBridge(model: model) }
                 }
         }
         .defaultSize(width: 1440, height: 900)

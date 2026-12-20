@@ -11,16 +11,14 @@ import SwiftUI
 // metalgraphics-migration-plan.md, phase 4.7): what is in front instead of the workflow, the Graph Helper, and the
 // SwiftUI sidebar panels. This file imports SwiftUI only.
 
-/// What is in front instead of the workflow: the welcome page, a movie, a 3D object, or a chat (the chat in front and
+/// What is in front instead of the workflow and the welcome page (the tree draws those): a movie, a 3D object, or a chat (the chat in front and
 /// the last few used stay built, hidden: going back to one shows it at once).
 struct MainCentre: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         Group {
-            if model.welcomeInFront {
-                WelcomeView()
-            } else if let movie = model.activeMovie {
+            if let movie = model.activeMovie {
                 MovieView(doc: movie).id(movie.id)
             } else if let object = model.activeObject {
                 Object3DView(doc: object).id(object.id)
