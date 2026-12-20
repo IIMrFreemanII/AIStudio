@@ -651,7 +651,28 @@ are the Workflows panel's (phase 3).
     seed" step), idle.
   - Not re-run: `--smoke-chrome` after this change — the Mac's screen was locked (loginwindow in front), so no app
     could become active for its real events; it passed in full at the end of 4.3.
-- Next: 4.5, results and the viewer.
+- Done: 4.5, results and the viewer.
+  - `ResultsPanel` (MGSurfaces): the title bar (the file, Reveal, Open in the viewer, Hide), the result — the empty
+    state, a run starting, a picture in the library's `ImageViewer` (its menu: Open in Viewer, Reveal, Copy Image),
+    two compared, a video or a sound in `MediaPlayer` — and the strip of the tab's results (a click shows one, a double
+    click opens it). Collapsed, it is the title bar alone.
+  - `ViewerPanel`: the full-window viewer, a MetalGraphics host laid over the window that takes the keyboard when it
+    opens: the bar (name, place, size, −, %, +, 1:1, Fit, Reveal, ×), ← → and the side buttons, Escape.
+  - `ResultsBridge` mirrors the front tab's preview, shown result, compare and outputs, makes each picture a texture
+    once, and reads the viewer's picture from its file off the main thread.
+  - 3D results stay the SwiftUI viewer (`Model3DView`), laid over the pane and the viewer, until 4.7 settles SwiftUI
+    inside a tree.
+  - Gone: `ResultsPane`, `ResultContent`, `ResultStrip`, `ResultThumb`, `ResultViewer` and `CompareView`.
+  - Commands: `results.inspect`, `results.show`, `results.reveal`, `results.copy`, `results.hide`, `viewer.open`,
+    `viewer.step`, `viewer.zoom`, `viewer.close`; View ▸ Open Result in Viewer and Hide Results Pane map to them
+    (coverage: 153 commands, no gaps).
+  - Checks: `ResultsPanelTests` (4, goldens of the pane light and dark and of the viewer); `--smoke-metalgraphics` on
+    two pictures it makes (Reveal and Copy only where they refuse); checked live on a result shown from Assets: the
+    pane, the viewer at 85%, "1 of 63", Escape closing it; idle, no log errors.
+  - Known: the audit reports the picture's right-click area as unlabeled — the library's `.contextMenu` wrapper takes
+    no label from what it wraps (a library change).
+  - Not run: `--smoke-chrome` (the screen was still locked).
+- Next: 4.6, the editor's sheets.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the

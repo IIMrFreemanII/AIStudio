@@ -63,6 +63,9 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - **Inspector** (MetalGraphics, scene `inspector`): `inspector.inspect` (the rows for the selection),
   `inspector.set {label|id, value}`, `inspector.press {label|id, button}`. Real input: rows are labelled by their
   label's text; a field keeps its text on Return or after a pause.
+- **Results and the viewer** (MetalGraphics, scenes `results` and `viewer`): `results.inspect`, `results.show {id|index,
+  open}`, `results.reveal`, `results.copy`, `results.hide`, `viewer.open`, `viewer.step {by}`, `viewer.zoom {to}`,
+  `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model.
 - **Workflows panel** (MetalGraphics, scene `workflows`, in the rail): `workflows.open`, `workflows.inspect`,
   `workflows.search {query}`, `workflows.refresh`, `workflows.toggle {path}`, `workflows.openFile {path}`, the open
   workflows by tab id (`workflows.activate`, `workflows.close`, `workflows.closeOthers`, `workflows.save`,

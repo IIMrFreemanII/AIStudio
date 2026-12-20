@@ -400,7 +400,7 @@ struct MaskEditorTarget: Identifiable {
 
 extension AppModel {
     /// What the results pane shows now, as a result.
-    var displayedResult: NodeResult? {
+    package var displayedResult: NodeResult? {
         let doc = active
         if let url = doc.displayedMediaURL, doc.displayedMediaKind != .image {
             return NodeResult(node: "", kind: doc.displayedMediaKind, image: doc.displayedImage, url: url)

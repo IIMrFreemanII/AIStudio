@@ -107,16 +107,16 @@ struct ContentView: View {
                                     .zIndex(on ? 1 : 0)
                             }
                         }
-                    } else if model.showResultsPane && ResultsPane.hasContent(model.active, model: model) {
+                    } else if model.showResultsPane && model.resultsHaveContent(model.active) {
                         VSplitView {
                             graphEditor
-                            ResultsPane()
+                            ResultsHost()
                                 .frame(minHeight: 150, idealHeight: 280, maxHeight: .infinity)
                         }
                     } else {
                         // Nothing to show yet: the results pane is just its title bar, so the graph gets the room.
                         graphEditor
-                        if model.showResultsPane { ResultsPane(collapsed: true) }
+                        if model.showResultsPane { ResultsHost().frame(height: 32) }
                     }
                 }
                 .background(MG.windowBackground)
@@ -160,7 +160,7 @@ struct ContentView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .overlay {
-            if model.viewerResult != nil { ResultViewer().transition(.opacity) }
+            if model.viewerResult != nil { ViewerHost().transition(.opacity) }
             if model.chatViewer != nil { ChatMediaViewer().transition(.opacity) }
         }
         .onChange(of: model.showServersPanel) { _, show in

@@ -84,7 +84,9 @@
         "Graph > Align > Align Vertical Centers": "editor.align",
         "Graph > Align > Align Bottom Edges": "editor.align",
         "Graph > Align > Distribute Horizontally": "editor.align",
-        "Graph > Align > Distribute Vertically": "editor.align"
+        "Graph > Align > Distribute Vertically": "editor.align",
+        "View > Open Result in Viewer": "viewer.open",
+        "View > Hide Results Pane": "results.hide"
       },
       "ignoreMenus": {
         "File > New Chat": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
@@ -102,7 +104,6 @@
         "View > * Sidebar": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "View > * Results Pane": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "View > * Graph Helper": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "View > Open Result in Viewer": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "View > * Side Panel": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "View > * Files": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "View > * Changes": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
