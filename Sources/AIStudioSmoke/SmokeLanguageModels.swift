@@ -71,8 +71,7 @@ extension SmokeTest {
               "the tab is shown, and a model can be added")
         check((listed?["errors"].array ?? []).contains { $0.string?.hasPrefix("Smoke LLM GPU:") == true },
               "the server that didn't answer says why")
-        try? await Task.sleep(for: .milliseconds(200))
-        check(MGTestAnchors.frame("servers-tabs") != nil, "the tab switch is on screen (the Studio agent's servers-tabs)")
+        await checkAnchors(["servers-tabs"], "the tab switch is on screen (the Studio agent's servers-tabs)", check: check)
 
         guard let opened = await run("llm.add", ["server": .string(gpu.id), "link": "fake/agent"]) else { return }
         check(opened["add"]["link"].string == "fake/agent" && opened["add"]["canInstall"].bool == false,

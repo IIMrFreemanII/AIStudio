@@ -32,10 +32,8 @@ extension SmokeTest {
         }
         check(page?["shown"].bool == true && page?["loaded"].bool == true, "Home shows the welcome page, its recents read")
         check(page?["note"].string?.isEmpty == false, "the idea box says what happens next: \(page?["note"].string ?? "")")
-        try? await Task.sleep(for: .milliseconds(200))
-        check(MGTestAnchors.frame("welcome-page") != nil && MGTestAnchors.frame("welcome-ask") != nil
-              && MGTestAnchors.frame("welcome-start:workflow") != nil,
-              "the page, its idea box and its start cards are on screen (the Studio agent's anchors)")
+        await checkAnchors(["welcome-page", "welcome-ask", "welcome-start:workflow"],
+                           "the page, its idea box and its start cards are on screen (the Studio agent's anchors)", check: check)
         if let r = await run("welcome.showAll", ["panel": "workflows"]) {
             check(r["shown"].bool == true && d.string(forKey: "sidebarPanel") == "workflows" && d.object(forKey: "sidebarOpen") as? Bool == true,
                   "Show All opens the sidebar on its panel, the page staying in front")
