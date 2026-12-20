@@ -24,10 +24,10 @@ package final class MovieDocument: Identifiable {
     /// A stage's work waiting for the user's OK on its cost.
     package var pendingGate: CostGate?
     /// How many renders the next job may send at once, as chosen on its cost sheet (nil: as many as the server runs).
-    var parallelLimit: Int?
+    package var parallelLimit: Int?
 
     /// Where the film was last exported (this session).
-    var lastExport: URL?
+    package var lastExport: URL?
 
     /// What the shot list's checks still found after asking again, by scene id (lines in no shot, a runtime far off).
     package var shotNotes: [String: String] = [:]
@@ -60,7 +60,7 @@ package final class MovieDocument: Identifiable {
 
     /// The shots and scenes the per-sequence pages show: the chosen sequence's, or all.
     package var scopeShots: [Shot] { movie.shots(inSequence: sequence) }
-    var scopeScenes: [MovieScene] { movie.scenes(inSequence: sequence) }
+    package var scopeScenes: [MovieScene] { movie.scenes(inSequence: sequence) }
     /// The chosen sequence ("Sequence 2 · The storm"), for titles; nil for the whole film.
     package var scopeTitle: String? {
         guard movie.sequences.count > 1, let sequence,

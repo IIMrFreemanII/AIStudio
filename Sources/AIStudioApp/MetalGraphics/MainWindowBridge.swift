@@ -41,6 +41,9 @@ package final class MainWindowBridge {
         let views = MainWindowHosting.views(model: model, store: modelStore)
         // The sidebar panels of the modules above MGSurfaces.
         store.setPanel(MainPanel.chats.rawValue) { SessionsPanel(store: .shared) }
+        store.setPanel(MainPanel.movies.rawValue) { MoviesPanel(store: .shared) }
+        // What is in front instead of the workflow, drawn by the tree: the movie's workspace (MGStudios).
+        store.setCentre("movie") { MovieWorkspace(store: .shared) }
         store.setPanel(MainPanel.servers.rawValue) { ServersTabsPanel(servers: .shared, store: .shared) }
         // The language models' sheets, which the window's tree presents (`LanguageModelsBridge` asks for them).
         store.setSheet(LanguageModelsBridge.addSheet) { LLMAddPanel(store: .shared) }
@@ -77,7 +80,7 @@ package final class MainWindowBridge {
         guard let model else { return }
         let d = AppDefaults.shared
         struct State {
-            var workflow = true, welcome = false, results = true, expanded = false, helper = false
+            var workflow = true, welcome = false, movie = false, results = true, expanded = false, helper = false
             var running = "", error = "", queued = 0, servers = false
             var title = "", subtitle = "", studio = false, memory = 0, isRunning = false, generate = "Generate"
             var loaded: [MainLoadedModel] = [], budget = "", target = "", targets: [MainRunTarget] = []
@@ -86,6 +89,7 @@ package final class MainWindowBridge {
             var s = State()
             s.welcome = model.welcomeInFront
             s.workflow = model.workflowInFront
+            s.movie = model.activeMovie != nil
             s.results = model.showResultsPane
             s.expanded = model.resultsHaveContent(model.active)
             s.helper = s.workflow && ((model.promptDock.map { $0.workflowID == model.activeTabID } ?? false) || model.showHelper)
@@ -128,6 +132,7 @@ package final class MainWindowBridge {
         defer { self.mirroring = false }
         put(self.window, \.workflowInFront, state.workflow)
         put(self.window, \.welcomeInFront, state.welcome)
+        put(self.window, \.centre, state.movie ? "movie" : "")
         put(self.window, \.resultsShown, state.results)
         put(self.window, \.resultsExpanded, state.expanded)
         put(self.window, \.helperShown, state.helper)
@@ -162,6 +167,7 @@ package final class MainWindowBridge {
             if panel == .assets { AssetsBridge.current?.appeared() }
             if panel == .workflows { WorkflowsBridge.current?.appeared() }
             if panel == .chats { SessionsBridge.current?.appeared() }
+            if panel == .movies { MoviesBridge.current?.appeared() }
             if panel == .servers {
                 ServersBridge.current?.appeared()
                 if ServersStore.shared.model.tab == ServersTab.languageModels.rawValue { LanguageModelsBridge.current?.appeared() }

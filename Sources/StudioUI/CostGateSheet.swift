@@ -2,19 +2,6 @@ import MGDesign
 import MovieCore
 import SwiftUI
 
-package enum MovieFormat {
-    /// "1:05", "0:08", "1:02:05".
-    package static func time(_ seconds: Double) -> String {
-        let s = Int(seconds.rounded())
-        if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }
-        return String(format: "%d:%02d", s / 60, s % 60)
-    }
-
-    package static func seconds(_ s: Double) -> String {
-        s == s.rounded() ? "\(Int(s)) s" : String(format: "%.1f s", s)
-    }
-}
-
 /// What a stage will spend, before it runs: Cancel, or Run for the estimated amount.
 package struct CostGateSheet: View {
     package let gate: CostGate

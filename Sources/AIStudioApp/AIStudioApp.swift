@@ -193,6 +193,7 @@ package struct AIStudioApp: App {
             LanguageModelsBridge.current = LanguageModelsBridge(model: model)
             CharactersBridge.current = CharactersBridge(model: model)
             PromptBuilderBridge.ensure(model: model)
+            MoviesBridge.current = MoviesBridge(model: model)
             NodeLibraryBridge.current = NodeLibraryBridge(model: model)
             EditorBridge.current = EditorBridge(model: model)
             InspectorBridge.current = InspectorBridge(model: model)
@@ -228,6 +229,7 @@ package struct AIStudioApp: App {
                     if LanguageModelsBridge.current == nil { LanguageModelsBridge.current = LanguageModelsBridge(model: model) }
                     if CharactersBridge.current == nil { CharactersBridge.current = CharactersBridge(model: model) }
                     PromptBuilderBridge.ensure(model: model)
+                    if MoviesBridge.current == nil { MoviesBridge.current = MoviesBridge(model: model) }
                     if NodeLibraryBridge.current == nil { NodeLibraryBridge.current = NodeLibraryBridge(model: model) }
                     if EditorBridge.current == nil { EditorBridge.current = EditorBridge(model: model) }
                     if InspectorBridge.current == nil { InspectorBridge.current = InspectorBridge(model: model) }

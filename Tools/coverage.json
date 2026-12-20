@@ -89,13 +89,13 @@
         "View > Hide Results Pane": "results.hide",
         "File > New Character Chat…": "characters.gallery",
         "Generate > Prompt Builder…": "promptBuilder.open",
-        "Window > Prompt Builder": "promptBuilder.open"
+        "Window > Prompt Builder": "promptBuilder.open",
+        "File > New Movie": "movie.new"
       },
       "ignoreMenus": {
         "File > New Chat": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "File > New Coding Chat…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "File > New Prompt Chat": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "File > New Movie": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "File > New 3D Object": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "File > Open…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "File > Close Workflow": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",

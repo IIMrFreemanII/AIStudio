@@ -759,7 +759,7 @@ struct SnapshotWindow: View {
     @AppStorage("sidebarOpen", store: AppDefaults.shared) private var sidebarOpen = true
 
     var body: some View {
-        let swiftUIPanel = [SidebarPanel.movies, .objects, .chats, .servers].contains(SidebarPanel(rawValue: panelRaw))
+        let swiftUIPanel = [SidebarPanel.objects, .chats, .servers].contains(SidebarPanel(rawValue: panelRaw))
         let helper = model.workflowInFront && ((model.promptDock.map { $0.workflowID == model.activeTabID } ?? false) || model.showHelper)
         HStack(spacing: 0) {
             Color.clear.frame(width: 44)

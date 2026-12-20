@@ -1301,6 +1301,36 @@ the library's docs)
     Chat…, Cancel) and the window (Write for, Clear All, a preview without a server, Refine in Chat, close);
     `--smoke-prompt-engine-fake`, `--smoke-prompt-chat`, `--smoke-characters` pass; checked live: the window and the
     sheet, real clicks on chips, the look and Copy, audit clean, no log errors.
+- Done: 5.7, Movies, in `MGStudios`.
+  - The Movies panel is in the sidebar's tree (`setPanel("movies")`; Move to Trash asks with the tree's alert), and the
+    movie in front is drawn in the window's centre by the tree: `MainWindowStore.setCentre` and `MainWindowModel.centre`
+    put a module's surface there (the centre's `NativeView` now holds only a 3D object or a chat).
+  - `MovieWorkspace`: the stage rail (a dot per sequence), the job, error and sequence bars, the movie's cost sheet
+    (`CostGatePanel` on a `SheetsStore` of its own; `gate.*` act on it while it is up), and the ten pages, each a title
+    and its buttons over `MoviePageScroll` (a scroll view in a reader that brings a card to the Studio agent's pointer).
+    Cards in grids lay out by the page's width in the bridge (`gridRows`).
+  - Takes: pictures in `MovieTakeStrip`; sounds on the library's `MediaPlayer` (one at a time, none mounted under the
+    viewer), which replaces `MovieSoundPlayer`; clips on `MediaPlayer` (AVKit) once played. The Edit page's preview is
+    AIStudio's `MediaPlayback` (`MovieEditPlayback`) on the composed `AVPlayerItem`, in an `AVPlayerView`
+    `NativeView` with the subtitle over it; a main-thread clock runs only while it plays.
+  - The timeline is an element class of AIStudio's (`MovieTimelineView`, docs/CustomElements.md): the ruler, the clips
+    and the sounds drawn in one pass, culled to what shows; a drag moves a clip and an edge trims it, drawn at an
+    offset while dragged and one model call on release (movies have no undo: one `moveShot`, one trim write).
+  - `MoviesBridge` (+Writing, +Art, +Sound, +Video) mirrors the page in front and syncs its fields both ways: what the
+    user typed goes into the movie, what a model wrote into the field. The SwiftUI pages' `.onChange` rules (an edit
+    takes back an approval, the shot list fits durations to the lines, the Sound page's cues) run when what the page
+    shows changes.
+  - Commands `movie.*`; File ▸ New Movie maps to `movie.new`. The Studio agent's `movie-*` anchors come from the tree's
+    frames, and its scroll requests scroll the page to a card.
+  - Deleted: `MovieView`, `MoviePages`, `MovieStoryPage`, `MovieArtPages`, `MovieSoundPages`, `MovieVideoPages`,
+    `MoviesPanel` and `MovieSoundPlayer`; `MovieStudio` imports no UI module any more. `MovieFormat` moved to
+    `MovieCore`. `StudioUI`'s `CostGateSheet` stays for the prompt chat until 5.4.
+  - Checks: `MGStudiosTests` (the panel and workspace, the writing, picture and sound pages, the timeline; goldens light
+    and dark), `--smoke-metalgraphics` (a movie made, its fields, every page and its anchors, a scroll request, the
+    refusals, Move to Trash), `--smoke-movie` (reads the workspace's anchors) and `--smoke-welcome` pass, coverage has
+    no gaps; live: every page with clips, a clip dragged on the timeline with real input, the preview playing, idle when
+    paused. `--smoke-studio-agent` (shot 4's card in view, `app_click` on the Assets tab) and `--smoke-chrome` (the
+    canvas's right clicks and F) fail the same checks on main before this change, with the window in the background.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

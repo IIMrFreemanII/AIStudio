@@ -1,6 +1,7 @@
 import Foundation
 import MetalGraphicsAutomation
 import MetalGraphicsLib
+import MGStudios
 import MGSurfaces
 
 // This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
@@ -19,7 +20,7 @@ extension AIStudioAutomation {
             "gate.inspect": { _ in try gateInspect() },
             "gate.choose": { a in
                 _ = try sheets()
-                let g = SheetsStore.shared.gate
+                let g = gateModel()
                 try did(g.shown, "No cost sheet is open.")
                 guard let parallel = a["parallel"].number.map(Int.init), g.plans.contains(where: { $0.parallel == parallel }) else {
                     throw AutomationError("invalid_argument", "gate.choose needs parallel, one of the plans' (gate.inspect lists them).")
@@ -31,13 +32,22 @@ extension AIStudioAutomation {
             },
             "gate.run": { _ in
                 let bridge = try sheets()
+                if !SheetsStore.shared.gate.shown, let movies = MoviesBridge.current, movies.gateOpen {
+                    // The movie's cost sheet, over its workspace.
+                    try did(movies.runGate(), "No cost sheet is open.")
+                    return try gateInspect()
+                }
                 try did(SheetsStore.shared.gate.shown && bridge.runGate(), "No cost sheet is open.")
                 return try gateInspect()
             },
             "gate.cancel": { _ in
                 let bridge = try sheets()
-                try did(SheetsStore.shared.gate.shown, "No cost sheet is open.")
-                bridge.cancelGate()
+                if !SheetsStore.shared.gate.shown, let movies = MoviesBridge.current, movies.gateOpen {
+                    try did(movies.cancelGate(), "No cost sheet is open.")
+                } else {
+                    try did(SheetsStore.shared.gate.shown, "No cost sheet is open.")
+                    bridge.cancelGate()
+                }
                 try await Task.sleep(for: .milliseconds(50))
                 return try gateInspect()
             },
@@ -148,9 +158,15 @@ extension AIStudioAutomation {
         ]
     }
 
+    /// The cost sheet up: the window's, else the movie's (`MoviesBridge`).
+    static func gateModel() -> CostGateModel {
+        if !SheetsStore.shared.gate.shown, MoviesBridge.current?.gateOpen == true { return MoviesStore.shared.gate.gate }
+        return SheetsStore.shared.gate
+    }
+
     static func gateInspect() throws -> AutomationValue {
         _ = try sheets()
-        let g = SheetsStore.shared.gate
+        let g = gateModel()
         return [
             "shown": .bool(g.shown), "title": .string(g.title),
             "plans": .array(g.plans.map { ["parallel": .number(Double($0.parallel)), "title": .string($0.title)] }),

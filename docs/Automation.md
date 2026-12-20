@@ -292,6 +292,67 @@ one it says so). Anchors: `prompt-builder-engine-chat` (the sheet), `prompt-buil
 | `promptBuilder.preview` | `builder`, `action` (`start`, `stop`, `show`, `compare`, `done`, `restore`, `copyPrompt`, `delete`), `id` (a shot's; none for the one shown) | Preview (paid), Stop, a click in the strip, Compare, Done, Use These Choices, the picture's menu |
 | `promptBuilder.close` | `builder` | the sheet's Cancel, or the window's close button |
 
+### Movies (MetalGraphics, scene `main`: the Movies panel in the rail, the movie's workspace in the centre)
+
+The Movies panel lists the saved movies (newest change first; open ones have a dot, the one in front is selected); a
+click on a row (`type: "ListRow"`, by its title) puts it in front, its menu has `Open`, `Close`, `Reveal in Finder`
+and `Move to Trash…` (an alert in the tree: `Cancel`, `Move to Trash`). `New Movie` (File ▸ New Movie, ⌃⌘N) and
+`Movies Folder` are the header's icon buttons. The movie in front is drawn by the window's tree in the centre: the
+stage rail (each stage a `ListRow` by its title; a locked one does nothing), the job bar (`Stop`), the error bar
+(`Dismiss`), the sequence bar's menu (a film in several sequences), and the page.
+
+- **Pages:** each page's buttons by their titles (`Write Story…`, `Approve Story`, `Write Script…`, `Approve Shot
+  List`, `Make Sheets…`, `Make Keyframes…`, `Make Voices…`, `Speak Lines…`, `Make Effects…`, `Make Music…`, `Make
+  Clips…`, `Final Render in Quality…`, `Export…`, `Approve Edit`…), `Edit Template` (its menu: the other template);
+  fields by their accessibility labels (`Title`, `Idea`, `Shape`, `Length`, `Budget`, `Premise`, `Logline`, a card's
+  `Name`, `Role`, `Wants`, `Look`, `Voice`, `Framing`, `Camera`, `Motion`, `Sound effects`, `Scene heading`…), menus
+  titled with their choice (style, the model that writes, a scene's sequence and place, a line's speaker and mode, the
+  voice and video engines); a card's icon buttons by label (`Earlier`, `Later`, `Remove Shot`, `Retake Keyframe`,
+  `Retake Clip`, `Play Clip`, `Open in Viewer`…): add `within` the card's heading or number where they repeat.
+- **Takes:** a picture take by its tooltip (`Choose this take · $0.04`, `Chosen`): a click chooses it, a double click
+  opens the viewer, its menu has `Choose`, `Open in Viewer`, `Reveal in Finder`, `Move to Trash`. A sound take is the
+  library's `MediaPlayer` (`Play`/`Pause`, its waveform; `media.*` drive it), `Take n` beside it chooses it; one plays
+  at a time, and none is mounted under the viewer.
+- **Edit:** the preview is AIStudio's `MediaPlayback` on the composed film in an AVKit view (`NativeView`), `Play
+  Film`, the clock, `Burn In Subtitles`, `Speaker Names in .srt`, the zoom slider, and the timeline (`.help`
+  "Timeline: …"): a click on a clip selects it and moves the playhead to it, a double click opens it, a drag of its
+  body moves it (one `moveShot` on release), a drag of an edge trims it (one write on release), the ruler seeks; its
+  context menu has `Open in Viewer`, the four transitions and `Reset Trim`. `movie.inspect`'s `timeline.clips[].frame`
+  are the clips' window frames, for an `act` `drag`.
+- **The cost sheet** a Make button opens is the library's cost gate over the workspace: `gate.inspect`, `gate.choose`,
+  `gate.run`, `gate.cancel` act on it while it is up (else on the window's). Generation is paid GPU work: check it
+  where it refuses, or on the fake GPU server (`--smoke-movie`).
+
+The Studio agent's anchors come from the tree's frames: `movies-new`, `movie-row:<title>`, `movie-view`,
+`movie-stage-<stage>`, `movie-job`, `movie-error`, `movie-sequence-picker`, `movie-cost-gate`, `movie-gate-run`, each
+page's buttons and fields (`movie-write-story`, `movie-idea`, `movie-length`, `movie-budget`, `movie-approve-story`,
+`movie-premise`, `movie-outline`, `movie-character-bible`, `movie-write-script`, `movie-approve-script`,
+`movie-critique-notes`, `movie-write-shots`, `movie-approve-shots`, `movie-shot-note`, `movie-shot-card`,
+`movie-line-mode`, `movie-make-sheets`, `movie-fast-pictures`, `movie-approve-cast`, `movie-cast-card`,
+`movie-place-card`, `movie-make-keyframes`, `movie-approve-keyframes`, `movie-keyframe-card`, `movie-voice-engine`,
+`movie-make-voices`, `movie-speak-lines`, `movie-approve-voices`, `movie-voice-card`, `movie-lines-card`,
+`movie-make-effects`, `movie-make-music`, `movie-approve-sound`, `movie-music-card`, `movie-effects-card`,
+`movie-make-clips`, `movie-video-engine`, `movie-clip-mode`, `movie-final-render`, `movie-lip-sync`,
+`movie-lip-sync-engine`, `movie-approve-clips`, `movie-clip-card`, `movie-export-sequence`, `movie-export-4k`,
+`movie-export`, `movie-edit-player`, `movie-burn-subtitles`, `movie-speaker-names`, `movie-timeline`,
+`movie-clip-inspector`) and each card's (`movie-shot:<shot>`, `movie-cast:<id>`, `movie-place:<id>`,
+`movie-keyframe:<shot>`, `movie-voice:<id>`, `movie-lines:<shot>`, `movie-music:<cue>`, `movie-effects:<shot>`,
+`movie-clip:<shot>`), which is also its scroll id: the agent's scroll request scrolls the page to it.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `movie.inspect` | none | `movies` (`id`, `title`, `detail`, `open`, `active`), `trash` (the title asked about), `movie`: `id`, `title`, `stage`, `sequence`, `sequences`, `busy`, `job`, `error`, `gate`, `stages` (`stage`, `unlocked`, `approved`, `selected`), `page` (`title`, `subtitle`, `buttons`: `title`, `enabled`, `help`), `fields`, `characters`, `shots`, `spent`, `lastExport`; on Edit `timeline` (`duration`, `position`, `playing`, `zoom`, `selected`, `clock`, `clips` with their `frame`, `buildError`) |
+| `movie.new` | none | File ▸ New Movie: a movie in front on its Idea page |
+| `movie.open` | `id`, `close` | a click on its row; `close`: the row's Close |
+| `movie.stage` | `stage` (`idea` … `edit`), `sequence` (an id, "" for the whole film) | a click on the stage's row; the sequence bar's menu |
+| `movie.set` | the page's fields (`title`, `idea`, `style`, `aspect`, `length`, `budget`, `llm`, `premise`, `tone`, `theme`, `logline`, `critique`, `fastPictures`, `voiceEngine`, `mixDialogue`/`mixEffects`/`mixMusic`/`mixDuck`, `videoEngine`, `clipSpeed`, `lipSync`, `lipSyncEngine`, `codec`, `burnSubtitles`, `speakerNames`, `zoom`, `transition`, `trimStart`, `trimEnd`), `shots` (`id` and `framing`, `camera`, `keyframePrompt`, `motionPrompt`, `sfx`, `duration`, `transition`, `talking`, `continuesPrevious`), `characters` (`id`, `name`, `look`, `voice`, `role`), `places` (`id`, `name`, `look`) | what the controls write; an edit takes back an approval as the page's did |
+| `movie.press` | `button` (a name from `page.buttons`) | the page's Make or Approve button; one that makes something opens the cost sheet (`gate.*`) |
+| `movie.pick` | `owner` (`char:<id>`, `place:<id>`, `keyframe:<shot>`, `clip:<shot>`, `voice:<id>`, `line:<shot>:<line>`, `effects:<shot>`, `music:<cue>`), `take` (its id or number from 1), `do` (`choose`, `open`, `delete`) | a click on the take, its menu's Open in Viewer or Move to Trash |
+| `movie.timeline` | `move` (a shot) with `before` (a shot, "" for the end), `trim` (a shot) with `start`, `end` (seconds), `transition` (a shot) with `to`, `select`, `zoom` | a clip dragged, an edge dragged, the clip's menu, a click on it, the zoom slider (Edit page) |
+| `movie.play` | `play` (true/false), `seek` (seconds); `clip` (a shot, Shots page) | the preview's play button and the ruler; a clip card's play button |
+| `movie.export` | `folder`, `codec` (`h264`, `hevc`), `sequence` | Export…'s work into `folder` (the button asks with a save panel); `exported` is the MP4's path |
+| `movie.trash` | `id`; then `confirm` or `cancel` | the row's Move to Trash…, which asks; the alert's Move to Trash or Cancel |
+
 ### Workflow editor (MetalGraphics, scene `main`)
 
 The canvas is the library's `NodeGraph`, labelled `Workflow` (docs/metalgraphics-migration-plan.md, phase 4). Its `graph.*` commands are the library's

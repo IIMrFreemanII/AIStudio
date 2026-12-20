@@ -5,6 +5,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import LLMClient
+import MGDesign
 import MovieCore
 import MovieStudio
 import NodesRemote
@@ -79,9 +80,20 @@ extension SmokeTest {
             return most
         }
 
+        /// The Studio agent's anchors, from the window tree's frames (MGStudios' workspace), within 3 s.
+        func anchored(_ names: [String]) async -> Bool {
+            for _ in 0..<60 {
+                if names.allSatisfy({ MGTestAnchors.frame($0) != nil }) { return true }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            return false
+        }
+
         // Idea → the gate → the script.
         let doc = model.moviesModel.newMovie()
         check(model.activeMovieID == doc.id && model.frontItem == .movie(doc.id), "the new movie is in front")
+        check(await anchored(["movie-view", "movie-stage-idea", "movie-idea", "movie-write-story"]),
+              "its workspace is in the window's tree: the rail and the Idea page's anchors")
         check(model.openItems.contains(.movie(doc.id)), "it's in the Window menu's list")
         check(doc.movie.videoEngine == .minimaxH3 && doc.movie.lipSyncEngine == .longcat,
               "a new movie makes its clips with H3 and lip-syncs with LongCat")
@@ -519,28 +531,15 @@ extension SmokeTest {
         await waitForJob(doc)
         check(doc.error == nil && doc.movie.music.count == 2 && doc.movie.music.allSatisfy { ($0.selectedTake?.seconds ?? 0) >= 10 },
               "each scene has its music, at least 10 s\(doc.error.map { ": \($0)" } ?? "")")
-        // A take's bar: stopped, a click halfway only moves the playhead; play starts there; a click while it plays
-        // plays on from the new place; pause keeps the place.
+        // A take's player is the library's MediaPlayer (its own tests cover play, pause and seeking; MGStudiosTests
+        // that one plays at a time and that none is mounted under the viewer).
         if let fx = doc.movie.shots[0].sounds.first(where: { $0.id == doc.movie.shots[0].selectedSound })?.file {
             let url = store.folder(doc.id).appendingPathComponent(fx)
-            let player = MovieSoundPlayer.shared
-            player.seek(url, fraction: 0.5)
-            check(player.current == url && !player.isPlaying && abs(player.position - player.duration / 2) < 0.01,
-                  "stopped, a click halfway moves the playhead without playing: \(player.position) of \(player.duration) s")
-            player.toggle(url)
-            check(player.isPlaying && abs(player.position - player.duration / 2) < 0.2, "play starts from there")
-            player.seek(url, fraction: 0.25)
-            check(player.isPlaying && abs(player.position - player.duration / 4) < 0.2, "a click while playing plays on from there")
-            player.toggle(url)
-            let paused = player.position
-            check(!player.isPlaying && paused >= player.duration / 4 - 0.2, "pause keeps the place")
-            player.restart(url)
-            check(player.isPlaying && player.position < 0.2, "replay starts from the top")
-            // The viewer: a shot's takes, titled, at the one asked for; opening it stops the bar's sound.
+            // The viewer: a shot's takes, titled, at the one asked for.
             model.moviesModel.openMovieViewer(doc, takes: doc.movie.shots[0].sounds, name: "Shot 1 effects",
                                   take: doc.movie.shots[0].selectedSound)
-            check(model.chatViewer?.urls.first == url && model.chatViewer?.titles?.first == "Shot 1 effects · Take 1"
-                  && player.current == nil, "a sound take opens in the viewer and the bar stops")
+            check(model.chatViewer?.urls.first == url && model.chatViewer?.titles?.first == "Shot 1 effects · Take 1",
+                  "a sound take opens in the viewer")
             model.chatViewer = nil
         }
         model.moviesModel.viewShotClips(doc, shot: doc.movie.shots[0].id)
@@ -560,6 +559,8 @@ extension SmokeTest {
         check(doc.movie.currentStage == .edit, "then the edit")
 
         doc.stage = .edit
+        check(await anchored(["movie-stage-edit", "movie-edit-player", "movie-timeline", "movie-export"]),
+              "the Edit page's preview, timeline and Export are in the tree")
         // Edit: the timeline, a reorder, and the MP4 (free: on this Mac).
         let timeline = await model.moviesModel.movieTimeline(doc)
         check(timeline.clips.count == 4 && abs(timeline.duration - lengths.reduce(0, +)) < 0.01
