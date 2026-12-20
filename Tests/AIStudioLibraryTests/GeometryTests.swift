@@ -6,73 +6,8 @@ import NodesStandard
 import Testing
 @testable import AIStudioLibrary
 
-@Suite struct WireRouterTests {
-    let src = CGRect(x: 0, y: 0, width: 250, height: 120)
-
-    @Test func everyStyleStartsAndEndsHorizontally() {
-        let a = CGPoint(x: 250, y: 40), b = CGPoint(x: 600, y: 200)
-        for style in WireStyle.allCases {
-            let r = WireRouter.route(from: a, to: b, style: style, sourceFrame: src,
-                                     targetFrame: CGRect(x: 600, y: 160, width: 250, height: 100))
-            #expect(r.start == a && r.end == b, "\(style)")
-            #expect(r.points[1].y == a.y && r.points[r.points.count - 2].y == b.y, "\(style)")
-            #expect(r.points[1].x > a.x && r.points[r.points.count - 2].x < b.x, "\(style)")
-        }
-    }
-
-    @Test func forwardRightAngleHasOneVerticalRunInTheMiddle() {
-        let r = WireRouter.route(from: CGPoint(x: 250, y: 40), to: CGPoint(x: 650, y: 200), style: .rightAngle)
-        #expect(r.kind == .polyline)
-        #expect(r.points.count == 4)
-        #expect(r.points[1].x == 450 && r.points[2].x == 450)
-        let shifted = WireRouter.route(from: CGPoint(x: 250, y: 40), to: CGPoint(x: 650, y: 200), style: .rightAngle, lane: 2)
-        #expect(shifted.points[1].x == 450 + 2 * WireRouter.laneSpacing)
-        // Level sockets: one straight run.
-        #expect(WireRouter.route(from: CGPoint(x: 250, y: 40), to: CGPoint(x: 650, y: 40), style: .rightAngle).points.count == 2)
-    }
-
-    @Test func backwardLinksGoAroundBothNodes() {
-        // Target to the left of the source and overlapping it vertically.
-        let target = CGRect(x: -100, y: 30, width: 250, height: 200)
-        let a = CGPoint(x: src.maxX, y: 40), b = CGPoint(x: target.minX, y: 60)
-        for style in [WireStyle.rightAngle, .curved] {
-            let r = WireRouter.route(from: a, to: b, style: style, sourceFrame: src, targetFrame: target)
-            let inner = r.sampled(step: 2).dropFirst(3).dropLast(3)
-            for p in inner {
-                #expect(!src.insetBy(dx: 1, dy: 1).contains(p), "\(style) crosses the source at \(p)")
-                #expect(!target.insetBy(dx: 1, dy: 1).contains(p), "\(style) crosses the target at \(p)")
-            }
-        }
-    }
-
-    /// Two nodes side by side with a narrow gap: the wire stays in the gap instead of detouring under the nodes.
-    @Test func closeNeighboursConnectStraightAcross() {
-        let target = CGRect(x: 265, y: 0, width: 250, height: 260)
-        for style in WireStyle.allCases {
-            for dy: CGFloat in [0, 30] {
-                let a = CGPoint(x: src.maxX, y: 40), b = CGPoint(x: target.minX, y: 40 + dy)
-                let r = WireRouter.route(from: a, to: b, style: style, sourceFrame: src, targetFrame: target)
-                for p in r.sampled(step: 1) {
-                    #expect(p.x >= a.x - 0.01 && p.x <= b.x + 0.01, "\(style) dy \(dy) leaves the gap at \(p)")
-                    #expect(p.y >= min(a.y, b.y) - 0.01 && p.y <= max(a.y, b.y) + 0.01, "\(style) dy \(dy) detours to \(p)")
-                }
-            }
-        }
-    }
-
-    @Test func backwardLinkUsesTheGapBetweenNodes() {
-        let target = CGRect(x: -100, y: 400, width: 250, height: 100)
-        let r = WireRouter.route(from: CGPoint(x: 250, y: 40), to: CGPoint(x: -100, y: 420), style: .rightAngle,
-                                 sourceFrame: src, targetFrame: target)
-        #expect(r.points[2].y == (src.maxY + target.minY) / 2)
-    }
-
-    @Test func distanceFindsPointsOnTheWire() {
-        let r = WireRouter.route(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 400, y: 100), style: .rightAngle)
-        #expect(r.distance(to: CGPoint(x: 200, y: 50)) < 1)
-        #expect(r.distance(to: CGPoint(x: 100, y: 80)) > 20)
-    }
-}
+// The wire router went with the SwiftUI editor: the workflow canvas routes with MetalGraphics' NodeWireRouter, whose
+// tests (NodeWireRouterTests) are its counterparts.
 
 @Suite struct GraphArrangerTests {
     let sizes: [String: CGSize] = [

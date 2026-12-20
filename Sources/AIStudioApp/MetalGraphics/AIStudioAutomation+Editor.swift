@@ -15,13 +15,6 @@ extension AIStudioAutomation {
         var commands = NodeGraphAutomation.commands
         let mine: [String: AutomationHost.Command] = [
             "editor.inspect": { _ in try editorInspect() },
-            "editor.useMetalGraphics": { a in
-                _ = try editorBridge()
-                // Settings' flag: the MetalGraphics canvas in place of the SwiftUI editor.
-                AppDefaults.shared.set(a["on"].bool ?? true, forKey: EditorBridge.flagKey)
-                EditorBridge.current?.mirror()
-                return try editorInspect()
-            },
             "editor.enterSubgraph": { a in
                 let (model, bridge) = try editor()
                 guard let node = a["node"].string, bridge.cards.subgraphs.contains(node) else {
@@ -188,7 +181,6 @@ extension AIStudioAutomation {
         let (model, bridge) = try editor()
         let m = EditorStore.shared.model
         return [
-            "metalGraphics": .bool(EditorBridge.isOn),
             "tab": .string(model.active.id.uuidString),
             "path": .array(model.editingPath.map { .string($0) }),
             "breadcrumbs": .array(m.breadcrumbs.map { .string($0) }),

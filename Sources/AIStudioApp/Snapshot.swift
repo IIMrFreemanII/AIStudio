@@ -187,11 +187,9 @@ enum Snapshot {
         s.collapseSelection(undoManager: nil)
         s.selection = []
         panel(nil)  // the Node Library is MetalGraphics: an offscreen SwiftUI render can't show it
-        await render(s, to: dir.appendingPathComponent("20-structure-graph.png"))
+        // 20–21, the structured graph and inside its subgraph, are the MetalGraphics canvas now (a Metal layer isn't
+        // cached): its goldens are MGSurfacesTests' graph-canvas-*.png.
         if let inst = s.graph.nodes.first(where: { $0.type == Graph.subgraphType })?.id {
-            s.enterSubgraph(inst)
-            await render(s, to: dir.appendingPathComponent("21-inside-subgraph.png"))
-            s.exitSubgraph()
             s.selection = [inst]
             await render(s, to: dir.appendingPathComponent("22-subgraph-inspector.png"))
         }
@@ -1057,13 +1055,10 @@ enum Snapshot {
             level.frame = CGRect(origin: .zero, size: size)
             return MGMenuView(level: level, session: session).frame(width: size.width, height: size.height)
         }
-        let node = nodeMenuItems(NodeMenu(toggleCollapse: {}, copy: {}, duplicate: {}, arrange: {}, align: { _ in },
-                                          alignCount: 3, group: {}, collapse: {}, delete: {}))
+        // The design system's menu (the canvas's own menus are MetalGraphics now): Align's items.
         let align = MGMenuItem.alignItems(count: 3) { _ in }
-        await render(onCanvas(HStack(alignment: .top, spacing: -6) {
-            menu(node, highlighted: 5)
-            menu(align, highlighted: 1).padding(.top, 5 + 22 * 5)
-        }), to: dir.appendingPathComponent("41-context-menu.png"), size: CGSize(width: 620, height: 380))
+        await render(onCanvas(menu(align, highlighted: 1)), to: dir.appendingPathComponent("41-context-menu.png"),
+                     size: CGSize(width: 320, height: 300))
         let models = ["Qwen-Image 2.1", "Qwen-Image Edit", "FLUX.1 [dev]", "FLUX.1 [schnell]", "LTX-Video 2", "Wan 2.2 T2V",
                       "Wan 2.2 I2V", "Stable Audio Open", "ACE-Step", "Kokoro", "SDXL Turbo", "SD 3.5 Medium", "Qwen3 4B"]
         await render(onCanvas(VStack(alignment: .leading, spacing: 4) {
@@ -1151,50 +1146,13 @@ enum Snapshot {
         }
     }
 
-    /// 31–40: the graph editor on the inpaint preset with Outpaint and Hi-res added: before and after Arrange, each
-    /// wire style, hidden and shown model wires, collapsed nodes, zoomed out with the minimap, the wire-drop palette.
+    /// 31–40, the graph editor (before and after Arrange, the wire styles, model wires, collapsed nodes, zoomed out,
+    /// the wire-drop palette), are the MetalGraphics canvas now (a Metal layer isn't cached): its goldens are
+    /// MGSurfacesTests' graph-canvas-*.png. Arrange still runs here, so its result is printed.
     static func renderEditor(_ model: AppModel, _ doc: WorkflowDocument, to dir: URL) async {
-        let d = AppDefaults.shared
-        d.set(WireStyle.rightAngle.rawValue, forKey: "wireStyle")
-        d.set(false, forKey: "showModelWires")
-        d.set(true, forKey: "showMinimap")
-        panel(nil)
-        model.showResultsPane = false
-        model.selection = []
-        doc.viewport = nil
-        await render(model, to: dir.appendingPathComponent("31-editor-spliced.png"))
         model.arrange(selectionOnly: false, undoManager: nil)
         doc.viewport = nil
-        await render(model, to: dir.appendingPathComponent("32-editor-arranged.png"))
-        for style in [WireStyle.curved, .straight] {
-            d.set(style.rawValue, forKey: "wireStyle")
-            await render(model, to: dir.appendingPathComponent("\(style == .curved ? 33 : 34)-wires-\(style.rawValue).png"))
-        }
-        d.set(WireStyle.rightAngle.rawValue, forKey: "wireStyle")
-        if let loader = model.firstNode(ofType: "LoadModel") { model.selection = [loader.id] }
-        await render(model, to: dir.appendingPathComponent("35-model-selected.png"))
-        if let sampler = model.firstNode(ofType: "Sampler") { model.selection = [sampler.id] }
-        d.set(true, forKey: "showModelWires")
-        await render(model, to: dir.appendingPathComponent("36-model-wires-shown-path.png"))
-        d.set(false, forKey: "showModelWires")
-        model.selection = []
-        let collapse = model.graph.nodes.filter { ["LoadModel", "EmptyLatent", "TextEncode", "FeatherMask"].contains($0.type) }.map(\.id)
-        model.toggleCollapsed(Set(collapse), undoManager: nil)
-        await render(model, to: dir.appendingPathComponent("37-collapsed.png"))
-        model.toggleCollapsed(Set(collapse), undoManager: nil)
-        // Zoomed in on the left of the graph so the rest is off screen (minimap shows), then far out.
-        for (n, z) in [(38, 0.5), (39, 0.3)] as [(Int, CGFloat)] {
-            doc.viewport = (z, CGSize(width: 40, height: 60))
-            await render(model, to: dir.appendingPathComponent("\(n)-zoom-\(Int(z * 100)).png"))
-        }
-        doc.viewport = nil
         model.showResultsPane = true
-        if let sampler = model.firstNode(ofType: "Sampler") {
-            let wire = AppModel.PendingWire(node: sampler.id, socket: "latent", type: .latent, fromOutput: true,
-                                            point: GraphPoint(x: 0, y: 0))
-            await render(sheet(NodePalette(wire: wire) { _ in }.environment(model)), to: dir.appendingPathComponent("40-wire-palette.png"),
-                         size: CGSize(width: 480, height: 420))
-        }
 
         // 49–52, the Servers panel and its editor, are MetalGraphics now (a Metal layer isn't cached): their goldens are
         // MGSurfacesTests' `servers-panel-*.png` and `server-editor-*.png`.

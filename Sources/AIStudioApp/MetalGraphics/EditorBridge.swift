@@ -16,9 +16,6 @@ import Observation
 @MainActor
 package final class EditorBridge {
     package static var current: EditorBridge?
-    /// The setting that shows this canvas in place of the SwiftUI editor, until it replaces it.
-    package static let flagKey = "metalGraphicsEditor"
-    package static var isOn: Bool { AppDefaults.shared.bool(forKey: flagKey) }
 
     private weak var model: AppModel?
     private let store: EditorStore
@@ -37,8 +34,9 @@ package final class EditorBridge {
     private var live: (image: CGImage, texture: BitmapTexture)?
     private var paletteCells: [String: PaletteItem] = [:]
     private var lastQuery = ""
-    /// The canvas's AppKit view, for the Studio agent's anchors.
-    package weak var canvasView: NSView?
+    /// The canvas's AppKit view, for the Studio agent's anchors: kept here, as the view can be made before the bridge.
+    package static weak var canvasView: NSView?
+    private var canvasView: NSView? { Self.canvasView }
     private var anchorNames: Set<String> = []
 
     package init(model: AppModel, store: EditorStore = .shared) {
@@ -126,7 +124,6 @@ package final class EditorBridge {
             }
         }
         self.updateMinimap()
-        guard Self.isOn else { return }
         self.takeRequests(model)
         self.updateAnchors()
     }
@@ -164,8 +161,7 @@ package final class EditorBridge {
         self.mirroring = was
     }
 
-    /// What the menus, the Node Library, the Assets panel and the Studio agent ask the editor for: handled here
-    /// while this canvas is the one shown.
+    /// What the menus, the Node Library, the Assets panel and the Studio agent ask the editor for.
     private func takeRequests(_ model: AppModel) {
         if let request = model.nodeAddRequest {
             model.nodeAddRequest = nil
@@ -535,6 +531,28 @@ package final class EditorBridge {
         for gone in self.anchorNames.subtracting(names) { EditorAnchors.remove(gone) }
         self.anchorNames = names
     }
+
+    /// Where on screen the wire out of `node`'s output `output` runs, `past` graph points from its socket: what a
+    /// right click on it hits (the smoke checks' real events).
+    package func screenPoint(wireFrom node: String, output: Int, past: Float) -> CGPoint? {
+        guard let view = self.canvasView, let window = view.window,
+              let card = self.editor.nodes.first(where: { $0.id == node }) else { return nil }
+        let p = self.editor.viewport.toView(card.outputPoint(output) + SIMD2(past, 0))
+        let y = view.isFlipped ? CGFloat(p.y) : view.bounds.height - CGFloat(p.y)
+        return window.convertPoint(toScreen: view.convert(CGPoint(x: CGFloat(p.x), y: y), to: nil))
+    }
+
+    /// Whether every card and group of the level is in view.
+    package var levelInView: Bool {
+        guard self.editor.size.min() > 0,
+              let bounds = NodeGraphGeometry.bounds(of: self.editor.nodes, groups: self.editor.groups) else { return false }
+        let v = self.editor.viewport
+        let low = v.toGraph(.zero), high = v.toGraph(self.editor.size)
+        return bounds.min.x >= low.x && bounds.min.y >= low.y && bounds.max.x <= high.x && bounds.max.y <= high.y
+    }
+
+    /// Moves the view far from the cards (a check that F brings them back).
+    package func scrollAway() { self.centre(on: SIMD2(20_000, 20_000)) }
 
     /// A card's frame (or the canvas's, for nil) on screen; nil while its middle is off the canvas.
     private func screenFrame(_ id: String?) -> CGRect? {
