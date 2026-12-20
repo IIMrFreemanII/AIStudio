@@ -44,30 +44,17 @@ struct SettingsGeneralTab: View {
     }
 }
 
-/// The Models window, drawn by MetalGraphics (`ModelsPanel`, kept in step by `ModelsBridge`). The Add from Link and
-/// Add File sheet stays SwiftUI (`LibraryAddSheet`, which the main window's LoRA picker shows too): the bridge asks for
-/// it, and this host shows it.
+/// The Models window, drawn by MetalGraphics (`ModelsPanel`, kept in step by `ModelsBridge`); its Add from Link and
+/// Add File sheet is the tree's too (`LibraryAddPanel`, kept by `LibraryAddBridge`), shared with the main window.
 struct ModelsWindow: View {
     @SwiftUI.Environment(AppModel.self) private var model
-    @SwiftUI.Environment(ModelStore.self) private var store
 
     var body: some View {
         if let bridge = ModelsBridge.current {
-            ModelsWindowContent(bridge: bridge, library: store.library)
-                .environment(model)
+            MetalGraphicsHost(sceneID: "models") { ModelsPanel(store: .shared) }
+                .frame(minWidth: 620, minHeight: 560)
                 .onAppear { bridge.windowOpened() }
         }
-    }
-}
-
-private struct ModelsWindowContent: View {
-    @SwiftUI.Bindable var bridge: ModelsBridge
-    let library: LinkLibrary
-
-    var body: some View {
-        MetalGraphicsHost(sceneID: "models") { ModelsPanel(store: .shared) }
-            .frame(minWidth: 620, minHeight: 560)
-            .mgSheet("library-add", item: $bridge.addRequest) { r in LibraryAddSheet(request: r, library: library) }
     }
 }
 

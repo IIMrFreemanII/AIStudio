@@ -12,7 +12,18 @@ import MGSurfaces
 /// `NodeGraph` (labelled `Workflow`), and `editor.*` for what its menus, bars and the Graph menu do, on their paths.
 extension AIStudioAutomation {
     static var editorCommands: [String: AutomationHost.Command] {
-        var commands = NodeGraphAutomation.commands
+        // The library's `graph.*` act on the canvas as it is drawn: first bring it up to date with the tab, so a
+        // change main hasn't mirrored yet (an undo's selection) isn't written back over what the command does. The
+        // canvas's thread hears of the mirror's writes on main's next turn: wait for it, so they reach it first.
+        var commands = NodeGraphAutomation.commands.mapValues { command -> AutomationHost.Command in
+            { a in
+                EditorBridge.current?.mirror()
+                await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                    DispatchQueue.main.async { done.resume() }
+                }
+                return try await command(a)
+            }
+        }
         let mine: [String: AutomationHost.Command] = [
             "editor.inspect": { _ in try editorInspect() },
             "editor.enterSubgraph": { a in
@@ -178,6 +189,7 @@ extension AIStudioAutomation {
         commands.merge(Self.sheetsCommands) { _, new in new }
         commands.merge(Self.windowCommands) { _, new in new }
         commands.merge(Self.welcomeCommands) { _, new in new }
+        commands.merge(Self.libraryAddCommands) { _, new in new }
         // The library's mask.* (the mask editor's painter, by its label): real strokes through the painter.
         commands.merge(MediaAutomation.commands.filter { $0.key.hasPrefix("mask.") }) { _, new in new }
         return commands
