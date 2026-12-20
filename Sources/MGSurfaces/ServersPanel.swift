@@ -190,7 +190,7 @@ public final class ServersRow: SingleChildElement {
         .padding(8)
         .background(self.item.isTarget ? .selectionInactive : .clear, in: .rect(cornerRadius: Theme.current.radii.md))
         .onTapGesture { self.tapped() }
-        .contextMenu { return self.menuEntries() }
+        .contextMenu(self.menuEntries)
     }
 
     /// The status dot's colour: checking, online, offline, not checked.

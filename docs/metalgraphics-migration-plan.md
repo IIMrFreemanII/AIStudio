@@ -275,7 +275,7 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
   - **Servers** is MetalGraphics: `ServersPanel` in `MGSurfaces` binds `ServersModel` (the header's refresh, the
     empty texts, the editor sheet); each row binds a `ServerItem` of its own (This Mac, the Macs running
     `aistudio-cli serve`, the GPU servers with their functions in a disclosure). A click on a Mac row runs the active
-    tab there; a row's menu is `.contextMenu { return self.menuEntries() }`.
+    tab there; a row's menu is `.contextMenu(self.menuEntries)`.
   - The editor is a sheet on the app's window (`.presentationWindow(.attached)`): inline, it would be clipped to the
     270-pt sidebar the panel's host is.
   - **Language Models** stays SwiftUI (ChatKit's `LLMModelsSection` and its sheets) until ChatKit moves in phase 5.
@@ -285,9 +285,9 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
     panel asks (`ServersAction`). The editor's token is typed only and never mirrored back; it is cleared on close.
   - Gone: the SwiftUI `ServersPanel`, `ServerRow`, `StatusDot`, `GPUTasksSummary` and `ServerEditor`, and the snapshot
     tool's shots 49–52; the goldens are `MGSurfacesTests`' `servers-panel-*.png` and `server-editor-*.png`.
-  - **A library gap found here:** `.contextMenu(self.menuEntries)`, a method reference, compiles to a broken call:
-    the modifier takes only a closure. A closure with an explicit `return` works (the builder transform is skipped),
-    and a `UIElementBuilder.buildExpression([UIElement])` would let `.contextMenu { self.menuEntries() }` work too.
+  - **A library gap found here, now closed:** `.contextMenu(self.menuEntries)`, a method reference, compiled to a
+    broken call (the modifier took only a closure). MetalGraphics#191 lets any handler take a reference, and a builder
+    closure take an array of elements (`.contextMenu { self.menuEntries() }`); the row uses the reference.
   - Commands: `servers.open`, `servers.inspect`, `servers.show`, `servers.refresh`, `servers.target`, `servers.check`,
     `servers.dashboard`, `servers.functions`, `servers.add`, `servers.edit`, `servers.editor`, `servers.test`,
     `servers.save`, `servers.remove`, `servers.dismiss`. No command types a token.
