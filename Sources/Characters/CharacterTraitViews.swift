@@ -4,6 +4,9 @@ import CharacterCore
 import MGDesign
 import SwiftUI
 
+// The SwiftUI trait chips stay for the Prompt Builder's character look (PromptStudio's `PromptBuilderView`) until it
+// moves to MetalGraphics (docs/metalgraphics-migration-plan.md, 5.9); the character sheets draw MGStudios' own.
+
 /// One option category as a row of chips: tap to pick, tap again to drop. A pick-one category swaps its choice; a full
 /// one drops its oldest pick. Look options show their bundled example photo as a tile, colors a swatch, and jobs and
 /// habits an icon; every option's hint shows under the row while it's hovered (and in its tooltip).

@@ -39,11 +39,28 @@ package final class CharactersModel {
     package init() {}
 
     package var library: LibraryPaths { host.library }
-    package var alerts: any AlertPresenting { host.alerts }
+    /// Where model code asks the user (deleting, importing): the character sheet that is up, else the window
+    /// (`CharactersBridge` sets it), or the host's presenter until it does.
+    @ObservationIgnored package weak var alertsOverride: (any AlertPresenting)?
+    package var alerts: any AlertPresenting { alertsOverride ?? host.alerts }
     package var isAutomatedRun: Bool { host.isAutomatedRunNow }
     /// The first GPU server (portraits, voice samples, training), nil when none is connected.
     package var gpuServer: String? { host.gpuServerIDs.first }
     package var hasChatModel: Bool { host.hasChatModel }
+}
+
+/// What the editor or the creator edits: a copy of a character, new (unsaved) or existing.
+package struct CharacterEdit: Identifiable {
+    package let id = UUID()
+    package var character: CharacterCore.Character
+    package var isNew: Bool
+    package init(character: CharacterCore.Character, isNew: Bool) { self.character = character; self.isNew = isNew }
+}
+
+/// A character by id (the memory sheet's request).
+package struct CharacterRef: Identifiable {
+    package let id: UUID
+    package init(id: UUID) { self.id = id }
 }
 
 /// What the characters feature needs from the app.

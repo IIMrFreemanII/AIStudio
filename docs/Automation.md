@@ -194,6 +194,62 @@ rename sheet: the field by its prompt `Title`, `Cancel`, `Rename`. The Studio ag
 | `sessions.stop` | `id` | Stop: ends its reply |
 | `sessions.delete` | `id` | Delete…: the window asks first; nothing is deleted until it is answered |
 
+### Characters (MetalGraphics, sheets over scene `main`)
+
+File ▸ New Character Chat… opens the character gallery, a sheet the window's tree presents (`scene: "presentation"`, a
+window of its own: address it by the id `windows` lists). Over it, as sheets on the sheet, the editor, the creator and
+the memory sheet; opened from elsewhere (a character chat's header menu) they are sheets on the window. Escape or a
+click outside closes a sheet (an unsaved character's portraits and voices go with it).
+
+- **The gallery:** `New Group Chat`, `New Character`, each card by its name (`Chat with <name>`, `Edit <name>`; a
+  template's `Use <name>`); while a cast is chosen a card is a button labelled by the name, then `Cancel`,
+  `Start Group Chat (n)`; `Close`.
+- **The editor:** the fields by their captions (`Name`, `Gender`, `Backstory`, `Greeting`, `More look details`,
+  `More about them`, `Speaking style`, `Things they love`, `More about the voice`), the steppers `Age: n` and
+  `Media on their own per day: n`, the segmented pickers (`Image model`, `Style`, `Speech model`, `Photos`, `Videos`),
+  the sliders (`Ask before media over`, `Temperature`, `Top-p`, a LoRA's `Strength`), the menus titled with their
+  choice (`Model`'s, `Texts you first`'s, each LoRA's), `Add LoRA`, `Remove LoRA`, the switches `Photos`, `Videos`,
+  `Voice messages`, `Video messages`, `Show 18+ options`; a trait chip or tile by its option's label (several
+  categories share labels: add `within` the category's title), a look section's header by its name (`Hair`, `Face`,
+  `Body`, `Style`); the profile photo's `Make 4 Photos` / `Make 4 More`, `Import Artwork…`, each portrait
+  (`Portrait`, or `Portrait, chosen as the profile photo`) with `Delete Portrait` on hover; a voice sample's player
+  (`Voice sample n`: `Play`, its waveform), `Use Voice sample n`, `Delete Voice Sample`, `Make a Voice Sample`;
+  the character LoRA's `Make Training Pictures`, `Train LoRA`, each picture (`Training picture, picked` / `…, left
+  out`) with `Redraw Picture` on hover; `Delete`, `Cancel`, `Save`, `Save & Chat`.
+- **The creator:** the steps' bar (`Basics` … `Voice`), `Surprise Me`, `Write Details`, `Stop`; each step's fields as
+  the editor's (`Gender` is a segmented picker), `Cancel`, `Back`, `Next` (`Skip` on the photo step with no photo),
+  `Create`, `Create & Chat`.
+- **The memory sheet:** `Stage`, `Affection`, `Mood`, each fact's `Forget This`, the field by its prompt `Add
+  something they should know` and `Add`, the album's photos (`Photo from <date>`; their menu: `Open`, `Use This Look
+  Again`), `Your story so far`, `Cancel`, `Save`.
+- **Alerts** model code asks while one of these sheets is up (Delete, Import, a portrait's or sample's Delete) are drawn
+  in that sheet, by their buttons' labels: the window under a sheet takes no input.
+- **The training cost sheet**, over the editor: the library's cost gate (`Cancel`, `Run (≈ $x)`); not the window's
+  `gate.*`.
+
+Portraits, voice samples and training run real, paid GPU work: their commands start it only as the buttons do (with a
+GPU server; training only through its cost sheet's Run), and the checks use them only where they refuse
+(`--smoke-characters` makes portraits and voices on the fake GPU server). The Studio agent's anchors: `training-make`,
+`training-train`.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `characters.inspect` | none | `gallery` (`shown`, `picking`, `picked`, `startTitle`, `canGroup`, `mine` and `templates`: `id`, `name`, `detail`, `picked`, `hasPhoto`), `saved`, `form` (the open editor's or creator's copy: `sheet`, `over` gallery or window, `id`, `isNew`, `title`, the fields, `traits`, `portraits`, `voiceSamples`, `loras`, `problems`, `canSave`, `step`, `next`, `photos`, `voiceSample`, `training`, `lookSections`), `memory`, `alert` (`title`, `message`, `buttons`), `gate` |
+| `characters.gallery` | `open` (default true) | File ▸ New Character Chat…; `false`: the gallery's Close |
+| `characters.new` | `template` (an id from `templates`) | New Character, or a template's Use: the creator |
+| `characters.open` | `id` | a card's Edit: the editor |
+| `characters.chat` | `id` | a card's Chat: their chat opens, the gallery closes |
+| `characters.group` | `pick` (ids), `start`, `cancel` | New Group Chat, a click on each card, Start Group Chat or Cancel |
+| `characters.edit` | the fields (`name`, `age`, `gender`, `backstory`, `greeting`, `look`, `personality`, `speakingStyle`, `likes`, `voice`, `voiceEngine`, `temperature`, `topP`, `initiative`, `sends`, `fastPhotos`, `videoSpeed`, `style`, `family`, `adult`, `autoUSD`), `traits` (`category/option`s to tap), `section` (fold), `checkIn`, `variant`, `addLoRA`, `removeLoRA`, then `save` (true, or `"chat"`) or `cancel` | what the open editor's or creator's controls write; Save (Create), Save & Chat (Create & Chat), Cancel |
+| `characters.create` | `step` (0–5, `next`, `back`), `surprise`, `write`, `stop` | the creator's steps bar, Next, Back, Surprise Me, Write Details (needs a chat model) and Stop |
+| `characters.portrait` | `action` (`make`, `cancel`, `import` with `path`, `select` or `delete` with `name`) | Make 4 Photos (paid; refuses without a GPU server), Cancel, what Import Artwork… does with the picture chosen (asks first), a click on a portrait, Delete Portrait (asks first) |
+| `characters.voice` | `action` (`make`, `use` or `delete` with `name`) | Make a Voice Sample (paid; refuses without a GPU server), Use, Delete Voice Sample (asks first) |
+| `characters.training` | `action` (`pictures`, `train`, `redraw` or `toggle` with `file`, `cancel`) | Make Training Pictures, Train LoRA and Redraw Picture show the cost sheet; a click on a picture; Cancel |
+| `characters.gate` | `action` (`choose` with `parallel`, `run`, `cancel`) | the training cost sheet's plan, Run (starts the paid work) and Cancel |
+| `characters.memory` | `id` (opens it), `stage`, `affection`, `mood`, `summary`, `addFact`, `forget` (a fact's id), `save` or `cancel` | the memory sheet: a character chat's Memory…, its controls, Save or Cancel |
+| `characters.delete` | `id` (opens the editor on it) | the editor's Delete: it asks first, in the sheet; nothing is deleted until it is answered |
+| `characters.alert` | `button` (a label from `alert.buttons`) | a click on the button of the alert in a character sheet |
+
 ### Workflow editor (MetalGraphics, scene `main`)
 
 The canvas is the library's `NodeGraph`, labelled `Workflow` (docs/metalgraphics-migration-plan.md, phase 4). Its `graph.*` commands are the library's

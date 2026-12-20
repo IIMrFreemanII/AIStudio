@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import MetalGraphicsLib
 import MGChat
+import MGStudios
 import MGSurfaces
 import Observation
 
@@ -44,6 +45,8 @@ package final class MainWindowBridge {
         // The language models' sheets, which the window's tree presents (`LanguageModelsBridge` asks for them).
         store.setSheet(LanguageModelsBridge.addSheet) { LLMAddPanel(store: .shared) }
         store.setSheet(LanguageModelsBridge.settingsSheet) { LLMSettingsPanel(store: .shared) }
+        // Sheets the window's tree presents itself, nested ones too: the character sheets (MGStudios).
+        store.addSheetHost("characters") { CharacterSheets(store: .shared) }
         store.setHosts(centre: NativeViewHost(views.centre, label: "Centre"),
                        helper: NativeViewHost(views.helper, label: "Graph Helper"),
                        sidebar: NativeViewHost(views.sidebar, label: "Sidebar panel"))

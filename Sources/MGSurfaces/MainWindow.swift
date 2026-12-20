@@ -227,6 +227,24 @@ public final class MainWindowStore: @unchecked Sendable {
         return make?() ?? EmptyElement()
     }
 
+    /// Sheets presented by the window's tree from modules above this one (MGStudios' character sheets), each a
+    /// component in a one-point corner of the window, in the order added. Added on main before the tree is built.
+    private var sheetHostMakers: [(String, @Sendable () -> UIElement)] = []
+
+    public func addSheetHost(_ id: String, _ make: @escaping @Sendable () -> UIElement) {
+        self.lock.withLock {
+            self.sheetHostMakers.removeAll { $0.0 == id }
+            self.sheetHostMakers.append((id, make))
+        }
+    }
+
+    public var sheetHosts: [ModelsRowID] { self.lock.withLock { self.sheetHostMakers.map { ModelsRowID($0.0) } } }
+
+    public func makeSheetHost(_ id: String) -> UIElement {
+        let make = self.lock.withLock { self.sheetHostMakers.first { $0.0 == id }?.1 }
+        return make?() ?? EmptyElement()
+    }
+
     public func setHosts(centre: NativeViewHost, helper: NativeViewHost, sidebar: NativeViewHost) {
         self.lock.withLock {
             self.centre = centre
@@ -276,6 +294,8 @@ public final class MainWindow: SingleChildElement {
     let sidebarHost: NativeViewHost
     /// A one-row list: where a component of the app's goes in a body.
     @State var slot: [ModelsRowID] = [ModelsRowID("slot")]
+    /// The sheets of the modules above this one (`MainWindowStore.addSheetHost`).
+    @State var sheetHosts: [ModelsRowID] = []
     /// The width or height a handle's drag started from.
     private var dragBase: Float = -1
 
@@ -288,6 +308,7 @@ public final class MainWindow: SingleChildElement {
         self.centreHost = store.centre ?? NativeViewHost(label: "Centre") { NSView() }
         self.helperHost = store.helper ?? NativeViewHost(label: "Graph Helper") { NSView() }
         self.sidebarHost = store.sidebar ?? NativeViewHost(label: "Sidebar") { NSView() }
+        self.sheetHosts = store.sheetHosts
         super.init()
     }
 
@@ -529,6 +550,7 @@ public final class MainWindow: SingleChildElement {
             }
             // The preset gallery and Save as Preset: sheets this tree presents.
             VList(spacing: 0, items: self.slot) { _ in PresetSheets(store: .shared) }.frame(width: 1, height: 1)
+            VList(spacing: 0, items: self.sheetHosts) { row in self.store.makeSheetHost(row.id) }.frame(width: 1, height: 1)
             if self.viewer.shown {
                 VList(spacing: 0, items: self.slot) { _ in ViewerPanel(store: .shared) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

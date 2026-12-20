@@ -44,6 +44,7 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 |---|---|
 | `Sources/MGSurfaces` (a MetalGraphics surface or store) | `python3 Tools/test.py MGSurfacesTests`, and `--smoke-metalgraphics` |
 | `Sources/MGChat` (Sessions, the language models) | `python3 Tools/test.py MGChatTests MGSurfacesTests`, `--smoke-metalgraphics`, and `--smoke-chat <url>` on the fake GPU server for the language models |
+| `Sources/MGStudios` (the studios' MetalGraphics sheets: Characters) | `python3 Tools/test.py MGStudiosTests`, `--smoke-metalgraphics` (its character sheets check), `--smoke-characters` against the fake GPU server, and `python3 Tools/coverage.py` |
 | The bridge, the automation commands, the preview's rail panel (`Sources/AIStudioApp/MetalGraphics`) | `--smoke-metalgraphics`, `python3 Tools/coverage.py`, and a live check through MCP (docs/Automation.md) |
 | A new library checkout (a pull in `../MetalGraphics`) | the app builds, `python3 Tools/test.py MGSurfacesTests`, `--smoke-metalgraphics`, `python3 Tools/coverage.py` (the library's `test-consumers` does not check AIStudio) |
 | A menu item (`AppCommands`) | `python3 Tools/coverage.py` (map it to its command, or ignore it with a reason) |

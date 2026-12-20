@@ -1243,6 +1243,34 @@ the library's docs)
     `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach` and `--smoke-metalgraphics` pass.
   - Left for the UI step: the retopology edit gestures (`onEditPress`/`Drag`/`Release`) on the viewport's
     manipulation callbacks, markers' and lines' upload without a GPU wait, and moving `Model3DLive`'s users.
+- Done: 5.6, Characters, the first piece of the new `MGStudios` module (with `MGStudiosTests`).
+  - In the window's tree, as MetalGraphics sheets: the gallery (cards, the group cast's pick cards), the editor on the
+    library's `Form` (persona, look, photos and LoRAs, the character LoRA with its cost sheet, voice samples played
+    with `MediaPlayer`, chat settings), the six-step creator and the memory sheet. The editor, creator and memory sheet
+    show over the gallery as sheets on its sheet, else over the window. `CharacterAvatar` is an MGStudios component.
+  - `MainWindowStore.addSheetHost` puts a module's own sheet host in the window's tree (not `setSheet`'s one slot:
+    the character sheets stack, a sheet on the gallery's sheet); `ContentView`'s four character `.mgSheet`s are gone.
+  - `CharactersBridge` keeps the edited copy on main, mirrors it into the sheets, reads back what their fields write
+    and does what they ask through `CharactersModel`'s own calls. Alerts model code asks while a character sheet is up
+    are drawn in that sheet (the window under a sheet takes no input): `CharactersModel.alertsOverride`.
+  - The training cost sheet is the library's `CostGatePanel` on a `SheetsStore` of its own, over the editor;
+    `SheetsBridge.fill`/`readLines` fill both.
+  - Trait chips are laid out in rows by width in the bridge until the library's wrapping layout lands (5.2; a TODO on
+    `TraitEntryItem.chipRows`).
+  - Deleted: the SwiftUI gallery, editor, creator, memory view, look, voice and training views. Kept for 5.4 and 5.9:
+    `CharacterAvatar` and `CharacterDisplay` (ChatKit's SwiftUI chat and `CharacterHeader`), and `TraitGroupView` /
+    `TraitChips` (the Prompt Builder's character look); `CharacterChats`' header items and media bar stay SwiftUI.
+  - The Studio agent's anchors `training-make` and `training-train` come from the sheet's frames.
+  - Commands `characters.*`; File ▸ New Character Chat… maps to `characters.gallery`.
+  - The snapshot tool's character sheet shots (61, 61b, 62–64) go; `MGStudiosTests`' goldens replace them (61c, the
+    group chat, stays with the chat).
+  - Checks:
+    - `CharacterSheetsTests` (17, goldens light and dark of the gallery, the editor, the creator and the memory sheet);
+    - `--smoke-metalgraphics` creates a character in the creator (a name, a chip, an imported portrait), edits and
+      saves it, opens and cancels its training cost sheet, teaches its memory a fact, picks a group cast, opens a
+      chat, and deletes it through the sheet's alert; portraits and voices only where they refuse;
+    - `--smoke-characters`, `--smoke-chat`, `--smoke-chrome` pass;
+    - checked live: the nested sheets, real clicks, the alert in the editor, idle, no log errors.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

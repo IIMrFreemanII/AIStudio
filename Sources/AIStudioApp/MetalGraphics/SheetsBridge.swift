@@ -71,43 +71,50 @@ package final class SheetsBridge {
         guard gate.id != self.gateID else { return }
         self.gateSource = index
         self.gateID = gate.id
-        let e = gate.estimate
-        // The estimate's own pick (one GPU unless several save real waiting).
-        let chosen = e.plans.first { $0.lines == e.lines }?.parallel ?? e.plans.first?.parallel ?? 0
-        self.set {
-            self.gate.title = e.title
-            self.gate.plans = e.plans.count > 1 ? e.plans.map { plan in
-                let gpus = plan.parallel == 1 ? "One GPU each" : "Up to \(plan.parallel) GPUs at once"
-                return CostGatePlan(
-                    id: "\(gate.id)-\(plan.parallel)", parallel: plan.parallel,
-                    title: "\(gpus) · ≈ \(CostEstimate.format(plan.usd)) · done in ~\(Self.time(plan.wallSeconds))",
-                    help: plan.parallel == 1 ? "Cheapest: one GPU per kind of job, the jobs one after another"
-                        : "Sooner: each extra GPU loads the model and stays up after its last job, so it costs more")
-            } : []
-            self.gate.chosen = chosen
-            self.gate.notes = e.notes.map { "• " + $0 }.joined(separator: "\n")
-            self.gate.shown = true
-        }
-        self.readGate()
+        self.set { Self.fill(self.gate, with: gate) }
     }
 
     /// The chosen plan's lines and total (the estimate's own lines when it offers no choice).
     private func readGate() {
         guard let gate = self.currentGate() else { return }
+        self.set { Self.readLines(self.gate, of: gate) }
+    }
+
+    /// A cost sheet's model from a gate: its title, plans (one GPU unless several save real waiting), notes and
+    /// lines, and shown. Also the character LoRA's gate (`CharactersBridge`), on a model of its own.
+    static func fill(_ model: CostGateModel, with gate: CostGate) {
         let e = gate.estimate
-        let lines = e.plans.first { $0.parallel == self.gate.chosen }?.lines ?? e.lines
+        // The estimate's own pick (one GPU unless several save real waiting).
+        let chosen = e.plans.first { $0.lines == e.lines }?.parallel ?? e.plans.first?.parallel ?? 0
+        model.title = e.title
+        model.plans = e.plans.count > 1 ? e.plans.map { plan in
+            let gpus = plan.parallel == 1 ? "One GPU each" : "Up to \(plan.parallel) GPUs at once"
+            return CostGatePlan(
+                id: "\(gate.id)-\(plan.parallel)", parallel: plan.parallel,
+                title: "\(gpus) · ≈ \(CostEstimate.format(plan.usd)) · done in ~\(Self.time(plan.wallSeconds))",
+                help: plan.parallel == 1 ? "Cheapest: one GPU per kind of job, the jobs one after another"
+                    : "Sooner: each extra GPU loads the model and stays up after its last job, so it costs more")
+        } : []
+        model.chosen = chosen
+        model.notes = e.notes.map { "• " + $0 }.joined(separator: "\n")
+        model.shown = true
+        Self.readLines(model, of: gate)
+    }
+
+    /// The chosen plan's lines and total (the estimate's own lines when it offers no choice).
+    static func readLines(_ model: CostGateModel, of gate: CostGate) {
+        let e = gate.estimate
+        let lines = e.plans.first { $0.parallel == model.chosen }?.lines ?? e.lines
         let usd = lines.reduce(0) { $0 + $1.usd }, seconds = lines.reduce(0) { $0 + $1.seconds }
-        let id = "\(gate.id)-\(self.gate.chosen)"
-        self.set {
-            put(self.gate, \.lines, lines.enumerated().map { i, line in
-                CostGateLine(id: "\(id)-\(i)", label: line.label, count: "\(line.count)", gpu: line.gpu,
-                             time: Self.time(line.seconds), cost: CostEstimate.format(line.usd))
-            })
-            put(self.gate, \.totalTime, Self.time(seconds))
-            put(self.gate, \.totalCost, "≈ " + CostEstimate.format(usd))
-            // No amount when the price isn't known (the notes say so), rather than "≈ $0.00".
-            put(self.gate, \.runTitle, usd > 0 ? "Run (≈ \(CostEstimate.format(usd)))" : "Run")
-        }
+        let id = "\(gate.id)-\(model.chosen)"
+        put(model, \.lines, lines.enumerated().map { i, line in
+            CostGateLine(id: "\(id)-\(i)", label: line.label, count: "\(line.count)", gpu: line.gpu,
+                         time: Self.time(line.seconds), cost: CostEstimate.format(line.usd))
+        })
+        put(model, \.totalTime, Self.time(seconds))
+        put(model, \.totalCost, "≈ " + CostEstimate.format(usd))
+        // No amount when the price isn't known (the notes say so), rather than "≈ $0.00".
+        put(model, \.runTitle, usd > 0 ? "Run (≈ \(CostEstimate.format(usd)))" : "Run")
     }
 
     private func currentGate() -> CostGate? {
