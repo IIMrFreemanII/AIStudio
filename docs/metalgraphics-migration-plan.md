@@ -1197,6 +1197,28 @@ the library's docs)
     - `--smoke-sessions`, `--smoke-explorer` (its sidebar anchors), `--smoke-chrome` pass;
     - checked live: the panel in the tree, audit clean, idle, no log errors.
 
+- Done: 5.8's engine part, no UI moved yet.
+  - `Render3DFrameDriver` (`Render3D`) holds what `Render3DView` did: the scene, the camera and its animation, the
+    settings, the targets, accumulation, the denoiser and interpolation, and `framePlan`. `Render3DView` hosts it on
+    main into its drawables, behaviour unchanged.
+  - `renderFrame(width:height:)` draws into textures of the driver's own, one per frame slot (3), handed over as
+    `bgra8Unorm` views (the compositor works in sRGB bytes) with the driver's `MTLSharedEvent` and the frame's number.
+    It never waits for a frame on the GPU: a slot still in use skips the refresh. An interpolated frame shows its
+    in-between first and its traced frame on the next call.
+  - `Render3DViewportHost` (new target `Render3DViewport`, MetalGraphicsLib and no SwiftUI) gives `RenderViewport` its
+    draw closure and maps orbit, pan, zoom, click picking and F to the driver's camera. The driver lives on the window
+    thread; the app's scene, settings and camera moves go through a small locked mailbox and a post to the window's
+    executor; camera, accumulation and clicks come back to main through callbacks. It asks for frames only while the
+    driver wants one, and waits out the 150 ms of stillness with one timer, so the window goes idle.
+  - The devices are one: `RenderDevice.shared` and `GPUDevice.main` are both `MTLCreateSystemDefaultDevice()`.
+  - Measured (cube, 512×512): encode and submit 0.03 ms on the CPU either way; 0.25 ms a frame with the GPU through
+    `renderFrame`, 0.24 ms through the view's path. A still model with 6 samples hands the viewport 7 frames and then
+    idles.
+  - Checks: `FrameDriverTests` (6), `Render3DViewportHostTests` (6, `HeadlessApp`), all of `Render3DTests`;
+    `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach` and `--smoke-metalgraphics` pass.
+  - Left for the UI step: the retopology edit gestures (`onEditPress`/`Drag`/`Release`) on the viewport's
+    manipulation callbacks, markers' and lines' upload without a GPU wait, and moving `Model3DLive`'s users.
+
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive
   part, so rows must be lazy, shape once and re-shape only the streaming turn. 5.2 measures before 5.4 builds on it.
