@@ -134,7 +134,7 @@ The whole window is one MetalGraphics tree, its title bar row included (`chrome:
 with the memory in use whose items unload models, `Cancel` while a job runs, `XY Plot`, the run target's menu titled
 with its name, `Generate` (`Queue` while one runs, with the batch count), `Results`, `Graph Helper`, `Inspector`; its
 empty parts drag the window), the rail (Home and a button per panel, by its title;
-the queue's count as a badge), the sidebar (the MetalGraphics panels in the tree; Movies, 3D Objects, Sessions and
+the queue's count as a badge), the sidebar (the MetalGraphics panels in the tree; Movies, 3D Objects and
 Servers are SwiftUI in a `NativeView` labelled `Sidebar panel`), the canvas over the results (or what is in front
 instead: the welcome page, in the tree; a chat, a movie or a 3D object, in the `NativeView` labelled `Centre`), the Graph Helper
 (`NativeView` `Graph Helper`) and the inspector. The column handles are found by `.help` ("Drag to change the …").
@@ -167,6 +167,32 @@ lately (each tile by its title). The Studio agent's anchors: `welcome-page`, `we
 | `welcome.open` | `id` (from `welcome.inspect`) | a click on a recent |
 | `welcome.made` | `index` or `file` | a click on a tile: the viewer over the strip, ← → and Go to Source |
 | `welcome.reload` | none | reads the recents again (they are read when the page shows and when something new could be in them) |
+
+### Sessions (MetalGraphics, scene `main`, in the rail)
+
+The sidebar's Sessions panel: `New session` (`.help` says where it starts) and `More` (its menu: the recent projects,
+`Choose a Folder…`, `New Chat`, `New Character Chat…`, `New Prompt Chat`), the search by its prompt `Search sessions`
+(titles at once, the transcripts after a pause), then the groups (Pinned, each project, Characters, Prompt chats, Chats,
+Workflow helpers, Archived): a group's row folds it, a project's + (`.help` "New session in <project>") starts one there.
+A session's row (`type: "ListRow"`, by its title) opens it on release, a double click renames it; while hovered `Pin` /
+`Unpin` and `Archive` / `Unarchive`; its menu: `Open`, `Rename…`, `Pin`, `Archive`, `Fork`, `Stop` (working), the
+worktree's `Show Worktree in Finder`, `Merge Branch…`, `Create Pull Request…`, `Remove Worktree…`, then `Delete…`. The
+rename sheet: the field by its prompt `Title`, `Cancel`, `Rename`. The Studio agent's anchors: `new-session`,
+`session-group:<key>`, `session-row:<id>`.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `sessions.open` | none | the rail's Sessions icon: the panel opens and reads the saved sessions again |
+| `sessions.inspect` | none | `query`, `empty`, `noMatches`, `newProject`, `recentProjects`, `groups` (`key`, `title`, `open`, `count`, `working`, `canNew`), `sessions` (`id`, `title`, `status`: working, waiting, unread, failed or idle, `front`, `pinned`, `archived`, `depth`, `ago`, `branch`, `group`, `snippet`, `todos`), `rename` |
+| `sessions.search` | `query` (`""` clears) | typed in the search; waits for the transcript search |
+| `sessions.toggle` | `group` (a key from `groups`) | a click on the group's row: folds or opens it (kept between launches) |
+| `sessions.new` | `kind` (`coding`, `chat`, `character`, `prompt`), `project` (a folder, for `coding`) | New session (in `project`, else where its button says), or the menu's New Chat, New Character Chat…, New Prompt Chat |
+| `sessions.select` | `id` | a click on the row: the session opens in front |
+| `sessions.rename` | `id`, `title` | Rename…, the title typed, Rename |
+| `sessions.pin` / `sessions.archive` | `id`, `on` (default true) | the row's Pin / Archive (and back) |
+| `sessions.fork` | `id` | Fork: a new session from its last turn |
+| `sessions.stop` | `id` | Stop: ends its reply |
+| `sessions.delete` | `id` | Delete…: the window asks first; nothing is deleted until it is answered |
 
 ### Workflow editor (MetalGraphics, scene `main`)
 

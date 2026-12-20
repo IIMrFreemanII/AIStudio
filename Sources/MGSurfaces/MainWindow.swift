@@ -94,7 +94,7 @@ public enum MainPanel: String, CaseIterable, Sendable {
     }
 
     /// Still SwiftUI: shown in the sidebar's native view.
-    public var isSwiftUI: Bool { [.movies, .objects, .chats, .servers].contains(self) }
+    public var isSwiftUI: Bool { [.movies, .objects, .servers].contains(self) }
 }
 
 /// A model in memory, in the gauge's menu: Unload frees it, unless a run holds it.
@@ -193,7 +193,22 @@ public final class MainWindowStore: @unchecked Sendable {
     public private(set) var helper: NativeViewHost?
     public private(set) var sidebar: NativeViewHost?
 
+    /// Sidebar panels drawn by modules above this one (the chats' and the studios'), made by the app: a panel's
+    /// rail id to its content.
+    private var panelMakers: [String: @Sendable () -> UIElement] = [:]
+
     public init() {}
+
+    /// Registers a sidebar panel from a module above this one (MGChat's Sessions, MGStudios' panels).
+    public func setPanel(_ id: String, _ make: @escaping @Sendable () -> UIElement) {
+        self.lock.withLock { self.panelMakers[id] = make }
+    }
+
+    /// The registered panel's content, or nothing.
+    public func makePanel(_ id: String) -> UIElement {
+        let make = self.lock.withLock { self.panelMakers[id] }
+        return make?() ?? EmptyElement()
+    }
 
     public func setHosts(centre: NativeViewHost, helper: NativeViewHost, sidebar: NativeViewHost) {
         self.lock.withLock {
@@ -365,6 +380,9 @@ public final class MainWindow: SingleChildElement {
                         }
                         if self.model.panel == "nodes" {
                             VList(spacing: 0, items: self.slot) { _ in NodeLibraryPanel(store: .shared) }
+                        }
+                        if self.model.panel == "chats" {
+                            VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("chats") }
                         }
                         if self.model.panel == "metalgraphics" {
                             VList(spacing: 0, items: self.slot) { _ in PreviewPanel(store: .shared) }
