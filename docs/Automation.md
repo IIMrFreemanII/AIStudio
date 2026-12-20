@@ -195,7 +195,7 @@ Delete), or several nodes.
 
 Typing in a field is kept on Return, or after a pause.
 
-### Results and the viewer (MetalGraphics, scene `main`; the viewer is scene `viewer`)
+### Results and the viewer (MetalGraphics, scene `main`, the viewer over the window in it)
 
 The pane under the canvas shows the front tab's live preview or its shown result (a picture in the library's
 `ImageViewer`, two compared, a video or a sound in `MediaPlayer`; a 3D model is still the SwiftUI viewer, laid over

@@ -67,7 +67,7 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - **Inspector** (MetalGraphics, scene `main`): `inspector.inspect` (the rows for the selection),
   `inspector.set {label|id, value}`, `inspector.press {label|id, button}`. Real input: rows are labelled by their
   label's text; a field keeps its text on Return or after a pause.
-- **Results and the viewer** (MetalGraphics, scene `main`; the viewer is scene `viewer`): `results.inspect`, `results.show {id|index,
+- **Results and the viewer** (MetalGraphics, scene `main`, the viewer over the window in it): `results.inspect`, `results.show {id|index,
   open}`, `results.reveal`, `results.copy`, `results.hide`, `viewer.open`, `viewer.step {by}`, `viewer.zoom {to}`,
   `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model.
 - **The editor's sheets** (MetalGraphics, on scene `main`): a cost sheet, `gate.inspect`, `gate.choose {parallel}`,

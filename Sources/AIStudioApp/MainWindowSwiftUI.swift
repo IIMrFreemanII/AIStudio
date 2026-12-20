@@ -96,17 +96,33 @@ struct MainResult3D: View {
     }
 }
 
+/// A 3D result in the viewer: the SwiftUI viewer over it.
+struct MainViewer3D: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            if let r = model.viewerResult, r.kind == .model3d, let url = r.url {
+                MediaCanvas(url: url, kind: .model3d).id(url)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 @MainActor
 enum MainWindowHosting {
     /// The three hosting views, with the app's environment. Their sheets and alerts go to the window's presenter,
     /// which ContentView draws over the whole window.
-    static func views(model: AppModel, store: ModelStore) -> (centre: NSView, helper: NSView, sidebar: NSView, result3D: NSView) {
+    static func views(model: AppModel, store: ModelStore) -> (centre: NSView, helper: NSView, sidebar: NSView, result3D: NSView, viewer3D: NSView) {
         func host<V: View>(_ view: V) -> NSView {
             NSHostingView(rootView: view
                 .environment(model).environment(store).environment(model.presenter)
                 .defaultAppStorage(MetalGraphicsPreview.appStorage)
                 .mgRoot())
         }
-        return (host(MainCentre()), host(MainHelper()), host(MainSidebarPanel()), host(MainResult3D()))
+        return (host(MainCentre()), host(MainHelper()), host(MainSidebarPanel()), host(MainResult3D()), host(MainViewer3D()))
     }
 }
