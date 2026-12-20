@@ -264,9 +264,8 @@ public final class LibraryRow: SingleChildElement {
     @Bindable let item: ModelsLibraryItem
     let store: ModelsStore
     let lora: Bool
-    /// One row each: the thumbnail and the menu are built by hand.
+    /// One row: the thumbnail is built by hand, from the file it names.
     @State var thumbnailSlot: [ModelsRowID] = [ModelsRowID("thumbnail")]
-    @State var menuSlot: [ModelsRowID] = [ModelsRowID("menu")]
 
     public init(store: ModelsStore, item: ModelsLibraryItem, lora: Bool) {
         self.item = item
@@ -295,9 +294,7 @@ public final class LibraryRow: SingleChildElement {
                         .lineLimit(1)
                 }
             }
-            VList(alignment: .leading, spacing: 0, items: self.menuSlot) { _ in
-                LibraryRow.menu(self.store, self.item)
-            }
+            Menu("Actions", items: self.menuEntries).help("Rename, install, copy or remove")
         }
         .padding(.vertical, 4)
     }
@@ -314,32 +311,29 @@ public final class LibraryRow: SingleChildElement {
             .cornerRadius(radius)
     }
 
-    /// The item's menu: its entries as the bridge last worked them out, read when it opens.
-    static func menu(_ store: ModelsStore, _ item: ModelsLibraryItem) -> UIElement {
-        let id = item.id
-        let make: () -> [UIElement] = { [weak item] in
-            guard let item else { return [] }
-            var out: [UIElement] = []
-            let entries = item.menu
-            let families = entries.filter { $0.kind == .family }
-            for entry in entries {
-                switch entry.kind {
-                case .separator: out.append(MenuSeparator())
-                case .family:
-                    guard entry == families.first else { continue }
-                    let familyItems: () -> [UIElement] = {
-                        families.map { f in MenuItem(f.title, checked: f.checked) { store.requestLibrary(id, f.action) } }
-                    }
-                    out.append(Submenu("Family", items: familyItems))
-                case .item:
-                    out.append(MenuItem(entry.title, role: entry.destructive ? .destructive : nil, disabled: !entry.enabled) {
-                        store.requestLibrary(id, entry.action)
-                    })
+    /// The menu's entries as the bridge last worked them out, made each time it opens.
+    func menuEntries() -> [UIElement] {
+        let store = self.store
+        let id = self.item.id
+        let entries = self.item.menu
+        let families = entries.filter { $0.kind == .family }
+        var out: [UIElement] = []
+        for entry in entries {
+            switch entry.kind {
+            case .separator: out.append(MenuSeparator())
+            case .family:
+                guard entry == families.first else { continue }
+                let familyItems: () -> [UIElement] = {
+                    families.map { f in MenuItem(f.title, checked: f.checked) { store.requestLibrary(id, f.action) } }
                 }
+                out.append(Submenu("Family", items: familyItems))
+            case .item:
+                out.append(MenuItem(entry.title, role: entry.destructive ? .destructive : nil, disabled: !entry.enabled) {
+                    store.requestLibrary(id, entry.action)
+                })
             }
-            return out
         }
-        return Menu("Actions", items: make).help("Rename, install, copy or remove")
+        return out
     }
 }
 

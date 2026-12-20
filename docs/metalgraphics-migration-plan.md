@@ -257,9 +257,10 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
     too): the window's SwiftUI host shows it from `ModelsBridge.addRequest`. It moves with the main window.
   - Gone: `ModelManagerView`, `DownloadConfirmation`, `LibrarySection` and `LibraryRow`. The snapshot tool no longer
     draws the window: a Metal layer isn't cached, so its goldens are `MGSurfacesTests`' `models-window-*.png`.
-  - **A library gap found here:** `Menu` and `.contextMenu` have no `TypeSpec`, so a body can't hold them. The rows
-    build their Actions menu by hand, in a one-row `VList` slot, from entries the bridge works out. The library
-    should give `Menu` a spec, with its items closure as a handler.
+  - **A library gap found here, now closed:** `Menu` and `.contextMenu` had no `TypeSpec`, so the rows built their
+    Actions menu by hand in a one-row `VList` slot. MetalGraphics#189 gave both a spec with the items as a handler;
+    a row's body now holds `Menu("Actions", items: self.menuEntries)`, made from the bridge's entries each time it
+    opens.
   - Commands: `models.open` (Generate ▸ Models…), `models.inspect`, `models.download`, `models.startDownload`,
     `models.stop`, `models.use`, `models.trash`, `models.addFolder`, `models.removeFolder`, `models.useFolder`,
     `models.addFromLink`, `models.addFile`, `models.library`, `models.rename`, `models.dismiss`. The tokens have none.
