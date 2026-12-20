@@ -80,6 +80,10 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `queue.cancel` | `id` | a running row's button: Cancel a job, Stop an XY plot with cells left (finished cells are still saved as a grid) |
 | `queue.remove` | `id` | a finished or waiting row's button: Remove (an XY plot only once all its cells are done) |
 | `queue.move` | `from` (row indices), `to` (an offset) | what dragging a row does, with SwiftUI's `move(fromOffsets:toOffset:)` arguments; `invalid_state` with an XY plot queued or out of range |
+| `nodes.open` | none | opens the rail on the Node Library; returns `nodes.inspect` |
+| `nodes.inspect` | none | `query`, `noMatches`, and `nodes` as the search leaves them, by category (`type`, `name`, `category`) |
+| `nodes.search` | `query` (`""` clears it) | types into the library's search (name, type or category) |
+| `nodes.add` | `type` | a click on its row: the graph editor adds the node at the centre of the view; returns `aistudio.inspect` |
 | `workflows.open` | none | opens the rail on the Workflows panel and reads the library again, as showing the panel does; returns `workflows.inspect` |
 | `workflows.inspect` | none | `query`, `libraryEmpty`, `root` (the library's folder); `open` (each open workflow: `id`, `name`, `front`, `running`, `dirty`, `saved`); `library` as listed (`kind` folder or workflow, `name`, `depth`, `path`; a folder's `expanded`, a workflow's `open` and `front`); `rename` (the sheet's `title`, `name`, or null) |
 | `workflows.search` | `query` (`""` clears it) | types into the panel's search: the saved workflows whose name has it |
@@ -149,6 +153,7 @@ Before the window has opened, every command returns `not_ready`.
 | | the editor (a window of its own, scene `presentation`, attached to the app's) | `Kind` (segments `Mac server`/`GPU server`, new servers only); the fields by their prompts: name `Studio Mac` or `Modal`, URL `https://studio.tail1234.ts.net` or `https://you--aistudio-gpu-api.modal.run`, token (secure field) `from aistudio-cli serve`, `wk-….ws-… (Modal proxy token)` or `unchanged`; `Test`, `Cancel`, `Save` |
 | Queue panel (scene `queue`, in the rail) | the header | `Clear Finished`, `Cancel All` |
 | | a row | its button by `.help`: `Cancel` (running), `Remove`, `Stop the plot (finished cells are still saved as a grid)`; use `within` the row's title. Drag a row (`act` `drag`) to reorder |
+| Node Library (scene `nodes`, in the rail) | | the search by its prompt `Search nodes`; a node's row (`.help` "Click to add at the centre of the graph, or drag onto it"): a click adds it on release; a drag carries it onto the graph editor (an AppKit drag once it leaves the panel: real input only) |
 | Workflows panel (scene `workflows`, in the rail) | the header | `New folder`, `Open the workflows folder in Finder`, `Refresh` (icon buttons, by `.help`); the search by its prompt `Search workflows`; OPEN's + by `.help` "New workflow from a preset (⌘N)…" |
 | | an open workflow | its row (`type: "ListRow"`, by its name) brings it in front; while hovered its × (`.help` "Close (⌘W)"); its menu: `Close`, `Close Others`, `Save`/`Save…`, `Duplicate`, `Reveal in Finder` |
 | | the library | a folder's row shows or hides it; a workflow's row opens it on release, and drags (`act` `drag`) onto a folder to move there; a folder's menu: `New Folder Inside`, `Rename…`, `Reveal in Finder`, `Move to Trash`; a workflow's: `Open`, `Rename…`, `Duplicate`, `Move to` (`Workflows` and each folder), `Reveal in Finder`, `Move to Trash`; the rename sheet: `Name`, `Cancel`, `Rename` |

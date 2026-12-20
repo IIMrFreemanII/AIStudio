@@ -104,6 +104,13 @@ struct WorkflowsPanelHost: View {
     }
 }
 
+/// The sidebar's Node Library, drawn by MetalGraphics (`NodeLibraryPanel`, kept in step by `NodeLibraryBridge`).
+struct NodeLibraryPanelHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "nodes") { NodeLibraryPanel(store: .shared) }
+    }
+}
+
 /// The main window's MetalGraphics sheets (the preset gallery, Save as Preset), until the window itself moves: a point
 /// in the window whose tree presents them in AppKit sheets on it, and draws nothing.
 struct MainSheetsHost: View {

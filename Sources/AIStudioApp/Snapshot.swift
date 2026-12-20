@@ -186,7 +186,7 @@ enum Snapshot {
         s.selection = ["prompt", "latent", "sampler"]
         s.collapseSelection(undoManager: nil)
         s.selection = []
-        panel(.nodes)
+        panel(nil)  // the Node Library is MetalGraphics: an offscreen SwiftUI render can't show it
         await render(s, to: dir.appendingPathComponent("20-structure-graph.png"))
         if let inst = s.graph.nodes.first(where: { $0.type == Graph.subgraphType })?.id {
             s.enterSubgraph(inst)
