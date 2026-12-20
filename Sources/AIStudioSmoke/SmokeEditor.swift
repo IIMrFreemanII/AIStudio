@@ -6,7 +6,7 @@ import MetalGraphicsAutomation
 import MGSurfaces
 
 extension SmokeTest {
-    /// The workflow canvas (MetalGraphics, behind its flag): the bridge mirrors the front tab, the `graph.*` edits
+    /// The workflow canvas (MetalGraphics): the bridge mirrors the front tab, the `graph.*` edits
     /// reach the graph as one undo step each, and the `editor.*` commands do what its menus, bars and node search do.
     @MainActor
     static func checkEditor(
@@ -26,17 +26,12 @@ extension SmokeTest {
                 check(false, "\(name): \(error)")
             }
         }
-        let wasOn = EditorBridge.isOn
         let tab = model.newTab()
-        defer {
-            AppDefaults.shared.set(wasOn, forKey: EditorBridge.flagKey)
-            model.closeTab(tab.id)
-        }
-        _ = await run("editor.useMetalGraphics", ["on": true])
+        defer { model.closeTab(tab.id) }
         await settle()
         let count = model.editorGraph.nodes.count
         if let r = await run("editor.inspect", .object([:])) {
-            check(r["metalGraphics"].bool == true && r["nodes"].array?.count == count, "the editor bridge mirrors the front tab")
+            check(r["nodes"].array?.count == count, "the editor bridge mirrors the front tab")
         }
         guard let g = await run("graph.inspect", ["graph": "Workflow"]) else { return }
         check(g["nodes"].array?.count == count, "the canvas draws its cards (graph.inspect)")
@@ -228,7 +223,5 @@ extension SmokeTest {
         // The canvas's menu, opened as a right click does.
         _ = await run("graph.menu", ["graph": "Workflow"])
         check(true, "graph.menu opens the canvas menu")
-        _ = await run("editor.useMetalGraphics", ["on": false])
-        check(!EditorBridge.isOn, "editor.useMetalGraphics turns it off again")
     }
 }

@@ -129,8 +129,7 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 
 ### Workflow editor (MetalGraphics, scene `editor`)
 
-The canvas is the library's `NodeGraph`, labelled `Workflow`, behind Settings' flag `metalGraphicsEditor` until it
-replaces the SwiftUI editor (docs/metalgraphics-migration-plan.md, phase 4). Its `graph.*` commands are the library's
+The canvas is the library's `NodeGraph`, labelled `Workflow` (docs/metalgraphics-migration-plan.md, phase 4). Its `graph.*` commands are the library's
 (MetalGraphics' docs/Automation.md ▸ Node graphs; pass `graph: "Workflow"`), run through the paths its pointer and keys
 take, so each edit reaches the tab as one undo step: `graph.list`, `graph.inspect`, `graph.select`, `graph.viewport`,
 `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`, `graph.moveGroup`,
@@ -142,7 +141,6 @@ that does not read as the input's type is refused), `graph.edit` (opens a widget
 | Command | Arguments | Does |
 | --- | --- | --- |
 | `editor.inspect` | none | the level (`path`, `breadcrumbs`, `nodes` with `subgraph`, `links`, `groups` with `color`), `selection`, `selectedGroup`, `viewport`, `wireStyle`, `modelWires`, `minimap`, `snap`, `addOns`, the node search (`palette`: `shown`, `query`, `wire`, `types`) and the next `undo` |
-| `editor.useMetalGraphics` | `on` (default true) | Settings' flag: this canvas in place of the SwiftUI editor |
 | `editor.enterSubgraph`, `editor.expandSubgraph` | `node`, a subgraph instance at this level | a card's Open Subgraph and Expand Subgraph (⇧⌘G) |
 | `editor.exitSubgraph` | `to` (a breadcrumb's level), optional | the breadcrumbs' Back (Esc) and Graph; `invalid_state` at the top level |
 | `editor.collapseSubgraph`, `editor.copy`, `editor.cut`, `editor.duplicate`, `editor.group`, `editor.toggleCollapse` | none: the selection | the card menu's Collapse to Subgraph (⌥⌘G), Copy (⌘C), ⌘X, Duplicate (⌘D), Group Selection (⌘G), Collapse/Expand Node (⌥C); `invalid_state` with nothing selected |

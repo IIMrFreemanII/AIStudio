@@ -49,8 +49,7 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - **Node Library** (MetalGraphics, scene `nodes`, in the rail): `nodes.open`, `nodes.inspect`, `nodes.search {query}`,
   `nodes.add {type}` (a click: at the centre of the graph). Dropping a node where it should go is a drag onto the
   SwiftUI graph editor: real input only.
-- **Workflow editor** (MetalGraphics, scene `editor`, behind `editor.useMetalGraphics {on}` until it replaces the
-  SwiftUI editor): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
+- **Workflow editor** (MetalGraphics, scene `editor`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
   `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
   `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,
   `graph.edit`, `graph.menu`, each with `graph: "Workflow"`: one undo step each), and `editor.inspect`,

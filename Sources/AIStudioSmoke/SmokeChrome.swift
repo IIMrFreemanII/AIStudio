@@ -67,40 +67,47 @@ enum SmokeChrome {
         func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
         var menuTitles: [String] { MGFloating.shared.menu?.root.items.map(\.title) ?? [] }
 
-        // MARK: a context menu and its keyboard, on the empty canvas (the sidebar's panels are MetalGraphics now)
+        // MARK: the canvas's menus and their keyboard (MetalGraphics; the sidebar's panels are too)
 
         guard let canvasFrame = MGTestAnchors.frame("graph-canvas") else { say("no graph canvas"); return false }
         let empty = CGPoint(x: canvasFrame.maxX - 30, y: canvasFrame.maxY - 90)
+        /// ↓ Return: the menu's first item. On the canvas that is Add Node…, which shows the node search.
+        func chooseFirst() async {
+            await key(125, "\u{F701}")
+            await key(36, "\r")
+            await settle()
+        }
+        func closePalette() async {
+            EditorBridge.current?.closePalette()
+            await settle()
+        }
         await rightClick(empty)
-        check(MGFloating.shared.isMenuOpen && menuTitles.contains("Add Node…") && menuTitles.contains("Fit Graph to Window"),
-              "right-click on the canvas opens its design-system menu (\(menuTitles.filter { !$0.isEmpty }.joined(separator: ", ")))")
-        await key(125, "\u{F701}")
-        check(MGFloating.shared.menu?.root.highlighted == 0, "↓ highlights the first item")
+        await chooseFirst()
+        check(model.showPalette, "right-click on the canvas opens its menu; ↓ Return chooses Add Node…, the node search")
+        await closePalette()
+        await rightClick(empty)
         await key(53, "\u{1B}")
-        check(!MGFloating.shared.isMenuOpen, "Esc closes the menu")
+        await chooseFirst()
+        check(!model.showPalette, "Esc closes the menu")
+        await closePalette()
         await rightClick(empty)
         await click(CGPoint(x: window.frame.midX, y: window.frame.minY + 40))
-        check(!MGFloating.shared.isMenuOpen, "a click outside closes the menu")
-
-        // ↓ Return runs the first item: Add Node… shows the palette.
-        await rightClick(empty)
-        await key(125, "\u{F701}")
-        await key(36, "\r")
-        await settle()
-        check(model.showPalette, "↓ Return chooses Add Node…, which shows the node palette")
-        model.showPalette = false
-        await settle()
+        await chooseFirst()
+        check(!model.showPalette, "a click outside closes the menu")
+        await closePalette()
         // A blank workflow beside the saved one, the saved one in front: what the alerts below close.
         let chrome = model.active
         _ = model.newTab()
         model.activate(chrome.id)
         await settle()
 
-        // A SwiftUI overlay on top (the viewer) keeps right-clicks from reaching the catchers under it.
+        // A SwiftUI overlay on top (the viewer) keeps right-clicks from reaching the canvas under it.
         model.viewerResult = NodeResult(node: "save", kind: .image, image: nil, url: nil)
         await settle(0.5)
         await rightClick(empty)
-        check(!MGFloating.shared.isMenuOpen, "the viewer covers the canvas: no menu opens through it")
+        await chooseFirst()
+        check(!model.showPalette, "the viewer covers the canvas: no menu opens through it")
+        await closePalette()
         MGFloating.shared.closeAll()
         model.viewerResult = nil
         await settle(0.4)
@@ -117,60 +124,41 @@ enum SmokeChrome {
             check(false, "the Results button is in the title bar")
         }
 
-        // MARK: the graph: node, wire and canvas menus
+        // MARK: the graph: a card's and a wire's menus, and F
 
-        if let canvas = MGTestAnchors.frame("graph-canvas"),
-           let sampler = model.editorGraph["sampler"], let sf = model.frame(of: sampler),
-           let latent = model.editorGraph["latent"], let ls = model.schema(for: latent),
-           let ss = model.schema(for: sampler),
-           let a = NodeLayout.outputPoint(latent, ls, "latent"), let b = NodeLayout.inputPoint(sampler, ss, "latent") {
-            let v = model.active.viewport ?? (1, .zero)
-            func screen(_ p: CGPoint) -> CGPoint {
-                CGPoint(x: canvas.minX + p.x * v.zoom + v.pan.width, y: canvas.maxY - (p.y * v.zoom + v.pan.height))
+        if let canvas = MGTestAnchors.frame("graph-canvas"), let card = MGTestAnchors.frame("graph-node:sampler"),
+           let bridge = EditorBridge.current {
+            let before = model.editorGraph
+            // The card's header: its menu's first item is Collapse Node.
+            await rightClick(CGPoint(x: card.minX + 60, y: card.maxY - 10))
+            await key(125, "\u{F701}")
+            await key(36, "\r")
+            await settle()
+            check(model.editorGraph["sampler"]?.isCollapsed == true, "right-click on a card opens its menu (Collapse Node)")
+            model.activeUndoManager.undo()
+            await settle()
+            // The wire out of Empty Latent, just past its socket: Insert Reroute comes first.
+            if let p = bridge.screenPoint(wireFrom: "latent", output: 0, past: 12) {
+                await rightClick(p)
+                await key(125, "\u{F701}")
+                await key(36, "\r")
+                await settle()
+                check(model.editorGraph.nodes.contains { $0.type == Graph.rerouteType },
+                      "right-click on a wire opens its menu (Insert Reroute)")
+                model.activeUndoManager.undo()
+                await settle()
             }
-            await rightClick(screen(CGPoint(x: sf.minX + 40, y: sf.minY + 12)))
-            check(menuTitles.contains("Duplicate") && menuTitles.contains("Delete"), "right-click on a node opens the node menu")
-            await key(53, "\u{1B}")
-            _ = a
-            await rightClick(screen(CGPoint(x: b.x - 7, y: b.y)))
-            check(menuTitles.contains("Delete Wire"), "right-click on a wire opens the wire menu")
-            await key(53, "\u{1B}")
-            await rightClick(CGPoint(x: canvas.maxX - 30, y: canvas.maxY - 90))
-            check(menuTitles.contains("Add Node…") && menuTitles.contains("Add to Workflow"),
-                  "right-click on empty canvas opens the canvas menu")
-            // → opens Add to Workflow's submenu once it's highlighted.
-            if let i = MGFloating.shared.menu?.root.visible.firstIndex(where: { $0.title == "Add to Workflow" }) {
-                MGFloating.shared.menu?.root.highlighted = i
-                await key(124, "\u{F703}")
-                check((MGFloating.shared.menu?.levels.count ?? 0) == 2, "→ opens a submenu")
-                await key(123, "\u{F702}")
-                check((MGFloating.shared.menu?.levels.count ?? 0) == 1, "← closes it again")
-            }
-            await key(53, "\u{1B}")
-
-            // F frames the selected node, then (nothing selected) the whole graph; not with ⌘.
+            check(model.editorGraph == before, "undo takes both back")
+            // F frames the graph: a click on the empty canvas gives the canvas the keys.
+            bridge.scrollAway()
+            await settle()
+            check(!bridge.levelInView, "(the graph scrolled out of view)")
+            await click(CGPoint(x: canvas.maxX - 30, y: canvas.maxY - 90))
+            await key(3, "f")
+            await settle(0.5)
+            check(bridge.levelInView, "F on the canvas frames the whole graph")
+            // The canvas has the keyboard now: give it back to the window, as the checks below expect.
             window.makeFirstResponder(nil)
-            let mid = window.convertPoint(fromScreen: CGPoint(x: canvas.midX, y: canvas.midY))
-            func f(_ flags: NSEvent.ModifierFlags = []) -> Bool {
-                NSEvent.keyEvent(with: .keyDown, location: mid, modifierFlags: flags, timestamp: 0,
-                                 windowNumber: window.windowNumber, context: nil, characters: "f",
-                                 charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)
-                    .map { FocusKey.shared.handle($0, pointer: mid) } ?? false
-            }
-            model.selection = ["sampler"]
-            check(!f(.command), "⌘F on the canvas isn't taken")
-            check(f(), "F on the canvas is taken")
-            await settle(0.6)
-            let one = model.active.viewport ?? (1, .zero)
-            let sx = sf.midX * one.zoom + one.pan.width, sy = sf.midY * one.zoom + one.pan.height
-            // (16 points low, like Fit, for the top bar.)
-            check(abs(sx - canvas.width / 2) < 3 && abs(sy - canvas.height / 2 - 16) < 3,
-                  "F centres the selected node (\(Int(sx)),\(Int(sy)) in \(Int(canvas.width))×\(Int(canvas.height)))")
-            model.selection = []
-            _ = f()
-            await settle(0.6)
-            let all = model.active.viewport ?? (1, .zero)
-            check(all.zoom < one.zoom, "F with nothing selected frames the whole graph (zoom \(all.zoom) < \(one.zoom))")
         } else {
             check(false, "the graph canvas and its default nodes are there")
         }

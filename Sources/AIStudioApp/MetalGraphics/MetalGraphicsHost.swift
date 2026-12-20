@@ -131,11 +131,10 @@ struct MetalGraphicsPreviewPanel: View {
     }
 }
 
-/// The workflow editor's canvas, drawn by MetalGraphics (`GraphCanvas`, kept in step by `EditorBridge`), in place of
-/// `GraphEditorView` while Settings' MetalGraphics graph editor flag is on.
+/// The workflow editor's canvas, drawn by MetalGraphics (`GraphCanvas`, kept in step by `EditorBridge`).
 struct GraphCanvasHost: View {
     var body: some View {
-        MetalGraphicsHost(sceneID: "editor", onView: { EditorBridge.current?.canvasView = $0 }) { GraphCanvas(store: .shared) }
+        MetalGraphicsHost(sceneID: "editor", onView: { EditorBridge.canvasView = $0 }) { GraphCanvas(store: .shared) }
             .onAppear { EditorBridge.current?.mirror() }
     }
 }

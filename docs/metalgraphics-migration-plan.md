@@ -609,8 +609,26 @@ are the Workflows panel's (phase 3).
     click, the node search typed and Return. The canvas idles; audit clean.
   - Found on the way: edits made in one turn of the main loop share an undo group (`UndoManager.groupsByEvent`), so
     one Undo takes back several commands sent at once; a user's gestures are separate events.
-- Next: 4.3's switch-over (the flag on, the SwiftUI editor deleted, SmokeChrome's canvas checks and the snapshot
-  shots ported).
+- Done: 4.3's switch-over. The canvas is the editor; the flag and `editor.useMetalGraphics` are gone, and so are
+  `GraphEditorView`, `NodeView`, `SpecialNodes`, `MinimapView` and `AIStudioLibrary`'s `WireRouter` (its tests'
+  counterparts are MetalGraphics' `NodeWireRouterTests`; `WireStyle` stays, in `WireStyle.swift`). `NodeLayout` stays:
+  `GraphOps`' placement and Arrange read it, and its sizes are the library's (`GraphCanvasTests` checks a card's), so
+  nothing overlaps.
+  - SmokeChrome's canvas checks drive the MetalGraphics menus with real events: right-click, ↓ Return chooses the
+    first item (Add Node… on the canvas, Collapse Node on a card, Insert Reroute on a wire), Esc and a click outside
+    close it, the viewer covers it, F frames the graph. **A library gap found here, now closed:** a right click left
+    the keyboard with SwiftUI, so the menu took no keys; MetalGraphics#196 makes a right click give the view the keys.
+  - The snapshot tool's editor shots (20–21, 31–40, the node menu of 41) went: an offscreen SwiftUI render can't draw
+    a Metal layer; the canvas's goldens are `MGSurfacesTests`' `graph-canvas-*.png`.
+  - Coverage maps every Graph menu item, Edit ▸ Undo and Redo, and View ▸ Wire Style, Model Wires and Minimap to
+    `editor.*` commands: none is ignored now (141 commands, no gaps).
+  - Checked live with real input: a wire dragged from Empty Latent's output to the Sampler's input (one Connect
+    step), and a Node Library row dragged with the real mouse onto the canvas, an AppKit drag across two
+    MetalGraphics views (`ExternalItem.text`), added where it dropped (one step).
+  - Not run: `--smoke-studio-agent` and `--smoke-welcome`, which need the fake GPU server, whose Python environment
+    does not resolve here (its `models` and `music` extras pin different `transformers`). The Studio agent's
+    `graph-node:` anchors are what SmokeChrome's card menu check aims its right click by.
+- Next: 4.4, the inspector.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the
