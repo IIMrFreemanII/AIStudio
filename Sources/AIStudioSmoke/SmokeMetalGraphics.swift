@@ -161,6 +161,7 @@ extension SmokeTest {
         await checkModelsWindow(model, check: check, run: run, commands: commands)
         await checkServersPanel(model, check: check, run: run, commands: commands)
         await checkQueuePanel(model, check: check, run: run, commands: commands)
+        await checkPresetsPanel(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
@@ -461,5 +462,106 @@ extension SmokeTest {
         let gone = await until { $0["empty"].bool == true }
         check(gone?["empty"].bool == true, "queue.remove removes the stopped plot")
         model.queue = saved
+    }
+
+    /// The Presets panel, the gallery and the Save as Preset sheet (MetalGraphics): the bridge mirrors the presets,
+    /// and the `presets.*` commands do what the rows, cards and buttons do. A preset is saved and deleted only in a
+    /// library in the temporary folder.
+    @MainActor
+    static func checkPresetsPanel(
+        _ model: AppModel, check: (Bool, String) -> Void,
+        run: (String, AutomationValue) async -> AutomationValue?,
+        commands: [String: AutomationHost.Command]
+    ) async {
+        func refuses(_ name: String, _ arguments: AutomationValue, _ code: String, _ what: String) async {
+            do {
+                _ = try await commands[name]!(arguments)
+                check(false, what)
+            } catch let error as AutomationError {
+                check(error.code == code, "\(what) (\(code))")
+            } catch {
+                check(false, "\(name): \(error)")
+            }
+        }
+        /// Asks `presets.inspect` until `done` holds, for up to 3 s.
+        func until(_ done: (AutomationValue) -> Bool) async -> AutomationValue? {
+            for _ in 0..<30 {
+                if let r = await run("presets.inspect", .object([:])), done(r) { return r }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return await run("presets.inspect", .object([:]))
+        }
+        func ids(_ r: AutomationValue?) -> [String] { r?["presets"].array?.compactMap { $0["id"].string } ?? [] }
+        func matches(_ r: AutomationValue?) -> [String] { r?["gallery"]["matches"].array?.compactMap(\.string) ?? [] }
+        guard PresetsBridge.current != nil else { return check(false, "the window's model has a presets bridge") }
+        let mirrored = await until { ids($0).count == model.presets.count }
+        check(Set(ids(mirrored)) == Set(model.presets.map(\.id)), "the presets bridge mirrors the presets")
+        if await run("presets.open", .object([:])) != nil {
+            check(AppDefaults.shared.string(forKey: "sidebarPanel") == "presets", "presets.open opens the rail on the panel")
+        }
+
+        // The gallery: shown, searched, dismissed.
+        if let r = await run("presets.gallery", .object([:])) {
+            check(r["gallery"]["shown"].bool == true && model.showPresetGallery, "presets.gallery shows the gallery")
+            check(Set(matches(r)) == Set(model.presets.map(\.id)), "with every preset")
+        }
+        if let first = model.presets.first {
+            let r = await run("presets.search", ["query": .string(first.name.lowercased())])
+            check(matches(r).contains(first.id), "presets.search finds a preset by its name")
+        }
+        let none = await run("presets.search", ["query": "no such preset anywhere"])
+        check(matches(none).isEmpty, "and finds nothing for a search nothing matches")
+        _ = await run("presets.search", ["query": ""])
+        if let r = await run("presets.dismiss", .object([:])) {
+            check(r["gallery"]["shown"].bool == false && !model.showPresetGallery, "presets.dismiss closes the gallery")
+        }
+        await refuses("presets.dismiss", .object([:]), "invalid_state", "presets.dismiss refuses with nothing up")
+
+        // A preset's commands where they refuse, and one opened when one can run.
+        await refuses("presets.use", ["id": "nope"], "not_found", "presets.use refuses an unknown preset")
+        let items = mirrored?["presets"].array ?? []
+        if let missing = items.first(where: { $0["available"].bool == false })?["id"].string {
+            await refuses("presets.use", ["id": .string(missing)], "invalid_state", "presets.use refuses one that can't run")
+        }
+        if let builtIn = items.first(where: { $0["builtIn"].bool == true })?["id"].string {
+            await refuses("presets.delete", ["id": .string(builtIn)], "invalid_state", "presets.delete refuses a built-in")
+        }
+        if let ready = items.first(where: { $0["available"].bool == true })?["id"].string {
+            await refuses("presets.getModel", ["id": .string(ready)], "invalid_state", "presets.getModel refuses one that runs")
+            let before = model.tabs.count
+            if await run("presets.use", ["id": .string(ready)]) != nil {
+                check(model.tabs.count == before + 1 && model.active.presetID == ready, "presets.use opens it in a new tab")
+                model.closeTab(model.active.id)
+            }
+        }
+        let before = model.tabs.count
+        if await run("presets.blank", .object([:])) != nil {
+            check(model.tabs.count == before + 1, "presets.blank opens a blank tab")
+            model.closeTab(model.active.id)
+        }
+
+        // Save as Preset, in a library in the temporary folder only.
+        await refuses("presets.save", ["name": "Smoke"], "invalid_state", "presets.save needs the sheet")
+        if let r = await run("presets.saveSheet", .object([:])) {
+            check(r["save"]["name"].string == model.active.name, "presets.saveSheet shows the sheet with the tab's name")
+        }
+        await refuses("presets.save", ["name": " "], "invalid_state", "presets.save refuses a preset with no name")
+        let temporary = model.library.presets.standardizedFileURL.path
+            .hasPrefix(FileManager.default.temporaryDirectory.standardizedFileURL.path)
+        if temporary {
+            _ = await run("presets.save", ["name": "Smoke Preset", "category": "video", "summary": "Saved by the smoke check"])
+            let saved = await until { $0["presets"].array?.contains { $0["name"].string == "Smoke Preset" } == true }
+            let mine = saved?["presets"].array?.first { $0["name"].string == "Smoke Preset" }
+            check(mine?["builtIn"].bool == false && mine?["category"].string == "video" && saved?["save"] == .null,
+                  "presets.save saves the workflow as a preset and closes the sheet")
+            if let id = mine?["id"].string {
+                _ = await run("presets.delete", ["id": .string(id)])
+                let deleted = await until { !ids($0).contains(id) }
+                check(!ids(deleted).contains(id), "presets.delete deletes one of yours")
+            }
+        } else {
+            _ = await run("presets.dismiss", .object([:]))
+            print("[smoke-metalgraphics] skip: presets.save (the library is not in the temporary folder)")
+        }
     }
 }

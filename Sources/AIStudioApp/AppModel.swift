@@ -392,7 +392,7 @@ package final class AppModel {
     /// The files in the input folder (Assets › Input).
     package var assets: [AssetItem] = []
     /// The preset gallery sheet.
-    var showPresetGallery = false
+    package var showPresetGallery = false
     /// Set to open the Servers panel (from the run target menu).
     package var showServersPanel = false
     /// The results pane under the graph, and the full-window viewer.
@@ -409,7 +409,7 @@ package final class AppModel {
     /// The Node Library asked the editor to add a node; Assets asked for a Load node for a file.
     var nodeAddRequest: NodeAddRequest?
     var assetAddRequest: URL?
-    var showSavePresetSheet = false
+    package var showSavePresetSheet = false
     /// The Load Image node whose mask is being painted.
     var maskEditorTarget: MaskEditorTarget?
     /// The node the Prompt Builder sheet writes into.

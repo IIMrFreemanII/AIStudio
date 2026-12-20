@@ -157,7 +157,7 @@ struct SidebarPanelView: View {
         case .movies: MoviesPanel()
         case .objects: Objects3DPanel()
         case .chats: SessionsPanel()
-        case .presets: PresetsPanel()
+        case .presets: PresetsPanelHost()
         case .assets: AssetsPanel()
         case .queue: QueuePanelHost()
         case .nodes: NodeLibraryPanel()
@@ -297,69 +297,6 @@ struct WorkflowsPanel: View {
 
     func allFolders(_ f: WorkflowFolder) -> [URL] {
         f.folders.flatMap { [$0.url] + allFolders($0) }
-    }
-}
-
-// MARK: - presets
-
-struct PresetsPanel: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        let installed = model.installedModelIDs
-        VStack(spacing: 0) {
-            PanelHeader(title: "Presets") {
-                Button("Gallery…") { model.showPresetGallery = true }
-                    .buttonStyle(.mg(.borderless)).controlSize(.small)
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Preset.Category.allCases) { cat in
-                    let items = model.presets.filter { $0.category == cat }
-                    if !items.isEmpty {
-                        MGListHeader(title: cat.title)
-                            ForEach(items) { p in
-                                let ok = model.presetAvailable(p, installed: installed)
-                                HStack(spacing: 8) {
-                                    MGKindBadge(color: ok ? cat.hue : MG.hueGray, symbol: p.symbol, size: 20)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(p.name).lineLimit(1)
-                                        Text(p.modelName).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1)
-                                    }
-                                    Spacer()
-                                    if !ok {
-                                        if p.needsServer == "gpu", model.connections.gpuServers.isEmpty {
-                                            Button("Add") { model.showServersPanel = true }
-                                                .controlSize(.mini).mgHelp("Add a GPU server (Servers panel)")
-                                        } else {
-                                            Button("Get") { openWindow(id: "models") }
-                                                .controlSize(.mini).mgHelp("Get \(p.modelName) in the Models window")
-                                        }
-                                    }
-                                }
-                                .mgRow(height: 38)
-                                .opacity(ok ? 1 : 0.55)
-                                .onTapGesture { if ok { model.openPreset(p) } else { NSSound.beep() } }
-                                .mgHelp(p.summary)
-                                .mgContextMenu {
-                                    MGMenuItem.button("Open", enabled: ok) { model.openPreset(p) }
-                                    if !p.isBuiltIn {
-                                        MGMenuItem.divider
-                                        MGMenuItem.button("Delete Preset", destructive: true) { model.deletePreset(p) }
-                                    }
-                                }
-                            }
-                    }
-                }
-                }
-                .padding(.bottom, 8)
-            }
-            .mgScrollIndicators()
-            MGDivider()
-            Button("Save Current Workflow as Preset…") { model.showSavePresetSheet = true }
-                .buttonStyle(.mg(.borderless)).padding(10)
-        }
     }
 }
 

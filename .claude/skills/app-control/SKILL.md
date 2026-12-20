@@ -46,6 +46,11 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `queue.cancelAll`, `queue.cancel {id}` (a running job, or an XY plot's cells left), `queue.remove {id}`,
   `queue.move {from, to}` (a drag's arguments; refused with an XY plot queued). Queuing a job is the main window's
   ⌘↩, still SwiftUI. Never `queue.cancelAll` or cancel a job the user started unasked.
+- **Presets** (MetalGraphics; the panel is scene `presets`, in the rail; the gallery and Save as Preset are sheets on
+  the main window, scene `presentation`, presented by a one-point view, scene `main-sheets`): `presets.open`,
+  `presets.inspect`, `presets.gallery` (⌘N), `presets.search {query}`, `presets.use {id}`, `presets.getModel {id}`,
+  `presets.delete {id}` (yours only), `presets.blank`, `presets.saveSheet`, `presets.save {name, category, summary}`,
+  `presets.dismiss`. Never `presets.delete` or `presets.save` in the user's library unasked.
 - **The thing under test through real input:** `act` on the panel by label (`New Tab`, a tab's name with
   `type: "ListRow"`). Its actions hop to the main thread, so give `act` an `until` (`{"label": "2 tabs"}`) rather
   than reading its `changes`.
