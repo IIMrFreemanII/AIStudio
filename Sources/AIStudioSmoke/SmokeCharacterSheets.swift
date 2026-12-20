@@ -109,8 +109,7 @@ extension SmokeTest {
               "a field, the Texts-you-first menu and a look section's fold")
         check(r?["form"]["training"]["state"].string == "ready" && r?["form"]["training"]["canMake"].bool == true,
               "a saved SDXL character with a portrait can make training pictures")
-        try? await Task.sleep(for: .milliseconds(300))
-        check(MGTestAnchors.frame("training-make") != nil, "Make Training Pictures is on screen (the Studio agent's anchor)")
+        await checkAnchors(["training-make"], "Make Training Pictures is on screen (the Studio agent's anchor)", check: check)
         r = await run("characters.training", ["action": "pictures"])
         check(r?["gate"]["title"].string?.isEmpty == false && (r?["gate"]["lines"].array?.count ?? 0) > 0,
               "Make Training Pictures shows its cost sheet first")

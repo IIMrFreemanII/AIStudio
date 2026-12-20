@@ -75,9 +75,8 @@ extension SmokeTest {
             check(false, "the new chat is in a group")
         }
 
-        try? await Task.sleep(for: .milliseconds(200))
-        check(MGTestAnchors.frame("new-session") != nil && MGTestAnchors.frame("session-row:\(id.uuidString)") != nil,
-              "New session and the row are on screen (the Studio agent's anchors)")
+        await checkAnchors(["new-session", "session-row:\(id.uuidString)"],
+                           "New session and the row are on screen (the Studio agent's anchors)", check: check)
 
         let count = model.chatsModel.chats.count
         r = await run("sessions.fork", ["id": .string(id.uuidString)])
