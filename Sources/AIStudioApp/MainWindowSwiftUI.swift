@@ -126,3 +126,9 @@ enum MainWindowHosting {
         return (host(MainCentre()), host(MainHelper()), host(MainSidebarPanel()), host(MainResult3D()), host(MainViewer3D()))
     }
 }
+
+// The Studio agent's port is ChatKit's, a SwiftUI module: the MetalGraphics bridge reaches it through these.
+extension AppModel {
+    var studioAgentWorking: Bool { studio.isWorking }
+    func toggleStudioAgentPanel() { studio.toggle() }
+}

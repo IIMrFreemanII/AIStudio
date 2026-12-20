@@ -35,6 +35,23 @@ public final class MainWindowModel {
     /// The rail's and the open sidebar's frames in the window (x, y, width, height): what the Studio agent points at.
     public var railFrame: SIMD4<Float> = .zero
     public var sidebarFrame: SIMD4<Float> = .zero
+    /// The toolbar's: the window's title and subtitle ("Edited", a movie's stage), the Studio agent at work, the
+    /// memory gauge and its menu, the run target, Generate's title, and the frames the Studio agent points at.
+    public var title: String = "AIStudio"
+    public var subtitle: String = ""
+    public var studioWorking: Bool = false
+    public var memoryFraction: Float = 0
+    public var memoryText: String = ""
+    public var memoryHelp: String = ""
+    public var loadedModels: [MainLoadedModel] = []
+    public var memoryBudget: String = ""
+    public var running: Bool = false
+    public var generateTitle: String = "Generate"
+    public var runTarget: String = "This Mac"
+    public var runTargets: [MainRunTarget] = []
+    public var studioFrame: SIMD4<Float> = .zero
+    public var generateFrame: SIMD4<Float> = .zero
+    public var resultsButtonFrame: SIMD4<Float> = .zero
 
     public init() {}
 }
@@ -78,6 +95,41 @@ public enum MainPanel: String, CaseIterable, Sendable {
     public var isSwiftUI: Bool { [.movies, .objects, .chats, .servers].contains(self) }
 }
 
+/// A model in memory, in the gauge's menu: Unload frees it, unless a run holds it.
+public struct MainLoadedModel: Equatable, Sendable {
+    public var key: String
+    public var title: String
+    public var pinned: Bool
+    public init(key: String, title: String, pinned: Bool) {
+        self.key = key
+        self.title = title
+        self.pinned = pinned
+    }
+}
+
+/// Where the tab's graphs can run: this Mac or a Mac server.
+public struct MainRunTarget: Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var checked: Bool
+    public init(id: String, name: String, checked: Bool) {
+        self.id = id
+        self.name = name
+        self.checked = checked
+    }
+}
+
+/// The toolbar's icons, SF Symbols as templates.
+public enum MainIcons {
+    nonisolated(unsafe) public static let sidebarLeft = RailItem.symbol("sidebar.left")
+    nonisolated(unsafe) public static let studio = RailItem.symbol("sparkles")
+    nonisolated(unsafe) public static let stop = RailItem.symbol("stop.fill")
+    nonisolated(unsafe) public static let plot = RailItem.symbol("square.grid.3x3")
+    nonisolated(unsafe) public static let results = RailItem.symbol("rectangle.bottomhalf.inset.filled")
+    nonisolated(unsafe) public static let helper = RailItem.symbol("wand.and.sparkles")
+    nonisolated(unsafe) public static let inspector = RailItem.symbol("sidebar.right")
+}
+
 /// One icon on the rail: Home, or a panel.
 @Model
 public final class RailItem: Identifiable {
@@ -109,6 +161,18 @@ public enum MainWindowAction: Sendable, Equatable {
     case dismissError
     /// Files dropped on the window.
     case open([URL])
+    /// The toolbar's buttons and menus.
+    case toggleSidebar
+    case studio
+    case cancelRun
+    case plot
+    case generate
+    case toggleResults
+    case toggleHelper
+    case toggleInspector
+    case runOn(String)
+    case manageServers
+    case unload(String)
 }
 
 /// The window's model, its rail, the SwiftUI it hosts and the way back to main. Thread-safe.
@@ -192,6 +256,83 @@ public final class MainWindow: SingleChildElement {
 
     @UIElementBuilder public var body: [UIElement] {
         ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+            WindowToolbar {
+                HStack(spacing: 6) {
+                    Button(action: { self.store.request(.toggleSidebar) }) {
+                        Image(nsImage: MainIcons.sidebarLeft).renderingMode(.template).foregroundColor(.secondaryLabel)
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Sidebar")
+                    .help(self.model.sidebarOpen ? "Hide the sidebar (⌃⌘S)" : "Show the sidebar (⌃⌘S)")
+                    Button(action: { self.store.request(.studio) }) {
+                        Image(nsImage: MainIcons.studio).renderingMode(.template)
+                            .foregroundColor(self.model.studioWorking ? .accent : .secondaryLabel)
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Studio Agent")
+                    .help("Studio Agent: a chat that uses AIStudio for you while you watch (⌥⌘A)")
+                    .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.studioPlaced)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(self.model.title).font(Theme.current.typography.headline).lineLimit(1)
+                        if !self.model.subtitle.isEmpty {
+                            Text(self.model.subtitle).font(Theme.current.typography.footnote).foregroundColor(.secondaryLabel).lineLimit(1)
+                        }
+                    }
+                    .padding(.leading, 6)
+                    Spacer()
+                    if self.model.workflowInFront {
+                        ProgressView(value: self.model.memoryFraction, total: 1).frame(width: 70)
+                        Menu(self.model.memoryText, items: self.memoryEntries).help(self.model.memoryHelp)
+                        if self.model.running {
+                            Button(action: { self.store.request(.cancelRun) }) {
+                                Image(nsImage: MainIcons.stop).renderingMode(.template).foregroundColor(.destructive)
+                                    .frame(width: 26, height: 26)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Cancel")
+                            .help("Cancel the running job (⌘.)")
+                        }
+                        Button(action: { self.store.request(.plot) }) {
+                            Image(nsImage: MainIcons.plot).renderingMode(.template).foregroundColor(.secondaryLabel)
+                                .frame(width: 26, height: 26)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("XY Plot")
+                        .help("XY Plot: queue a grid of results varying one or two inputs")
+                        Menu(self.model.runTarget, items: self.runEntries).help("Where this tab's graphs run")
+                        Button(self.model.generateTitle) { self.store.request(.generate) }
+                            .buttonStyle(.borderedProminent)
+                            .help("Queue the current workflow (⌘↩)")
+                            .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.generatePlaced)
+                        Button(action: { self.store.request(.toggleResults) }) {
+                            Image(nsImage: MainIcons.results).renderingMode(.template).foregroundColor(.secondaryLabel)
+                                .frame(width: 26, height: 26)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Results")
+                        .help("Show or hide the results pane (⌥⌘R)")
+                        .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.resultsPlaced)
+                        Button(action: { self.store.request(.toggleHelper) }) {
+                            Image(nsImage: MainIcons.helper).renderingMode(.template)
+                                .foregroundColor(self.model.helperShown ? .accent : .secondaryLabel)
+                                .frame(width: 26, height: 26)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Graph Helper")
+                        .help("Graph Helper: a model that builds, changes, runs and fixes this workflow (⇧⌘H)")
+                        Button(action: { self.store.request(.toggleInspector) }) {
+                            Image(nsImage: MainIcons.inspector).renderingMode(.template).foregroundColor(.secondaryLabel)
+                                .frame(width: 26, height: 26)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Inspector")
+                        .help("Show or hide the inspector")
+                    }
+                }
+            }
             HStack(spacing: 0) {
                 VStack(spacing: 2) {
                     VList(spacing: 2, items: self.slot) { _ in MainRail(store: self.store) }
@@ -339,6 +480,7 @@ public final class MainWindow: SingleChildElement {
                         .background(.groupedBackground)
                 }
             }
+            }
             // The preset gallery and Save as Preset: sheets this tree presents.
             VList(spacing: 0, items: self.slot) { _ in PresetSheets(store: .shared) }.frame(width: 1, height: 1)
             if self.viewer.shown {
@@ -380,6 +522,38 @@ public final class MainWindow: SingleChildElement {
     }
 
     func endDrag(_ value: DragGesture.Value) { self.dragBase = -1 }
+
+    func studioPlaced(_ frame: SIMD4<Float>) { self.model.studioFrame = frame }
+    func generatePlaced(_ frame: SIMD4<Float>) { self.model.generateFrame = frame }
+    func resultsPlaced(_ frame: SIMD4<Float>) { self.model.resultsButtonFrame = frame }
+
+    /// The gauge's menu: the models in memory, each with Unload, and the budget.
+    func memoryEntries() -> [UIElement] {
+        var out: [UIElement] = [MenuSectionHeader("Loaded Models")]
+        let models = self.model.loadedModels
+        if models.isEmpty { out.append(MenuItem("None: models load on first use", disabled: true)) }
+        for m in models {
+            let key = m.key
+            out.append(MenuItem("Unload " + m.title + (m.pinned ? " (in use)" : ""), disabled: m.pinned) { [store] in
+                store.request(.unload(key))
+            })
+        }
+        out.append(MenuSeparator())
+        out.append(MenuItem(self.model.memoryBudget, disabled: true))
+        return out
+    }
+
+    /// The run target's menu: this Mac and the Mac servers, then Manage Servers….
+    func runEntries() -> [UIElement] {
+        var out: [UIElement] = [MenuSectionHeader("Run On")]
+        for t in self.model.runTargets {
+            let id = t.id
+            out.append(MenuItem(t.name, checked: t.checked) { [store] in store.request(.runOn(id)) })
+        }
+        out.append(MenuSeparator())
+        out.append(MenuItem("Manage Servers…") { [store] in store.request(.manageServers) })
+        return out
+    }
 
     func railPlaced(_ frame: SIMD4<Float>) { self.model.railFrame = frame }
     func sidebarPlaced(_ frame: SIMD4<Float>) { self.model.sidebarFrame = frame }

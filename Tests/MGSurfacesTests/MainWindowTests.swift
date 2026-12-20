@@ -11,6 +11,9 @@ final class MainWindowTests: XCTestCase {
     private func store() -> MainWindowStore {
         let store = MainWindowStore()
         store.model.panel = "workflows"
+        store.model.title = "Untitled"
+        store.model.memoryText = "6.2 of 48 GB"
+        store.model.memoryFraction = 0.13
         store.setRail((["home"] + MainPanel.allCases.filter { $0 != .metalGraphics }.map(\.rawValue)).map { id in
             let item = RailItem(id: id)
             let panel = MainPanel(rawValue: id)
