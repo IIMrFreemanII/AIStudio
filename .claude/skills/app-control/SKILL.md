@@ -74,6 +74,16 @@ here. Commands, labels and limits: `docs/Automation.md`.
   title}`, `sessions.pin`/`sessions.archive {id, on}`, `sessions.fork {id}`, `sessions.stop {id}`, `sessions.delete
   {id}` (asks first); its controls by label (`New session`, `More`, `Search sessions`, a session's title as a
   `ListRow`, `Pin`, `Archive`).
+- **Characters** (MetalGraphics sheets: the gallery over scene `main`, the editor, creator and memory sheet over it, each
+  a `presentation` window): `characters.inspect`, `characters.gallery {open}` (File ▸ New Character Chat…),
+  `characters.new {template}`, `characters.open {id}`, `characters.chat {id}`, `characters.group {pick, start,
+  cancel}`, `characters.edit {fields, traits, section, checkIn, variant, addLoRA, removeLoRA, save|cancel}`,
+  `characters.create {step, surprise, write, stop}`, `characters.portrait {action}`, `characters.voice {action}`,
+  `characters.training {action}` and `characters.gate {action}` (the training cost sheet), `characters.memory {id,
+  …, save}`, `characters.delete {id}` (asks first, in the sheet), `characters.alert {button}`. Portraits, voices and
+  training are paid GPU work: check them where they refuse. Controls by label: the cards' `Chat with`/`Edit`/`Use
+  <name>`, the fields' captions, chips by option label (`within` the category), `Make 4 Photos`, `Import Artwork…`,
+  `Make Training Pictures`, `Delete`, `Save`, `Next`, `Create`.
 - **Workflow editor** (MetalGraphics, scene `main`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
   `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
   `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,

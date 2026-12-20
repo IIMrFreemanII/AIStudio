@@ -1068,7 +1068,7 @@ package enum AIStudioAutomation {
     }
 
     /// The menu bar's item titled `title`, in whichever menu holds it.
-    private static func menuItem(titled title: String) -> (NSMenu, Int)? {
+    static func menuItem(titled title: String) -> (NSMenu, Int)? {
         func find(_ menu: NSMenu) -> (NSMenu, Int)? {
             for (i, item) in menu.items.enumerated() {
                 if item.title == title { return (menu, i) }

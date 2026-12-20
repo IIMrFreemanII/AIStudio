@@ -470,6 +470,15 @@ let package = Package(
             swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
                             .enableUpcomingFeature("InferIsolatedConformances")]
         ),
+        // The studios' surfaces drawn by MetalGraphics (docs/metalgraphics-migration-plan.md, phase 5): Characters now;
+        // Movies, 3D Objects, the Prompt Builder and the Studio agent's panel later. Like MGChat it imports no SwiftUI
+        // and no feature module; the app's bridges keep it in step with the feature models.
+        .target(
+            name: "MGStudios",
+            dependencies: ["MGChat", "MGSurfaces", mg("MetalGraphicsLib"), mg("ReactiveUI")],
+            swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+                            .enableUpcomingFeature("InferIsolatedConformances")]
+        ),
         // The 3D viewer the app shows models with (live Metal view, stills, turntables, thumbnails).
         .target(
             name: "Viewer3D",
@@ -564,6 +573,7 @@ let package = Package(
                 "MGSurfaces",
                 "MGChat",
                 "Render3DViewport",
+                "MGStudios",
                 mg("MetalGraphicsLib"),
                 mg("MetalGraphicsAutomation"),
                 .product(name: "MLX", package: "mlx-swift"),
@@ -590,7 +600,7 @@ let package = Package(
             dependencies: [
                 "AIStudioAppCore", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
-                "Retopo", "RetopoIO", "CodeEditing", "MGSurfaces", "MGChat", mg("MetalGraphicsAutomation"),
+                "Retopo", "RetopoIO", "CodeEditing", "MGSurfaces", "MGChat", "MGStudios", mg("MetalGraphicsAutomation"),
                 .product(name: "MLX", package: "mlx-swift"),
             ]
         ),
@@ -667,6 +677,11 @@ let package = Package(
         .testTarget(
             name: "MGChatTests",
             dependencies: ["MGChat", "MGSurfaces", mg("MetalGraphicsLib"), mg("MetalGraphicsTesting")]
+        ),
+        // MGStudios headless (UIHarness), as MGChatTests.
+        .testTarget(
+            name: "MGStudiosTests",
+            dependencies: ["MGStudios", "MGChat", "MGSurfaces", mg("MetalGraphicsLib"), mg("MetalGraphicsTesting")]
         ),
         .testTarget(
             name: "UIControlTests",

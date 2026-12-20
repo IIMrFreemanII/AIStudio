@@ -3,7 +3,6 @@ import MGDesign
 import MovieStudio
 import SwiftUI
 import UniformTypeIdentifiers
-import Characters
 import StudioUI
 import ChatKit
 import NodesRemote
@@ -19,17 +18,13 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         // The whole window, its title bar row included: one MetalGraphics tree (phase 4.7), with the window's
-        // SwiftUI sheets and alerts drawn over it.
+        // SwiftUI sheets and alerts drawn over it. The character sheets are the tree's (MGStudios, phase 5.6).
         Group { if snapshot { SnapshotWindow() } else { MainWindowHost() } }
         .overlay {
             if model.chatViewer != nil { ChatMediaViewer().transition(.opacity) }
         }
         .navigationTitle(model.active.name + (model.active.isDirty ? " — Edited" : ""))
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }
-        .mgSheet("character-gallery", isPresented: $model.showCharacterGallery) { CharacterGallery() }
-        .mgSheet("character-editor", item: $model.editingCharacter) { e in CharacterEditor(edit: e) }
-        .mgSheet("character-creator", item: $model.creatingCharacter) { e in CharacterCreator(edit: e) }
-        .mgSheet("character-memory", item: $model.memoryCharacter) { r in CharacterMemoryView(characterID: r.id) }
         .mgSheet("prompt-builder", item: $model.promptBuilderTarget) { target in PromptBuilderSheet(target: target) }
         .task { model.llm.start() }
         .mgPresentationHost(model.presenter)

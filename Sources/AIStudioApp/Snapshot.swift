@@ -216,57 +216,12 @@ enum Snapshot {
                      to: dir.appendingPathComponent("73-prompt-builder-sheet.png"), size: CGSize(width: 960, height: 760))
     }
 
-    /// 61–63: the character gallery, the editor on a template, and a character's memory with two facts.
+    /// 61c: a group chat, both characters answering in turn, each with their name. The character sheets' shots
+    /// (61–64) are MGStudiosTests' goldens since they moved to MetalGraphics (phase 5.6); this one is the chat's.
     static func renderCharacters(to dir: URL) async {
         let m = makeModel(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs"))
-        var mia = CharacterTemplates.make(CharacterTemplates.all[0])
-        // Dummy portraits and album photos (flat colours), in the throwaway store.
-        func dummy(_ name: String, in folder: URL, hue: CGFloat) {
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let img = NSImage(size: NSSize(width: 160, height: 200))
-            img.lockFocus()
-            NSColor(hue: hue, saturation: 0.45, brightness: 0.85, alpha: 1).setFill()
-            NSRect(x: 0, y: 0, width: 160, height: 200).fill()
-            NSColor(hue: hue, saturation: 0.6, brightness: 0.6, alpha: 1).setFill()
-            NSBezierPath(ovalIn: NSRect(x: 45, y: 60, width: 70, height: 90)).fill()
-            img.unlockFocus()
-            if let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-               let png = rep.representation(using: .png, properties: [:]) {
-                try? png.write(to: folder.appendingPathComponent(name))
-            }
-        }
-        let portraitsDir = m.charactersModel.characterStore.portraitsFolder(mia.id)
-        for (i, n) in ["portrait-a.png", "portrait-b.png", "portrait-c.png"].enumerated() {
-            dummy(n, in: portraitsDir, hue: 0.05 + CGFloat(i) * 0.3)
-        }
-        mia.portraits = ["portrait-a.png", "portrait-b.png", "portrait-c.png"]
-        mia.selectedPortrait = "portrait-b.png"
-        mia.loras = [CharacterLoRA(lora: "detail-tweaker", strength: 0.6), CharacterLoRA(lora: "soft-light", strength: 1.1)]
-        // Two dummy voice samples (a 2 s tone, 16-bit mono WAV), the second chosen.
-        let voiceDir = m.charactersModel.characterStore.voiceFolder(mia.id)
-        try? FileManager.default.createDirectory(at: voiceDir, withIntermediateDirectories: true)
-        for (i, n) in ["voice-a.wav", "voice-b.wav"].enumerated() {
-            let rate = 16_000, count = 2 * rate
-            var wav = Data("RIFF".utf8)
-            func le<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { wav.append(contentsOf: $0) } }
-            le(UInt32(36 + count * 2)); wav.append(contentsOf: Data("WAVEfmt ".utf8))
-            le(UInt32(16)); le(UInt16(1)); le(UInt16(1)); le(UInt32(rate)); le(UInt32(rate * 2)); le(UInt16(2)); le(UInt16(16))
-            wav.append(contentsOf: Data("data".utf8)); le(UInt32(count * 2))
-            for s in 0..<count {
-                let envelope = 0.5 + 0.5 * sin(Double(s) / Double(rate) * 6 + Double(i))
-                le(Int16(sin(Double(s) * 2 * .pi * 220 / Double(rate)) * envelope * 12_000))
-            }
-            try? wav.write(to: voiceDir.appendingPathComponent(n))
-        }
-        mia.voiceSamples = ["voice-a.wav", "voice-b.wav"]
-        mia.selectedVoiceSample = "voice-b.wav"
+        let mia = CharacterTemplates.make(CharacterTemplates.all[0])
         m.characters = [mia, CharacterTemplates.make(CharacterTemplates.all[2])]
-        await render(sheet(CharacterGallery().environment(m)), to: dir.appendingPathComponent("61-character-gallery.png"),
-                     size: CGSize(width: 768, height: 648))
-        // 61b: choosing a group chat's cast, one ticked.
-        await render(sheet(CharacterGallery(group: [mia.id]).environment(m)),
-                     to: dir.appendingPathComponent("61b-character-group-pick.png"), size: CGSize(width: 768, height: 648))
-        // 61c: a group chat: both answer in turn, each with their name.
         let other = m.characters[1]
         let key = LLMKey(serverID: "snapshot", modelID: "dolphin-venice-24b-fp8")
         var g = ChatTranscript(title: "\(mia.name) and \(other.name)", serverID: key.serverID, modelID: key.modelID)
@@ -291,88 +246,6 @@ enum Snapshot {
         m.chats = []
         m.activeChatID = nil
         panel(nil)
-        var bad = CharacterTemplates.make(CharacterTemplates.all[1])
-        bad.name = ""
-        await render(sheet(CharacterEditor(edit: CharacterEdit(character: bad, isNew: true)).environment(m)),
-                     to: dir.appendingPathComponent("62-character-editor.png"), size: CGSize(width: 608, height: 728))
-        var tall = CharacterEditor(edit: CharacterEdit(character: mia, isNew: false))
-        tall.height = 3300
-        await render(sheet(tall.environment(m)),
-                     to: dir.appendingPathComponent("62b-character-editor-saved.png"), size: CGSize(width: 608, height: 3350))
-        // 62e. The Character LoRA section: 18 training pictures (coloured stand-ins), 16 picked.
-        var training = TrainingSet()
-        let trainFolder = m.charactersModel.characterStore.trainingFolder(mia.id)
-        try? FileManager.default.createDirectory(at: trainFolder, withIntermediateDirectories: true)
-        for i in 0..<18 {
-            let file = "train-\(i).png"
-            let image = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { r in
-                NSColor(hue: CGFloat(i) / 18, saturation: 0.45, brightness: 0.85, alpha: 1).setFill()
-                r.fill()
-                return true
-            }
-            if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try? png.write(to: trainFolder.appendingPathComponent(file))
-            }
-            training.pictures.append(.init(file: file, request: "r\(i)", picked: i < 16))
-        }
-        training.status = .ready
-        training.family = .sdxl
-        training.spentUSD = 0.06
-        try? m.charactersModel.characterStore.saveTraining(training, for: mia.id)
-        let trainee = mia
-        await render(sheet(MGForm { CharacterTrainingSection(c: .constant(trainee)) }.frame(width: 560).environment(m)),
-                     to: dir.appendingPathComponent("62e-character-training.png"), size: CGSize(width: 608, height: 640))
-        // The cost sheets before its paid steps (no server in snapshots: the price-unknown note shows).
-        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.charactersModel.trainingPicturesCost(trainee, count: 40)) {})),
-                     to: dir.appendingPathComponent("62f-training-pictures-cost.png"), size: CGSize(width: 568, height: 360))
-        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.charactersModel.trainingLoRACost(trainee, picked: 20)) {})),
-                     to: dir.appendingPathComponent("62g-training-lora-cost.png"), size: CGSize(width: 568, height: 360))
-        await render(sheet(CostGateSheet(gate: CostGate(estimate: m.charactersModel.trainingPicturesCost(trainee, count: 1, redraw: true)) {})),
-                     to: dir.appendingPathComponent("62h-training-redraw-cost.png"), size: CGSize(width: 568, height: 360))
-        try? FileManager.default.removeItem(at: trainFolder)
-        // The memory sheet reads the store: a throwaway folder entry, removed after.
-        var memory = CharacterMemory()
-        memory.facts = [CharacterMemory.Fact(text: "Works nights as a nurse and hates mornings"),
-                        CharacterMemory.Fact(text: "Has a dog called Biscuit")]
-        memory.relationship.stage = .flirting
-        memory.relationship.affection = 47
-        memory.summary = "You met on a rainy Tuesday and talked about painting until closing time."
-        memory.spentUSD = 0.04
-        let albumDir = m.charactersModel.characterStore.albumFolder(mia.id)
-        for i in 0..<5 {
-            dummy("photo-\(i).png", in: albumDir, hue: 0.1 + CGFloat(i) * 0.17)
-            memory.album.append(AlbumItem(file: "photo-\(i).png", kind: .photo, prompt: "selfie",
-                                          date: Date(timeIntervalSinceNow: -Double(i) * 86_400)))
-        }
-        try? m.charactersModel.characterStore.saveMemory(memory, for: mia.id)
-        await render(sheet(CharacterMemoryView(characterID: mia.id).environment(m)),
-                     to: dir.appendingPathComponent("63-character-memory.png"), size: CGSize(width: 608, height: 728))
-        // 64a–f: the creator's six steps on the template, with its portraits and voice samples (last: a closed
-        // creator discards an unsaved character's folder).
-        for (i, letter) in ["a", "b", "c", "d", "e", "f"].enumerated() {
-            await render(sheet(CharacterCreator(edit: CharacterEdit(character: mia, isNew: true), step: i).environment(m)),
-                         to: dir.appendingPathComponent("64\(letter)-character-creator-\(CharacterCreator.steps[i].lowercased()).png"),
-                         size: CGSize(width: 688, height: 708))
-        }
-        // 64g/h: every look option (photo tiles, color swatches, hints) for a woman and for a man, at full height; 64i:
-        // the habits icons.
-        for (letter, gender) in [("g", "woman"), ("h", "man")] {
-            var who = mia
-            who.gender = gender
-            who.traits = ["hairStyle": ["long-wavy"], "hairColor": ["auburn"], "body": ["athletic"], "butt": ["round"]]
-            await render(sheet(VStack(alignment: .leading, spacing: 4) {
-                TraitGroupView(group: .look, c: .constant(who))
-            }.padding(20).frame(width: 640, alignment: .topLeading).background(MG.windowBackground).environment(m)),
-                         to: dir.appendingPathComponent("64\(letter)-character-look-options-\(gender).png"),
-                         size: CGSize(width: 688, height: gender == "woman" ? 2000 : 1750))
-        }
-        await render(sheet(VStack(alignment: .leading, spacing: 4) {
-            TraitGroupView(group: .basics, c: .constant(mia))
-            TraitGroupView(group: .habits, c: .constant(mia))
-        }.padding(20).frame(width: 640, alignment: .topLeading).background(MG.windowBackground).environment(m)),
-                     to: dir.appendingPathComponent("64i-character-basics-habits-options.png"),
-                     size: CGSize(width: 688, height: 700))
-        m.charactersModel.characterStore.delete(mia.id, useTrash: false)
     }
 
     /// 51: a coding chat: an edit's diff card, a finished command, and a write waiting for permission.
