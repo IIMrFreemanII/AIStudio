@@ -161,7 +161,7 @@ struct SidebarPanelView: View {
         case .assets: AssetsPanel()
         case .queue: QueuePanel()
         case .nodes: NodeLibraryPanel()
-        case .servers: ServersPanel()
+        case .servers: ServersRailPanel()
         case .metalGraphics: MetalGraphicsPreviewPanel()
         }
     }

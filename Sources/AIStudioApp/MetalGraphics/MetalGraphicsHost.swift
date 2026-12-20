@@ -66,6 +66,14 @@ private struct ModelsWindowContent: View {
     }
 }
 
+/// The Servers panel's server list, drawn by MetalGraphics (`ServersPanel`, kept in step by `ServersBridge`).
+/// `ServersRailPanel` holds it beside ChatKit's language models.
+struct ServersListHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "servers") { ServersPanel(store: .shared) }
+    }
+}
+
 /// The rail's MetalGraphics Preview panel.
 struct MetalGraphicsPreviewPanel: View {
     var body: some View {

@@ -184,6 +184,7 @@ package struct AIStudioApp: App {
             if MetalGraphicsPreview.isEnabled { TabsBridge.current = TabsBridge(model: model) }
             SettingsBridge.current = SettingsBridge(model: model)
             ModelsBridge.current = ModelsBridge(model: model, modelStore: store)
+            ServersBridge.current = ServersBridge(model: model)
         }
     }
 
@@ -202,6 +203,7 @@ package struct AIStudioApp: App {
                     if MetalGraphicsPreview.isEnabled, TabsBridge.current == nil { TabsBridge.current = TabsBridge(model: model) }
                     if SettingsBridge.current == nil { SettingsBridge.current = SettingsBridge(model: model) }
                     if ModelsBridge.current == nil { ModelsBridge.current = ModelsBridge(model: model, modelStore: store) }
+                    if ServersBridge.current == nil { ServersBridge.current = ServersBridge(model: model) }
                 }
         }
         .defaultSize(width: 1440, height: 900)

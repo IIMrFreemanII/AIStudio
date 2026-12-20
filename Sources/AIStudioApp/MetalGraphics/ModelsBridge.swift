@@ -422,6 +422,6 @@ package final class ModelsBridge {
 }
 
 /// Writes `value` only when it differs: an equal write still notifies a `@Model`'s readers.
-private func put<O: AnyObject, T: Equatable>(_ object: O, _ path: ReferenceWritableKeyPath<O, T>, _ value: T) {
+func put<O: AnyObject, T: Equatable>(_ object: O, _ path: ReferenceWritableKeyPath<O, T>, _ value: T) {
     if object[keyPath: path] != value { object[keyPath: path] = value }
 }

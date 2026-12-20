@@ -3,6 +3,7 @@ import Foundation
 import GraphRuntime
 import MetalGraphicsAutomation
 import MGSurfaces
+import NodesRemote
 
 /// The app's MetalGraphics automation commands (docs/Automation.md): what the MetalGraphics surfaces do, on the same
 /// path as their buttons, and the state `relaunch` keeps. The SwiftUI surfaces are still driven by `UIControl` and the
@@ -222,6 +223,105 @@ package enum AIStudioAutomation {
                 try modelsBridge().dismissAll()
                 return try modelsInspect()
             },
+            "servers.open": { _ in
+                let model = try ready()
+                _ = try serversBridge()
+                // What Manage Servers… and the Add a GPU Server buttons do: the rail opens on the panel.
+                model.showServersPanel = true
+                return try serversInspect()
+            },
+            "servers.inspect": { _ in try serversInspect() },
+            "servers.show": { a in
+                let bridge = try serversBridge()
+                guard let tab = a["tab"].string.flatMap(ServersTab.init(rawValue:)) else {
+                    throw AutomationError("invalid_argument", "servers.show takes tab servers or languageModels.")
+                }
+                let hasGPU = !(try ready()).connections.gpuServers.isEmpty
+                try did(tab == .servers || hasGPU,
+                        "Language Models shows only while a GPU server is saved.")
+                bridge.tab = tab
+                return try serversInspect()
+            },
+            "servers.refresh": { _ in
+                try did(try serversBridge().perform(.refreshAll), "The servers are being checked already.")
+                return try serversInspect()
+            },
+            "servers.target": { a in
+                let bridge = try serversBridge()
+                let id = try serverID(a, local: true)
+                try did(bridge.perform(.target(id)), "\(id) is a GPU server: its nodes pick it.")
+                return try serversInspect()
+            },
+            "servers.check": { a in
+                let bridge = try serversBridge()
+                let id = try serverID(a)
+                try did(bridge.perform(.check(id)), "\(id) is being checked already.")
+                return try serversInspect()
+            },
+            "servers.dashboard": { a in
+                let bridge = try serversBridge()
+                let id = try serverID(a)
+                guard let url = bridge.dashboardURL(id) else {
+                    throw AutomationError("invalid_state", "\(id) is a GPU server or has no valid URL.")
+                }
+                // An automated run opens nothing: it reports where it would go.
+                try did(bridge.perform(.dashboard(id)), "\(id) has no dashboard.")
+                return try serversInspect(adding: ["dashboard": .string(url.absoluteString)])
+            },
+            "servers.functions": { a in
+                let bridge = try serversBridge()
+                let id = try serverID(a)
+                try did(bridge.showFunctions(id, a["open"].bool ?? true), "\(id) is not a GPU server that answered.")
+                return try serversInspect()
+            },
+            "servers.add": { a in
+                let bridge = try serversBridge()
+                if let kind = a["kind"].string {
+                    guard let k = ServerConnection.Kind(rawValue: kind) else {
+                        throw AutomationError("invalid_argument", "servers.add takes kind aistudio or gpu.")
+                    }
+                    bridge.add(kind: k)
+                } else {
+                    bridge.perform(.add)
+                }
+                return try serversInspect()
+            },
+            "servers.edit": { a in
+                let bridge = try serversBridge()
+                try did(bridge.perform(.edit(try serverID(a))), "No such server.")
+                return try serversInspect()
+            },
+            "servers.editor": { a in
+                let bridge = try serversBridge()
+                // The editor's fields, as typed. Never the token: automation types none.
+                let kind = try a["kind"].string.map { k in
+                    guard let kind = ServerConnection.Kind(rawValue: k) else {
+                        throw AutomationError("invalid_argument", "kind is aistudio or gpu.")
+                    }
+                    return kind
+                }
+                try did(bridge.setEditor(kind: kind, name: a["name"].string, url: a["url"].string),
+                        "The editor is not open, or its kind can't change (a saved server).")
+                return try serversInspect()
+            },
+            "servers.test": { _ in
+                try did(try serversBridge().perform(.test), "The editor is not open with a valid URL, or a test is running.")
+                return try serversInspect()
+            },
+            "servers.save": { _ in
+                try did(try serversBridge().perform(.save),
+                        "The editor is not open with a valid URL, or a new server has no token (type it in the field).")
+                return try serversInspect()
+            },
+            "servers.remove": { a in
+                let bridge = try serversBridge()
+                try did(bridge.perform(.remove(try serverID(a))), "No such server.")
+                return try serversInspect()
+            },
+            "servers.dismiss": { _ in
+                try serversBridge().dismiss()
+                return try serversInspect()
+            },
             "state.save": { _ in
                 let model = try ready()
                 let tabs: [AutomationValue] = try model.tabs.map { tab in
@@ -332,6 +432,51 @@ package enum AIStudioAutomation {
             "rename": ["shown": .bool(m.renameShown), "id": .string(m.renameID)],
             "add": add,
         ]
+    }
+
+    /// The Servers panel's rows and editor, as the bridge keeps them, and where the active tab runs.
+    static func serversInspect(adding extra: [String: AutomationValue] = [:]) throws -> AutomationValue {
+        let bridge = try serversBridge()
+        let model = try ready()
+        let store = ServersStore.shared
+        let m = store.model
+        func rows(_ list: ServersList) -> AutomationValue {
+            .array(store.items(list).map { item in
+                ["id": .string(item.id), "name": .string(item.name), "detail": .string(item.detail),
+                 "status": .string(item.status), "target": .bool(item.isTarget), "info": .string(item.info),
+                 "failure": .string(item.failure), "insecure": .bool(item.insecure),
+                 "functions": .string(item.gpuSummary), "functionsOpen": .bool(item.tasksOpen)]
+            })
+        }
+        var result: [String: AutomationValue] = [
+            "tab": .string(bridge.tab.rawValue),
+            "target": .string(model.active.backendID),
+            "refreshing": .bool(m.refreshing),
+            "mac": rows(.mac),
+            "gpu": rows(.gpu),
+            "editor": ["shown": .bool(m.editorShown), "id": .string(m.editorID), "new": .bool(m.editorIsNew),
+                       "kind": .string(m.editorKind), "name": .string(m.editorName), "url": .string(m.editorURL),
+                       "urlValid": .bool(m.editorURLValid), "insecure": .bool(m.editorInsecure),
+                       "tokenTyped": .bool(!m.editorToken.isEmpty), "testing": .bool(m.editorTesting),
+                       "result": .string(m.editorResult), "ok": .bool(m.editorOK)],
+        ]
+        result.merge(extra) { _, new in new }
+        return .object(result)
+    }
+
+    private static func serversBridge() throws -> ServersBridge {
+        guard let bridge = ServersBridge.current else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        return bridge
+    }
+
+    /// A saved server's id (`local`, This Mac, only where `local` allows it).
+    private static func serverID(_ a: AutomationValue, local: Bool = false) throws -> String {
+        let model = try ready()
+        guard let id = a["id"].string,
+              (local && id == BackendID.local) || model.connections.connection(id) != nil else {
+            throw AutomationError("not_found", "No server with that id (servers.inspect lists them).")
+        }
+        return id
     }
 
     private static func modelsBridge() throws -> ModelsBridge {

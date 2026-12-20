@@ -58,8 +58,24 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `models.library` | `id`, `action` | a command of the item's Actions menu, by its `action` from `models.inspect` (`rename`, `family:<family>`, `installOnMac`, `installOn:<server>`, `removeFrom:<server>`, `copyLink`, `remove`…); `invalid_state` for one it doesn't have or that is off |
 | `models.rename` | `id`, `title` | Rename… in the item's menu, the sheet's field, then Rename |
 | `models.dismiss` | none | closes the window's sheets, its dialog and the Add sheet |
+| `servers.open` | none | opens the rail on the Servers panel (what Manage Servers… and the Add a GPU Server buttons do); returns `servers.inspect` |
+| `servers.inspect` | none | the panel as the bridge keeps it: `tab` (`servers`, `languageModels`), `target` (where the active tab runs: `local` or a server's id), `refreshing`, the rows `mac` (This Mac first, id `local`) and `gpu` (`id`, `name`, `detail`, `status`: `none`/`unknown`/`checking`/`online`/`offline`, `target`, `info`, `failure`, `insecure`, `functions`, `functionsOpen`), and the `editor` (`shown`, `id`, `new`, `kind`, `name`, `url`, `urlValid`, `insecure`, `tokenTyped`, `testing`, `result`, `ok`) |
+| `servers.show` | `tab` (`servers`, `languageModels`) | the panel's tab switch; Language Models (SwiftUI) only while a GPU server is saved |
+| `servers.refresh` | none | the header's refresh: checks every server and the language models (network); `invalid_state` while a check runs |
+| `servers.target` | `id` (`local` for This Mac) | a click on a Mac row, or Run This Tab Here: the active tab runs there |
+| `servers.check` | `id` | Check Connection: asks the server for its info (network; a GPU server starts no GPU) |
+| `servers.dashboard` | `id` | Open Dashboard: returns `dashboard`, the URL; an automated run opens nothing |
+| `servers.functions` | `id`, `open` (default true) | a GPU server's functions shown or hidden |
+| `servers.add` | `kind` (optional: `aistudio`, `gpu`) | the header's +: the editor for a new server |
+| `servers.edit` | `id` | Edit…: the editor for a saved server |
+| `servers.editor` | `kind`, `name`, `url` (each optional) | the editor's fields as typed; `kind` only for a new server. Never a token |
+| `servers.test` | none | the editor's Test (network) |
+| `servers.save` | none | the editor's Save; `invalid_state` without a valid URL, or for a new server with no token typed |
+| `servers.remove` | `id` | Remove: the tabs it ran come back to This Mac; a GPU server's language models are forgotten |
+| `servers.dismiss` | none | closes the editor |
 
-The tokens have no commands: type into the secure fields and press their buttons, so no secret goes through automation.
+The tokens have no commands (the Models window's, a server's): type into the secure fields and press their buttons, so
+no secret goes through automation.
 
 Before the window has opened, every command returns `not_ready`.
 
@@ -79,9 +95,15 @@ Before the window has opened, every command returns `not_ready`.
 | | a folder's row | `Use for Images`, `Remove` |
 | | the sheets | download: `I accept the license`, `Read the License`, `Cancel`, `Download`; rename: `Name`, `Cancel`, `Rename`; the dialog: `Move to Trash`, `Cancel` |
 | | the fields | `Hugging Face token`, `Civitai API key` (secure fields) |
+| Servers panel (scene `servers`, in the rail) | the header | `Check every server` (`Checking the servers…` while it runs), `Add a server` (icon buttons, by `.help`) |
+| | a server's row | a click on a Mac row runs the tab there; its menu (right click): `Run This Tab Here`, `Check Connection` (`Checking…`), `Open Dashboard`, `Edit…`, `Remove`; a GPU server's functions are a disclosure titled with their summary |
+| | the editor (a window of its own, scene `presentation`, attached to the app's) | `Kind` (segments `Mac server`/`GPU server`, new servers only); the fields by their prompts: name `Studio Mac` or `Modal`, URL `https://studio.tail1234.ts.net` or `https://you--aistudio-gpu-api.modal.run`, token (secure field) `from aistudio-cli serve`, `wk-….ws-… (Modal proxy token)` or `unchanged`; `Test`, `Cancel`, `Save` |
 
 The Settings window's Coding Agent tab is still SwiftUI (ChatKit's, until phase 5): reach it through `native` menus
 or computer use.
+
+The Servers panel's Language Models tab is still SwiftUI (ChatKit's section and its sheets, until phase 5):
+`servers.show {tab: "languageModels"}` switches to it; drive it through computer use. The tab switch itself is SwiftUI.
 
 The Models window's Add from Link and Add File sheet is still SwiftUI (`LibraryAddSheet`, shared with the main
 window's LoRA picker): `models.addFromLink` and `models.addFile` open it, `models.dismiss` closes it; fill it through
