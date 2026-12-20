@@ -2,7 +2,6 @@ import AIStudioLibrary
 import CharacterCore
 import CoreGraphics
 import Foundation
-import MGDesign
 import MovieCore
 import NodesRemote
 import NodesStandard
@@ -40,7 +39,7 @@ package final class CharactersModel {
     package init() {}
 
     package var library: LibraryPaths { host.library }
-    package var presenter: MGPresenter { host.presenter }
+    package var alerts: any AlertPresenting { host.alerts }
     package var isAutomatedRun: Bool { host.isAutomatedRunNow }
     /// The first GPU server (portraits, voice samples, training), nil when none is connected.
     package var gpuServer: String? { host.gpuServerIDs.first }
@@ -51,7 +50,7 @@ package final class CharactersModel {
 @MainActor
 package protocol CharactersHost: AnyObject {
     var library: LibraryPaths { get }
-    var presenter: MGPresenter { get }
+    var alerts: any AlertPresenting { get }
     var isAutomatedRunNow: Bool { get }
 
     /// The connected GPU servers, in order, and what one runs (nil while unknown or offline).

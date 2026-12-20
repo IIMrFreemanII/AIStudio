@@ -24,6 +24,16 @@ mesh = ["trimesh==5.2.2", "pymeshlab==2025.7.post1"]
 modal = ["modal==1.6.3"]
 dev = ["pytest", "httpx"]
 
+# The model, music and speech workers pin different torch and transformers: they never share an environment, so uv
+# resolves each on its own (`uv run --extra models …`), and a plain `uv run` (the front desk, the fake models, the
+# tests) needs none of them.
+[tool.uv]
+conflicts = [
+    [{ extra = "models" }, { extra = "music" }],
+    [{ extra = "models" }, { extra = "speech" }],
+    [{ extra = "music" }, { extra = "speech" }],
+]
+
 [tool.setuptools]
 packages = ["aistudio_gpu", "aistudio_gpu.tasks", "aistudio_gpu.llm"]
 

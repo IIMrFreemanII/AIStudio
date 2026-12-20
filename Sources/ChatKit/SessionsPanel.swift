@@ -317,7 +317,7 @@ package struct SessionsPanel: View {
     }
 
     private func confirmDelete(_ i: SessionItem) {
-        model.host.presenter.alert("Delete “\(i.title)”?", message: "The session moves to the Trash.", actions: [
+        model.host.alerts.alert("Delete “\(i.title)”?", message: "The session moves to the Trash.", actions: [
             .destructive("Delete") { model.deleteChat(i.id) },
             .cancel(),
         ])

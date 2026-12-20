@@ -179,7 +179,7 @@ package struct CharacterEditor: View {
 
     private func confirmDelete() {
         let id = c.id
-        model.presenter.alert("Delete “\(edit.character.name)”?", message: "The character and what they remember move to the Trash. Their chats stay.", actions: [
+        model.alerts.alert("Delete “\(edit.character.name)”?", message: "The character and what they remember move to the Trash. Their chats stay.", actions: [
             .destructive("Delete") {
                 model.deleteCharacter(id)
                 dismiss()

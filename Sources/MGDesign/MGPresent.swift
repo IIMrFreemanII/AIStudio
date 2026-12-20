@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import SwiftUI
 
@@ -5,23 +6,8 @@ import SwiftUI
 // window and centres the Alert or Sheet on it. The window underneath is disabled while one is up, so its buttons and
 // keyboard shortcuts can't fire through.
 
-package struct MGAlertAction {
-    package enum Role { case cancel, destructive }
-    package var label: String
-    package var role: Role? = nil
-    package var action: @MainActor () -> Void = {}
-
-    package init(label: String, role: Role? = nil, action: @escaping @MainActor () -> Void = {}) {
-        self.label = label; self.role = role; self.action = action
-    }
-
-    package static func cancel(_ label: String = "Cancel", action: @escaping @MainActor () -> Void = {}) -> MGAlertAction {
-        MGAlertAction(label: label, role: .cancel, action: action)
-    }
-    package static func destructive(_ label: String, action: @escaping @MainActor () -> Void) -> MGAlertAction {
-        MGAlertAction(label: label, role: .destructive, action: action)
-    }
-}
+/// The buttons of an alert are `AlertAction`s (AIStudioLibrary), so model code can ask without importing SwiftUI.
+package typealias MGAlertAction = AlertAction
 
 /// Closes the sheet it's read in (the presenter's version of SwiftUI's `dismiss`).
 package struct MGDismissAction {
@@ -34,7 +20,7 @@ extension EnvironmentValues {
 }
 
 @MainActor @Observable
-package final class MGPresenter {
+package final class MGPresenter: AlertPresenting {
     package enum Kind {
         /// Two actions or fewer side by side (Cancel on the left), more stacked.
         case alert

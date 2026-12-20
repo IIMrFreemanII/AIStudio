@@ -1156,6 +1156,27 @@ the library's docs)
 - `--perf-chats` and `--perf-stream` are no slower than the SwiftUI chat's last numbers, recorded in 5.4;
 - the window and its panels go idle at rest.
 
+**Status (2026-12-20):**
+- Done: 5.1, the groundwork.
+  - `AlertPresenting` and `AlertAction` (`AIStudioLibrary`, no UI). MGDesign's `MGAlertAction` is now a typealias of
+    `AlertAction`, and `MGPresenter` adopts the protocol.
+  - `ChatsHost.alerts` and `CharactersHost.alerts` replace their `presenter`. `ChatsModel`, `ChatsModel+Flows`,
+    `Sessions` and `CharactersModel` no longer import MGDesign.
+  - The window's SwiftUI presenter still draws the alerts: a native view would draw over an alert in the tree until
+    the native views are gone.
+  - The fake GPU server runs again. uv resolved the `models`, `music` and `speech` extras together, and they pin
+    different `transformers`, so `pyproject.toml` declares them as conflicts. `scripts/fake-gpu-server.sh` starts the
+    server; the Studio agent's check needs `AISTUDIO_LLM_SIZING=cloud`.
+  - Baseline on main against it, each run with a preferences suite and a library of its own:
+    - every phase 5 smoke check passes (chat, prompt chat, Graph Helper, sessions, flow, git, agent, code graph,
+      movie, characters, the 3D object's agent and reach, the prompt engine, explorer, welcome, Studio agent);
+    - except `--smoke-object3d`, which already fails on main: "the workspace viewer is a single Render3DView (0
+      live)", and F framing the model. 5.8 replaces what it checks.
+  - Moved to their first users, so no adapter is written twice: the new modules (`MGChat` with 5.3, `MGStudios` with
+    5.6), the `AnyView` seams (5.4 and 5.10), and the shared pieces.
+  - Checks: the app builds; `AIStudioLibraryTests` pass; `--smoke-sessions`, `--smoke-flow`, `--smoke-git`,
+    `--smoke-characters`, `--smoke-metalgraphics` and `--smoke-chrome` pass.
+
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive
   part, so rows must be lazy, shape once and re-shape only the streaming turn. 5.2 measures before 5.4 builds on it.

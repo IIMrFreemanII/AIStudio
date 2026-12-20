@@ -48,6 +48,7 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 | A menu item (`AppCommands`) | `python3 Tools/coverage.py` (map it to its command, or ignore it with a reason) |
 | A target with MLX in its tests (Flux, LTX2, MLXDiffusionCore, ModelImport, NodesRemote, StableAudio, Wan) | the related-tests skill (`xcodebuild test`) |
 | Any other target | `python3 Tools/test.py <its test targets>` |
+| A chat or studio surface still in SwiftUI (`ChatKit`, `CharacterChats`, `Characters`, `MovieStudio`, `Objects3D`, `Object3DChats`, `Viewer3D`, `PromptStudio`, `StudioAgent`) | its smoke runs against the fake GPU server (`scripts/fake-gpu-server.sh`; `AISTUDIO_LLM_SIZING=cloud` for the Studio agent): `--smoke-chat`, `--smoke-prompt-chat`, `--smoke-graph-helper`, `--smoke-sessions`, `--smoke-flow`, `--smoke-git`, `--smoke-agent`, `--smoke-code-graph`, `--smoke-explorer` (no server), `--smoke-characters`, `--smoke-movie`, `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach`, `--smoke-prompt-engine-fake`, `--smoke-welcome`, `--smoke-studio-agent`, each with `<url>` |
 | `Package.swift` | the app builds (`scripts/build-app.sh Debug`) and `--smoke-metalgraphics` |
 
 There is no CI: name what was not run in the summary.

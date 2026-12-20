@@ -114,7 +114,7 @@ package struct CharacterLookSection: View {
         panel.message = "Choose a picture of your character"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let id = c.id
-        model.presenter.alert("Import this picture?",
+        model.alerts.alert("Import this picture?",
                               message: "Only use artwork of a fictional adult — not a photo of a real person.", actions: [
             MGAlertAction(label: "Import") {
                 problem = nil
@@ -126,7 +126,7 @@ package struct CharacterLookSection: View {
 
     private func confirmDelete(_ name: String) {
         let id = c.id
-        model.presenter.alert("Delete this portrait?", message: "The picture moves to the Trash.", actions: [
+        model.alerts.alert("Delete this portrait?", message: "The picture moves to the Trash.", actions: [
             .destructive("Delete") {
                 model.deletePortrait(name, for: id)
                 c.portraits.removeAll { $0 == name }
