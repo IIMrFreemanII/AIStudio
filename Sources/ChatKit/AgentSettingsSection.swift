@@ -165,7 +165,7 @@ package struct AgentSettingsSection: View {
     }
 
     func confirmInstall() {
-        model.host.presenter.alert("Install graphify?", message: "Runs “uv tool install graphifyy”, which downloads graphify from PyPI into ~/.local.",
+        model.host.alerts.alert("Install graphify?", message: "Runs “uv tool install graphifyy”, which downloads graphify from PyPI into ~/.local.",
                               actions: [
             MGAlertAction(label: "Install") {
                 installing = true

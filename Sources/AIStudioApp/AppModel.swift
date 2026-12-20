@@ -387,6 +387,8 @@ package final class AppModel {
     package let library: LibraryPaths
     /// The main window's alerts and sheets.
     package let presenter = MGPresenter()
+    /// The presenter as model code sees it (chats, characters): alerts without SwiftUI.
+    package var alerts: any AlertPresenting { presenter }
     package var workflowTree: WorkflowFolder
     package var presets: [Preset] = []
     /// The files in the input folder (Assets › Input).

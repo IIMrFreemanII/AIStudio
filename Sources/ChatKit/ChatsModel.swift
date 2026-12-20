@@ -4,7 +4,6 @@ import Foundation
 import GraphRuntime
 import CharacterCore
 import Characters
-import MGDesign
 import MovieCore
 import LLMClient
 import NodesRemote
@@ -103,8 +102,8 @@ package protocol ChatsHost: AnyObject {
     /// The chat in front (setting it brings that chat in front of a workflow, movie or 3D object).
     var activeChatID: UUID? { get set }
     var persistSettings: Bool { get }
-    /// The main window's alerts and sheets.
-    var presenter: MGPresenter { get }
+    /// Where the chats' alerts and questions go (the main window draws them).
+    var alerts: any AlertPresenting { get }
     /// A chat closed or was deleted: what was in front before it comes back.
     func chatLeftFront(_ id: UUID)
     /// Opens a chat that lives with a feature (the Studio agent's panel, a 3D object, a docked prompt chat, a tab's

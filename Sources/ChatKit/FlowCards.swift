@@ -131,7 +131,7 @@ package struct FlowRunCard: View {
         }
         actions.append(MGAlertAction(label: "Personal") { model.saveFlow(r, personal: true, chat: doc) })
         actions.append(.cancel())
-        model.host.presenter.alert("Save “\(r.meta.name)” as a flow?",
+        model.host.alerts.alert("Save “\(r.meta.name)” as a flow?",
                               message: "Project flows live in .aistudio/flows and go with the repository; personal ones are for all projects.",
                               actions: actions)
     }

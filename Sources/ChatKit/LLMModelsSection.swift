@@ -118,7 +118,7 @@ package struct LLMModelsSection: View {
     }
 
     func confirmRemove(_ key: LLMKey, _ m: LLMModel) {
-        model.host.presenter.alert("Remove \(m.name) from the server?",
+        model.host.alerts.alert("Remove \(m.name) from the server?",
                               message: "Its weights are deleted from the GPU server's volume; adding it again downloads them again.",
                               actions: [.destructive("Remove") { Task { await model.llm.remove(key) } }, .cancel()])
     }

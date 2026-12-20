@@ -106,7 +106,7 @@ package struct CharacterVoiceSection: View {
 
     private func confirmDelete(_ name: String) {
         let id = c.id
-        model.presenter.alert("Delete this voice sample?", message: "The recording moves to the Trash.", actions: [
+        model.alerts.alert("Delete this voice sample?", message: "The recording moves to the Trash.", actions: [
             .destructive("Delete") {
                 model.deleteVoiceSample(name, for: id)
                 c.voiceSamples.removeAll { $0 == name }

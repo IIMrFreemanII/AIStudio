@@ -4,7 +4,6 @@ import AIStudioLibrary
 import AppKit
 import Foundation
 import LLMClient
-import MGDesign
 import Observation
 import ChatKit
 import NodesRemote
@@ -307,15 +306,15 @@ extension ChatsModel {
     /// Asks, then merges an edit agent's branch into the chat's project (its checked-out branch).
     func mergeFlowBranch(_ branch: String, chat doc: ChatDocument) {
         guard let project = doc.projectURL else { return }
-        host.presenter.alert("Merge \(branch)?", message: "It merges into the branch checked out in \(project.lastPathComponent).", actions: [
-            MGAlertAction(label: "Merge") { [self] in
+        host.alerts.alert("Merge \(branch)?", message: "It merges into the branch checked out in \(project.lastPathComponent).", actions: [
+            AlertAction(label: "Merge") { [self] in
                 Task { @MainActor in
                     do {
                         let repo = await GitWorktree.repoRoot(project) ?? project
                         let out = try await GitWorktree.merge(branch: branch, into: repo)
-                        host.presenter.alert("Merged \(branch)", message: String(out.prefix(1000)), actions: [.cancel("OK")])
+                        host.alerts.alert("Merged \(branch)", message: String(out.prefix(1000)), actions: [.cancel("OK")])
                     } catch {
-                        host.presenter.alert("Couldn't merge", message: error.localizedDescription, actions: [.cancel("OK")])
+                        host.alerts.alert("Couldn't merge", message: error.localizedDescription, actions: [.cancel("OK")])
                     }
                     refreshGitSoon(doc)
                 }
@@ -329,7 +328,7 @@ extension ChatsModel {
         guard let project = doc.projectURL else { return }
         let branches = run.branches
         guard !branches.isEmpty else { return }
-        host.presenter.alert("Remove the worktrees of this flow?",
+        host.alerts.alert("Remove the worktrees of this flow?",
                         message: "Uncommitted changes in them are lost. Their branches (\(branches.joined(separator: ", "))) are kept.",
                         actions: [
             .destructive("Remove Worktrees") { [self] in
@@ -354,9 +353,9 @@ extension ChatsModel {
                         }
                     }
                     if !problems.isEmpty {
-                        host.presenter.alert("Couldn't remove all worktrees", message: problems.joined(separator: "\n"), actions: [.cancel("OK")])
+                        host.alerts.alert("Couldn't remove all worktrees", message: problems.joined(separator: "\n"), actions: [.cancel("OK")])
                     } else if removed == 0 {
-                        host.presenter.alert("No worktrees left", message: "They were already removed.", actions: [.cancel("OK")])
+                        host.alerts.alert("No worktrees left", message: "They were already removed.", actions: [.cancel("OK")])
                     }
                     refreshGitSoon(doc)
                 }
@@ -377,9 +376,9 @@ extension ChatsModel {
         if name.isEmpty { name = "flow-" + run.id }
         do {
             let url = try FlowStore.save(name, script: run.script, root: doc.projectURL, personal: personal)
-            host.presenter.alert("Flow saved", message: "\(url.path)\n\nThe agent knows it by the name “\(name)”.", actions: [.cancel("OK")])
+            host.alerts.alert("Flow saved", message: "\(url.path)\n\nThe agent knows it by the name “\(name)”.", actions: [.cancel("OK")])
         } catch {
-            host.presenter.alert("Couldn't save the flow", message: error.localizedDescription, actions: [.cancel("OK")])
+            host.alerts.alert("Couldn't save the flow", message: error.localizedDescription, actions: [.cancel("OK")])
         }
     }
 
@@ -389,15 +388,15 @@ extension ChatsModel {
     package func runSavedFlow(_ saved: SavedFlow, in doc: ChatDocument) {
         guard let script = try? String(contentsOf: saved.url, encoding: .utf8) else { return }
         let limits = flowLimits(for: doc)
-        host.presenter.alert("Run flow “\(saved.meta.name)”?",
+        host.alerts.alert("Run flow “\(saved.meta.name)”?",
                         message: saved.meta.description + "\nUp to \(limits.maxAgents) agents, \(limits.concurrency) at a time.",
                         actions: [
-            MGAlertAction(label: "Run") { [self] in
+            AlertAction(label: "Run") { [self] in
                 do {
                     let c = try startFlow(script: script, meta: saved.meta, args: nil, chatID: doc.id)
                     openFlowPanel(c.run.id, in: doc)
                 } catch {
-                    host.presenter.alert("Couldn't start the flow", message: error.localizedDescription, actions: [.cancel("OK")])
+                    host.alerts.alert("Couldn't start the flow", message: error.localizedDescription, actions: [.cancel("OK")])
                 }
             },
             .cancel(),
@@ -416,7 +415,7 @@ extension ChatsModel {
             let c = try startFlow(script: old.script, meta: old.meta, args: old.args, chatID: doc.id, resumeFrom: old.id)
             openFlowPanel(c.run.id, in: doc)
         } catch {
-            host.presenter.alert("Couldn't resume the flow", message: error.localizedDescription, actions: [.cancel("OK")])
+            host.alerts.alert("Couldn't resume the flow", message: error.localizedDescription, actions: [.cancel("OK")])
         }
     }
 }

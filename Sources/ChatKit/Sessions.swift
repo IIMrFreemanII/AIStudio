@@ -3,7 +3,6 @@ import AIStudioLibrary
 import AppKit
 import Foundation
 import LLMClient
-import MGDesign
 
 /// A `propose_session` card: what the agent suggests starting.
 package struct SessionProposal: Equatable {
@@ -326,10 +325,10 @@ extension ChatsModel {
             if n > 0 {
                 message = "Its branch \(w.branch) has \(n) commit\(n == 1 ? "" : "s") not merged into \(w.base). The branch is kept. " + message
             }
-            var actions: [MGAlertAction] = [.destructive(removeLabel, action: remove)]
-            if let keepLabel { actions.append(MGAlertAction(label: keepLabel, action: keep)) }
+            var actions: [AlertAction] = [.destructive(removeLabel, action: remove)]
+            if let keepLabel { actions.append(AlertAction(label: keepLabel, action: keep)) }
             actions.append(.cancel())
-            host.presenter.alert(title, message: message, actions: actions)
+            host.alerts.alert(title, message: message, actions: actions)
         }
     }
 
@@ -349,7 +348,7 @@ extension ChatsModel {
             try await GitWorktree.remove(URL(fileURLWithPath: w.path), repo: repo, branch: w.branch, force: true,
                                          deleteBranch: unmerged == 0)
         } catch {
-            host.presenter.alert("Couldn't remove the worktree", message: error.localizedDescription, actions: [.cancel("OK")])
+            host.alerts.alert("Couldn't remove the worktree", message: error.localizedDescription, actions: [.cancel("OK")])
             return false
         }
         changeSession(id) { $0.worktree = nil; $0.projectPath = w.repo }
@@ -365,15 +364,15 @@ extension ChatsModel {
 
     package func mergeWorktree(_ doc: ChatDocument) {
         guard let w = doc.transcript.worktree else { return }
-        host.presenter.alert("Merge \(w.branch) into \(w.base)?",
+        host.alerts.alert("Merge \(w.branch) into \(w.base)?",
                         message: "It merges into the branch checked out in the main folder.", actions: [
-            MGAlertAction(label: "Merge") { [self] in
+            AlertAction(label: "Merge") { [self] in
                 Task { @MainActor in
                     do {
                         let out = try await GitWorktree.merge(branch: w.branch, into: URL(fileURLWithPath: w.repo))
-                        host.presenter.alert("Merged \(w.branch)", message: String(out.prefix(1000)), actions: [.cancel("OK")])
+                        host.alerts.alert("Merged \(w.branch)", message: String(out.prefix(1000)), actions: [.cancel("OK")])
                     } catch {
-                        host.presenter.alert("Couldn't merge", message: error.localizedDescription, actions: [.cancel("OK")])
+                        host.alerts.alert("Couldn't merge", message: error.localizedDescription, actions: [.cancel("OK")])
                     }
                     refreshGitSoon(doc)
                 }

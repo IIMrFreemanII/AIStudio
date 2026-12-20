@@ -9,7 +9,7 @@ import ChatKit
 enum GitUI {
     /// Asks before pushing, then runs `then`.
     @MainActor static func confirmPush(_ model: ChatsModel, branch: String, then: @escaping @MainActor () -> Void) {
-        model.host.presenter.alert("Push \(branch) to origin?", message: "This sends its commits to the remote.", actions: [
+        model.host.alerts.alert("Push \(branch) to origin?", message: "This sends its commits to the remote.", actions: [
             MGAlertAction(label: "Push") { then() },
             .cancel(),
         ])
@@ -57,7 +57,7 @@ package struct GitBranchMenu: View {
                     MGMenuItem.button("Open Pull Request #\(pr.number)", icon: "arrow.up.right.square") { model.openPullRequest(doc) }
                     if pr.state == "OPEN" {
                         MGMenuItem.button("Merge Pull Request…", icon: "arrow.triangle.merge") {
-                            model.host.presenter.alert("Merge pull request #\(pr.number)?", message: pr.title, actions: [
+                            model.host.alerts.alert("Merge pull request #\(pr.number)?", message: pr.title, actions: [
                                 MGAlertAction(label: "Squash and Merge") { Task { _ = await model.mergePullRequest(doc, method: .squash) } },
                                 MGAlertAction(label: "Rebase and Merge") { Task { _ = await model.mergePullRequest(doc, method: .rebase) } },
                                 MGAlertAction(label: "Create a Merge Commit") { Task { _ = await model.mergePullRequest(doc, method: .merge) } },
@@ -371,7 +371,7 @@ private struct ChangeRow: View {
                 MGMenuItem.divider
                 MGMenuItem.button("Revert File…", destructive: true) {
                     let isNew = change.kind == .untracked || change.kind == .added
-                    model.host.presenter.alert("Revert \(change.path)?",
+                    model.host.alerts.alert("Revert \(change.path)?",
                                           message: isNew ? "The new file is moved to the Trash." : "Its uncommitted changes are lost.",
                                           actions: [.destructive("Revert") { Task { _ = await model.revertFile(doc, change) } }, .cancel()])
                 }
