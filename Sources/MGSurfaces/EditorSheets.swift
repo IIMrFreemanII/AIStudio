@@ -118,6 +118,10 @@ public final class CostGateModel {
     public var notes: String = ""
     /// "Run (≈ $0.42)", or "Run" when the price isn't known.
     public var runTitle: String = "Run"
+    /// The sheet's and Run's frames in the sheet (x, y, width, height): the Studio agent's `movie-cost-gate` and
+    /// `movie-gate-run`.
+    public var frame: SIMD4<Float> = .zero
+    public var runFrame: SIMD4<Float> = .zero
 
     public init() {}
 }
@@ -352,12 +356,18 @@ public final class CostGatePanel: SingleChildElement {
             HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel") { self.store.request(.cancelGate) }.buttonStyle(.bordered)
-                Button(self.model.runTitle) { self.store.request(.runGate) }.buttonStyle(.borderedProminent)
+                Button(self.model.runTitle) { self.store.request(.runGate) }
+                    .buttonStyle(.borderedProminent)
+                    .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.runPlaced)
             }
         }
         .padding(20)
         .frame(width: 560)
+        .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.placed)
     }
+
+    func placed(_ frame: SIMD4<Float>) { if self.model.frame != frame { self.model.frame = frame } }
+    func runPlaced(_ frame: SIMD4<Float>) { if self.model.runFrame != frame { self.model.runFrame = frame } }
 }
 
 /// One plan: its radio mark and title; a click chooses it.

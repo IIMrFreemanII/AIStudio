@@ -2,7 +2,6 @@ import AIStudioLibrary
 import AppKit
 import ChatKit
 import MGDesign
-import MovieStudio
 import Objects3D
 import Object3DChats
 import SwiftUI
@@ -11,16 +10,14 @@ import SwiftUI
 // metalgraphics-migration-plan.md, phase 4.7): what is in front instead of the workflow, the Graph Helper, and the
 // SwiftUI sidebar panels. This file imports SwiftUI only.
 
-/// What is in front instead of the workflow and the welcome page (the tree draws those): a movie, a 3D object, or a chat (the chat in front and
+/// What is in front instead of the workflow, the welcome page and a movie (the tree draws those): a 3D object, or a chat (the chat in front and
 /// the last few used stay built, hidden: going back to one shows it at once).
 struct MainCentre: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         Group {
-            if let movie = model.activeMovie {
-                MovieView(doc: movie).id(movie.id)
-            } else if let object = model.activeObject {
+            if let object = model.activeObject {
                 Object3DView(doc: object).id(object.id)
             } else if model.activeChat != nil {
                 ZStack {
@@ -59,14 +56,13 @@ struct MainHelper: View {
     }
 }
 
-/// The sidebar's SwiftUI panels: Movies and 3D Objects (Sessions and Servers are MGChat's, in the window's tree).
+/// The sidebar's SwiftUI panel: 3D Objects (Movies is MGStudios', Sessions and Servers MGChat's, in the window's tree).
 struct MainSidebarPanel: View {
     @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
 
     var body: some View {
         Group {
             switch SidebarPanel(rawValue: panelRaw) ?? .workflows {
-            case .movies: MoviesPanel()
             case .objects: Objects3DPanel()
             default: Color.clear
             }

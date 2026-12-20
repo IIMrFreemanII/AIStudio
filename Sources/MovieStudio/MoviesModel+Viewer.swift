@@ -2,7 +2,7 @@ import Foundation
 import MovieCore
 
 /// A movie's takes (clips, keyframes, sheets, sounds) in the full-window viewer: ← → between a row's takes, Esc
-/// closes. Nothing plays underneath while it's open.
+/// closes. Nothing plays underneath while it's open (the pages' players are not mounted under it).
 extension MoviesModel {
     /// Opens `files` (relative to the movie's folder; missing ones left out) at `index`.
     package func openMovieViewer(_ doc: MovieDocument, files: [String], titles: [String], index: Int) {
@@ -12,7 +12,6 @@ extension MoviesModel {
             return FileManager.default.fileExists(atPath: url.path) ? (i, url, item.1) : nil
         }
         guard !items.isEmpty else { return }
-        MovieSoundPlayer.shared.stop()
         let at = items.firstIndex { $0.0 >= index } ?? items.count - 1
         host.showInViewer(urls: items.map(\.1), index: at, titles: items.map(\.2))
     }

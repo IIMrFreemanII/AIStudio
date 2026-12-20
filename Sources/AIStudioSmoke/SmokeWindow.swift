@@ -34,8 +34,12 @@ extension SmokeTest {
             check(r["rail"].array?.first { $0["id"].string == "assets" }?["selected"].bool == true, "its rail icon is selected")
         }
         if let r = await run("window.panel", ["panel": "movies"]) {
-            check(r["sidebar"]["panel"].string == "movies" && r["sidebar"]["swiftUI"].bool == true,
-                  "a SwiftUI panel shows in the sidebar's native view")
+            check(r["sidebar"]["panel"].string == "movies" && r["sidebar"]["swiftUI"].bool == false,
+                  "the Movies panel is in the tree (MGStudios)")
+        }
+        if let r = await run("window.panel", ["panel": "objects"]) {
+            check(r["sidebar"]["panel"].string == "objects" && r["sidebar"]["swiftUI"].bool == true,
+                  "a SwiftUI panel (3D Objects) shows in the sidebar's native view")
         }
         if let r = await run("window.sidebar", ["open": false]) {
             check(r["sidebar"]["open"].bool == false, "window.sidebar closes the sidebar")

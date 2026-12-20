@@ -93,6 +93,14 @@ here. Commands, labels and limits: `docs/Automation.md`.
   (start is paid GPU work), `promptBuilder.close`; each takes `builder` (`window`, `sheet`). Controls by label: the
   fields by their prompts, chips by label, `Look`, `Add LoRA`, `Copy Prompt`, `Use in Node`, `Refine in Chat`,
   `Engine Chat…`, `Cancel`, `Preview`. Anchors from the tree: `prompt-builder-engine-chat`, `prompt-builder-refine`.
+- **Movies** (MetalGraphics, scene `main`: the panel in the rail, the movie's workspace in the centre):
+  `movie.inspect`, `movie.new` (File ▸ New Movie), `movie.open {id, close}`, `movie.stage {stage, sequence}`,
+  `movie.set {fields, shots, characters, places}`, `movie.press {button}` (Make buttons open the cost sheet: `gate.*`
+  act on it), `movie.pick {owner, take, do}`, `movie.timeline {move|trim|transition|select|zoom}`, `movie.play {play,
+  seek, clip}`, `movie.export {folder}` (a temporary folder in checks), `movie.trash {id; confirm|cancel}` (asks
+  first). Generation is paid: check it where it refuses or on the fake GPU server. Controls by label: the rows' titles,
+  `New Movie`, the stages' titles, the page buttons' titles, the fields' labels, `Play Film`, the timeline (`.help`
+  "Timeline…": drag a clip from `timeline.clips[].frame`), a sound take's `Play` and `Take n`.
 - **Workflow editor** (MetalGraphics, scene `main`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
   `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
   `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,

@@ -66,12 +66,15 @@ package final class SheetsBridge {
             if self.gate.shown { self.set { self.gate.shown = false } }
             self.gateSource = nil
             self.gateID = nil
+            MoviesBridge.current?.syncAnchors()
             return
         }
         guard gate.id != self.gateID else { return }
         self.gateSource = index
         self.gateID = gate.id
         self.set { Self.fill(self.gate, with: gate) }
+        // The Studio agent points at its Run (`movie-gate-run`).
+        MoviesBridge.current?.syncAnchors()
     }
 
     /// The chosen plan's lines and total (the estimate's own lines when it offers no choice).

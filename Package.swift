@@ -470,8 +470,8 @@ let package = Package(
             swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
                             .enableUpcomingFeature("InferIsolatedConformances")]
         ),
-        // The studios' surfaces drawn by MetalGraphics (docs/metalgraphics-migration-plan.md, phase 5): Characters now;
-        // Movies, 3D Objects, the Prompt Builder and the Studio agent's panel later. Like MGChat it imports no SwiftUI
+        // The studios' surfaces drawn by MetalGraphics (docs/metalgraphics-migration-plan.md, phase 5): Characters and
+        // Movies now; 3D Objects, the Prompt Builder and the Studio agent's panel later. Like MGChat it imports no SwiftUI
         // and no feature module; the app's bridges keep it in step with the feature models.
         .target(
             name: "MGStudios",
@@ -504,12 +504,12 @@ let package = Package(
             // The creator's option example photos (made with OptionImageMaker).
             resources: [.copy("Resources/OptionImages")]
         ),
-        // Movie Studio: the open movies, every stage from the idea to the export, and their pages. MoviesModel is owned
-        // by the app through MoviesHost (GPU servers, graph runs, the chat models that write, the viewer, 4K).
+        // Movie Studio: the open movies and every stage from the idea to the export, without UI (the pages are MGStudios',
+        // kept in step by the app's MoviesBridge). MoviesModel is owned by the app through MoviesHost (GPU servers, graph
+        // runs, the chat models that write, the viewer, 4K).
         .target(
             name: "MovieStudio",
-            dependencies: ["ClaudeEngine", "StudioUI", "MGDesign", "MovieCore", "AIStudioLibrary", "Agent", "LLMClient", "GraphRuntime",
-                           "NodesRemote", "MLXDiffusionCore"]
+            dependencies: ["ClaudeEngine", "MovieCore", "AIStudioLibrary", "Agent", "LLMClient", "GraphRuntime", "NodesRemote"]
         ),
         // The prompt tools: the Prompt Builder, the headless Prompt Engine (sessions, node hook, try cards) and the tools
         // prompt chats and the Studio agent share. PromptsModel is owned by the app through PromptsHost.

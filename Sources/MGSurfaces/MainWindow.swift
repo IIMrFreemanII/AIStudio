@@ -21,6 +21,9 @@ public final class MainWindowModel {
     public var workflowInFront: Bool = true
     /// The welcome page is in front: drawn by the tree.
     public var welcomeInFront: Bool = false
+    /// A surface from a module above this one is in front, drawn by the tree (`MainWindowStore.setCentre`): its id
+    /// ("movie"), or "" for the centre's native view.
+    public var centre: String = ""
     public var helperShown: Bool = false
     public var helperWidth: Float = 380
     public var inspectorShown: Bool = true
@@ -98,7 +101,7 @@ public enum MainPanel: String, CaseIterable, Sendable {
     }
 
     /// Still SwiftUI: shown in the sidebar's native view.
-    public var isSwiftUI: Bool { [.movies, .objects].contains(self) }
+    public var isSwiftUI: Bool { self == .objects }
 }
 
 /// A model in memory, in the gauge's menu: Unload frees it, unless a run holds it.
@@ -202,6 +205,8 @@ public final class MainWindowStore: @unchecked Sendable {
     private var panelMakers: [String: @Sendable () -> UIElement] = [:]
     /// Sheets drawn by modules above this one, by id (`MainWindowModel.appSheet`).
     private var sheetMakers: [String: @Sendable () -> UIElement] = [:]
+    /// What modules above this one draw in the centre, by id (`MainWindowModel.centre`): the movie's workspace.
+    private var centreMakers: [String: @Sendable () -> UIElement] = [:]
 
     public init() {}
 
@@ -213,6 +218,18 @@ public final class MainWindowStore: @unchecked Sendable {
     /// The registered panel's content, or nothing.
     public func makePanel(_ id: String) -> UIElement {
         let make = self.lock.withLock { self.panelMakers[id] }
+        return make?() ?? EmptyElement()
+    }
+
+    /// Registers a centre surface from a module above this one (MGStudios' movie workspace), shown while
+    /// `MainWindowModel.centre` names it.
+    public func setCentre(_ id: String, _ make: @escaping @Sendable () -> UIElement) {
+        self.lock.withLock { self.centreMakers[id] = make }
+    }
+
+    /// The registered centre surface's content, or nothing.
+    public func makeCentre(_ id: String) -> UIElement {
+        let make = self.lock.withLock { self.centreMakers[id] }
         return make?() ?? EmptyElement()
     }
 
@@ -419,6 +436,9 @@ public final class MainWindow: SingleChildElement {
                         if self.model.panel == "nodes" {
                             VList(spacing: 0, items: self.slot) { _ in NodeLibraryPanel(store: .shared) }
                         }
+                        if self.model.panel == "movies" {
+                            VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("movies") }
+                        }
                         if self.model.panel == "chats" {
                             VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("chats") }
                         }
@@ -505,6 +525,11 @@ public final class MainWindow: SingleChildElement {
                     .background(.contentBackground)
                 } else if self.model.welcomeInFront {
                     VList(spacing: 0, items: self.slot) { _ in WelcomePage(store: .shared) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !self.model.centre.isEmpty {
+                    // Built when a surface comes to the front, kept while it stays (another movie in front is the
+                    // same workspace, mirrored again); it hides its own native views under the viewer.
+                    VList(spacing: 0, items: self.slot) { _ in self.store.makeCentre(self.model.centre) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     if self.viewer.shown {
