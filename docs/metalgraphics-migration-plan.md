@@ -1,8 +1,8 @@
 # Moving AIStudio's UI to MetalGraphics — plan
 
-Status: planned 2026-12-19. Phase 0 (the spike) is done: both embeddings work, with five fixes to make first
-(§0 Spike results, at the end). Phase 1 is done (its status is under phase 1 below; headless sessions wait for the
-app's windows to move). Phase 2 is under way: `NativeView` and the first `NodeGraph` are in the library.
+Status: planned 2026-12-19. Phases 0 to 3 are done (each phase's status is under it; for phase 0, §0 Spike results,
+at the end). Headless sessions wait for the app's windows to move. Phase 4, the workflow editor, is planned step by
+step (2026-12-20).
 
 AIStudio draws its windows with SwiftUI and AppKit, in the MetalGraphics Frosted Glass look copied into `MGDesign`.
 This plan moves them onto MetalGraphics' retained UI (`MetalGraphicsLib`, `../MetalGraphics`), one surface at a
@@ -392,15 +392,211 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
 
 ### 4. The workflow editor
 
-The main window's centre: workflow tabs, the graph canvas on `NodeGraph`, inspector, results pane, viewer, minimap,
-mask editor, prompt assistant. The graph model (`GraphRuntime`'s documents, undo) moves to a thread-safe store here;
-it is the biggest single piece. Then the main window's frame itself (rail, bars, chrome) becomes a `RetainedScene`.
+The main window's centre and right side come first: the graph canvas on `NodeGraph`, the inspector, the results
+pane and viewer, and the editor's sheets. Then comes the window's frame. That is about 6k lines of SwiftUI:
+
+| Code | Lines |
+|---|---|
+| `GraphEditor/` | 1.9k |
+| `InspectorView` and `NodeExtras` | 0.9k |
+| results, viewer, compare and media views | 0.6k |
+| the editor's sheets | 0.4k |
+| `ContentView`, `WelcomeView` and `SidebarRail` | 1.1k |
+
+None of it has a unit test today: there is no `AIStudioApp` test target. The window has no tab bar; open workflows
+are the Workflows panel's (phase 3).
+
+**Decisions (proposed 2026-12-20):**
+- **The graph's truth stays on main.** `WorkflowDocument` (one per tab) is still the model, and
+  `AppModel.mutate`/`mutateEditor` still make the undo steps. The editor reads a mirror (`EditorModel`, a `@Model`).
+  - Every edit is one `NodeGraphEdit` posted to main and applied through `mutateEditor`, one undo step, as phase 3's
+    bridges do.
+  - This drops the earlier line "the graph model moves to a thread-safe store". Because `NodeGraph` is controlled, a
+    drag costs one main-queue hop, at the release. Nothing outside the UI changes: the engine, `GraphHelperTools`,
+    `StudioTools`, `PresetExport` and the automation commands all read and write the tab on main.
+  - Revisit only if the hop shows up in 4.2's measurement.
+- **The mapping is code we can test.** Turning a `Graph` and its schemas into `NodeGraphNode`s, links and groups is a
+  pure function in `MGSurfaces` (`GraphCards`): sockets and hues from `SocketType`, rows from `InputSpec`, run states,
+  previews, the current subgraph level. It is tested with `UIHarness` goldens, the editor's first tests.
+- **Cards stay editable.** Today a card toggles, types numbers and short strings and picks a LoRA in place, and a note
+  is text typed on the canvas. Leaving all that to the inspector would take something away, so the library's cards
+  learn to edit (4.1).
+- **A flag until it matches.** The new canvas ships behind `AppDefaults` `metalGraphicsEditor`, a Settings ▸ Graph
+  Editor toggle that starts off, while 4.2 and 4.3 bring it level with today's. 4.3 then turns it on and deletes the
+  SwiftUI editor. The other steps replace in place, as phase 3 did.
+- **The main window stays a SwiftUI `Window` until phase 6.** After 4.7 its content is one MetalGraphics view.
+  - `AppCommands`, the Settings and Models windows and the app's lifecycle stay SwiftUI until
+    `RetainedApplication.run` in phase 6.
+  - What hasn't moved by then sits in the tree as `NativeView(NSHostingView)` until phase 5: the chats, Movies, 3D
+    Objects, Sessions, the Graph Helper and the prompt dock.
+
+**Steps.** Each step is a PR or more, and a step that needs the library lands its library PR first.
+
+**4.1 What the canvas lacks** (MetalGraphics: stories, goldens, `docs/NodeGraph.md`, the `graph.*` commands)
+- **A context menu by target.** `NodeGraph(…menu:)` is given what was right-clicked (`.card(id)`, `.wire(link)`,
+  `.group(id)`, `.canvas`) and the graph point, and returns the items as `[UIElement]`, as `.contextMenu` does. A
+  right-click on a card that isn't selected selects it first.
+- **Drops at a graph point.** `.dropDestination` on the graph reports where in the graph a drop landed: files from
+  Finder and the Assets panel, `aistudio-node:` strings from the Node Library.
+- **Card widgets that edit:**
+  - a toggle flips on a click;
+  - a number or short string is typed in a field laid over its row (Return or a click outside keeps it, Esc cancels);
+  - a choice or library value is picked from a menu at the row;
+  - each is one `.setValue(node:input:value)` edit. A multiline string still says "Edit in the inspector", and nothing
+    edits below `summaryZoom`.
+- **Notes.** `NodeCardContent.note(text:hue:)` is a card whose body is text, edited in place: a `TextEditor` lies over
+  the body while you type, and the text goes out as `.setValue` when you finish.
+- **Links:**
+  - hidden links (`NodeGraphLink.isHidden`, for when AIStudio's Model Wires is off) still mark their input as linked;
+  - a hovered wire shows its link's `label`.
+- **Where things are on screen:**
+  - `frame(of: .card(id))` gives a card's frame in window points, for the Studio agent's overlay and its anchors
+    (`graph-node:<id>`, `graph-canvas`);
+  - `reveal(node)` centres a card, for Studio's `scrollRequest` and for a double click on a socket, which shows its
+    source.
+- **Check on the way:** a dragged card must not snap back between the release and the app's new `nodes`. If it does,
+  the graph keeps the drag's positions until `nodes` next change.
+
+**4.2 The canvas, behind the flag**
+- **`EditorModel` and `GraphCards` in `MGSurfaces`, with `EditorBridge` on main.**
+  - The bridge mirrors the front tab with `withObservationTracking`: its current level's graph, the selection, the
+    subgraph path, the run states, the previews, the viewport, and the wire style, minimap and Model Wires settings.
+    While a run reports steps, it mirrors once per main-queue turn.
+  - It applies each `NodeGraphEdit` through `mutateEditor`. A wire that would close a cycle is refused by not applying
+    it, as today.
+  - It writes the selection and the viewport back to the tab.
+- **`GraphCanvas` in `MGSurfaces`:** `NodeGraph`, with the subgraph breadcrumbs (or the empty-level hint) above it and
+  `RunStatusPill` and `ErrorBanner` over it. With the flag on, the centre's `VSplitView` holds it in a
+  `MetalGraphicsHost`.
+- **Live previews:** a sampler's step image becomes a texture once per step
+  (`ImageManager.shared.texture(for:)`), and the previous one is released.
+- **Commands:**
+  - `graph.*`: the library's `NodeGraphAutomation.commands`, merged into AIStudio's registry;
+  - `editor.inspect`, `editor.enterSubgraph`, `editor.exitSubgraph`, `editor.collapseSubgraph`,
+    `editor.expandSubgraph`, `editor.arrange`, `editor.align`, `editor.copy`, `editor.cut`, `editor.paste`,
+    `editor.duplicate`, `editor.group`, `editor.undo`, `editor.redo`, `editor.view` (wire style, Model Wires, minimap,
+    snap);
+  - the coverage check's ignored Graph ▸ and Edit ▸ Undo/Redo items map to these.
+- **Measure:**
+  - panning and dragging a 200-node workflow in the embedded host;
+  - the time from an edit to its frame, for a move and a connect (one main hop);
+  - that the window idles at rest and between a run's steps.
+
+**4.3 The canvas, level with today's, then on**
+- **What's left of today's editor:**
+  - the context menus: the canvas (Add Node, Paste, Arrange, Fit), a card (`nodeMenuItems`), a wire (Insert Reroute,
+    Delete Wire) and a group (colour, Delete, Delete with Nodes);
+  - the node search (`NodePalette`) as a MetalGraphics sheet with a search field and a list. ⌘K, a double click and a
+    wire dropped on the canvas open it, and it connects the new node as `pendingWire` does;
+  - drops: a file becomes a Load node, a Node Library row becomes its node;
+  - a double click enters a subgraph or opens a result;
+  - the Studio agent's anchors come from `frame(of:)`.
+- **The same card sizes for `GraphOps`.** Its placement uses `NodeLayout`'s sizes; it takes them from
+  `NodeCardMetrics` instead, through a size function passed in so `AIStudioLibrary` stays free of UI. Otherwise
+  Arrange and Paste would overlap the cards the new canvas draws.
+- **Ports:**
+  - SmokeChrome's canvas checks (menus, node search, F) move to `--smoke-metalgraphics`;
+  - SmokeStudio's checks get `graph-node:` targets back;
+  - `--smoke-workflows` stays: it touches only the model;
+  - the snapshot tool's shots 1–5 and 20–21 go. Their goldens become `MGSurfacesTests`' `editor-*.png`, from fixture
+    workflows: text to image, a running sampler, a subgraph, groups and Reroutes, collapsed cards, zoomed out.
+- **Check live with real input:** wire, reconnect, Reroute, group drag, marquee, an edit on a card, drops from Assets
+  and the Node Library, and undo of each.
+- **Then switch over.** The flag goes on by default. After a live check it goes, along with the SwiftUI editor:
+  `GraphEditorView`, `NodeView`, `SpecialNodes`, `MinimapView`, `NodeLayout`, the editor's scroll monitor and
+  `FocusKeyArea` there, and `AIStudioLibrary/GraphGeometry/WireRouter.swift` (its tests have counterparts in
+  `NodeWireRouterTests`).
+
+**4.4 The inspector**
+- **`InspectorPanel` in `MGSurfaces`, on the library's `Form`:**
+  - the workflow: name, Save and Save As, run target, add-ons;
+  - a node, every `Widget` kind: number; seed with its dice; text, multiline in a `TextEditor`; choice as a `Picker`;
+    toggle; file path through the library's file picker; library (the LoRA picker) as a `Menu`; linked inputs as
+    "← src.out";
+  - `NodeExtras`' sections: model and size, Enhance and Describe, style, Paint Mask, Prompt Builder, the Engine chat;
+  - a group, and a selection of several cards.
+- **`InspectorBridge`.** `LiteralBindings`' undo becomes one `setEditorLiteral` per finished edit: a field's on
+  Return or when it loses focus, a slider's on release.
+- **Add from Link / Add File moves here too.** `LibraryAddSheet` comes along, and the Models window's SwiftUI host for
+  it goes.
+- **Commands:** `inspector.inspect`, `inspector.set`, `inspector.action` (one of an extra's buttons).
+- **What goes:** SmokeChrome's `inspector-choice:` and `inspector-name` checks tested SwiftUI chrome that is gone after
+  this, so they are retired; `inspector.*` and `InspectorPanelTests` cover what they did. Shots 3–5, 7, 10 and 22 go.
+
+**4.5 Results and the viewer**
+- **`ResultsPane`:**
+  - images in `ImageViewer`, with compare split, side by side and as a difference;
+  - `MediaPlayer`: audio drawn, video in AVKit through a `NativeView`;
+  - 3D models in `Model3DLiveView`, through a `NativeView` until phase 5 moves `Viewer3D`;
+  - the strip of results and the live preview.
+- **`ResultViewer`, the window-wide viewer,** is a MetalGraphics host laid over the window until 4.7, and an overlay in
+  the window's tree after it. A native view draws above an in-tree overlay, so the pane's player and 3D view unmount
+  while the viewer shows.
+- **Commands:** `results.inspect`, `results.show`, `results.compare`, `results.reveal`, `results.copy`,
+  `viewer.open`, `viewer.step`, `viewer.zoom`, `viewer.close`.
+- **What goes:** shots 15–18 and 23–28.
+
+**4.6 The editor's sheets**
+- **Moving:**
+  - the mask editor: `MaskPainter` with its toolbar;
+  - the XY plot: `PlotSheet` on `Form`;
+  - the upscale cost gate, the Studio run gate and the prompt engine gate.
+- **Commands:** the library's `mask.*`, and `plot.*`.
+- **What goes:** shots 8 and 12.
+- **Staying SwiftUI until phase 5, shown from a SwiftUI host on the window:**
+  - the Prompt Builder sheet, which moves with the Prompt Builder window and `PromptStudio`;
+  - the character sheets;
+  - ChatKit's language-model sheets.
+
+**4.7 The window's frame**
+- **A spike first, not merged:** `NSHostingView` inside `NativeView`. Try:
+  - typing in a chat;
+  - focus moving between the tree's fields and SwiftUI's;
+  - SwiftUI menus, popovers and `.mgSheet`s opened from inside it;
+  - scrolling and resizing;
+  - two of them at once.
+- **`MainWindow` in `MGSurfaces`:**
+  - the title bar (`TitleBar`) and its buttons: the memory gauge and its popover, Cancel, XY Plot, run target,
+    Generate, and the Results, Graph Helper and Inspector toggles;
+  - the rail, as `SidebarLink`s;
+  - the sidebar panels as parts of the one tree, so one window thread replaces the eight hosts phase 3 left (their
+    bridges stay);
+  - resizable columns, with their widths in `AppDefaults`;
+  - the centre: the welcome page, or the canvas over the results;
+  - the inspector;
+  - the window-wide file drop.
+- **Not moved yet:** the chats, Movies, 3D Objects, Sessions and Servers' Language Models tab sit in
+  `NativeView(NSHostingView)`. `MainSheetsHost` goes, since the sheets belong to the tree.
+- **Anchors:** the tree's frames feed `MGTestAnchors` for the Studio agent, `results-button` and `generate-button`
+  included.
+- **Commands:** `window.inspect`, `window.sidebar`, `window.panel`, `window.toggle` (results, helper, inspector).
+- **Snapshots:** the snapshot tool draws only SwiftUI, so its remaining shots of the window go. `MGSurfacesTests`
+  takes `main-window-*.png` from fixture state.
+
+**Done when:**
+- the main window's content is one MetalGraphics view, with what hasn't moved hosted inside it;
+- these are gone: `GraphEditor/`, `InspectorView`'s node part, `NodeExtras`, `ResultsPane`, `ResultViewer`,
+  `CompareView`, `MediaViews`, `MaskEditorView`, `PlotSheet`, `ContentView`'s SwiftUI layout, `WelcomeView` and
+  `SidebarRail`;
+- the coverage check ignores none of the editor's menu items;
+- the editor's goldens and smoke checks replace the snapshot tool's shots of the editor.
+
+**Risks:**
+- **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the
+  centre adds two or three more. Measure idle CPU and memory at each step; 4.7 merges them into one.
+- **Native views draw above the tree.** Video and 3D results draw over in-tree overlays: a toast or a drag preview
+  would be hidden. Menus and attached sheets are windows of their own, so they are fine.
+- **The Graph Helper edits often.** `GraphHelperTools.edit` sets `doc.graph` many times in one reply. The mirror
+  copies once per main-queue turn, but check that a long reply doesn't flood the tree.
+- **Fields on cards at any zoom.** A field over a row has to follow its card's zoom and pan while you type, or end
+  the edit when the view moves.
 
 ### 5. Chats and studios
 
 `ChatKit` on the library's chat components (grown in MetalGraphics where generic, kept in AIStudio where not:
 coding-chat panes, git, flows), with terminal, web and file panes on `NativeView` and the code editor on `TextEditor`.
-Then `StudioAgent`, `MovieStudio`, `Characters`, `Objects3D` (the 3D viewer as a `RenderViewport` over `Render3D`).
+Then `StudioAgent`, `MovieStudio`, `Characters`, `Objects3D` (the 3D viewer as a `RenderViewport` over `Render3D`),
+and `PromptStudio` (the Prompt Builder window and sheet).
 
 ### 6. Finish
 
