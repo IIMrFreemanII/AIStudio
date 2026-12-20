@@ -59,7 +59,7 @@ struct MainHelper: View {
     }
 }
 
-/// The sidebar's SwiftUI panels: Movies, 3D Objects and Servers (Sessions is MGChat's `SessionsPanel`).
+/// The sidebar's SwiftUI panels: Movies and 3D Objects (Sessions and Servers are MGChat's, in the window's tree).
 struct MainSidebarPanel: View {
     @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
 
@@ -68,7 +68,6 @@ struct MainSidebarPanel: View {
             switch SidebarPanel(rawValue: panelRaw) ?? .workflows {
             case .movies: MoviesPanel()
             case .objects: Objects3DPanel()
-            case .servers: ServersRailPanel()
             default: Color.clear
             }
         }

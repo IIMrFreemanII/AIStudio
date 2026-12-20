@@ -80,8 +80,6 @@ enum Snapshot {
         await renderFlowPanel(to: dir)
         await renderGraphHelper(to: dir)
         await renderPromptChat(to: dir)
-        await renderLLMSettings(to: dir)
-        await renderLLMContext(to: dir)
         await renderChrome(m, to: dir)
         await renderCharacters(to: dir)
         await renderPromptBuilder(to: dir)
@@ -686,51 +684,6 @@ enum Snapshot {
         panel(nil)
         await render(m, to: dir.appendingPathComponent("83-prompt-chat-docked.png"))
         m.promptDock = nil
-    }
-
-    /// 58: an installed model's settings sheet: GPUs, context, the start-up options and its last cold start.
-    static func renderLLMSettings(to dir: URL) async {
-        let m = makeModel(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs"))
-        let key = LLMKey(serverID: "snapshot", modelID: "qwen3-30b")
-        let listing = #"{"installs":{},"models":[{"id":"qwen3-30b","name":"Qwen3-30B-A3B","repo":"Qwen/Qwen3-30B-A3B-FP8","gpu":"H100","count":1,"context":65536,"engine":"vllm","loadFormat":"processed","snapshot":false,"mtpLayers":1,"installed":true}]}"#
-        let plan = #"{"context":65536,"recommended":{"gpu":"H100","count":1,"fits":true,"usdPerHour":3.95,"maxContext":131072},"options":[{"gpu":"H100","count":1,"fits":true,"usdPerHour":3.95,"maxContext":131072},{"gpu":"H200","count":1,"fits":true,"usdPerHour":4.54,"maxContext":262144},{"gpu":"L40S","count":2,"fits":true,"usdPerHour":3.9,"maxContext":49152}],"current":{"gpu":"H100","count":1,"context":65536}}"#
-        let status = #"{"state":"cold","coldStart":{"typicalSeconds":104,"count":4,"last":{"seconds":98.6,"waitSeconds":11,"how":"cold","loadFormat":"processed","phases":[{"name":"Waiting for a GPU","seconds":11},{"name":"Starting container","seconds":6.2},{"name":"Starting engine","seconds":9.8},{"name":"Loading weights","seconds":38.5},{"name":"Compiling","seconds":21.4},{"name":"Capturing CUDA graphs","seconds":11.7}]}}}"#
-        guard let l = try? JSONDecoder().decode(LLMListing.self, from: Data(listing.utf8)),
-              let p = try? JSONDecoder().decode(LLMPlan.self, from: Data(plan.utf8)),
-              let st = try? JSONDecoder().decode(LLMStatus.self, from: Data(status.utf8)) else { return }
-        m.llm.listings[key.serverID] = l
-        m.llm.statuses[key] = st
-        panel(nil)
-        m.llmSettingsRequest = LLMSettingsRequest(key: key, preview: p)
-        await render(m, to: dir.appendingPathComponent("58-llm-settings.png"))
-        m.llmSettingsRequest = nil
-    }
-
-    /// 60: the settings sheet with a 1M-token model: the context is chosen first and the GPUs follow (1M: 2× H200,
-    /// 1× H200 too small; 256k: 1× H200).
-    static func renderLLMContext(to dir: URL) async {
-        let m = makeModel(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs"))
-        let key = LLMKey(serverID: "snapshot", modelID: "qwen3.8-flash-next")
-        let listing = #"{"installs":{},"models":[{"id":"qwen3.8-flash-next","name":"Qwen3.8-Flash-Next","repo":"Qwen/Qwen3.8-Flash-Next","gpu":"H200","count":2,"context":1048576,"engine":"vllm","loadFormat":"auto","snapshot":false,"installed":true}]}"#
-        let options = #"[{"gpu":"H200","count":1,"fits":true,"usdPerHour":3.96,"maxContext":262144,"kvTokens":262144},{"gpu":"H200","count":2,"fits":true,"usdPerHour":7.92,"maxContext":1048576,"kvTokens":1200000},{"gpu":"H200","count":4,"fits":true,"usdPerHour":15.84,"maxContext":1048576,"kvTokens":3000000}]"#
-        func plan(_ context: Int, _ recommended: String, _ cur: (Int, Int)) -> LLMPlan? {
-            let json = #"{"context":\#(context),"nativeContext":1048576,"recommended":\#(recommended),"options":\#(options),"current":{"gpu":"H200","count":\#(cur.0),"context":\#(cur.1)}}"#
-            return try? JSONDecoder().decode(LLMPlan.self, from: Data(json.utf8))
-        }
-        let two = #"{"gpu":"H200","count":2,"fits":true,"usdPerHour":7.92,"maxContext":1048576,"kvTokens":1200000}"#
-        let one = #"{"gpu":"H200","count":1,"fits":true,"usdPerHour":3.96,"maxContext":262144,"kvTokens":262144}"#
-        guard let l = try? JSONDecoder().decode(LLMListing.self, from: Data(listing.utf8)),
-              let big = plan(1_048_576, two, (2, 1_048_576)), let small = plan(262_144, one, (1, 262_144)) else { return }
-        m.llm.listings[key.serverID] = l
-        panel(nil)
-        m.llmSettingsRequest = LLMSettingsRequest(key: key, preview: big)
-        await render(m, to: dir.appendingPathComponent("60-llm-context-1m.png"))
-        m.llmSettingsRequest = nil
-        let m2 = makeModel(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("outputs"))
-        m2.llm.listings[key.serverID] = l
-        m2.llmSettingsRequest = LLMSettingsRequest(key: key, preview: small)
-        await render(m2, to: dir.appendingPathComponent("60-llm-context-256k.png"))
-        m2.llmSettingsRequest = nil
     }
 
     /// 50: a chat tab mid-conversation (thinking, Markdown, code, stats), the Chats panel open.

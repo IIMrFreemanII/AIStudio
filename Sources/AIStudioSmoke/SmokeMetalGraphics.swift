@@ -172,6 +172,7 @@ extension SmokeTest {
         await checkWindow(model, check: check, run: run, commands: commands)
         await checkWelcomePage(model, check: check, run: run, commands: commands)
         await checkSessionsPanel(model, check: check, run: run, commands: commands)
+        await checkLanguageModelsPanel(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }

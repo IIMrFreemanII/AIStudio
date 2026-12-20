@@ -8,33 +8,39 @@ import Observation
 
 // This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
 
-/// The Servers panel's two tabs: the servers (MetalGraphics) and the GPU servers' language models (ChatKit's SwiftUI
-/// section, until ChatKit moves).
+/// The Servers panel's two tabs: the servers, and the GPU servers' language models (MGChat's `LanguageModelsPanel`).
 package enum ServersTab: String, Sendable {
     case servers, languageModels
 }
 
 /// Keeps the sidebar's Servers panel (`ServersModel` and its rows) in step with the connection store and the active
 /// tab's run target, on main, and does what the panel's buttons, menus and editor ask (the pattern `ModelsBridge`
-/// follows). The truth stays in `ConnectionStore`. Observable for one thing: `tab`, which the panel's SwiftUI host
-/// switches.
-@MainActor @Observable
+/// follows). The truth stays in `ConnectionStore`. The tab switch is the tree's (`ServersModel.tab`).
+@MainActor
 package final class ServersBridge {
     /// The bridge of the window's model, made when the window hands its model over.
     package static var current: ServersBridge?
 
     /// The tab the panel shows; Language Models only while a GPU server is saved.
-    var tab: ServersTab = .servers
+    package var tab: ServersTab {
+        get { ServersTab(rawValue: self.servers.tab) ?? .servers }
+        set {
+            self.servers.tab = newValue.rawValue
+            self.tabShown()
+        }
+    }
 
-    @ObservationIgnored private weak var model: AppModel?
-    @ObservationIgnored private let store: ServersStore
-    @ObservationIgnored private var servers: ServersModel { self.store.model }
-    @ObservationIgnored private var mirrorPending = false
+    private weak var model: AppModel?
+    private let store: ServersStore
+    private var servers: ServersModel { self.store.model }
+    private var mirrorPending = false
     /// Set while the bridge writes the editor's fields, so those writes are not taken for the tree's edits.
-    @ObservationIgnored private var mirroring = false
-    @ObservationIgnored private var watcher: ModelWatcher?
+    private var mirroring = false
+    private var watcher: ModelWatcher?
     /// The server the editor holds: a new one keeps its id from Add to Save.
-    @ObservationIgnored private var editing = ServerConnection(name: "", baseURL: "http://")
+    private var editing = ServerConnection(name: "", baseURL: "http://")
+    /// The tab last shown: Language Models asks the servers for their models when it comes on screen.
+    private var shownTab = "servers"
 
     package init(model: AppModel, store: ServersStore = .shared) {
         self.model = model
@@ -87,7 +93,7 @@ package final class ServersBridge {
         put(m, \.refreshing, s.refreshing)
         put(m, \.hasMacServers, !macs.isEmpty)
         put(m, \.hasGPUServers, !gpus.isEmpty)
-        if gpus.isEmpty && self.tab == .languageModels { self.tab = .servers }
+        if gpus.isEmpty && m.tab == ServersTab.languageModels.rawValue { m.tab = ServersTab.servers.rawValue }
 
         let local = self.store.item(BackendID.local) ?? ServerItem(id: BackendID.local)
         put(local, \.name, "This Mac")
@@ -166,7 +172,22 @@ package final class ServersBridge {
     /// keeps no token.
     private func editorChanged() {
         guard !self.mirroring else { return }
+        self.tabShown()
         self.write { self.checkEditor() }
+    }
+
+    /// The panel came on screen: every server is checked, as the SwiftUI panel's host did on appear.
+    package func appeared() {
+        guard let model, model.connections.checksOnAppear else { return }
+        Task { await model.connections.refreshAll() }
+    }
+
+    /// The tab switched (a click on its segment, or `servers.show`): the language models are asked for on the way in.
+    private func tabShown() {
+        let tab = self.servers.tab
+        guard tab != self.shownTab else { return }
+        self.shownTab = tab
+        if tab == ServersTab.languageModels.rawValue { LanguageModelsBridge.current?.appeared() }
     }
 
     private func checkEditor() {

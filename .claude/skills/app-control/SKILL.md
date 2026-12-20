@@ -36,14 +36,22 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `libraryAdd.add`, `libraryAdd.cancel`; never `libraryAdd.add` unasked: it downloads); `models.dismiss`
   closes any sheet. Never `models.startDownload` or press `Move to Trash` unasked: they download gigabytes or trash
   the user's models. The tokens have no commands.
-- **Servers panel** (MetalGraphics, scene `main`, the list in its own view, scene `servers`, in the rail): `servers.open` opens the rail on it;
-  `servers.inspect`, `servers.show {tab}` (the Servers / Language Models switch; Language Models is SwiftUI),
+- **Servers panel** (MetalGraphics, scene `main`, in the rail): `servers.open` opens the rail on it;
+  `servers.inspect`, `servers.show {tab}` (the Servers / Language Models switch, while a GPU server is saved),
   `servers.refresh`, `servers.target {id}` (`local` is This Mac), `servers.check {id}`, `servers.dashboard {id}`
   (returns the URL, opens nothing when automated), `servers.functions {id, open}`, and the editor: `servers.add
   {kind}`, `servers.edit {id}`, `servers.editor {kind, name, url}`, `servers.test`, `servers.save`,
   `servers.dismiss`; `servers.remove {id}`. The editor is a window of its own (scene `presentation`): its fields are
   found by their prompts (docs/Automation.md ▸ Labels). A token is typed into its secure field only, never through a
   command, so a new server can't be saved by commands alone. Never `servers.remove` a server the user saved unasked.
+- **Language models** (MetalGraphics, scene `main`: the Servers panel's Language Models tab, and the two sheets the
+  window presents, scene `presentation`): `llm.inspect`, `llm.add {server, link, name, id, file, projector, quant, gpu,
+  context}` (Add a Model from a Link, its fields; `file`/`projector` stand for the open panel), `llm.lookUp`,
+  `llm.install`, `llm.settings {server, model, context, gpu, loadFormat, fallbacks, snapshot, mtp, save}` (GPUs and
+  Context…, then Save or `"restart"`), `llm.close`, `llm.chat {server, model, new}`, `llm.start`/`llm.stop {server,
+  model}`, `llm.macCopy {server, model, action}`, `llm.remove {server, model}` (asks first), `llm.dismissError`. Never
+  run `llm.install`, `llm.start`, `llm.macCopy` or answer Remove unasked: they download, bill a GPU, convert on the
+  server or delete its weights. Look Up and the settings' plan only ask.
 - **Queue panel** (MetalGraphics, scene `main`, in the rail): `queue.open`, `queue.inspect`, `queue.clearFinished`,
   `queue.cancelAll`, `queue.cancel {id}` (a running job, or an XY plot's cells left), `queue.remove {id}`,
   `queue.move {from, to}` (a drag's arguments; refused with an XY plot queued). Queuing a job is the main window's

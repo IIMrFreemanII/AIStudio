@@ -31,8 +31,6 @@ struct ContentView: View {
         .mgSheet("character-creator", item: $model.creatingCharacter) { e in CharacterCreator(edit: e) }
         .mgSheet("character-memory", item: $model.memoryCharacter) { r in CharacterMemoryView(characterID: r.id) }
         .mgSheet("prompt-builder", item: $model.promptBuilderTarget) { target in PromptBuilderSheet(target: target) }
-        .mgSheet("llm-add", item: $model.llmAddRequest) { r in LLMAddSheet(request: r) }
-        .mgSheet("llm-settings", item: $model.llmSettingsRequest) { r in LLMSettingsSheet(request: r) }
         .task { model.llm.start() }
         .mgPresentationHost(model.presenter)
     }
