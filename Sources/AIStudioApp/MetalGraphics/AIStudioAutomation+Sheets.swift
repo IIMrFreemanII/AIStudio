@@ -1,0 +1,142 @@
+import Foundation
+import MetalGraphicsAutomation
+import MetalGraphicsLib
+import MGSurfaces
+
+// This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
+
+/// The editor's sheets' commands (docs/Automation.md ▸ The editor's sheets): the XY plot and the mask editor, on the
+/// paths their controls take.
+extension AIStudioAutomation {
+    static var sheetsCommands: [String: AutomationHost.Command] {
+        [
+            "plot.open": { _ in
+                let bridge = try sheets()
+                bridge.openPlot()
+                return try plotInspect()
+            },
+            "plot.inspect": { _ in try plotInspect() },
+            "plot.set": { a in
+                _ = try sheets()
+                let p = SheetsStore.shared.plot
+                try did(p.shown, "The XY plot is closed (plot.open).")
+                let y = a["axis"].string == "y"
+                if let input = a["input"].string {
+                    guard input.isEmpty && y || p.candidates.contains(where: { $0.key == input || $0.label == input }) else {
+                        throw AutomationError("invalid_argument", "No input \(input) to plot (plot.inspect lists them).")
+                    }
+                    let key = p.candidates.first { $0.key == input || $0.label == input }?.key ?? ""
+                    if y { p.yKey = key } else { p.xKey = key }
+                }
+                if let values = a["values"].string { if y { p.yText = values } else { p.xText = values } }
+                if let replace = a["replace"].bool { if y { p.yReplace = replace } else { p.xReplace = replace } }
+                try await Task.sleep(for: .milliseconds(50))
+                return try plotInspect()
+            },
+            "plot.queue": { _ in
+                let bridge = try sheets()
+                try did(SheetsStore.shared.plot.shown && bridge.queuePlot(), "The plot is closed, or an axis doesn't read (plot.inspect says why).")
+                return try plotInspect()
+            },
+            "plot.cancel": { _ in
+                let bridge = try sheets()
+                try did(SheetsStore.shared.plot.shown, "The XY plot is closed.")
+                bridge.closePlot()
+                return try plotInspect()
+            },
+            "maskEditor.open": { a in
+                let model = try ready()
+                guard let node = a["node"].string ?? model.referenceImageNode?.id, let n = model.editorGraph[node],
+                      ["LoadImage", "LoadMask"].contains(n.type), case .value(.string(let stored))? = n.inputs["path"], !stored.isEmpty else {
+                    throw AutomationError("invalid_argument", "maskEditor.open needs node, a Load Image with a picture (the reference image when left out).")
+                }
+                // The inspector's Paint Mask….
+                model.maskEditorTarget = MaskEditorTarget(imageNode: node, imagePath: model.resolvedPath(stored))
+                try await Task.sleep(for: .milliseconds(100))
+                return try maskInspect()
+            },
+            "maskEditor.inspect": { _ in try maskInspect() },
+            "maskEditor.stroke": { a in
+                _ = try sheets()
+                let m = SheetsStore.shared.mask
+                try did(m.shown, "The mask editor is closed (maskEditor.open).")
+                guard let pts = a["points"].array?.compactMap({ p -> SIMD2<Float>? in
+                    guard let xy = p.array, xy.count == 2, let x = xy[0].number, let y = xy[1].number else { return nil }
+                    return SIMD2(Float(x), Float(y))
+                }), !pts.isEmpty else {
+                    throw AutomationError("invalid_argument", "maskEditor.stroke needs points: [[x, y], …], 0…1 across the picture from its top left.")
+                }
+                // A drag on the picture: one stroke.
+                m.strokes.append(MaskStroke(points: pts, width: Float(a["width"].number ?? Double(m.brush)), erase: a["erase"].bool ?? m.erasing))
+                return try maskInspect()
+            },
+            "maskEditor.brush": { a in
+                _ = try sheets()
+                let m = SheetsStore.shared.mask
+                try did(m.shown, "The mask editor is closed (maskEditor.open).")
+                if let size = a["size"].number { m.brush = min(max(Float(size), 0.01), 0.25) }
+                if let erasing = a["erasing"].bool { m.erasing = erasing }
+                return try maskInspect()
+            },
+            "maskEditor.undo": { _ in
+                _ = try sheets()
+                let m = SheetsStore.shared.mask
+                try did(m.shown && !m.strokes.isEmpty, "No stroke to undo.")
+                _ = m.strokes.popLast()
+                return try maskInspect()
+            },
+            "maskEditor.clear": { _ in
+                _ = try sheets()
+                let m = SheetsStore.shared.mask
+                try did(m.shown, "The mask editor is closed.")
+                m.strokes = []
+                m.base = nil
+                return try maskInspect()
+            },
+            "maskEditor.use": { _ in
+                let bridge = try sheets()
+                let m = SheetsStore.shared.mask
+                try did(m.shown && m.canUse, "Nothing painted to use (maskEditor.stroke).")
+                try did(bridge.useMask(), m.error.isEmpty ? "The mask could not be saved." : m.error)
+                return try maskInspect()
+            },
+            "maskEditor.cancel": { _ in
+                let bridge = try sheets()
+                try did(SheetsStore.shared.mask.shown, "The mask editor is closed.")
+                bridge.closeMask()
+                return try maskInspect()
+            },
+        ]
+    }
+
+    static func plotInspect() throws -> AutomationValue {
+        _ = try sheets()
+        let p = SheetsStore.shared.plot
+        return [
+            "shown": .bool(p.shown),
+            "inputs": .array(p.candidates.map { ["key": .string($0.key), "label": .string($0.label), "text": .bool($0.isText)] }),
+            "x": ["input": .string(p.title(p.xKey, none: false)), "values": .string(p.xText), "replace": .bool(p.xReplace),
+                  "reads": .string(p.xInfo), "failed": .bool(p.xFailed)],
+            "y": ["input": .string(p.title(p.yKey, none: true)), "values": .string(p.yText), "replace": .bool(p.yReplace),
+                  "reads": .string(p.yInfo), "failed": .bool(p.yFailed)],
+            "summary": .string(p.summary), "ready": .bool(p.ready),
+        ]
+    }
+
+    static func maskInspect() throws -> AutomationValue {
+        _ = try sheets()
+        let m = SheetsStore.shared.mask
+        var value: [String: AutomationValue] = [
+            "shown": .bool(m.shown), "strokes": .number(Double(m.strokes.count)), "hasBase": .bool(m.base != nil),
+            "brush": .number(Double(m.brush)), "erasing": .bool(m.erasing), "canUse": .bool(m.canUse),
+        ]
+        // Only when saving failed: a client takes an `error` key for a failed call.
+        if !m.error.isEmpty { value["saveError"] = .string(m.error) }
+        return .object(value)
+    }
+
+    private static func sheets() throws -> SheetsBridge {
+        guard let bridge = SheetsBridge.current else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        return bridge
+    }
+}

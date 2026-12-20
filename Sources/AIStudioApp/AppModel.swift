@@ -411,7 +411,7 @@ package final class AppModel {
     var assetAddRequest: URL?
     package var showSavePresetSheet = false
     /// The Load Image node whose mask is being painted.
-    var maskEditorTarget: MaskEditorTarget?
+    package var maskEditorTarget: MaskEditorTarget?
     /// The node the Prompt Builder sheet writes into.
     package var promptBuilderTarget: PromptBuilderTarget? {
         get { promptsModel.promptBuilderTarget }

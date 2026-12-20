@@ -66,6 +66,12 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - **Results and the viewer** (MetalGraphics, scenes `results` and `viewer`): `results.inspect`, `results.show {id|index,
   open}`, `results.reveal`, `results.copy`, `results.hide`, `viewer.open`, `viewer.step {by}`, `viewer.zoom {to}`,
   `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model.
+- **The editor's sheets** (MetalGraphics, on the `editor` scene): the XY plot, `plot.open`, `plot.inspect`,
+  `plot.set {axis, input, values, replace}`, `plot.queue`, `plot.cancel`; the mask editor, `maskEditor.open {node}`,
+  `maskEditor.inspect`, `maskEditor.stroke {points, width, erase}`, `maskEditor.brush {size, erasing}`,
+  `maskEditor.undo`, `maskEditor.clear`, `maskEditor.use`, `maskEditor.cancel`; the library's `mask.list`,
+  `mask.inspect`, `mask.stroke {mask: "Mask", points}` paint through the painter itself. `plot.queue` queues real jobs and
+  `maskEditor.use` writes a mask into the workflow: check them where they refuse unless the user asks.
 - **Workflows panel** (MetalGraphics, scene `workflows`, in the rail): `workflows.open`, `workflows.inspect`,
   `workflows.search {query}`, `workflows.refresh`, `workflows.toggle {path}`, `workflows.openFile {path}`, the open
   workflows by tab id (`workflows.activate`, `workflows.close`, `workflows.closeOthers`, `workflows.save`,

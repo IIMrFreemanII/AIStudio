@@ -195,6 +195,29 @@ the tab's results, Escape to close.
 | `viewer.zoom` | `to`: `in`, `out`, `actual`, `fit` | the bar's −, +, 1:1, Fit (and the keys −, =, 1, 0) |
 | `viewer.close` | none | Escape, the bar's ×; `invalid_state` with it closed |
 
+### The editor's sheets (MetalGraphics, on the `editor` scene)
+
+The mask editor (the inspector's Paint Mask… on a Load Image) and the XY plot (the title bar's XY Plot button) are
+sheets the canvas's tree presents. The cost gates and Add from Link / Add File are still SwiftUI sheets until 4.7.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `plot.open` | none | the title bar's XY Plot: X on the first Sampler's seed (four seeds from the current one), Y none |
+| `plot.inspect` | none | `shown`, `inputs` (`key`, `label`, `text`), `x` and `y` (`input`, `values`, `replace`, `reads`, `failed`), `summary`, `ready` |
+| `plot.set` | `axis` (`x`, default, or `y`), `input` (a key or label; `""` for Y's None), `values`, `replace` | the axis's Input menu, Values field and Search and replace switch; `invalid_argument` for an unknown input |
+| `plot.queue` | none | Queue Plot; `invalid_state` while an axis doesn't read |
+| `plot.cancel` | none | Cancel, Escape |
+| `maskEditor.open` | `node` (a Load Image with a picture; the reference image when left out) | the inspector's Paint Mask… |
+| `maskEditor.inspect` | none | `shown`, `strokes`, `hasBase` (the mask it had), `brush`, `erasing`, `canUse`; `saveError` when Use Mask could not save |
+| `maskEditor.stroke` | `points` (`[[x, y], …]`, 0…1 from the picture's top left), `width`, `erase` | a drag on the picture: one stroke |
+| `maskEditor.brush` | `size` (0.01…0.25 of the picture's width), `erasing` | the slider, Brush / Eraser |
+| `maskEditor.undo`, `maskEditor.clear` | none | Undo Stroke, Clear |
+| `maskEditor.use` | none | Use Mask: saves the mask at the picture's size and wires it in as inpainting (one undo step); `invalid_state` with nothing painted |
+| `maskEditor.cancel` | none | Cancel, Escape |
+
+The library's `mask.list`, `mask.inspect` and `mask.stroke` reach the painter by its label, `Mask`: a stroke through the
+painter itself, as a drag paints one.
+
 The tokens have no commands (the Models window's, a server's): type into the secure fields and press their buttons, so
 no secret goes through automation.
 

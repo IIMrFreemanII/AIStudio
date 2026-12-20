@@ -30,38 +30,8 @@ struct CodingAgentSettingsTab: View {
 }
 
 
-/// Small image preview with the inpainting mask tinted red on top.
-package struct Thumbnail: View {
-    let path: String
-    let maskPath: String?
-    @State private var image: CGImage?
-    @State private var mask: CGImage?
-
-    package var body: some View {
-        ZStack {
-            if let image {
-                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Rectangle().fill(MG.fill)
-            }
-            if let mask {
-                Image(decorative: mask, scale: 1).resizable().aspectRatio(contentMode: .fill).opacity(0.55)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .task(id: path + (maskPath ?? "")) {
-            image = Self.thumb(path)
-            mask = maskPath.flatMap(Self.thumb).flatMap { MaskEditorView.redOverlay($0) }
-        }
-    }
-
-    static func thumb(_ path: String) -> CGImage? {
-        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(src, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 192,
-        ] as CFDictionary)
-    }
-}
+/// Picture helpers other views use.
+package enum Thumbnail {}
 
 extension Thumbnail {
     /// Pixel size from the image header, without decoding it.

@@ -17,7 +17,6 @@ struct ContentView: View {
     @AppStorage("inspectorWidth", store: AppDefaults.shared) private var inspectorWidth = 330.0
     @AppStorage("helperWidth", store: AppDefaults.shared) private var helperWidth = 380.0
     @State private var dropTargeted = false
-    @State private var showPlot = false
     @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
     @AppStorage("sidebarOpen", store: AppDefaults.shared) private var panelOpen = true
     @AppStorage("sidebarWidth", store: AppDefaults.shared) private var sidebarWidth = 270.0
@@ -180,13 +179,11 @@ struct ContentView: View {
             return !providers.isEmpty
         }
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }
-        .mgSheet("plot", isPresented: $showPlot) { PlotSheet() }
         .mgSheet("upscale-cost-gate", item: $model.pendingCostGate) { gate in CostGateSheet(gate: gate) }
         .mgSheet("character-gallery", isPresented: $model.showCharacterGallery) { CharacterGallery() }
         .mgSheet("character-editor", item: $model.editingCharacter) { e in CharacterEditor(edit: e) }
         .mgSheet("character-creator", item: $model.creatingCharacter) { e in CharacterCreator(edit: e) }
         .mgSheet("character-memory", item: $model.memoryCharacter) { r in CharacterMemoryView(characterID: r.id) }
-        .mgSheet("mask-editor", item: $model.maskEditorTarget) { target in MaskEditorSheet(target: target) }
         .mgSheet("prompt-builder", item: $model.promptBuilderTarget) { target in PromptBuilderSheet(target: target) }
         .mgSheet("library-add", item: $model.libraryRequest) { r in
             if let lib = model.store?.library { LibraryAddSheet(request: r, library: lib) }
@@ -213,7 +210,7 @@ struct ContentView: View {
                     .mgHelp("Cancel the running job (⌘.)")
                     .accessibilityLabel("Cancel")
             }
-            Button { showPlot = true } label: { Image(systemName: "square.grid.3x3") }
+            Button { SheetsBridge.current?.openPlot() } label: { Image(systemName: "square.grid.3x3") }
                 .buttonStyle(.mg(.icon))
                 .mgHelp("XY Plot: queue a grid of results varying one or two inputs")
                 .accessibilityLabel("XY Plot")

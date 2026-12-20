@@ -129,8 +129,7 @@ enum Snapshot {
             model.selection = [src]
             await render(model, to: dir.appendingPathComponent("7-load-image-inspector.png"))
             model.selection = []
-            await render(sheet(MaskEditorView(imageURL: ref, existingMask: mask, saveDirectory: dir) { _ in }),
-                         to: dir.appendingPathComponent("8-mask-editor.png"), size: CGSize(width: 900, height: 760))
+            // 8, the mask editor, is MetalGraphics now: its goldens are MGSurfacesTests' mask-editor-*.png.
             model.add(.outpaint)
             model.setHiRes(true, undoManager: nil)
             model.groupAddedChain(.hires)
@@ -148,9 +147,7 @@ enum Snapshot {
         await render(CodingAgentSettingsTab().mgWindow("Settings").environment(model).environment(store),
                      to: dir.appendingPathComponent("11-settings.png"), size: CGSize(width: 600, height: 900))
         panel(nil)  // the Workflows panel is MetalGraphics: an offscreen SwiftUI render can't show it
-        model.presenter.present(id: "plot") { PlotSheet() }
-        await render(model, to: dir.appendingPathComponent("12-plot-sheet.png"))
-        model.presenter.dismiss("plot")
+        // 12, the XY plot sheet, is MetalGraphics now: its goldens are MGSurfacesTests' plot-sheet-*.png.
 
         // 15–17. A/B compare in the results pane; 18. the viewer; 19. history as a grid in the Queue panel.
         let images = model.history.indices.filter { model.history[$0].kind == .image }
