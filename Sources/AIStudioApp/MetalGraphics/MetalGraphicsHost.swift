@@ -74,6 +74,13 @@ struct ServersListHost: View {
     }
 }
 
+/// The sidebar's Queue panel, drawn by MetalGraphics (`QueuePanel`, kept in step by `QueueBridge`).
+struct QueuePanelHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "queue") { QueuePanel(store: .shared) }
+    }
+}
+
 /// The rail's MetalGraphics Preview panel.
 struct MetalGraphicsPreviewPanel: View {
     var body: some View {

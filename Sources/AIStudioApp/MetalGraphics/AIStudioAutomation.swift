@@ -1,3 +1,4 @@
+import AIStudioLibrary
 import AppKit
 import Foundation
 import GraphRuntime
@@ -322,6 +323,49 @@ package enum AIStudioAutomation {
                 try serversBridge().dismiss()
                 return try serversInspect()
             },
+            "queue.open": { _ in
+                _ = try queueBridge()
+                // The rail's Queue button: the sidebar opens on the panel.
+                AppDefaults.shared.set(SidebarPanel.queue.rawValue, forKey: "sidebarPanel")
+                AppDefaults.shared.set(true, forKey: "sidebarOpen")
+                return try queueInspect()
+            },
+            "queue.inspect": { _ in try queueInspect() },
+            "queue.clearFinished": { _ in
+                try did(try queueBridge().perform(.clearFinished), "Nothing in the queue has finished.")
+                return try queueInspect()
+            },
+            "queue.cancelAll": { _ in
+                try did(try queueBridge().perform(.cancelAll), "Nothing in the queue is waiting.")
+                return try queueInspect()
+            },
+            "queue.cancel": { a in
+                let bridge = try queueBridge()
+                let row = try queueRow(a)
+                // The row's button while it runs: Cancel a job, Stop a plot with cells left.
+                let stops = row.isPlot ? row.state != "done" : row.state == "running"
+                try did(stops, "\(row.id) is not running (queue.remove removes it).")
+                try did(bridge.perform(.rowButton(row.id)), "\(row.id) can't be cancelled now.")
+                return try queueInspect()
+            },
+            "queue.remove": { a in
+                let bridge = try queueBridge()
+                let row = try queueRow(a)
+                let removes = row.isPlot ? row.state == "done" : row.state != "running"
+                try did(removes, "\(row.id) is running (queue.cancel stops it).")
+                try did(bridge.perform(.rowButton(row.id)), "\(row.id) can't be removed now.")
+                return try queueInspect()
+            },
+            "queue.move": { a in
+                let bridge = try queueBridge()
+                guard let from = a["from"].array?.compactMap({ $0.number.map(Int.init) }), !from.isEmpty,
+                      let to = a["to"].number.map(Int.init) else {
+                    throw AutomationError("invalid_argument", "queue.move needs from (row indices) and to (an offset).")
+                }
+                try did(bridge.perform(.move(IndexSet(from), to)),
+                        "Rows can't move with an XY plot queued, or the indices are out of range.")
+                return try queueInspect()
+            },
             "state.save": { _ in
                 let model = try ready()
                 let tabs: [AutomationValue] = try model.tabs.map { tab in
@@ -477,6 +521,33 @@ package enum AIStudioAutomation {
             throw AutomationError("not_found", "No server with that id (servers.inspect lists them).")
         }
         return id
+    }
+
+    /// The Queue panel's rows, as the bridge keeps them, and its header.
+    static func queueInspect() throws -> AutomationValue {
+        _ = try queueBridge()
+        let store = QueueStore.shared
+        let m = store.model
+        return [
+            "empty": .bool(m.isEmpty), "hasFinished": .bool(m.hasFinished), "hasPending": .bool(m.hasPending),
+            "rows": .array(store.allItems.map { item in
+                ["id": .string(item.id), "plot": .bool(item.isPlot), "title": .string(item.title),
+                 "subtitle": .string(item.subtitle), "state": .string(item.state), "detail": .string(item.detail),
+                 "progress": .number(item.progress)]
+            }),
+        ]
+    }
+
+    private static func queueBridge() throws -> QueueBridge {
+        guard let bridge = QueueBridge.current else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        return bridge
+    }
+
+    private static func queueRow(_ a: AutomationValue) throws -> QueueRowItem {
+        guard let id = a["id"].string, let row = QueueStore.shared.item(id) else {
+            throw AutomationError("not_found", "No queue row with that id (queue.inspect lists them).")
+        }
+        return row
     }
 
     private static func modelsBridge() throws -> ModelsBridge {

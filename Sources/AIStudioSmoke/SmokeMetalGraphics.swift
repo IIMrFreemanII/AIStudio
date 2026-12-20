@@ -160,6 +160,7 @@ extension SmokeTest {
         }
         await checkModelsWindow(model, check: check, run: run, commands: commands)
         await checkServersPanel(model, check: check, run: run, commands: commands)
+        await checkQueuePanel(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
@@ -361,5 +362,104 @@ extension SmokeTest {
         }
         let gone = await until { row($0, mac.id) == nil }
         check(row(gone, mac.id) == nil, "its row goes")
+    }
+}
+
+extension SmokeTest {
+    /// The sidebar's Queue panel (MetalGraphics): the bridge mirrors the queue; the `queue.*` commands do what its
+    /// header, row buttons and drags do. The jobs are queued with their status set, so none runs.
+    @MainActor
+    static func checkQueuePanel(
+        _ model: AppModel, check: (Bool, String) -> Void,
+        run: (String, AutomationValue) async -> AutomationValue?,
+        commands: [String: AutomationHost.Command]
+    ) async {
+        func refuses(_ name: String, _ arguments: AutomationValue, _ code: String, _ what: String) async {
+            do {
+                _ = try await commands[name]!(arguments)
+                check(false, what)
+            } catch let error as AutomationError {
+                check(error.code == code, "\(what) (\(code))")
+            } catch {
+                check(false, "\(name): \(error)")
+            }
+        }
+        /// Asks `queue.inspect` until `done` holds, for up to 3 s.
+        func until(_ done: (AutomationValue) -> Bool) async -> AutomationValue? {
+            for _ in 0..<30 {
+                if let r = await run("queue.inspect", .object([:])), done(r) { return r }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return await run("queue.inspect", .object([:]))
+        }
+        func titles(_ r: AutomationValue?) -> [String] { r?["rows"].array?.compactMap { $0["title"].string } ?? [] }
+        func row(_ r: AutomationValue?, _ title: String) -> AutomationValue? {
+            r?["rows"].array?.first { $0["title"].string == title }
+        }
+        guard QueueBridge.current != nil else { return check(false, "the window's model has a queue bridge") }
+        let saved = model.queue
+        model.queue = []
+        let empty = await until { $0["empty"].bool == true }
+        check(empty?["empty"].bool == true, "the queue bridge mirrors an empty queue")
+        if await run("queue.open", .object([:])) != nil {
+            check(AppDefaults.shared.string(forKey: "sidebarPanel") == "queue", "queue.open opens the rail on the panel")
+        }
+
+        model.queue = [
+            QueueItem(title: "Fox", workflow: "Fox at Sunrise", seed: 1, status: .done(seconds: 52.6)),
+            QueueItem(title: "Shop", status: .failed("Out of memory")),
+            QueueItem(title: "Dusk", status: .cancelled),
+            QueueItem(title: "Lighthouse", seed: 42, status: .pending),
+            QueueItem(title: "Harbor", status: .pending),
+        ]
+        let shown = await until { titles($0).count == 5 }
+        check(titles(shown) == ["Fox", "Shop", "Dusk", "Lighthouse", "Harbor"], "the bridge mirrors the jobs in order")
+        check(row(shown, "Fox")?["detail"].string == "52.6s · seed 1" && row(shown, "Fox")?["subtitle"].string == "Fox at Sunrise",
+              "a finished job shows its time, seed and workflow")
+        check(row(shown, "Shop")?["state"].string == "failed" && row(shown, "Shop")?["detail"].string == "Out of memory",
+              "a failed one says why")
+        check(row(shown, "Lighthouse")?["detail"].string == "Waiting · seed 42", "a waiting one shows its seed")
+
+        if let r = await run("queue.move", ["from": [3], "to": 5]) {
+            check(titles(r) == ["Fox", "Shop", "Dusk", "Harbor", "Lighthouse"] || model.queue.map(\.title).last == "Lighthouse",
+                  "queue.move moves a job, as a drag does")
+        }
+        let moved = await until { titles($0).last == "Lighthouse" }
+        check(titles(moved).last == "Lighthouse", "and its row follows")
+        await refuses("queue.move", ["from": [9], "to": 0], "invalid_state", "queue.move refuses a row out of range")
+        let fox = row(moved, "Fox")?["id"].string ?? ""
+        let harbor = row(moved, "Harbor")?["id"].string ?? ""
+        await refuses("queue.cancel", ["id": .string(harbor)], "invalid_state", "queue.cancel refuses a job not running")
+        await refuses("queue.remove", ["id": "nope"], "not_found", "queue.remove refuses an unknown row")
+        _ = await run("queue.remove", ["id": .string(fox)])
+        let removed = await until { row($0, "Fox") == nil }
+        check(row(removed, "Fox") == nil, "queue.remove removes a finished job")
+        _ = await run("queue.cancelAll", .object([:]))
+        let cancelled = await until { $0["hasPending"].bool == false }
+        check(row(cancelled, "Harbor")?["state"].string == "cancelled", "queue.cancelAll cancels what waits")
+        await refuses("queue.cancelAll", .object([:]), "invalid_state", "queue.cancelAll refuses with nothing waiting")
+        _ = await run("queue.clearFinished", .object([:]))
+        let cleared = await until { $0["empty"].bool == true }
+        check(cleared?["empty"].bool == true, "queue.clearFinished clears the finished jobs")
+        await refuses("queue.clearFinished", .object([:]), "invalid_state", "queue.clearFinished refuses with none")
+
+        // An XY plot: one row for its cells; Stop cancels what is left, then Remove takes it away.
+        let plot = UUID()
+        var cells = [QueueItem(title: "Cell 1", status: .done(seconds: 3)), QueueItem(title: "Cell 2", status: .pending)]
+        for i in cells.indices { cells[i].groupID = plot }
+        model.queue = cells
+        let plotted = await until { titles($0) == ["XY plot"] }
+        let plotRow = plotted?["rows"].array?.first
+        check(plotRow?["plot"].bool == true && plotRow?["detail"].string == "1 of 2 images", "an XY plot is one row")
+        let plotID = plotRow?["id"].string ?? ""
+        await refuses("queue.move", ["from": [0], "to": 1], "invalid_state", "queue.move refuses with an XY plot queued")
+        await refuses("queue.remove", ["id": .string(plotID)], "invalid_state", "queue.remove refuses a plot with cells left")
+        _ = await run("queue.cancel", ["id": .string(plotID)])
+        let stopped = await until { $0["rows"].array?.first?["state"].string == "done" }
+        check(stopped?["rows"].array?.first?["detail"].string == "2 of 2 images", "queue.cancel stops the plot")
+        _ = await run("queue.remove", ["id": .string(plotID)])
+        let gone = await until { $0["empty"].bool == true }
+        check(gone?["empty"].bool == true, "queue.remove removes the stopped plot")
+        model.queue = saved
     }
 }

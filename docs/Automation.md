@@ -73,6 +73,13 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `servers.save` | none | the editor's Save; `invalid_state` without a valid URL, or for a new server with no token typed |
 | `servers.remove` | `id` | Remove: the tabs it ran come back to This Mac; a GPU server's language models are forgotten |
 | `servers.dismiss` | none | closes the editor |
+| `queue.open` | none | opens the rail on the Queue panel; returns `queue.inspect` |
+| `queue.inspect` | none | the panel as the bridge keeps it: `empty`, `hasFinished` (Clear Finished shows), `hasPending` (Cancel All shows), and `rows` in order (`id`: a job's, or `plot-` and an XY plot's; `plot`, `title`, `subtitle`: workflow and server, `state`: `pending`/`running`/`done`/`failed`/`cancelled`, `detail`, `progress`) |
+| `queue.clearFinished` | none | Clear Finished; `invalid_state` when nothing has finished |
+| `queue.cancelAll` | none | Cancel All: what waits is cancelled, and the running job stops; `invalid_state` when nothing waits |
+| `queue.cancel` | `id` | a running row's button: Cancel a job, Stop an XY plot with cells left (finished cells are still saved as a grid) |
+| `queue.remove` | `id` | a finished or waiting row's button: Remove (an XY plot only once all its cells are done) |
+| `queue.move` | `from` (row indices), `to` (an offset) | what dragging a row does, with SwiftUI's `move(fromOffsets:toOffset:)` arguments; `invalid_state` with an XY plot queued or out of range |
 
 The tokens have no commands (the Models window's, a server's): type into the secure fields and press their buttons, so
 no secret goes through automation.
@@ -98,6 +105,8 @@ Before the window has opened, every command returns `not_ready`.
 | Servers panel (scene `servers`, in the rail) | the header | `Check every server` (`Checking the servers…` while it runs), `Add a server` (icon buttons, by `.help`) |
 | | a server's row | a click on a Mac row runs the tab there; its menu (right click): `Run This Tab Here`, `Check Connection` (`Checking…`), `Open Dashboard`, `Edit…`, `Remove`; a GPU server's functions are a disclosure titled with their summary |
 | | the editor (a window of its own, scene `presentation`, attached to the app's) | `Kind` (segments `Mac server`/`GPU server`, new servers only); the fields by their prompts: name `Studio Mac` or `Modal`, URL `https://studio.tail1234.ts.net` or `https://you--aistudio-gpu-api.modal.run`, token (secure field) `from aistudio-cli serve`, `wk-….ws-… (Modal proxy token)` or `unchanged`; `Test`, `Cancel`, `Save` |
+| Queue panel (scene `queue`, in the rail) | the header | `Clear Finished`, `Cancel All` |
+| | a row | its button by `.help`: `Cancel` (running), `Remove`, `Stop the plot (finished cells are still saved as a grid)`; use `within` the row's title. Drag a row (`act` `drag`) to reorder |
 
 The Settings window's Coding Agent tab is still SwiftUI (ChatKit's, until phase 5): reach it through `native` menus
 or computer use.
