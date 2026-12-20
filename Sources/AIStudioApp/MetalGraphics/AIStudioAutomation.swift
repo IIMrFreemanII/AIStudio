@@ -366,6 +366,141 @@ package enum AIStudioAutomation {
                         "Rows can't move with an XY plot queued, or the indices are out of range.")
                 return try queueInspect()
             },
+            "assets.open": { a in
+                let bridge = try assetsBridge()
+                if let tab = a["tab"].string {
+                    guard ["input", "output"].contains(tab) else {
+                        throw AutomationError("invalid_argument", "tab is input or output.")
+                    }
+                    bridge.set { $0.tab = tab }
+                }
+                // The rail's Assets icon, as the user opens the panel.
+                AppDefaults.shared.set(SidebarPanel.assets.rawValue, forKey: "sidebarPanel")
+                AppDefaults.shared.set(true, forKey: "sidebarOpen")
+                bridge.appeared()
+                return try assetsInspect()
+            },
+            "assets.inspect": { _ in try assetsInspect() },
+            "assets.set": { a in
+                let bridge = try assetsBridge()
+                if let tab = a["tab"].string, !["input", "output"].contains(tab) {
+                    throw AutomationError("invalid_argument", "tab is input or output.")
+                }
+                let kinds = ["all"] + AssetKind.allCases.map(\.rawValue)
+                if let filter = a["inputFilter"].string, !kinds.contains(filter) {
+                    throw AutomationError("invalid_argument", "inputFilter is one of \(kinds.joined(separator: ", ")).")
+                }
+                if let workflow = a["workflow"].string, !workflow.isEmpty,
+                   !AssetsStore.shared.workflowNames.contains(workflow) {
+                    throw AutomationError("not_found", "No results from a workflow named \(workflow) (assets.inspect lists them).")
+                }
+                bridge.set { m in
+                    if let v = a["tab"].string { m.tab = v }
+                    if let v = a["inputQuery"].string { m.inputQuery = v }
+                    if let v = a["inputFilter"].string { m.inputFilter = v }
+                    if let v = a["outputQuery"].string { m.outputQuery = v }
+                    if let v = a["favoritesOnly"].bool { m.favoritesOnly = v }
+                    if let v = a["grid"].bool { m.gridLayout = v }
+                    if let v = a["workflow"].string { m.workflow = v }
+                }
+                return try assetsInspect()
+            },
+            "assets.import": { a in
+                let bridge = try assetsBridge()
+                guard let paths = a["paths"].array?.compactMap(\.string), !paths.isEmpty else {
+                    throw AutomationError("invalid_argument", "assets.import needs paths (files to copy into the input folder).")
+                }
+                let urls = paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+                for url in urls where !FileManager.default.fileExists(atPath: url.path) {
+                    throw AutomationError("not_found", "Nothing at \(url.path).")
+                }
+                // What a drop from Finder on the Input grid does.
+                bridge.perform(.importURLs(urls))
+                return try assetsInspect()
+            },
+            "assets.refresh": { _ in
+                let bridge = try assetsBridge()
+                bridge.perform(.refreshInput)
+                bridge.perform(.refreshOutput)
+                return try assetsInspect()
+            },
+            "assets.show": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                let viewer = a["viewer"].bool ?? false
+                if input {
+                    try did(bridge.perform(.showInput(id, viewer: viewer)), "\(id) could not be shown.")
+                } else {
+                    let compare = a["compare"].bool ?? false
+                    try did(bridge.perform(.showOutput(id, viewer: viewer, compare: compare)),
+                            "Nothing to compare with: show an image first, then compare another.")
+                }
+                return try assetsInspect()
+            },
+            "assets.addToWorkflow": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                try did(input, "Only an input file adds to the workflow (assets.copyToInput copies a result there).")
+                bridge.perform(.addToWorkflow(id))
+                return try inspect(adding: ["assets": try assetsInspect()])
+            },
+            "assets.useAsReference": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                try did(input && bridge.perform(.useAsReference(id)), "The workflow takes no reference image from that file now.")
+                return try inspect(adding: ["assets": try assetsInspect()])
+            },
+            "assets.useAsFirstFrame": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                try did(input && bridge.perform(.useAsFirstFrame(id)), "The workflow takes no first frame from that file now.")
+                return try inspect(adding: ["assets": try assetsInspect()])
+            },
+            "assets.rename": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                try did(input, "Only an input file renames here.")
+                bridge.perform(.rename(id))
+                if let name = a["name"].string {
+                    AssetsStore.shared.model.renameDraft = name
+                    try did(bridge.perform(.confirmRename), "A file needs a name.")
+                }
+                return try assetsInspect()
+            },
+            "assets.trash": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                bridge.perform(input ? .trashInput(id) : .trashOutput(id))
+                return try assetsInspect()
+            },
+            "assets.restore": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                try did(!input, "Only a result restores its graph.")
+                bridge.perform(.restoreGraph(id))
+                return try inspect()
+            },
+            "assets.copyToInput": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                try did(!input, "It is in the input folder already.")
+                bridge.perform(.copyToInput(id))
+                return try assetsInspect()
+            },
+            "assets.favorite": { a in
+                let bridge = try assetsBridge()
+                let (id, input) = try assetID(a)
+                try did(!input, "Only a result is a favorite.")
+                bridge.perform(.toggleFavorite(id))
+                return try assetsInspect()
+            },
+            "assets.dismiss": { _ in
+                _ = try assetsBridge()
+                let m = AssetsStore.shared.model
+                try did(m.renameShown, "The rename sheet is not up.")
+                m.renameShown = false
+                return try assetsInspect()
+            },
             "presets.open": { _ in
                 _ = try presetsBridge()
                 // The rail's Presets icon, as the user opens the panel.
@@ -610,6 +745,59 @@ package enum AIStudioAutomation {
                  "progress": .number(item.progress)]
             }),
         ]
+    }
+
+    /// Both tabs of the Assets panel, as the bridge keeps them.
+    static func assetsInspect() throws -> AutomationValue {
+        _ = try assetsBridge()
+        let store = AssetsStore.shared
+        let m = store.model
+        func files(_ list: AssetsList) -> AutomationValue {
+            .array(store.allItems(list).map { c in
+                var o: [String: AutomationValue] = [
+                    "id": .string(c.id), "title": .string(c.title), "kind": .string(c.kind), "selected": .bool(c.selected),
+                    "thumbnail": .bool(c.hasThumbnail || !c.peaks.isEmpty),
+                ]
+                if list == .output {
+                    o["detail"] = .string(c.detail)
+                    o["favorite"] = .bool(c.favorite)
+                    o["compared"] = .bool(c.compared)
+                }
+                return .object(o)
+            })
+        }
+        return [
+            "tab": .string(m.tab),
+            "input": [
+                "query": .string(m.inputQuery), "filter": .string(m.inputFilter), "empty": .bool(m.inputEmpty),
+                "folder": .string(m.inputFolder), "columns": .number(Double(store.columnCount(.input))),
+                "files": files(.input),
+            ],
+            "output": [
+                "query": .string(m.outputQuery), "favoritesOnly": .bool(m.favoritesOnly), "grid": .bool(m.gridLayout),
+                "workflow": .string(m.workflow), "workflows": .array(store.workflowNames.map { .string($0) }),
+                "empty": .bool(m.outputEmpty), "noMatch": .bool(m.outputNoMatch), "results": files(.output),
+            ],
+            "rename": m.renameShown ? ["title": .string(m.renameTitle), "name": .string(m.renameDraft)] : .null,
+        ]
+    }
+
+    private static func assetsBridge() throws -> AssetsBridge {
+        guard let bridge = AssetsBridge.current else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        return bridge
+    }
+
+    /// A file's id (its path), and whether it is an input file (else a result).
+    private static func assetID(_ a: AutomationValue) throws -> (String, Bool) {
+        guard let id = a["id"].string, let cell = AssetsStore.shared.item(id) else {
+            throw AutomationError("not_found", "No file with that id (assets.inspect lists them).")
+        }
+        let input = AssetsStore.shared.allItems(.input).contains { $0 === cell }
+        let output = AssetsStore.shared.allItems(.output).contains { $0 === cell }
+        guard input || output else {
+            throw AutomationError("not_found", "\(id) is hidden by the panel's search or filters (assets.set clears them).")
+        }
+        return (id, input)
     }
 
     /// The presets, as the panel and the gallery show them, and the sheets.

@@ -168,10 +168,7 @@ enum Snapshot {
             await render(model, to: dir.appendingPathComponent("18-viewer.png"))
             model.viewerResult = nil
         }
-        defaults.set(true, forKey: "historyGrid")
-        defaults.set("output", forKey: "assetsTab")
-        panel(.assets)
-        await render(model, to: dir.appendingPathComponent("19-assets-output.png"))
+        // 19. The Assets panel is MetalGraphics now: its goldens are MGSurfacesTests' assets-*.png.
 
         // 20–22. Graph structure on a fresh default graph, built with the same AppModel calls as the editor:
         // a Reroute on the model wire, a Note, a group, then prompt/latent/sampler collapsed into a subgraph.
@@ -232,8 +229,7 @@ enum Snapshot {
             m.setLiteral(.string(img.relativePath), node: ref, input: "path", undoManager: nil)
             m.selection = [ref]
         }
-        defaults.set("input", forKey: "assetsTab")
-        panel(.assets)
+        panel(nil)  // the Assets panel is MetalGraphics: an offscreen SwiftUI render can't show it
         await render(m, to: dir.appendingPathComponent("30-assets-input.png"))
         m.selection = []
         m.closeTab(edit.id)

@@ -162,6 +162,7 @@ extension SmokeTest {
         await checkServersPanel(model, check: check, run: run, commands: commands)
         await checkQueuePanel(model, check: check, run: run, commands: commands)
         await checkPresetsPanel(model, check: check, run: run, commands: commands)
+        await checkAssetsPanel(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
@@ -563,5 +564,136 @@ extension SmokeTest {
             _ = await run("presets.dismiss", .object([:]))
             print("[smoke-metalgraphics] skip: presets.save (the library is not in the temporary folder)")
         }
+    }
+
+    /// The Assets panel (MetalGraphics): the bridge mirrors the input folder and the results, the searches and filters
+    /// narrow them, and the `assets.*` commands do what its buttons, clicks, menus and drops do. Files are imported,
+    /// renamed and trashed only in an input folder in the temporary folder; the results (the real output folder in
+    /// this run) are only shown, never changed.
+    @MainActor
+    static func checkAssetsPanel(
+        _ model: AppModel, check: (Bool, String) -> Void,
+        run: (String, AutomationValue) async -> AutomationValue?,
+        commands: [String: AutomationHost.Command]
+    ) async {
+        func refuses(_ name: String, _ arguments: AutomationValue, _ code: String, _ what: String) async {
+            do {
+                _ = try await commands[name]!(arguments)
+                check(false, what)
+            } catch let error as AutomationError {
+                check(error.code == code, "\(what) (\(code))")
+            } catch {
+                check(false, "\(name): \(error)")
+            }
+        }
+        /// Asks `assets.inspect` until `done` holds, for up to 3 s.
+        func until(_ done: (AutomationValue) -> Bool) async -> AutomationValue? {
+            for _ in 0..<30 {
+                if let r = await run("assets.inspect", .object([:])), done(r) { return r }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return await run("assets.inspect", .object([:]))
+        }
+        func titles(_ r: AutomationValue?) -> [String] { r?["input"]["files"].array?.compactMap { $0["title"].string } ?? [] }
+        func file(_ r: AutomationValue?, _ title: String) -> String? {
+            r?["input"]["files"].array?.first { $0["title"].string == title }?["id"].string
+        }
+        guard AssetsBridge.current != nil else { return check(false, "the window's model has an assets bridge") }
+        let d = AppDefaults.shared
+        let saved = (d.string(forKey: "assetsTab"), d.bool(forKey: "historyGrid"), d.bool(forKey: "historyFavoritesOnly"))
+        defer {
+            d.set(saved.0, forKey: "assetsTab")
+            d.set(saved.1, forKey: "historyGrid")
+            d.set(saved.2, forKey: "historyFavoritesOnly")
+        }
+        if let r = await run("assets.open", ["tab": "input"]) {
+            check(d.string(forKey: "sidebarPanel") == "assets" && r["tab"].string == "input",
+                  "assets.open opens the rail on the panel's Input tab")
+            check(r["input"]["files"].array?.count == model.assets.count, "the assets bridge mirrors the input folder")
+            check(r["output"]["results"].array?.count == model.history.count, "and the results")
+        }
+
+        let temporary = model.library.input.standardizedFileURL.path
+            .hasPrefix(FileManager.default.temporaryDirectory.standardizedFileURL.path)
+        if temporary {
+            // A file dropped from Finder, as assets.import does it: a one-pixel PNG.
+            let src = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-asset-\(UUID().uuidString.prefix(6)).png")
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8,
+                                       samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                       bytesPerRow: 0, bitsPerPixel: 0)
+            try? rep?.representation(using: .png, properties: [:])?.write(to: src)
+            _ = await run("assets.import", ["paths": [.string(src.path)]])
+            let imported = await until { titles($0).contains(src.lastPathComponent) }
+            let id = file(imported, src.lastPathComponent)
+            check(id != nil, "assets.import copies a file into the input folder")
+            if let id {
+                if let r = await run("assets.set", ["inputQuery": "no such file anywhere"]) {
+                    check(titles(r).isEmpty, "assets.set's search hides what doesn't match")
+                }
+                if let r = await run("assets.set", ["inputQuery": "", "inputFilter": "mask"]) {
+                    check(!titles(r).contains(src.lastPathComponent), "and the kind filter what isn't that kind")
+                }
+                _ = await run("assets.set", ["inputFilter": "all"])
+                if await run("assets.show", ["id": .string(id)]) != nil {
+                    check(model.displayedURL?.path == id, "assets.show shows it in the results pane, as a click does")
+                }
+                await refuses("assets.restore", ["id": .string(id)], "invalid_state", "assets.restore refuses an input file")
+                // The result-only commands refuse an input file: the real results are never changed here.
+                await refuses("assets.favorite", ["id": .string(id)], "invalid_state", "assets.favorite refuses an input file")
+                await refuses("assets.copyToInput", ["id": .string(id)], "invalid_state",
+                              "assets.copyToInput refuses a file in the input folder already")
+                if await run("assets.addToWorkflow", ["id": .string(id)]) != nil {
+                    check(true, "assets.addToWorkflow asks the graph editor for a Load node")
+                }
+                if model.canAdd(.reference) {
+                    check(await run("assets.useAsReference", ["id": .string(id)]) != nil, "assets.useAsReference wires it in")
+                } else {
+                    await refuses("assets.useAsReference", ["id": .string(id)], "invalid_state",
+                                  "assets.useAsReference refuses when the workflow takes no reference image")
+                }
+                if model.canAdd(.firstFrame) {
+                    check(await run("assets.useAsFirstFrame", ["id": .string(id)]) != nil, "assets.useAsFirstFrame wires it in")
+                } else {
+                    await refuses("assets.useAsFirstFrame", ["id": .string(id)], "invalid_state",
+                                  "assets.useAsFirstFrame refuses when the workflow takes no first frame")
+                }
+                if let r = await run("assets.refresh", .object([:])) {
+                    check(titles(r).contains(src.lastPathComponent), "assets.refresh reads the folder again")
+                }
+                if let r = await run("assets.rename", ["id": .string(id), "name": "smoke-renamed"]) {
+                    check(r["rename"] == .null, "assets.rename renames it and closes the sheet")
+                }
+                let renamed = await until { titles($0).contains("smoke-renamed.png") }
+                if let newID = file(renamed, "smoke-renamed.png") {
+                    _ = await run("assets.trash", ["id": .string(newID)])
+                    let trashed = await until { !titles($0).contains("smoke-renamed.png") }
+                    check(!titles(trashed).contains("smoke-renamed.png"), "assets.trash moves it to the Trash")
+                } else {
+                    check(false, "the renamed file is listed")
+                }
+            }
+            try? FileManager.default.removeItem(at: src)
+        } else {
+            print("[smoke-metalgraphics] skip: assets.import, rename and trash (the input folder is not in the temporary folder)")
+        }
+
+        // The results: the tab, the grid and the filters; nothing in the output folder changes.
+        if let r = await run("assets.set", ["tab": "output", "grid": true]) {
+            check(r["tab"].string == "output" && r["output"]["grid"].bool == true && d.bool(forKey: "historyGrid"),
+                  "assets.set switches the tab and the grid, kept in the app's defaults")
+        }
+        if let r = await run("assets.set", ["favoritesOnly": true]) {
+            let favorites = model.history.filter(\.isFavorite).count
+            check(r["output"]["results"].array?.count == favorites, "Favorites shows only the favorites")
+        }
+        _ = await run("assets.set", ["favoritesOnly": false, "grid": false])
+        if let first = model.history.first {
+            _ = await run("assets.show", ["id": .string(first.url.path)])
+            check(model.displayedURL == first.url, "assets.show shows a result")
+        }
+        await refuses("assets.show", ["id": "/nope.png"], "not_found", "assets.show refuses an unknown file")
+        await refuses("assets.set", ["inputFilter": "nope"], "invalid_argument", "assets.set refuses an unknown kind")
+        await refuses("assets.set", ["workflow": "No Such Workflow"], "not_found", "assets.set refuses an unknown workflow")
+        await refuses("assets.dismiss", .object([:]), "invalid_state", "assets.dismiss refuses with no sheet up")
     }
 }
