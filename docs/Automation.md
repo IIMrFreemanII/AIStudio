@@ -236,6 +236,14 @@ the tab's results, Escape to close.
 | `viewer.zoom` | `to`: `in`, `out`, `actual`, `fit` | the bar's −, +, 1:1, Fit (and the keys −, =, 1, 0) |
 | `viewer.close` | none | Escape, the bar's ×; `invalid_state` with it closed |
 
+The library's media commands reach the pane's and the viewer's pictures and players by label: `Result` (the pane) and
+`Viewer` (the viewer). `image.list`, `image.inspect {viewer}` (`zoom`, `offset`, `fitted`, `mode`, `split`, the image's
+size), `image.zoom {viewer, to | step, anchor}` (a zoom, `fit` or `actual`; or a wheel step), `image.pan {viewer, by}`,
+`image.split {viewer, to}` (the divider of a split compare, 0 to 1); `media.list`, `media.inspect {player}` (`kind`,
+`duration`, `position` in seconds, `playing`, `muted`), `media.play`, `media.pause`, `media.toggle {player}`,
+`media.seek {player, to | fraction}`. Each is the pointer's or the control's own path (docs/MediaViews.md in the
+library).
+
 ### The editor's sheets (MetalGraphics, on scene `main`)
 
 The mask editor (the inspector's Paint Mask… on a Load Image) and the XY plot (the title bar's XY Plot button) are

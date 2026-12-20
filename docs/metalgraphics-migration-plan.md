@@ -766,7 +766,11 @@ are the Workflows panel's (phase 3).
   capture: the shots of its surfaces (1–30, 53–57, 80) are gone, their goldens being MGSurfacesTests'; the chat, Graph
   Helper and SwiftUI panel shots draw what the tree hosts with `SnapshotWindow` (`ContentView(snapshot: true)`), the
   window's sheets over it, as before.
-- Next: the library's Escape (`.cancelAction`) in a SwiftUI pane inside a tree, then phase 5.
+- Done (MetalGraphics#199): Escape in a field inside a native view reaches the window, so a SwiftUI `.cancelAction`
+  button in a `NativeView` fires. (MetalGraphics#200): a `.contextMenu` or `.onHover` around an icon button takes the
+  button's label. The library's `image.*` and `media.*` are registered for the results pane and the viewer (`Result`,
+  `Viewer`), with smoke checks.
+- Phase 4 is done. Next: phase 5, chats and studios.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the
