@@ -16,6 +16,13 @@ extension AIStudioAutomation {
                 return try plotInspect()
             },
             "plot.inspect": { _ in try plotInspect() },
+            // Spike (4.7, not merged).
+            "spike.open": { _ in
+                let model = try ready()
+                guard let store = model.store else { throw AutomationError("not_ready", "No model store.") }
+                SpikeHosting.open(model: model, store: store)
+                return ["opened": true]
+            },
             "plot.set": { a in
                 _ = try sheets()
                 let p = SheetsStore.shared.plot
