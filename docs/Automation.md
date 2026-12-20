@@ -127,6 +127,43 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `presets.save` | `name`, `category` (`image`, `video`, `sound`, `music`, `speech`, `model3d`), `summary`, all optional | fills the sheet and presses Save Preset; `invalid_state` with the sheet down or no name |
 | `presets.dismiss` | none | Cancel on the gallery or the sheet |
 
+### Workflow editor (MetalGraphics, scene `editor`)
+
+The canvas is the library's `NodeGraph`, labelled `Workflow`, behind Settings' flag `metalGraphicsEditor` until it
+replaces the SwiftUI editor (docs/metalgraphics-migration-plan.md, phase 4). Its `graph.*` commands are the library's
+(MetalGraphics' docs/Automation.md ▸ Node graphs; pass `graph: "Workflow"`), run through the paths its pointer and keys
+take, so each edit reaches the tab as one undo step: `graph.list`, `graph.inspect`, `graph.select`, `graph.viewport`,
+`graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`, `graph.moveGroup`,
+`graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate` (a double click: a subgraph opens, a result
+opens in the viewer, the canvas opens the node search), `graph.setValue` (a widget typed or picked on its card; a value
+that does not read as the input's type is refused), `graph.edit` (opens a widget's field over the card for `type`),
+`graph.menu` (a right click's menu, as below).
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `editor.inspect` | none | the level (`path`, `breadcrumbs`, `nodes` with `subgraph`, `links`, `groups` with `color`), `selection`, `selectedGroup`, `viewport`, `wireStyle`, `modelWires`, `minimap`, `snap`, `addOns`, the node search (`palette`: `shown`, `query`, `wire`, `types`) and the next `undo` |
+| `editor.useMetalGraphics` | `on` (default true) | Settings' flag: this canvas in place of the SwiftUI editor |
+| `editor.enterSubgraph`, `editor.expandSubgraph` | `node`, a subgraph instance at this level | a card's Open Subgraph and Expand Subgraph (⇧⌘G) |
+| `editor.exitSubgraph` | `to` (a breadcrumb's level), optional | the breadcrumbs' Back (Esc) and Graph; `invalid_state` at the top level |
+| `editor.collapseSubgraph`, `editor.copy`, `editor.cut`, `editor.duplicate`, `editor.group`, `editor.toggleCollapse` | none: the selection | the card menu's Collapse to Subgraph (⌥⌘G), Copy (⌘C), ⌘X, Duplicate (⌘D), Group Selection (⌘G), Collapse/Expand Node (⌥C); `invalid_state` with nothing selected |
+| `editor.align` | `mode`: `left`, `centerX`, `right`, `top`, `centerY`, `bottom`, `distributeX`, `distributeY` (or its title) | the card menu's Align; `invalid_state` with too few selected |
+| `editor.arrange` | `selectionOnly` | Arrange Graph / Arrange Selection (⇧⌘L), the zoom bar's arrange button |
+| `editor.paste` | `at` (`[x, y]`, graph points), or `connections: true` | the canvas menu's Paste (⌘V), Graph ▸ Paste Nodes with Connections |
+| `editor.undo`, `editor.redo` | none | Edit ▸ Undo and Redo on the tab's history; `invalid_state` with nothing to undo |
+| `editor.view` | `wireStyle` (`rightAngle`, `curved`, `straight`), `modelWires`, `minimap`, `snap` | View ▸ Wire Style, Model Wires, Minimap, Snap to Grid |
+| `editor.fit`, `editor.zoom` | `by` (a factor) for zoom | the zoom bar's Fit, + and − |
+| `editor.palette` | `at` (`[x, y]`), `query`, optional | Add Node… (⌘K, a double click, the zoom bar): the node search, as a sheet on the window |
+| `editor.search`, `editor.choose`, `editor.dismiss` | `query`; `type` (the first match when left out) | type in the node search, pick a row (Return takes the first), Cancel; `invalid_state` with it closed |
+| `editor.groupColor`, `editor.deleteGroup` | `group`, `color` (`blue`, `green`, `yellow`, `red`, `purple`, `gray`); `withNodes` | a group's menu: Color, Delete Group (and Its Nodes) |
+| `editor.addOn` | `index` or `title` (`editor.inspect`'s `addOns`) | the canvas menu's Add to Workflow; `invalid_state` when it can't be added now |
+| `editor.drop` | `at`, and `node` (a type) or `files` (paths) with `onto` (a node) | a Node Library row or files dropped on the canvas: a node there, or Load nodes (a file replaces the one of the Load node it lands on) |
+
+A right click opens the menu for what is under it: a card's (Open and Expand Subgraph, Collapse Node, Copy, Duplicate,
+Arrange Selection and Align with several selected, Group Selection, Collapse to Subgraph, Delete), a wire's (Insert
+Reroute, Delete Wire), a group's (Color, Delete Group, Delete Group and Its Nodes) or the canvas's (Add Node…, Add to
+Workflow, Paste, Arrange Graph, Fit Graph to Window). Cards edit in place: a toggle on a click, a number or short string
+in a field laid over it (Return keeps it, Escape gives it up), a choice from a menu; a note's words on a double click.
+
 The tokens have no commands (the Models window's, a server's): type into the secure fields and press their buttons, so
 no secret goes through automation.
 

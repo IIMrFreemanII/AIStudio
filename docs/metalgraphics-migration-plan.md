@@ -581,6 +581,37 @@ are the Workflows panel's (phase 3).
 - the coverage check ignores none of the editor's menu items;
 - the editor's goldens and smoke checks replace the snapshot tool's shots of the editor.
 
+**Status (2026-12-20):**
+- Done (MetalGraphics#194): 4.1 in the library: card widgets that edit in place (`NodeWidget.control`: toggle, field,
+  menu; `lines` for a multiline preview), notes, a right click's menu by target (`NodeGraph(…menu:)`), hidden wire types
+  and the hovered wire's label, cards held where a drag left them until the new nodes arrive (no snap-back), and
+  `ExternalItem.text` for a Node Library row dropped from another MetalGraphics view. MetalGraphics#195 lets a body set
+  the grid (AIStudio's 24) and snapping. Needed no library change: drops (a `.dropDestination` and the viewport map
+  them) and card frames for the Studio agent (the bridge works them out from the cards and the viewport).
+- Done: 4.2 and the parity part of 4.3, behind the flag (`editor.useMetalGraphics`, the `metalGraphicsEditor`
+  setting).
+  - `GraphCards` (MGSurfaces, now on `GraphRuntime`) turns a level into cards: sockets for linked or non-scalar
+    inputs, widgets for the rest (fields, choice menus, toggles, three-line prompt previews; 0 as the zero label),
+    Reroutes typed through, notes, Save and Preview result wells, the live step image, run states, "⟵ Source" on a
+    model input while Model Wires is off, bound and exposed subgraph ports.
+  - `GraphCanvas` holds the `NodeGraph`, the breadcrumbs, the zoom bar (−, %, +, Fit, Arrange, Minimap, Add node) and
+    the node search, a sheet on the window. The menus are the SwiftUI editor's (card, wire, group, canvas with Add to
+    Workflow); ⌘C, ⌘X, ⌘V and Escape (leave the subgraph) are its keys. `RunStatusPill` and `ErrorBanner` stay SwiftUI
+    over it until 4.7. The minimap hides while the level fits in view, as before.
+  - `EditorBridge` mirrors the front tab (once per main-queue turn while a run reports steps), applies each edit
+    through `mutateEditor` (a cycle refused with a beep, a value that does not parse refused), keeps the tab's viewport,
+    takes the Node Library's, Assets' and Studio agent's requests while it is on, and registers `graph-node:<id>` and
+    `graph-canvas` for the Studio agent.
+  - Commands: the library's `graph.*` on `Workflow`, and `editor.*` (docs/Automation.md ▸ Workflow editor). Coverage:
+    142 commands, no gaps.
+  - Checks: `GraphCanvasTests` (6, goldens light and dark); `--smoke-metalgraphics` drives every command; checked live
+    through MCP with real input: a card dragged (one Move step), a field typed and kept, the canvas menu by right
+    click, the node search typed and Return. The canvas idles; audit clean.
+  - Found on the way: edits made in one turn of the main loop share an undo group (`UndoManager.groupsByEvent`), so
+    one Undo takes back several commands sent at once; a user's gestures are separate events.
+- Next: 4.3's switch-over (the flag on, the SwiftUI editor deleted, SmokeChrome's canvas checks and the snapshot
+  shots ported).
+
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the
   centre adds two or three more. Measure idle CPU and memory at each step; 4.7 merges them into one.

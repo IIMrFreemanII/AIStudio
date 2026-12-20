@@ -58,7 +58,7 @@ extension AppModel {
 
     // MARK: literals at the editing level
 
-    func editorLiteral(_ nodeID: String, _ input: String) -> JSONValue? {
+    package func editorLiteral(_ nodeID: String, _ input: String) -> JSONValue? {
         guard let node = editorGraph[nodeID] else { return nil }
         if case .value(let v)? = node.inputs[input] { return v }
         return schema(for: node)?.input(input)?.defaultValue

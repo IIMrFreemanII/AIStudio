@@ -69,11 +69,22 @@ package final class MGFirstMouseHostingView: NSHostingView<AnyView> {
 @MainActor
 package final class MGScreenAnchor {
     fileprivate weak var view: NSView?
+    /// For a target drawn by MetalGraphics, which has no view of its own: its screen frame and window, asked each time.
+    private var frameProvider: (() -> CGRect?)?
+    private var windowProvider: (() -> NSWindow?)?
 
-    package var window: NSWindow? { view?.window }
+    package init() {}
+
+    package init(frame: @escaping () -> CGRect?, window: @escaping () -> NSWindow?) {
+        self.frameProvider = frame
+        self.windowProvider = window
+    }
+
+    package var window: NSWindow? { windowProvider?() ?? view?.window }
 
     /// The anchor view's frame in screen coordinates.
     package var screenFrame: CGRect? {
+        if let frameProvider { return frameProvider() }
         guard let view, let window = view.window else { return nil }
         return window.convertToScreen(view.convert(view.bounds, to: nil))
     }

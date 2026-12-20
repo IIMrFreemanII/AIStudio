@@ -9,6 +9,8 @@ import SwiftUI
 /// spike, question A). `sceneID` names it for automation; `root` builds the tree on that thread.
 struct MetalGraphicsHost: NSViewRepresentable {
     let sceneID: String
+    /// Told the AppKit view the tree draws into, once it is made.
+    var onView: ((NSView) -> Void)? = nil
     let root: @Sendable () -> UIElement
 
     final class Coordinator {
@@ -21,6 +23,7 @@ struct MetalGraphicsHost: NSViewRepresentable {
         let root = self.root
         let content = RetainedWindowContent(sceneID: self.sceneID) { _ in root() }
         context.coordinator.content = content
+        self.onView?(content.view)
         return content.view
     }
 
@@ -125,5 +128,14 @@ struct MainSheetsHost: View {
 struct MetalGraphicsPreviewPanel: View {
     var body: some View {
         MetalGraphicsHost(sceneID: "metalgraphics-preview") { PreviewPanel(store: .shared) }
+    }
+}
+
+/// The workflow editor's canvas, drawn by MetalGraphics (`GraphCanvas`, kept in step by `EditorBridge`), in place of
+/// `GraphEditorView` while Settings' MetalGraphics graph editor flag is on.
+struct GraphCanvasHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "editor", onView: { EditorBridge.current?.canvasView = $0 }) { GraphCanvas(store: .shared) }
+            .onAppear { EditorBridge.current?.mirror() }
     }
 }

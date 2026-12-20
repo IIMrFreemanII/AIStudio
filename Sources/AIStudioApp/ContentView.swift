@@ -22,11 +22,22 @@ struct ContentView: View {
     @AppStorage("sidebarOpen", store: AppDefaults.shared) private var panelOpen = true
     @AppStorage("sidebarWidth", store: AppDefaults.shared) private var sidebarWidth = 270.0
 
-    var graphEditor: some View {
-        GraphEditorView(doc: model.active)
-            .id(model.activeTabID)
-            .frame(minHeight: 240)
-            .overlay(alignment: .bottom) { ErrorBanner() }
+    /// The MetalGraphics canvas in place of the SwiftUI editor (docs/metalgraphics-migration-plan.md, phase 4).
+    @AppStorage(EditorBridge.flagKey, store: AppDefaults.shared) private var metalGraphicsEditor = false
+
+    @ViewBuilder var graphEditor: some View {
+        Group {
+            if metalGraphicsEditor {
+                GraphCanvasHost()
+                    // Top centre, clear of the zoom bar and the minimap at the bottom.
+                    .overlay(alignment: .top) { RunStatusPill().padding(.top, 12) }
+            } else {
+                GraphEditorView(doc: model.active)
+                    .id(model.activeTabID)
+            }
+        }
+        .frame(minHeight: 240)
+        .overlay(alignment: .bottom) { ErrorBanner() }
     }
 
     /// What's in front: the welcome page, a movie, a 3D object, a chat or the workflow.

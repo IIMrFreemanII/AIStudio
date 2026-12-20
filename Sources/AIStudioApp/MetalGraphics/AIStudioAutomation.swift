@@ -733,7 +733,7 @@ package enum AIStudioAutomation {
                 if ids.indices.contains(active) { model.activeTabID = ids[active] }
                 return try inspect()
             },
-        ]
+        ].merging(Self.editorCommands) { first, _ in first }
     }
 
     /// The open tabs and the revision of what the MetalGraphics surfaces show (every tab change advances it).
@@ -1045,7 +1045,7 @@ package enum AIStudioAutomation {
         return bridge
     }
 
-    private static func did(_ ok: Bool, _ why: String) throws {
+    static func did(_ ok: Bool, _ why: String) throws {
         if !ok { throw AutomationError("invalid_state", why) }
     }
 
@@ -1085,7 +1085,7 @@ package enum AIStudioAutomation {
     }
 
     /// The window's model; automation can call before the window has handed it over.
-    private static func ready() throws -> AppModel {
+    static func ready() throws -> AppModel {
         guard let model = AppDelegate.model else { throw AutomationError("not_ready", "The main window has not opened yet.") }
         return model
     }
