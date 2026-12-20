@@ -784,10 +784,400 @@ are the Workflows panel's (phase 3).
 
 ### 5. Chats and studios
 
-`ChatKit` on the library's chat components (grown in MetalGraphics where generic, kept in AIStudio where not:
-coding-chat panes, git, flows), with terminal, web and file panes on `NativeView` and the code editor on `TextEditor`.
-Then `StudioAgent`, `MovieStudio`, `Characters`, `Objects3D` (the 3D viewer as a `RenderViewport` over `Render3D`),
-and `PromptStudio` (the Prompt Builder window and sheet).
+Everything the main window still hosts as SwiftUI moves: the chats (the Centre, the Graph Helper, the prompt dock, the
+3D object's chat), the coding chat's side panel, the Sessions panel, the language-model sheets, then the studios:
+Characters, Movies, 3D Objects and the viewer, the Prompt Builder, and the Studio agent's panel and overlay. That is
+about 23k lines of SwiftUI, nearly four times phase 4:
+
+| Module | Lines in SwiftUI files | Module |
+|---|---|---|
+| `ChatKit` | 10.6k | 17.1k |
+| `MovieStudio` | 3.0k | 4.9k |
+| `Objects3D`, `Object3DChats`, `Viewer3D` | 3.5k | 6.4k |
+| `Characters`, `CharacterChats` | 1.9k | 3.4k |
+| `StudioAgent` | 1.6k | 4.0k |
+| `StudioUI` | 1.2k | 1.2k |
+| `PromptStudio` | 0.9k | 2.5k |
+| the app's hosting (`MainWindowSwiftUI`, `HelperPanel`, `PromptDockPanel`, `PromptBuilderSheet`, `ServersPanel`, `ContentView`'s sheets) | 0.5k | |
+
+Some of those files are mostly not views: `StudioController` (718) and `Object3DRetopo` (about 785 lines of logic)
+import SwiftUI for a few types. The large views are `ChatView.swift` (2,082 lines: the header, transcript, turn and
+composer), `ToolCards.swift` (1,098, with one `ToolCard` of about 410), `MovieVideoPages` (816), `LLMModelsSection`
+(796, both language-model sheets included), `Object3DViewer` (727) and `GitChangesPane` (555).
+
+None of these views has a unit test. Their checks are smoke checks that drive the models and read `MGTestAnchors`
+(`--smoke-chat`, `--smoke-explorer`, `--smoke-movie`, `--smoke-characters`, `--smoke-object3d`,
+`--smoke-prompt-engine`, `--smoke-studio-agent` and others), the `--perf-chats` and `--perf-stream` timings, and the
+snapshot tool's SwiftUI shots. No automation command reaches them yet. `Tools/coverage.json` ignores their menu items
+as "SwiftUI, not on MetalGraphics yet":
+- File: New Chat, New Character Chat…, New Coding Chat…, New Prompt Chat, New Movie, New 3D Object;
+- View: the Side Panel, Files, Changes, Plans, Browser, Terminal and Every Step toggles, and the next and previous open
+  item;
+- Generate: Prompt Builder…;
+- Window: Prompt Builder, Studio Agent.
+
+The library already has the generic chat parts, in `MetalGraphicsLib/RetainedModeUI/Chat/`:
+- `ChatMessage`, `MarkdownText` (rebuilds only the blocks that changed as text streams), `ThinkingBlock`;
+- `ToolCallCard`, `ApprovalCard`, `ChoiceCard`, `PlanChecklist`, `DiffView`;
+- `ChatComposer` (the app supplies the editor), `MentionPopup`, `ReferenceChip`, `InlinePrompt`.
+
+`MetalGraphicsAgentUI`'s `ChatPanel` assembles them around Claude Code's `AgentSession`.
+
+**Decisions (proposed 2026-12-20):**
+- **The same pattern as phases 3 and 4.**
+  - The truth stays on main in the feature models: `ChatsModel`, `ChatDocument`, `MoviesModel`, `CharactersModel`,
+    `Objects3DModel`, `PromptsModel`.
+  - A bridge in `AIStudioApp` mirrors what a surface shows into `@Model` stores with `withObservationTracking`, and
+    applies its actions through the models' own calls, one undo step where there is undo.
+  - While a reply streams, the mirror runs once per main-queue turn and writes only the turn that changed. Only that
+    row's `MarkdownText` re-parses, and only its changed blocks.
+- **Two new modules, not a bigger `MGSurfaces`.**
+  - `MGChat` holds the chat surface, the coding panes, Sessions and the language-model sheets. `MGStudios` holds
+    Characters, Movies, 3D Objects, the Prompt Builder and the Studio agent's panel and overlay.
+  - Neither imports SwiftUI or a feature module, so names like `ChatComposer`, `ChatHeader` and `DiffView`, which
+    exist on both sides, never meet in one file.
+  - `MGStudios` depends on `MGChat`, because the 3D object's workspace and the Studio panel hold a chat. Both depend
+    on `MGSurfaces` for its shared panels (`CostGatePanel`, the window).
+  - Each module gets its own test target (`MGChatTests`, `MGStudiosTests`), so a change to a studio builds and tests
+    neither the editor nor the chat.
+- **Compose the library's components, not `ChatPanel`.**
+  - `ChatPanel` and `ChatTurnView` are tied to Claude Code's stream-json session. AIStudio's chats have several
+    backends (Claude, local models, the GPU server) and kinds (character, coding, prompt, 3D object, flows).
+  - So `MGChat` maps AIStudio's turns and blocks onto `ChatMessage`, `ToolCallCard` and the rest itself, with
+    `ChatTurnView` as reference code.
+  - What any chat app would need goes into the library first (5.2). What is AIStudio's stays here: tool cards per
+    tool, flows, git, cost cards, characters.
+- **AppKit content stays AppKit, in a `NativeView`.** These views are owned by models (`ChatWebPage`,
+  `TerminalSession`, `FileBuffer`), so each becomes one `NativeViewHost` per model object, kept as chats switch:
+  - the web pane's `WKWebView` and the transcript's live widgets (`WidgetWebView`);
+  - the SwiftTerm terminal;
+  - `PDFView` and `QLPreviewView` in the file preview;
+  - video, through the library's `MediaPlayer` (AVKit inside).
+- **The code editor moves in two steps.**
+  - First the existing `NSTextView` (`FileBuffer.textView`, its ruler and the tree-sitter `SyntaxStyler`) sits in a
+    `NativeView`.
+  - Then `FileBuffer` keeps its text in a `TextDocument`, and the library's `TextEditor` shows it, with line numbers,
+    folding and find. Highlighting comes from a `TextStyler` over `CodeEditing`'s tree-sitter highlights, which stays
+    in AIStudio.
+  - `FileBuffer`'s text *is* `textView.string` today, with its undo and delegate wired to the view. So the second step
+    is a model change, with tests of its own, not a view swap.
+- **The 3D view becomes a `RenderViewport`.**
+  - `Render3D` learns to draw into an `MTLTexture` on the library's device (`Model3DOffscreen` starts this), handed to
+    `RenderViewport` as a `ViewportFrame`. The viewport's orbit, pan, zoom and pick callbacks drive `Render3D`'s
+    camera.
+  - Until then `Model3DLiveView` stays in a `NativeView`, as it already is in the results pane.
+- **Models stop presenting UI.**
+  - `ChatsHost.presenter: MGPresenter`, and about 22 `presenter.alert` calls in model code (flows, sessions, git,
+    characters, the 3D viewer), become calls on a UI-free `AlertPresenting` protocol: a title, a message and buttons
+    in, the chosen button back.
+  - The app implements it with the window tree's `.alert`. Phase 6 can then delete `MGDesign` without touching a
+    model.
+- **Data instead of `AnyView` seams.**
+  - `ChatsHost.featureHeaderItems`/`featureComposerBar` (character chats) and `StudioAgentPort.stepRow` return values
+    the chat surface draws: header items, a media bar's items, a step's row.
+  - `StudioAgentPort` stops importing SwiftUI.
+- **A flag for the chat only.**
+  - The chat surface ships behind `AppDefaults` `metalGraphicsChat` (Settings ▸ General, off at first) while 5.4
+    brings it level, because it is used in four places and carries the perf baselines. 5.4 then turns it on and
+    deletes the SwiftUI chat.
+  - The other steps replace in place, as phases 3 and 4 did.
+- **`MGTestAnchors` stays the Studio agent's map until phase 6.** Every surface that moves feeds its anchors from the
+  tree's frames, as `MainWindowBridge` does. The agent's tools aim at about 45 `movie-*` names, the 3D object's, the
+  sidebar's and the chat's, so a name that disappears breaks the agent, not a test.
+
+**Steps.** Each step is a PR or more, and a step that needs the library lands its library PR first.
+
+**5.1 Groundwork** (no visible change)
+- **The modules.** `MGChat` and `MGStudios` with their test targets, `Tools/test.json` shards and the CLAUDE.md test
+  map.
+- **`AlertPresenting`** replaces `MGPresenter` in `ChatsHost`, `CharactersModel` and `Viewer3D`. The SwiftUI views
+  keep working through an adapter until they move.
+- **The `AnyView` seams become data,** with the SwiftUI side drawing the data, so the switch in 5.4 changes no
+  feature module.
+- **Shared pieces the studios and the chat both use,** each a component with a golden:
+  - `CostGateContent` as a card (the prompt chat's and the Movie studio's, on `CostGatePanel`'s rows);
+  - `CharacterAvatar`;
+  - the audio player (`ChatAudioPlayer` on the library's `MediaPlayer` and `Waveform`);
+  - `PanelHeader` for the Movies, 3D Objects and Sessions panels.
+- **The fake GPU server's environment.**
+  - `--smoke-welcome` and `--smoke-studio-agent` have not run since 4.3, because the server's `models` and `music`
+    extras pin different `transformers`.
+  - Fix the lock (or split the extras) so both run. They are the Studio agent's only end-to-end checks, and 5.10
+    needs them.
+
+**5.2 What the chats lack** (MetalGraphics: components, stories retained and immediate, goldens and
+the library's docs)
+- **`ChatTranscript`:**
+  - lazy rows of variable height over `LazyVStack`;
+  - pinned to the bottom while at the bottom, so a streaming reply stays in view, and left alone once you scroll up;
+  - a "Jump to latest" button;
+  - a public way to keep the visible row still when rows above it change height. `ScrollView.contentSizeDidChange(_:
+    offsetBy:)` is internal today; only `TextEditor` uses it;
+  - `scrollTo(id)` for rows not built yet (today's proxy reaches only built rows), for find and jump-to-turn.
+  - `ChatPanel` moves onto it later (a library follow-up, not this phase).
+- **Selectable text.**
+  - Today's transcript lets you select text in messages, Markdown, tool output and flow cards (`.textSelection`, 40
+    uses in ChatKit). The library's `Text` selects nothing.
+  - Selection within a `Text` and a `MarkdownText` (drag, double click, ⌘C, ⌘A) at least, and across the messages of
+    a transcript if it fits.
+- **`MarkdownText` grows:**
+  - code blocks keep their fence's language, highlighted by a `TextStyler` the app supplies (Swift and Markdown
+    ship). Each block gets a Copy button and an action slot (AIStudio's Run);
+  - tables, horizontal rules, strikethrough and task lists;
+  - images, through an attachment provider as `TextEditor`'s;
+  - three levels of lists.
+- **`ChatMessage`** gets an actions slot (copy, retry, edit, branch) shown on hover, and a streaming indicator for a
+  reply that has no text yet.
+- **A wrapping layout** for chips. The library has none, and AIStudio's `MGFlowLayout` is used by the chat's follow-up
+  chips, the Prompt Builder, the prompt chat, Characters and the 3D viewer.
+- **A `NativeView` in a lazy row.**
+  - Scrolling `.ui` by default inside a transcript, so a web widget doesn't trap the wheel.
+  - Mounted and unmounted as its row is built and recycled; height reported by the content (a widget's page).
+- **Measure:** a 2,000-turn transcript of Markdown and tool cards — building it, scrolling it, switching to it, and a
+  reply streaming at 20 Hz. These are the numbers `--perf-chats` and `--perf-stream` take today.
+
+**5.3 Sessions and language models**
+- **`SessionsPanel` in `MGChat`,** a sidebar panel in the window's tree (one `NativeView` fewer):
+  - grouped by project;
+  - pinned and archived;
+  - search;
+  - each row's menu.
+- **The Servers panel's Language Models tab:** `LLMModelsSection` with its install, Mac copy and model rows. The
+  Servers panel's segmented picker becomes the library's.
+- **The two language-model sheets** (`LLMAddSheet`, `LLMSettingsSheet`), presented by the window's tree. Two of
+  `ContentView`'s `.mgSheet`s go.
+- **Commands:**
+  - `sessions.inspect`, `sessions.open`, `sessions.new`, `sessions.rename`, `sessions.pin`, `sessions.archive`,
+    `sessions.search`;
+  - `llm.inspect`, `llm.add`, `llm.settings`, `llm.install` and `llm.load`.
+  - Install, load and Mac copy start downloads or real work, so they are checked only where they refuse.
+  - Archive and delete are checked only on sessions the check makes.
+- **Ports:** `--smoke-sessions`' UI checks; the snapshot tool's LLM shots (58, 60 and the context shot) go, their
+  goldens being `MGChatTests`'.
+
+**5.4 The chat, behind the flag, then on**
+- **`ChatSurface` in `MGChat`, with `ChatBridge` on main.** Each row of today's chat maps to a library component:
+
+  | Today's chat | `ChatSurface` |
+  |---|---|
+  | header (`ChatHeader`) | the engine chip and its menus, the project, the context ring and its popover, the feature's header items |
+  | banners | bypass, MCP trust, cold model, undo (`HelperUndoBar`) |
+  | transcript | the `ChatTranscript` of 5.2 |
+  | a turn | `ChatMessage` |
+  | its quote | `QuoteBlock` |
+  | its thinking | `ThinkingBlock` |
+  | each tool call | `ToolCallCard`, with AIStudio's details per tool: diff, media, steps, the todo list |
+  | permission | `ApprovalCard` |
+  | question | `ChoiceCard` |
+  | plan | `PlanChecklist`, with Adopt Plan |
+  | other turn parts | rewind, flow, session, widget and 3D model cards; reply errors; follow-up chips; the branch switcher; run stats |
+  | composer | the library's `ChatComposer`: a `TextEditor` (⇧↩ lines), @-suggestions in `MentionPopup`, the effort and permission-mode menus, attachments (the open panel through `performOnMain`), dictation, the queued bar |
+  | empty state | `ChatEmptyState` |
+  | `ChatMediaViewer` | a window-wide overlay in the tree, on `ImageViewer` and `MediaPlayer`, hiding the native views under it as the viewer does |
+- **Where it shows** with the flag on: the Centre's chats, the Graph Helper and the prompt dock (`compact`), and the
+  3D object's workspace.
+- **Kept chats.**
+  - Today the Centre keeps several `ChatView`s built and hidden so a switch is instant.
+  - Keep the last few chats' trees mounted and not drawn, and choose how many from `--perf-chats`' switch time.
+- **Commands:**
+  - opening and closing: `chat.inspect`, `chat.new` (by kind), `chat.open`, `chat.close`;
+  - the composer: `chat.compose` (set the text, attachments, mode, effort), `chat.send`, `chat.stop`;
+  - in the transcript: `chat.answer` (a permission, a question, a plan), `chat.find`, `chat.scroll`, `chat.copy`;
+  - the media viewer: `chat.viewer.open`, `chat.viewer.step`, `chat.viewer.close`.
+  - `chat.send` is checked on the local fake backends the chat smoke checks already use, never on a paid one.
+  - File ▸ New … Chat and View ▸ Every Step map to these.
+- **Measure** against the SwiftUI chat, on the same chats:
+  - `--perf-chats`' switch and scroll times;
+  - `--perf-stream`'s 20 Hz reply, kept in view;
+  - idle while a chat is open and between streamed chunks.
+- **Ports:**
+  - `--smoke-chat`, `--smoke-prompt-chat` and `--smoke-graph-helper` read the tree's anchors;
+  - `--perf-*` time the tree;
+  - the snapshot tool's chat shots go, their goldens being `MGChatTests`' `chat-*.png` from fixture chats (a long
+    reply, every tool card state, a permission, a question, a plan, a streaming turn, the composer with suggestions).
+- **Then switch over.** The flag goes on by default. After a live check with real typing, scrolling and streaming, it
+  goes, along with:
+  - `ChatView.swift`, `ChatShell`, `ToolCards`, `MarkdownView`, `StepViews`, `CollapsedText`, `ChatMediaViewer`;
+  - `FlowCards`, `SessionCards`, `PromptChatViews`, `UIControlViews`' card;
+  - the Centre's, Helper's and prompt dock's hosts.
+
+**5.5 The coding chat's side panel**
+- **`CodingSidePanel` in `MGChat`:**
+  - the rail;
+  - Files (the tree, a preview at a line, links);
+  - Changes (branch menu, PR pill, change rows, `DiffView` per file, Create PR as a tree sheet);
+  - Plans (`MarkdownText`), the live flow panel, Memory, Schedule;
+  - the editor area's tabs.
+- **In `NativeView`:** the terminal, the web pane (back, forward, reload and the address bar are tree controls), PDF
+  and Quick Look previews, and the code editor's `NSTextView` (the first step of the editor's two).
+- **Then the editor on `TextEditor`:**
+  - `FileBuffer` on `TextDocument`;
+  - the tree-sitter styler;
+  - save, revert and undo as today;
+  - `--smoke-explorer`'s editor checks run against it.
+  - `CodeEditorView`, `CodeTextView` and `LineNumberRuler` go.
+- **Commands:**
+  - the panel: `side.inspect`, `side.show` (a tab), `side.width`;
+  - files: `files.reveal`, `files.open` (at a line), `files.preview`;
+  - git and plans: `changes.inspect`, `changes.diff`, `plans.inspect`;
+  - the web pane: `web.open`, `web.back`, `web.forward`, `web.reload`;
+  - the terminal: `terminal.inspect`, without typing into it (the agent's own tools run commands);
+  - the code editor: `code.open`, `code.inspect`, `code.edit`, `code.save`.
+  - Git commit, push and Create PR change the user's repositories, so they are checked only where they refuse, on a
+    repository the check makes.
+  - View ▸ Side Panel, Files, Changes, Plans, Browser and Terminal map to these.
+- **Ports:** `--smoke-explorer`, its anchors and its hosted `DiffView` and `FileBuffer` views; `--smoke-agent`,
+  `--smoke-git`, `--smoke-flow`, `--smoke-code-graph`. The snapshot tool's coding chat, git and flow panel shots go.
+
+**5.6 Characters**
+- **In `MGStudios`:**
+  - the gallery (`CharacterCard`, the group cast's picker);
+  - the editor on the library's `Form`, with its look, photos and album, traits, voice (the audio player of 5.1) and
+    training (its cost gate);
+  - the six-step creator;
+  - the memory view.
+- **The four character sheets** move from `ContentView` to the window's tree.
+- **Character chats'** header items and media bar come from 5.1's data.
+- **Commands:**
+  - `characters.inspect`, `characters.open`, `characters.new`, `characters.edit`, `characters.create`
+    (the creator's steps), `characters.memory`, `characters.delete`;
+  - delete is checked only on a character the check makes, and training only where its gate refuses.
+- **Ports:** `--smoke-characters`; the snapshot tool's character shots (61–64) go.
+
+**5.7 Movies**
+- **In `MGStudios`:**
+  - the Movies panel in the sidebar's tree;
+  - the movie's stage rail and its pages, in the order of the stages: idea, story, script, shots, cast, keyframes,
+    voices, sound, clips, edit;
+  - the job and error bars;
+  - its cost gate, on `CostGatePanel`.
+- **Sound and video:**
+  - `MovieSoundPlayer`'s `AVAudioPlayer` and the clip players become `MediaPlayer`s;
+  - the edit page's preview of the composed `AVPlayerItem` is a `MediaPlayback` of AIStudio's;
+  - the timeline is an AIStudio element class (`docs/CustomElements.md`): clips and sounds drawn in one pass, dragged
+    to reorder with `.draggable`/`.dropDestination`, their ends dragged to trim, one undo step per drag.
+- **Anchors:** the about 60 `movie-*` names the Studio agent aims at come from the tree's frames.
+- **Commands:**
+  - `movie.inspect`, `movie.new`, `movie.open`, `movie.stage`, `movie.set` (a page's fields), `movie.pick`
+    (a take);
+  - `movie.timeline` (move, trim), `movie.play`, `movie.export`, `movie.trash`;
+  - generation goes through the gate (`gate.*`), checked where it refuses. Export writes only to a temporary folder in
+    the check, and trash only touches a movie the check makes.
+- **Ports:** `--smoke-movie` (idea to MP4 on the fake server) reads the tree's anchors.
+
+**5.8 3D objects and the viewer**
+- **`Viewer3D` on `RenderViewport`:**
+  - `Render3D` draws to a texture on the library's device, and `RenderViewport` shows it, orbiting, panning, zooming
+    and picking through `Render3D`'s camera;
+  - the lighting menu and the inspect menu are tree menus;
+  - the turntable, thumbnails and the save panels stay in the model.
+  - The results pane's and the viewer's 3D results drop their `NativeView`.
+- **In `MGStudios`:**
+  - the 3D Objects panel;
+  - the object's workspace (the chat of 5.4, the viewer, the object's panel);
+  - the viewer's tools, compare, pins, the adjust and quads forms;
+  - the retopology bar;
+  - the views section;
+  - the Make button's popover;
+  - the transcript's 3D model card;
+  - the object's cost gate.
+- **Commands:**
+  - `object3d.inspect`, `object3d.new`, `object3d.open`, `object3d.version`, `object3d.pin`, `object3d.compare`,
+    `object3d.retopo`;
+  - the viewer: `viewer3d.orbit`, `viewer3d.frame`, `viewer3d.lighting`, `viewer3d.capture`, the last into a temporary
+    file.
+  - Make 3D goes through the gate.
+- **Measure:** orbiting a heavy model in the viewport against today's `Render3DView`, and idle when still.
+- **Ports:** `--smoke-object3d` (it hosts `Model3DView` offscreen and reads the live camera), `--smoke-object3d-agent`,
+  `--smoke-object3d-reach`. `Model3DLive`, `Model3DView` and `Model3DOffscreen`'s SwiftUI go.
+
+**5.9 The Prompt Builder**
+- **`PromptBuilderPanel` in `MGStudios`:**
+  - the choice chips (the wrapping layout of 5.2);
+  - the character picker;
+  - the preview panel;
+  - Engine Chat… (opens the prompt dock);
+  - Use in Node (one `mutate` undo step).
+- **Where it shows:**
+  - the Prompt Builder window's content, a MetalGraphics host in its SwiftUI `Window` scene, as the Models window is;
+  - the main window's sheet, presented by the tree.
+  - The draft stays in `AppDefaults` (today `@AppStorage`).
+- **`PromptEngineRunView` and `PromptEngineTryCard`** become components the prompt chat's bar (5.4) and the Studio
+  agent's prompt card (5.10) reuse.
+- **Commands:** `promptBuilder.open`, `promptBuilder.inspect`, `promptBuilder.choose`, `promptBuilder.use`,
+  `promptBuilder.engineChat`. Generate ▸ Prompt Builder… and Window ▸ Prompt Builder map to them.
+- **Ports:**
+  - `--smoke-prompt-engine(-fake)`, `--smoke-prompt-engine-node`, `--smoke-prompt-draft`, `--smoke-engine-judge`;
+  - the snapshot tool's Prompt Builder and engine shots (70–79) go.
+
+**5.10 The Studio agent**
+- **The panel:**
+  - `StudioPanelWindow` keeps its floating `NSPanel` with a MetalGraphics host inside;
+  - the header with its pace menu, New, Fold and Close; the empty state, gate bar and step rows;
+  - the plan card with its tasks, the prompt card (5.9's component), the folded pill;
+  - the chat's transcript, composer, permission card and attachments from `MGChat`.
+- **The overlay:**
+  - `StudioOverlayWindow` stays a borderless, click-through panel over the display, with a MetalGraphics host;
+  - actors' orbs, rings, captions and echoes are drawn by the tree. It animates only while an actor moves or speaks,
+    and its window idles otherwise, where today's `TimelineView` runs at 30 fps.
+  - Departure, as in 4.7: the orb's SwiftUI shader (`StudioOrb.metal`) becomes the library's glass and an animated
+    ring, unless the design canvas asks for the shader, which would need a library custom-shader element.
+- **`StudioController`** keeps placing the pointer by `MGTestAnchors`, now all from tree frames.
+- **Commands:**
+  - `studio.inspect`, `studio.open`, `studio.close`, `studio.fold`, `studio.pace`, `studio.new`;
+  - `studio.plan` (approve, reject), `studio.next`, `studio.resume`;
+  - they are checked on the fake GPU server, as `--smoke-studio-agent` is. Window ▸ Studio Agent maps to `studio.open`.
+- **Ports:** `--smoke-studio-agent` (the panel, the tools and the overlay's rings by anchors). `StudioPanel`'s,
+  `StudioOverlay`'s, `StudioPlanCard`'s and `StudioPromptCard`'s SwiftUI go, and `StudioUI`'s `StudioOrb` and
+  `StudioTrail`.
+
+**5.11 What is left**
+- **Settings ▸ Coding Agent** (`AgentSettingsSection`, MCP, hooks, `ToolUseSheet`, the studio memory pane) on
+  `Form`, a MetalGraphics host in the Settings window's tab, as General is. Commands: `settings.agent.inspect`,
+  `settings.agent.set`. MCP servers and hooks are checked only where they refuse, because they run commands.
+- **The UI-control pill and the widget's Expand window:** MetalGraphics hosts in their `NSPanel`/`NSWindow`.
+- **What goes:**
+  - `MainWindowSwiftUI`, `HelperPanel`, `PromptDockPanel`, `PromptBuilderSheet`, the `ServersPanel` SwiftUI
+    wrapper;
+  - `ContentView`'s `.mgSheet`s and `.mgPresentationHost`;
+  - the SwiftUI parts of `StudioUI`: `ZoomableImage` and its `ScrollProbeView`, `AudioResultView`,
+    `ChatAudioPlayer`, `CostGateSheet`.
+- **The snapshot tool goes.** Every surface it drew has goldens in `MGSurfacesTests`, `MGChatTests` or
+  `MGStudiosTests`.
+- **Docs:** `docs/Automation.md`'s and the app-control skill's "SwiftUI parts" sections go; the coverage check ignores
+  none of the menu items listed above.
+
+**Done when:**
+- the main window's tree hosts no `NSHostingView`;
+- `ChatKit`, `CharacterChats`, `Characters`, `MovieStudio`, `Objects3D`, `Object3DChats`, `Viewer3D`, `PromptStudio`,
+  `StudioAgent` and `StudioUI` have no file importing SwiftUI (their models stay);
+- `MGDesign` is imported only by the app's SwiftUI shell (`AppCommands`, the scenes), which phase 6 replaces;
+- the coverage check ignores no menu item, and every surface's commands have a smoke check;
+- `--perf-chats` and `--perf-stream` are no slower than the SwiftUI chat's last numbers, recorded in 5.4;
+- the window and its panels go idle at rest.
+
+**Risks:**
+- **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive
+  part, so rows must be lazy, shape once and re-shape only the streaming turn. 5.2 measures before 5.4 builds on it.
+- **Native views inside a scrolling transcript.** Web widgets are `NativeView`s in lazy rows:
+  - they clip only to rectangles, so rounded cards show square corners;
+  - they draw above in-tree overlays (the media viewer hides them, as the result viewer does);
+  - they lag a fast scroll by a main-thread hop.
+  - Keep them few: a widget off screen is a placeholder.
+- **Selection is new library work.** If cross-message selection doesn't fit 5.2, the fallback is selection within a
+  message plus a Copy action per message, and that is a departure to name.
+- **The code editor's model change.** `FileBuffer`'s undo, its delegate and the agent's edits all go through the
+  `NSTextView` today. The `TextEditor` step needs its own tests of saving, reverting, external edits and undo.
+- **Kept chats cost memory.** Each kept chat is a built tree. Too many and memory grows, too few and a switch builds
+  one. Measure both.
+- **Render3D to a texture.** It must render on the library's `MTLDevice` and hand over a texture each frame without a
+  copy, and stop when still. If that isn't cheap, the 3D view stays a `NativeView` (rectangular, above overlays) and
+  that is named.
+- **The Studio agent leans on every surface's anchors.** It aims at names, not elements, so a moved surface that loses
+  one fails only when the agent runs. Each step's PR lists the anchor names it moves, and `--smoke-studio-agent` runs
+  at every step once 5.1 fixes its environment.
+- **Size.** About 23k lines over eleven steps. 5.4 and 5.5 are the largest, and the flag keeps 5.4 off until it
+  matches.
 
 ### 6. Finish
 
