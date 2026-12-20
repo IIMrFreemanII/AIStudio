@@ -42,30 +42,3 @@ private struct ServersRailContent: View {
     }
 }
 
-/// Toolbar menu: where the active tab's runs go.
-struct RunTargetPicker: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let current = model.active.backendID
-        MGMenuButton(kind: .bordered) {
-            MGMenuItem.header("Run On")
-            MGMenuItem.button("This Mac", icon: "laptopcomputer", checked: current == BackendID.local) {
-                model.active.backendID = BackendID.local
-            }
-            for c in model.connections.macServers {
-                MGMenuItem.button(c.name, icon: "server.rack", checked: current == c.id) { model.active.backendID = c.id }
-            }
-            MGMenuItem.divider
-            MGMenuItem.button("Manage Servers…") { model.showServersPanel = true }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: current == BackendID.local ? "laptopcomputer" : "server.rack")
-                Text(model.backendName(current)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
-            }
-        }
-        .mgHelp("Where this tab's graphs run")
-        .accessibilityLabel("Run on \(model.backendName(current))")
-    }
-}

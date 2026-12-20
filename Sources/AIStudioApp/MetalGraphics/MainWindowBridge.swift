@@ -68,6 +68,8 @@ package final class MainWindowBridge {
         struct State {
             var workflow = true, welcome = false, results = true, expanded = false, helper = false
             var running = "", error = "", queued = 0, servers = false
+            var title = "", subtitle = "", studio = false, memory = 0, isRunning = false, generate = "Generate"
+            var loaded: [MainLoadedModel] = [], budget = "", target = "", targets: [MainRunTarget] = []
         }
         let state = withObservationTracking { () -> State in
             var s = State()
@@ -80,6 +82,26 @@ package final class MainWindowBridge {
             s.error = model.lastError ?? ""
             s.queued = model.pendingCount + (model.isRunning ? 1 : 0)
             s.servers = model.showServersPanel
+            // The title bar: what is in front, and its state.
+            s.title = model.welcomeInFront ? "Welcome" : model.activeMovie?.movie.title ?? model.activeObject?.project.name
+                ?? model.activeChat?.title ?? model.active.name
+            if let m = model.activeMovie { s.subtitle = m.stage.title }
+            else if let o = model.activeObject { s.subtitle = o.job?.title ?? o.project.currentVersion.map { "v\($0.number)" } ?? "" }
+            else { s.subtitle = model.workflowInFront && model.active.isDirty ? "Edited" : "" }
+            s.studio = model.studioAgentWorking
+            s.memory = model.activeMemory
+            s.isRunning = model.isRunning
+            let verb = model.isRunning ? "Queue" : "Generate"
+            s.generate = model.batchCount > 1 ? "\(verb) \(model.batchCount)" : verb
+            s.loaded = model.loadedModels.map {
+                MainLoadedModel(key: $0.key, title: "\($0.name) · " + String(format: "%.1f GB", Double($0.bytes) / 1e9), pinned: $0.pinned)
+            }
+            let total = Double(ProcessInfo.processInfo.physicalMemory)
+            s.budget = String(format: "Budget %.0f GB (%.0f%% of RAM): Settings changes it", total * model.memoryBudget / 1e9, model.memoryBudget * 100)
+            let current = model.active.backendID
+            s.target = model.backendName(current)
+            s.targets = [MainRunTarget(id: BackendID.local, name: "This Mac", checked: current == BackendID.local)]
+                + model.connections.macServers.map { MainRunTarget(id: $0.id, name: $0.name, checked: current == $0.id) }
             return s
         } onChange: { [weak self] in
             Task { @MainActor in self?.scheduleMirror() }
@@ -105,6 +127,20 @@ package final class MainWindowBridge {
         put(self.window, \.inspectorWidth, Float(d.object(forKey: "inspectorWidth") as? Double ?? 330))
         put(self.window, \.helperWidth, Float(d.object(forKey: "helperWidth") as? Double ?? 380))
         put(self.window, \.resultsHeight, Float(d.object(forKey: "resultsHeight") as? Double ?? 280))
+        let total = Double(ProcessInfo.processInfo.physicalMemory), used = Double(state.memory)
+        put(self.window, \.title, state.title)
+        put(self.window, \.subtitle, state.subtitle)
+        put(self.window, \.studioWorking, state.studio)
+        put(self.window, \.memoryFraction, Float(min(used / total, 1)))
+        // Binary GB, the way Macs are sold ("48 GB").
+        put(self.window, \.memoryText, String(format: "%.1f of %.0f GB", used / 1_073_741_824, total / 1_073_741_824))
+        put(self.window, \.memoryHelp, "MLX active memory: click for the loaded models")
+        put(self.window, \.loadedModels, state.loaded)
+        put(self.window, \.memoryBudget, state.budget)
+        put(self.window, \.running, state.isRunning)
+        put(self.window, \.generateTitle, state.generate)
+        put(self.window, \.runTarget, state.target)
+        put(self.window, \.runTargets, state.targets)
         put(self.window, \.runStatus, state.running)
         put(self.window, \.error, state.error)
         self.updateRail(panel: panel, open: open, welcome: state.welcome, queued: state.queued)
@@ -145,7 +181,16 @@ package final class MainWindowBridge {
     /// `sidebar-rail`, `app-sidebar` (while open), `rail-welcome` and `sidebar-tab:<panel>`: what the Studio agent
     /// and the smoke checks point at, as the SwiftUI rail's anchors were. Read when asked, from the tree's frames.
     private func updateAnchors(_ items: [RailItem]) {
-        var names: Set<String> = ["sidebar-rail", "app-sidebar"]
+        var names: Set<String> = ["sidebar-rail", "app-sidebar", "studio-agent-button", "generate-button", "results-button"]
+        self.anchor("studio-agent-button") { [weak self] in self?.window.studioFrame }
+        self.anchor("generate-button") { [weak self] in
+            guard let self, self.window.workflowInFront else { return nil }
+            return self.window.generateFrame
+        }
+        self.anchor("results-button") { [weak self] in
+            guard let self, self.window.workflowInFront else { return nil }
+            return self.window.resultsButtonFrame
+        }
         self.anchor("sidebar-rail") { [weak self] in self?.window.railFrame }
         self.anchor("app-sidebar") { [weak self] in
             guard let self, self.window.sidebarOpen else { return nil }
@@ -228,6 +273,21 @@ package final class MainWindowBridge {
         case .dismissError: model.lastError = nil
         case .open(let urls):
             for url in urls { _ = model.open(url) }
+        case .toggleSidebar:
+            let d = AppDefaults.shared
+            d.set(!(d.object(forKey: "sidebarOpen") as? Bool ?? true), forKey: "sidebarOpen")
+        case .studio: model.toggleStudioAgentPanel()
+        case .cancelRun: model.cancelCurrent()
+        case .plot: SheetsBridge.current?.openPlot()
+        case .generate: model.enqueue(undoManager: model.activeUndoManager)
+        case .toggleResults: model.showResultsPane.toggle()
+        case .toggleHelper: model.showHelper.toggle()
+        case .toggleInspector:
+            let d = AppDefaults.shared
+            d.set(!(d.object(forKey: "showInspector") as? Bool ?? true), forKey: "showInspector")
+        case .runOn(let id): model.active.backendID = id
+        case .manageServers: model.showServersPanel = true
+        case .unload(let key): model.unloadModel(key)
         }
     }
 }

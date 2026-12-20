@@ -129,7 +129,11 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 
 ### The main window (MetalGraphics, scene `main`)
 
-Under the SwiftUI title bar the window is one MetalGraphics tree: the rail (Home and a button per panel, by its title;
+The whole window is one MetalGraphics tree, its title bar row included (`chrome: .translucent`): the toolbar
+(`WindowToolbar`: `Sidebar`, `Studio Agent`, the title, then with a workflow in front the memory gauge, a menu titled
+with the memory in use whose items unload models, `Cancel` while a job runs, `XY Plot`, the run target's menu titled
+with its name, `Generate` (`Queue` while one runs, with the batch count), `Results`, `Graph Helper`, `Inspector`; its
+empty parts drag the window), the rail (Home and a button per panel, by its title;
 the queue's count as a badge), the sidebar (the MetalGraphics panels in the tree; Movies, 3D Objects, Sessions and
 Servers are SwiftUI in a `NativeView` labelled `Sidebar panel`), the canvas over the results (or what is in front
 instead, in the `NativeView` labelled `Centre`: the welcome page, a chat, a movie, a 3D object), the Graph Helper

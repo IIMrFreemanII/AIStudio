@@ -746,7 +746,16 @@ are the Workflows panel's (phase 3).
   keyboard when it opens. Checked live: open on a picture, a click on the rail under it does nothing, Escape closes
   it; idle, no log errors. The audit reports the elements under it as overlapping (a false positive: they are covered).
   `--smoke-chrome` not re-run (the screen was locked).
-- Next: 4.7b, the title bar in the tree (with the library's drag regions), the welcome page, Add from Link / Add File (one sheet for the main and Models windows), and the snapshot tool's remaining shots of the
+- Done (MetalGraphics#198): the title bar is in the tree. The main window's tree draws under the title bar
+  (`chrome: .translucent` in the SwiftUI `Window` scene, which keeps the menus, `openWindow` and the SwiftUI sheets'
+  overlay); its toolbar is the library's new `WindowToolbar`: 52 tall, past the traffic lights the window centres in
+  it, its empty parts dragging the window. The buttons are the SwiftUI bar's; the memory gauge is a progress bar and
+  a menu of the loaded models (Unload), the run target a menu. Departure: the Studio agent's animated orb is an icon
+  that turns accent while it works. `MGTitleBar` is no longer used by the main window; `RunTargetPicker`,
+  `MemoryGauge` and `LoadedModelsView` go, and the snapshot tool's shot 29. The Studio agent's anchors
+  (`studio-agent-button`, `generate-button`, `results-button`) come from the toolbar's frames. Checked live with real
+  input: a drag on the bar moves the window, the sidebar button, the run target's menu; idle; `--smoke-chrome` passes.
+- Next: 4.7b, the welcome page, Add from Link / Add File (one sheet for the main and Models windows), and the snapshot tool's remaining shots of the
   window.
 
 **Risks:**

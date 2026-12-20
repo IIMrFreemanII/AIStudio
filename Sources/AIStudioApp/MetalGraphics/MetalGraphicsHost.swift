@@ -9,6 +9,8 @@ import SwiftUI
 /// spike, question A). `sceneID` names it for automation; `root` builds the tree on that thread.
 struct MetalGraphicsHost: NSViewRepresentable {
     let sceneID: String
+    /// `.translucent` for a tree that draws the window's title bar row (the main window).
+    var chrome: WindowChrome = .standard
     /// Told the AppKit view the tree draws into, once it is made.
     var onView: ((NSView) -> Void)? = nil
     let root: @Sendable () -> UIElement
@@ -21,7 +23,7 @@ struct MetalGraphicsHost: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let root = self.root
-        let content = RetainedWindowContent(sceneID: self.sceneID) { _ in root() }
+        let content = RetainedWindowContent(sceneID: self.sceneID, chrome: self.chrome) { _ in root() }
         context.coordinator.content = content
         self.onView?(content.view)
         return content.view
@@ -85,7 +87,9 @@ struct MainWindowHost: View {
 
     var body: some View {
         let _ = MainWindowBridge.ensure(model: model, modelStore: store)
-        MetalGraphicsHost(sceneID: "main", onView: { EditorBridge.canvasView = $0 }) { MainWindow(store: .shared) }
+        MetalGraphicsHost(sceneID: "main", chrome: .translucent, onView: { EditorBridge.canvasView = $0 }) { MainWindow(store: .shared) }
+            // Under the title bar too: the tree draws its row, with the traffic lights on it.
+            .ignoresSafeArea()
             .onAppear {
                 MainWindowBridge.current?.mirror()
                 EditorBridge.current?.mirror()

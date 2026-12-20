@@ -229,10 +229,7 @@ enum Snapshot {
         m.selection = []
         m.closeTab(edit.id)
         // 28. The Models window is MetalGraphics now: its goldens are MGSurfacesTests' models-window-*.png.
-        m.loadedModels = [LoadedModel(key: "model:/Users/me/models/qwen-turbo-mlx", bytes: 24_100_000_000, pinned: false)]
-        await render(onCanvas(MGPopoverSurface { LoadedModelsView().environment(m) }
-                        .frame(width: 320, height: LoadedModelsView.height(m))),
-                     to: dir.appendingPathComponent("29-loaded-models.png"), size: CGSize(width: 380, height: LoadedModelsView.height(m) + 60))
+        // 29, the loaded models, is the main window's toolbar menu now (MetalGraphics).
 
         await renderChat(to: dir)
         await renderInteractiveChat(to: dir)

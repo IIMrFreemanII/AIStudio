@@ -49,7 +49,9 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - **Node Library** (MetalGraphics, scene `main`, in the rail): `nodes.open`, `nodes.inspect`, `nodes.search {query}`,
   `nodes.add {type}` (a click: at the centre of the graph). Dropping a node where it should go is a drag onto the
   SwiftUI graph editor: real input only.
-- **The main window** (MetalGraphics, scene `main`): one tree under the SwiftUI title bar; `window.inspect`,
+- **The main window** (MetalGraphics, scene `main`): one tree, the title bar row included (its toolbar's buttons by
+  label: `Sidebar`, `Studio Agent`, `Cancel`, `XY Plot`, `Generate`, `Results`, `Graph Helper`, `Inspector`; the run
+  target and the memory gauge are menus titled with their values); `window.inspect`,
   `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.toggle {what, on}`, `window.resize {column, to}`.
   The SwiftUI not moved yet shows in `NativeView`s (`Centre`, `Graph Helper`, `Sidebar panel`): automation sees the
   element, not its content.
