@@ -250,6 +250,48 @@ GPU server; training only through its cost sheet's Run), and the checks use them
 | `characters.delete` | `id` (opens the editor on it) | the editor's Delete: it asks first, in the sheet; nothing is deleted until it is answered |
 | `characters.alert` | `button` (a label from `alert.buttons`) | a click on the button of the alert in a character sheet |
 
+### Prompt Builder (MetalGraphics: scene `prompt-builder`, and a sheet over scene `main`)
+
+Generate ▸ Prompt Builder… (⌥⌘P) opens its window, a MetalGraphics host in a SwiftUI `Window` (scene
+`prompt-builder`); a Cloud GPU node's Prompt Builder… in the inspector opens it as a sheet the main window's tree
+presents (`scene: "presentation"`), writing for the node's model. Each keeps its own draft; both save it in the
+defaults (`promptBuilder.draft`) on every change. Escape or a click outside closes the sheet. Commands take `builder`
+(`window` or `sheet`); without it, the sheet while it is up, else the window.
+
+- **Model and subject:** the menus titled with their choice (`Start from`'s, `Write for`'s; the sheet shows `Writing
+  for <model>` instead), the switch `A person`, the gender picker (`Woman`, `Man`, `Person`), the stepper `n years
+  old`, the fields by their prompts (`Who they are (optional)…` or `The subject…`), MiniMax's switch `The reference
+  picture (<Picture 1>) is their face`.
+- **LoRAs:** each row's menu (titled with its LoRA), its slider `Strength` and `Remove LoRA`, then `Add LoRA`.
+- **Look:** its header `Look` folds it; inside, the character sheets' look (section headers, chips and tiles by their
+  label, `Show 18+ options`).
+- **What happens and where, the chips, Extras:** the fields by their prompts (`What they're doing…` or `What
+  happens…`, `Place (or pick one below)`, `Exact text in the picture…`, the trigger words', `Keep out…`), each chip by
+  its label (a place chip fills the Place field), `Clear All`.
+- **The output:** the read-only `Prompt` and `Negative` editors, `Copy Prompt`, `Copy Negative`, then `Use in Node`
+  (the sheet) or `Refine in Chat` (the window); in the sheet's bar `Engine Chat…` and `Cancel`.
+- **Preview:** the aspect picker (`Portrait`, `Square`, `Landscape`), `New Seed`, the switches `Keep seed` and `Fast`,
+  the `Fine-tune` menu, `Preview` / `Stop`, the picture (double-click opens it; its menu: `Open`, `Reveal in Finder`,
+  `Copy Image`, `Copy Prompt`, `Use These Choices`, `Delete`), `Compare` / `Done`, `Use These Choices`, and the strip's
+  previews (`Preview <id>`, the same menu).
+
+A preview runs real, paid GPU work: `promptBuilder.preview` starts it only as Preview does (with a GPU server; without
+one it says so). Anchors: `prompt-builder-engine-chat` (the sheet), `prompt-builder-refine` (the window),
+`prompt-builder-add-lora`, `prompt-preview-fast`.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `promptBuilder.inspect` | none | `window` and `sheet`: `shown`, `open`, `node`, `model`, `locked`, `models`, `character`, the fields, `traits`, `picks`, `lookOpen`, `adult`, `groups` (`id`, `title`, `chips`), `loras`, `prompt`, `negative`, `problem`, `canUse`, `copied`, `tokens`, `preview` (`canDraw`, `canPreview`, `running`, `status`, `error`, `aspect`, `seed`, `keepSeed`, `fast`, `fineTune`, `comparing`, `changes`, `shots`) |
+| `promptBuilder.open` | `node` (a node id in the tab in front) | without it, Generate ▸ Prompt Builder…: the window; with it, the inspector's Prompt Builder… for that Cloud GPU node: the sheet |
+| `promptBuilder.set` | `builder`, the fields (`subject`, `action`, `place`, `text`, `triggerWords`, `avoid`), `isPerson`, `gender`, `age`, `faceReference`, `aspect`, `keepSeed`, `fast`, `adult`, `loraStrength` (`index`, `value`), `character` (an id, `""` for none), `clear` | what the fields, switches, pickers, steppers and sliders write; Start from's menu; Clear All |
+| `promptBuilder.choose` | `builder`, `model` (the window's Write for), `chips` (`group/choice`s to tap), `place` (a place chip's id), `look` (open or fold), `traits` (`category/option`s), `section`, `addLoRA`, `setLoRA` (`index`, `id`), `removeLoRA`, `fineTune` (`""` for the base), `newSeed` | the menus, chips, the look's header and chips, the LoRA rows, the Fine-tune menu and the dice |
+| `promptBuilder.copy` | `builder`, `what` (`prompt` or `negative`) | Copy Prompt, Copy Negative |
+| `promptBuilder.use` | `builder` | the sheet's Use in Node: the prompt, negative and LoRAs into the node as one undo step; the sheet closes |
+| `promptBuilder.refine` | `builder` | the window's Refine in Chat: a new prompt chat with the prompt |
+| `promptBuilder.engineChat` | `builder` | the sheet's Engine Chat…: the sheet closes and the prompt dock opens for the node |
+| `promptBuilder.preview` | `builder`, `action` (`start`, `stop`, `show`, `compare`, `done`, `restore`, `copyPrompt`, `delete`), `id` (a shot's; none for the one shown) | Preview (paid), Stop, a click in the strip, Compare, Done, Use These Choices, the picture's menu |
+| `promptBuilder.close` | `builder` | the sheet's Cancel, or the window's close button |
+
 ### Workflow editor (MetalGraphics, scene `main`)
 
 The canvas is the library's `NodeGraph`, labelled `Workflow` (docs/metalgraphics-migration-plan.md, phase 4). Its `graph.*` commands are the library's

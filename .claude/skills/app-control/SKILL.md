@@ -84,6 +84,15 @@ here. Commands, labels and limits: `docs/Automation.md`.
   training are paid GPU work: check them where they refuse. Controls by label: the cards' `Chat with`/`Edit`/`Use
   <name>`, the fields' captions, chips by option label (`within` the category), `Make 4 Photos`, `Import Artwork…`,
   `Make Training Pictures`, `Delete`, `Save`, `Next`, `Create`.
+- **Prompt Builder** (MetalGraphics: its window, scene `prompt-builder`; a node's sheet over scene `main`, a
+  `presentation` window): `promptBuilder.inspect`, `promptBuilder.open {node}` (Generate ▸ Prompt Builder… without
+  `node`, the inspector's Prompt Builder… with it), `promptBuilder.set {fields, isPerson, gender, age, aspect, keepSeed,
+  fast, adult, loraStrength, character, clear}`, `promptBuilder.choose {model, chips, place, look, traits, section,
+  addLoRA, setLoRA, removeLoRA, fineTune, newSeed}`, `promptBuilder.copy {what}`, `promptBuilder.use` (one undo step),
+  `promptBuilder.refine` (the window), `promptBuilder.engineChat` (the sheet), `promptBuilder.preview {action, id}`
+  (start is paid GPU work), `promptBuilder.close`; each takes `builder` (`window`, `sheet`). Controls by label: the
+  fields by their prompts, chips by label, `Look`, `Add LoRA`, `Copy Prompt`, `Use in Node`, `Refine in Chat`,
+  `Engine Chat…`, `Cancel`, `Preview`. Anchors from the tree: `prompt-builder-engine-chat`, `prompt-builder-refine`.
 - **Workflow editor** (MetalGraphics, scene `main`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
   `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
   `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,

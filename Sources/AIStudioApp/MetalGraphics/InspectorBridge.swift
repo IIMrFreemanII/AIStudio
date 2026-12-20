@@ -619,15 +619,8 @@ package final class InspectorBridge {
 
     /// The Prompt Builder and Engine Chat for a Cloud GPU image or video node, unless its prompt is wired.
     private func promptBuilderRows(_ model: AppModel, _ node: GraphNode) -> [Row] {
-        let base: String? = {
-            guard case .value(.string(let id))? = node.inputs["model"], !id.isEmpty else { return nil }
-            return model.store?.library.item(id)?.baseModel
-        }()
-        guard let pm = PromptBuilderDraft.promptModel(nodeType: node.type, baseModel: base) else { return [] }
+        guard let target = Self.promptBuilderTarget(model, node) else { return [] }
         let linked: Bool = { if case .link? = node.inputs["prompt"] { return true }; return false }()
-        let schema = model.schema(for: node)
-        let target = PromptBuilderTarget(id: node.id, model: pm, takesNegative: schema?.input("negative") != nil,
-                                         loraFamily: schema?.input("loras") != nil ? RemoteNodes.libraryFamilies[node.type] : nil)
         return [
             Row(id: "x.builder", kind: .header, label: "Prompt"),
             Row(id: "x.builder.buttons", kind: .buttons, options: [
@@ -638,6 +631,19 @@ package final class InspectorBridge {
                 if b == "builder" { model.promptBuilderTarget = target } else { model.openPromptDock(target, in: model.active) }
             }),
         ]
+    }
+
+    /// What the Prompt Builder writes into for a node: its prompt model (and an SDXL fine-tune's base), whether it has
+    /// a negative, and its LoRAs' family; nil for a node that takes no prompt the builder can write.
+    static func promptBuilderTarget(_ model: AppModel, _ node: GraphNode) -> PromptBuilderTarget? {
+        let base: String? = {
+            guard case .value(.string(let id))? = node.inputs["model"], !id.isEmpty else { return nil }
+            return model.store?.library.item(id)?.baseModel
+        }()
+        guard let pm = PromptBuilderDraft.promptModel(nodeType: node.type, baseModel: base) else { return nil }
+        let schema = model.schema(for: node)
+        return PromptBuilderTarget(id: node.id, model: pm, takesNegative: schema?.input("negative") != nil,
+                                   loraFamily: schema?.input("loras") != nil ? RemoteNodes.libraryFamilies[node.type] : nil)
     }
 
     /// A Cloud GPU node's server: which one, and what it says about this node's task.

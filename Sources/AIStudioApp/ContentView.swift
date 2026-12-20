@@ -18,14 +18,14 @@ struct ContentView: View {
     var body: some View {
         @Bindable var model = model
         // The whole window, its title bar row included: one MetalGraphics tree (phase 4.7), with the window's
-        // SwiftUI sheets and alerts drawn over it. The character sheets are the tree's (MGStudios, phase 5.6).
+        // SwiftUI sheets and alerts drawn over it. The character sheets and the Prompt Builder's are the tree's
+        // (MGStudios, phases 5.6 and 5.9).
         Group { if snapshot { SnapshotWindow() } else { MainWindowHost() } }
         .overlay {
             if model.chatViewer != nil { ChatMediaViewer().transition(.opacity) }
         }
         .navigationTitle(model.active.name + (model.active.isDirty ? " — Edited" : ""))
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }
-        .mgSheet("prompt-builder", item: $model.promptBuilderTarget) { target in PromptBuilderSheet(target: target) }
         .task { model.llm.start() }
         .mgPresentationHost(model.presenter)
     }

@@ -20,11 +20,11 @@ package struct PromptBuilderDraft: Codable, Equatable {
     package var traits: [String: [String]] = [:]
     package var action = ""
     package var place = ""
-    var text = ""
-    var avoid = ""
+    package var text = ""
+    package var avoid = ""
     /// For MiniMax: <Picture 1> is the person's face.
-    var faceReference = false
-    var triggerWords = ""
+    package var faceReference = false
+    package var triggerWords = ""
     /// LoRAs from the Models library that fit the model (up to `PromptPreview.maxLoRAs`): their trigger words join the
     /// prompt, the preview draws with them, and Use in Node wires them into the node.
     package var loras: [PromptBuilderLoRA] = []
@@ -35,16 +35,16 @@ package struct PromptBuilderDraft: Codable, Equatable {
     /// The saved character the look came from ("Start from Character"): the preview uses their face, LoRAs and
     /// fine-tune. Changing the draft never changes the character.
     package var characterID: UUID?
-    var characterName = ""
+    package var characterName = ""
     /// The library fine-tune the preview draws with ("" = the base model).
     package var variant = ""
     package var aspect: PromptPreview.Aspect = .portrait
     package var seed = Int.random(in: 0..<Int(Int32.max))
     /// The same seed for every preview, so a changed option shows only its own effect.
-    var keepSeed = true
+    package var keepSeed = true
     /// Chroma, SD 3.5 and Qwen-Image previews in their fast modes even with a negative, which they then ignore
     /// (`PromptPreview.runsFast`); off: in full whenever there is a negative.
-    var fast = false
+    package var fast = false
 
     package static let storageKey = "promptBuilder.draft"
 
@@ -297,9 +297,46 @@ extension PromptBuilderDraft {
 package struct PromptBuilderLoRA: Codable, Equatable, Hashable {
     package var id: String
     package var strength = 0.8
-    var triggerWords: [String] = []
+    package var triggerWords: [String] = []
 
     package init(id: String, strength: Double = 0.8, triggerWords: [String] = []) {
         self.id = id; self.strength = strength; self.triggerWords = triggerWords
+    }
+}
+
+extension PromptBuilderDraft {
+    /// A rough CLIP token count: words and punctuation, plus a share for long words split into pieces.
+    package static func estimatedTokens(_ s: String) -> Int {
+        var n = 0
+        for word in s.split(whereSeparator: { $0.isWhitespace }) {
+            let letters = word.filter { $0.isLetter || $0.isNumber }.count
+            n += max(1, Int((Double(letters) / 6).rounded(.up))) + word.filter { ",.:()".contains($0) }.count
+        }
+        return n
+    }
+
+    /// One line on how the model reads a prompt (docs/prompting.md).
+    package static func howItReads(_ m: PromptModel) -> String {
+        switch m.dialect {
+        case .tags:
+            return "Reads a short comma list: the first words weigh most. Picks are weighted (…:1.2)"
+                + (m.takesWeights ? "" : " where the model supports it") + "; exclusions go in the negative."
+                + (m.qualityTags.isEmpty ? "" : " Adds this family's quality tags.")
+        case .sentences:
+            return "Reads plain sentences describing what is visible." + (m.takesNegative
+                ? " Exclusions go in the negative." : " It has no negative prompt: exclusions are written as sentences.")
+        case .narrative:
+            return "Reads one detailed paragraph: purpose and framing first, then the subject, then light and colour. "
+                + "No negative prompt and no quality words; exclusions are closing sentences, and it is told to draw no text unless you ask for some."
+        case .motion:
+            return "Reads one flowing paragraph: the shot and camera move, then the action as it unfolds, the look, place and light"
+                + (m.hasSound ? ", and what is heard." : ".") + (m.takesNegative ? " Exclusions go in the negative." : "")
+        }
+    }
+
+    /// The subject field's prompt: who a person is, or what the subject is.
+    package var subjectPrompt: String {
+        isPerson ? "Who they are (optional): a lighthouse keeper, a jazz singer…"
+            : "The subject: a red fox, a vintage motorbike, a misty harbour…"
     }
 }

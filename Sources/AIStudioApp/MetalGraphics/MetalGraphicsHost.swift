@@ -1,5 +1,6 @@
 import AppKit
 import MetalGraphicsLib
+import MGStudios
 import MGSurfaces
 import SwiftUI
 
@@ -55,6 +56,23 @@ struct ModelsWindow: View {
                 .frame(minWidth: 620, minHeight: 560)
                 .onAppear { bridge.windowOpened() }
         }
+    }
+}
+
+/// The Prompt Builder window (Generate ▸ Prompt Builder…), drawn by MetalGraphics (`PromptBuilderPanel`, kept in step
+/// by `PromptBuilderBridge.window`): pick the model, copy the result or refine it in a chat. The draft is kept between
+/// launches.
+struct PromptBuilderWindow: View {
+    @SwiftUI.Environment(AppModel.self) private var model
+
+    var body: some View {
+        let _ = PromptBuilderBridge.ensure(model: model)
+        MetalGraphicsHost(sceneID: "prompt-builder", onView: { PromptBuilderBridge.window?.hostView = $0 }) {
+            PromptBuilderPanel(store: .window)
+        }
+        .frame(minWidth: 880, minHeight: 600)
+        .onAppear { PromptBuilderBridge.window?.windowOpened() }
+        .onDisappear { PromptBuilderBridge.window?.windowClosed() }
     }
 }
 

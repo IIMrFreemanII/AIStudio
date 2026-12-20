@@ -50,7 +50,6 @@ enum Snapshot {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // `--only characters`: just the character sheets.
         if SmokeTest.argument("--only") == "characters" { await renderCharacters(to: dir); return }
-        if SmokeTest.argument("--only") == "prompt-builder" { await renderPromptBuilder(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-engine" { await renderPromptEngine(to: dir); return }
         if SmokeTest.argument("--only") == "chat" { await renderChat(to: dir); return }
         if SmokeTest.argument("--only") == "prompt-chat" { await renderPromptChat(to: dir); return }
@@ -82,7 +81,6 @@ enum Snapshot {
         await renderPromptChat(to: dir)
         await renderChrome(m, to: dir)
         await renderCharacters(to: dir)
-        await renderPromptBuilder(to: dir)
         await renderPromptEngine(to: dir)
     }
 
@@ -137,83 +135,6 @@ enum Snapshot {
                          to: dir.appendingPathComponent("\(78 + i)-prompt-engine-\(finished ? "finished" : "running").png"),
                          size: CGSize(width: 620, height: finished ? 860 : 720))
         }
-    }
-
-    /// 70–71: the Prompt Builder on a person (MiniMax, then a Pony SDXL fine-tune), 72 on a video with sound, 74 with
-    /// two previews.
-    static func renderPromptBuilder(to dir: URL) async {
-        let m = makeModel(dir)
-        var d = PromptBuilderDraft()
-        d.model = .minimaxImage
-        d.subject = "a jazz singer"
-        d.traits = ["hairColor": ["auburn"], "hairStyle": ["long-wavy"], "body": ["curvy"], "clothes": ["elegant"]]
-        d.action = "singing into a vintage microphone, eyes closed"
-        d.place = "a dim cocktail bar"
-        d.picks = ["medium": ["film-35mm"], "shot": ["medium"], "lighting": ["rim", "practical"], "mood": ["intimate"],
-                   "palette": ["warm"], "lens": ["shallow-dof"]]
-        for (i, model) in [PromptModel.minimaxImage, .sdxlPony].enumerated() {
-            d.model = model
-            await render(PromptBuilderView(draft: .constant(d)).mgWindow("Prompt Builder").environment(m),
-                         to: dir.appendingPathComponent("\(70 + i)-prompt-builder-\(model.rawValue).png"),
-                         size: CGSize(width: 1000, height: 1100))
-        }
-        var v = PromptBuilderDraft()
-        v.model = .ltx23
-        v.isPerson = false
-        v.subject = "a red fox"
-        v.action = "trots through fresh snow, stops and looks back at the camera"
-        v.place = "snowy woods"
-        v.picks = ["shot": ["wide"], "movement": ["tracking"], "time": ["sunrise"], "sound": ["wind-sound", "footsteps"]]
-        await render(PromptBuilderView(draft: .constant(v)).mgWindow("Prompt Builder").environment(m),
-                     to: dir.appendingPathComponent("72-prompt-builder-video.png"), size: CGSize(width: 1000, height: 900))
-        // 74: the preview panel with two earlier previews (flat dummy pictures) and a new seed's price line.
-        var shots: [PromptPreviewShot] = []
-        for (i, hue) in [0.08, 0.55].enumerated() {
-            var older = d
-            older.model = .sdxl
-            if i == 0 { older.traits["extras"] = ["freckles"] }
-            let shot = PromptPreviewShot(file: "preview-dummy\(i).png", prompt: older.written?.prompt ?? "",
-                                         negative: older.written?.negative ?? "", model: .sdxl, seed: older.seed,
-                                         costUSD: 0.0031, draft: older)
-            let img = NSImage(size: NSSize(width: 208, height: 304))
-            img.lockFocus()
-            NSColor(hue: hue, saturation: 0.4, brightness: 0.85, alpha: 1).setFill()
-            NSRect(x: 0, y: 0, width: 208, height: 304).fill()
-            NSColor(hue: hue, saturation: 0.6, brightness: 0.55, alpha: 1).setFill()
-            NSBezierPath(ovalIn: NSRect(x: 64, y: 120, width: 80, height: 110)).fill()
-            img.unlockFocus()
-            try? FileManager.default.createDirectory(at: m.promptsModel.promptPreviewFolder, withIntermediateDirectories: true)
-            if let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try? png.write(to: m.promptsModel.promptPreviewURL(shot))
-            }
-            shots.insert(shot, at: 0)
-        }
-        try? m.promptsModel.savePromptPreviews(shots)
-        var p = d
-        p.model = .sdxl
-        await render(PromptBuilderView(draft: .constant(p)).mgWindow("Prompt Builder").environment(m),
-                     to: dir.appendingPathComponent("74-prompt-builder-preview.png"), size: CGSize(width: 1000, height: 1300))
-        // 75: the look in sections (face and body details picked) with the 18+ options on: their switch, and the
-        // Nudity row (left unpicked: these snapshots stay SFW).
-        let defaults = AppDefaults.shared
-        let savedAdult = defaults.object(forKey: CharactersModel.adultOptionsKey)
-        defaults.set(true, forKey: CharactersModel.adultOptionsKey)
-        var f = d
-        f.model = .chroma
-        f.traits.merge(["faceShape": ["heart"], "eyeShape": ["almond"], "lips": ["full"], "makeup": ["soft-glam"],
-                        "muscle": ["toned"], "bodyMarks": ["small-tattoos"]]) { $1 }
-        await render(PromptBuilderView(draft: .constant(f)).mgWindow("Prompt Builder").environment(m),
-                     to: dir.appendingPathComponent("75-prompt-builder-details.png"), size: CGSize(width: 1000, height: 2600))
-        // 76: the look folded, so the chip rows below show the Nudity row.
-        var n = f
-        n.traits = [:]
-        await render(PromptBuilderView(draft: .constant(n)).mgWindow("Prompt Builder").environment(m),
-                     to: dir.appendingPathComponent("76-prompt-builder-nudity-row.png"), size: CGSize(width: 1000, height: 2000))
-        if let savedAdult { defaults.set(savedAdult, forKey: CharactersModel.adultOptionsKey) } else { defaults.removeObject(forKey: CharactersModel.adultOptionsKey) }
-        // 73: the sheet a Cloud SDXL node opens (Use in Node writes the prompt and negative).
-        await render(sheet(PromptBuilderSheet(target: PromptBuilderTarget(id: "sdxl", model: .sdxl, takesNegative: true))
-                        .environment(m)),
-                     to: dir.appendingPathComponent("73-prompt-builder-sheet.png"), size: CGSize(width: 960, height: 760))
     }
 
     /// 61c: a group chat, both characters answering in turn, each with their name. The character sheets' shots

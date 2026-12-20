@@ -35,7 +35,7 @@ extension AppModel {
         return doc
     }
 
-    func closePromptDock() {
+    package func closePromptDock() {
         guard let d = promptDock else { return }
         if !d.transcript.turns.isEmpty { chatsModel.saveChat(d) }
         if !d.isStreaming { helperChats.removeAll { $0 === d } }
