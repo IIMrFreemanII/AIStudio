@@ -14,21 +14,7 @@ import Object3DChats
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("showInspector", store: AppDefaults.shared) private var showInspector = true
-    @AppStorage("inspectorWidth", store: AppDefaults.shared) private var inspectorWidth = 330.0
-    @AppStorage("helperWidth", store: AppDefaults.shared) private var helperWidth = 380.0
-    @State private var dropTargeted = false
-    @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
     @AppStorage("sidebarOpen", store: AppDefaults.shared) private var panelOpen = true
-    @AppStorage("sidebarWidth", store: AppDefaults.shared) private var sidebarWidth = 270.0
-
-    /// The workflow canvas, drawn by MetalGraphics (docs/metalgraphics-migration-plan.md, phase 4).
-    var graphEditor: some View {
-        GraphCanvasHost()
-            // Top centre, clear of the zoom bar and the minimap at the bottom.
-            .overlay(alignment: .top) { RunStatusPill().padding(.top, 12) }
-            .frame(minHeight: 240)
-            .overlay(alignment: .bottom) { ErrorBanner() }
-    }
 
     /// What's in front: the welcome page, a movie, a 3D object, a chat or the workflow.
     private var windowTitle: String {
@@ -71,113 +57,16 @@ struct ContentView: View {
             } trailing: {
                 if model.workflowInFront { toolbarContent }
             }
-            HStack(spacing: 0) {
-                let panel = Binding(get: { SidebarPanel(rawValue: panelRaw) ?? .workflows }, set: { panelRaw = $0.rawValue })
-                SidebarRail(selection: panel, open: $panelOpen)
-                if panelOpen {
-                    MGDivider(vertical: true)
-                    AppSidebar(selection: panel.wrappedValue)
-                        .frame(width: sidebarWidth)
-                        .mgChrome(MG.sidebarTint)
-                        .overlay(alignment: .trailing) {
-                            MGResizeHandle(width: $sidebarWidth, range: 240...420, trailingColumn: false).offset(x: 3)
-                        }
-                }
-                MGDivider(vertical: true, gap: true)
-                VStack(spacing: 0) {
-                    if model.welcomeInFront {
-                        WelcomeView()
-                    } else if let movie = model.activeMovie {
-                        MovieView(doc: movie).id(movie.id)
-                    } else if let object = model.activeObject {
-                        Object3DView(doc: object).id(object.id)
-                    } else if model.activeChat != nil {
-                        // The chat in front and the last few used stay built, hidden: going back to one shows it
-                        // at once instead of building its transcript again. Hidden ones take no clicks, keys
-                        // (a permission card's Return) or focus.
-                        ZStack {
-                            ForEach(model.keptChats) { chat in
-                                let on = chat.id == model.activeChatID
-                                ChatView(doc: chat, inFront: on)
-                                    .opacity(on ? 1 : 0)
-                                    .allowsHitTesting(on)
-                                    .disabled(!on)
-                                    .accessibilityHidden(!on)
-                                    .zIndex(on ? 1 : 0)
-                            }
-                        }
-                    } else if model.showResultsPane && model.resultsHaveContent(model.active) {
-                        VSplitView {
-                            graphEditor
-                            ResultsHost()
-                                .frame(minHeight: 150, idealHeight: 280, maxHeight: .infinity)
-                        }
-                    } else {
-                        // Nothing to show yet: the results pane is just its title bar, so the graph gets the room.
-                        graphEditor
-                        if model.showResultsPane { ResultsHost().frame(height: 32) }
-                    }
-                }
-                .background(MG.windowBackground)
-                .overlay {
-                    if dropTargeted {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(MG.accent, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
-                            .padding(8)
-                            .allowsHitTesting(false)
-                    }
-                }
-                if let dock = model.promptDock, model.workflowInFront, dock.workflowID == model.activeTabID {
-                    MGDivider(vertical: true, gap: true)
-                    PromptDockPanel(doc: dock)
-                        .frame(width: helperWidth)
-                        .frame(maxHeight: .infinity)
-                        .overlay(alignment: .leading) {
-                            MGResizeHandle(width: $helperWidth, range: 320...600).offset(x: -3)
-                        }
-                } else if model.showHelper && model.workflowInFront {
-                    MGDivider(vertical: true, gap: true)
-                    HelperPanel(doc: model.active)
-                        .id(model.activeTabID)
-                        .frame(width: helperWidth)
-                        .frame(maxHeight: .infinity)
-                        .overlay(alignment: .leading) {
-                            MGResizeHandle(width: $helperWidth, range: 320...600).offset(x: -3)
-                        }
-                }
-                if showInspector && model.workflowInFront {
-                    MGDivider(vertical: true, gap: true)
-                    InspectorHost()
-                        .frame(width: inspectorWidth)
-                        .frame(maxHeight: .infinity)
-                        .background(MG.groupedBackground)
-                        .overlay(alignment: .leading) {
-                            MGResizeHandle(width: $inspectorWidth, range: 280...460).offset(x: -3)
-                        }
-                }
-            }
+            // The rail, the sidebar, the canvas over the results (or what is in front instead), the Graph Helper and
+            // the inspector: one MetalGraphics tree (phase 4.7).
+            MainWindowHost()
         }
         .ignoresSafeArea(.container, edges: .top)
         .overlay {
             if model.viewerResult != nil { ViewerHost().transition(.opacity) }
             if model.chatViewer != nil { ChatMediaViewer().transition(.opacity) }
         }
-        .onChange(of: model.showServersPanel) { _, show in
-            guard show else { return }
-            panelRaw = SidebarPanel.servers.rawValue
-            panelOpen = true
-            model.showServersPanel = false
-        }
         .navigationTitle(model.active.name + (model.active.isDirty ? " — Edited" : ""))
-        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            for provider in providers {
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in model.open(url) }
-                }
-            }
-            return !providers.isEmpty
-        }
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }
         .mgSheet("upscale-cost-gate", item: $model.pendingCostGate) { gate in CostGateSheet(gate: gate) }
         .mgSheet("character-gallery", isPresented: $model.showCharacterGallery) { CharacterGallery() }
@@ -193,8 +82,6 @@ struct ContentView: View {
         .mgSheet("studio-run-gate", item: $model.studioRunGate) { gate in CostGateSheet(gate: gate) }
         .mgSheet("prompt-engine-gate", item: $model.promptEngineGate) { gate in CostGateSheet(gate: gate) }
         .task { model.llm.start() }
-        // The gallery and the Save as Preset sheet: MetalGraphics, in AppKit sheets on this window.
-        .background(alignment: .topLeading) { MainSheetsHost() }
         .mgPresentationHost(model.presenter)
     }
 
@@ -275,27 +162,6 @@ struct MemoryGauge: View {
     }
 }
 
-struct ErrorBanner: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if let err = model.lastError {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MG.warning)
-                Text(err).font(.mgCallout).textSelection(.enabled).lineLimit(4)
-                Spacer()
-                Button { model.lastError = nil } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.mg(.icon))
-                    .controlSize(.small)
-            }
-            .padding(10)
-            .mgGlass(.popover, radius: MGRadius.lg)
-            .padding(12)
-            .frame(maxWidth: 640)
-        }
-    }
-}
-
 /// Models in memory, with their estimated size and an Unload button.
 struct LoadedModelsView: View {
     @Environment(AppModel.self) private var model
@@ -332,37 +198,5 @@ struct LoadedModelsView: View {
         }
         .padding(14)
         .frame(width: 320)
-    }
-}
-
-/// Floating "Sampler · step 3/8" status over the graph while a job runs (in any tab).
-struct RunStatusPill: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if model.isRunning {
-            let doc = model.document(id: model.runningDocID)
-            let running = doc?.nodeStates.first { if case .running = $0.value { return true }; return false }
-            HStack(spacing: 10) {
-                MGSpinner().controlSize(.small)
-                if let doc, doc.id != model.activeTabID {
-                    Text(doc.name).font(.mgCallout.weight(.medium))
-                }
-                if let (id, state) = running, case .running(let step, let total) = state {
-                    let name = model.displayName(flatID: id, in: doc)
-                    Text(total > 0 ? "\(name) · step \(step) of \(total)" : "\(name)…")
-                        .font(.mgCallout.monospacedDigit())
-                } else {
-                    Text("Starting…").font(.mgCallout)
-                }
-                if model.pendingCount > 0 {
-                    Text("+\(model.pendingCount) queued").font(.mgSubheadline).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .mgGlass(.tooltip, in: Capsule())
-            .onTapGesture { if let doc { model.activate(doc.id) } }
-        }
     }
 }

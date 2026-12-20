@@ -101,6 +101,12 @@ public final class ResultsStore: @unchecked Sendable {
 
     public let model = ResultsModel()
     public let viewer = ViewerModel()
+    /// A 3D model shown: the SwiftUI viewer, until it moves. Set on main by the window's bridge.
+    public var model3D: NativeViewHost? {
+        get { self.lock.withLock { self.model3DHost } }
+        set { self.lock.withLock { self.model3DHost = newValue } }
+    }
+    private var model3DHost: NativeViewHost?
     private let lock = NSLock()
     private var ids: [String] = []
     private var items: [String: ResultThumbItem] = [:]
@@ -140,10 +146,12 @@ public final class ResultsPanel: SingleChildElement {
     @Bindable let model: ResultsModel
     let store: ResultsStore
     @State var strip: [ModelsRowID] = [ModelsRowID("strip")]
+    let model3D: NativeViewHost
 
     public init(store: ResultsStore = .shared) {
         self.model = store.model
         self.store = store
+        self.model3D = store.model3D ?? NativeViewHost(label: "3D model") { NSView() }
         super.init()
     }
 
@@ -205,6 +213,9 @@ public final class ResultsPanel: SingleChildElement {
                     }
                     if self.model.shows == .audio {
                         MediaPlayer("Result", url: self.model.media, kind: .audio)
+                    }
+                    if self.model.shows == .model3d {
+                        NativeView(self.model3D).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
         
                     if self.model.showsStrip {

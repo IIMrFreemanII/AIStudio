@@ -537,7 +537,7 @@ package final class EditorBridge {
     package func screenPoint(wireFrom node: String, output: Int, past: Float) -> CGPoint? {
         guard let view = self.canvasView, let window = view.window,
               let card = self.editor.nodes.first(where: { $0.id == node }) else { return nil }
-        let p = self.editor.viewport.toView(card.outputPoint(output) + SIMD2(past, 0))
+        let p = self.editor.viewport.toView(card.outputPoint(output) + SIMD2(past, 0)) + self.editor.origin
         let y = view.isFlipped ? CGFloat(p.y) : view.bounds.height - CGFloat(p.y)
         return window.convertPoint(toScreen: view.convert(CGPoint(x: CGFloat(p.x), y: y), to: nil))
     }
@@ -557,17 +557,21 @@ package final class EditorBridge {
     /// A card's frame (or the canvas's, for nil) on screen; nil while its middle is off the canvas.
     private func screenFrame(_ id: String?) -> CGRect? {
         guard let view = self.canvasView, let window = view.window else { return nil }
-        var rect = view.bounds
+        // The canvas's part of its window's view (all of it while it had a view of its own).
+        let o = self.editor.origin, size = self.editor.size
+        var rect = CGRect(x: CGFloat(o.x), y: view.isFlipped ? CGFloat(o.y) : view.bounds.height - CGFloat(o.y + size.y),
+                          width: CGFloat(size.x), height: CGFloat(size.y))
         if let id {
             guard let node = self.editor.nodes.first(where: { $0.id == id }) else { return nil }
             let v = self.editor.viewport
-            let origin = v.toView(node.position)
-            let size = node.size * v.zoom
-            let middle = origin + size * 0.5
-            let inset = CGRect(origin: .zero, size: view.bounds.size).insetBy(dx: 16, dy: 16)
+            let local = v.toView(node.position)
+            let card = node.size * v.zoom
+            let middle = local + card * 0.5
+            let inset = CGRect(origin: .zero, size: CGSize(width: CGFloat(size.x), height: CGFloat(size.y))).insetBy(dx: 16, dy: 16)
             guard inset.contains(CGPoint(x: CGFloat(middle.x), y: CGFloat(middle.y))) else { return nil }
-            let y = view.isFlipped ? CGFloat(origin.y) : view.bounds.height - CGFloat(origin.y + size.y)
-            rect = CGRect(x: CGFloat(origin.x), y: y, width: CGFloat(size.x), height: CGFloat(size.y))
+            let origin = local + o
+            let y = view.isFlipped ? CGFloat(origin.y) : view.bounds.height - CGFloat(origin.y + card.y)
+            rect = CGRect(x: CGFloat(origin.x), y: y, width: CGFloat(card.x), height: CGFloat(card.y))
         }
         return window.convertToScreen(view.convert(rect, to: nil))
     }

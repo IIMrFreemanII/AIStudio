@@ -37,7 +37,7 @@ public final class GraphCanvas: SingleChildElement {
                 snaps: self.model.snaps, onEdit: self.edited, menu: self.menuItems
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onGeometryChange(for: SIMD2<Float>.self, of: { $0.size }) { size in self.model.size = size }
+            .onGeometryChange(for: SIMD4<Float>.self, of: { SIMD4($0.origin.x, $0.origin.y, $0.size.x, $0.size.y) }, action: self.placed)
             .dropDestination(for: ExternalItem.self, action: self.dropped)
             .onKeyPress(keys: [KeyEquivalent("c"), KeyEquivalent("x"), KeyEquivalent("v"), .escape], phases: [.down], action: self.key)
             VStack(alignment: .leading, spacing: 8) {
@@ -129,6 +129,11 @@ public final class GraphCanvas: SingleChildElement {
 
     /// Files from Finder or the Assets panel become Load nodes (or the file of the Load node they land on); a Node
     /// Library row becomes its node, where it drops.
+    func placed(_ frame: SIMD4<Float>) {
+        self.model.origin = SIMD2(frame.x, frame.y)
+        self.model.size = SIMD2(frame.z, frame.w)
+    }
+
     func dropped(_ items: [ExternalItem], _ location: SIMD2<Float>) -> Bool {
         let point = self.model.viewport.toGraph(location)
         let onto = NodeGraphGeometry.node(at: point, in: self.model.nodes).map { self.model.nodes[$0].id }

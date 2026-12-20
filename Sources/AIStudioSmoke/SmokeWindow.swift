@@ -1,0 +1,70 @@
+import AIStudioAppCore
+import AIStudioLibrary
+import Foundation
+import MetalGraphicsAutomation
+import MGSurfaces
+
+extension SmokeTest {
+    /// The main window as one MetalGraphics tree: the rail switches the sidebar's panel (MetalGraphics or SwiftUI) and
+    /// closes it, the columns toggle and resize (saved in the settings), Home puts the welcome page in front.
+    @MainActor
+    static func checkWindow(
+        _ model: AppModel, check: (Bool, String) -> Void,
+        run: (String, AutomationValue) async -> AutomationValue?,
+        commands: [String: AutomationHost.Command]
+    ) async {
+        guard MainWindowBridge.current != nil else { return check(false, "the window has a main window bridge") }
+        let d = AppDefaults.shared
+        let keys = ["sidebarOpen", "sidebarPanel", "showInspector", "inspectorWidth"]
+        let saved = keys.map { d.object(forKey: $0) }
+        let tab = model.activeTabID
+        defer {
+            for (key, value) in zip(keys, saved) { d.set(value, forKey: key) }
+            model.activate(tab)
+        }
+        if let r = await run("window.inspect", .object([:])) {
+            check(r["front"].string == "workflow", "the workflow is in front")
+            let rail = r["rail"].array ?? []
+            check(rail.first?["id"].string == "home" && rail.contains { $0["id"].string == "queue" },
+                  "the rail lists Home and the panels")
+        }
+        if let r = await run("window.panel", ["panel": "assets"]) {
+            check(r["sidebar"]["open"].bool == true && r["sidebar"]["panel"].string == "assets" && r["sidebar"]["swiftUI"].bool == false,
+                  "window.panel opens a MetalGraphics panel in the tree")
+            check(r["rail"].array?.first { $0["id"].string == "assets" }?["selected"].bool == true, "its rail icon is selected")
+        }
+        if let r = await run("window.panel", ["panel": "chats"]) {
+            check(r["sidebar"]["panel"].string == "chats" && r["sidebar"]["swiftUI"].bool == true,
+                  "a SwiftUI panel shows in the sidebar's native view")
+        }
+        if let r = await run("window.sidebar", ["open": false]) {
+            check(r["sidebar"]["open"].bool == false, "window.sidebar closes the sidebar")
+        }
+        if let r = await run("window.toggle", ["what": "inspector", "on": false]) {
+            check(r["inspector"]["shown"].bool == false, "window.toggle hides the inspector")
+        }
+        _ = await run("window.toggle", ["what": "inspector", "on": true])
+        if let r = await run("window.resize", ["column": "inspector", "to": 400]) {
+            check(r["inspector"]["width"].number == 400, "window.resize widens the inspector")
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        check((d.object(forKey: "inspectorWidth") as? Double) == 400, "a column's width is saved in the settings")
+        do {
+            _ = try await commands["window.resize"]!(["column": "nowhere", "to": 10])
+            check(false, "window.resize refuses an unknown column")
+        } catch let error as AutomationError {
+            check(true, "window.resize refuses an unknown column (\(error.code))")
+        } catch {
+            check(false, "window.resize: \(error)")
+        }
+        if let r = await run("window.home", .object([:])) {
+            check(r["front"].string == "welcome" && r["inspector"]["shown"].bool == false,
+                  "window.home puts the welcome page in front, the inspector away")
+        }
+        model.activate(tab)
+        try? await Task.sleep(for: .milliseconds(200))
+        if let r = await run("window.inspect", .object([:])) {
+            check(r["front"].string == "workflow" && r["inspector"]["shown"].bool == true, "the workflow comes back")
+        }
+    }
+}
