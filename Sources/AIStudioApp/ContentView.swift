@@ -180,7 +180,6 @@ struct ContentView: View {
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }
         .mgSheet("plot", isPresented: $showPlot) { PlotSheet() }
         .mgSheet("upscale-cost-gate", item: $model.pendingCostGate) { gate in CostGateSheet(gate: gate) }
-        .mgSheet("preset-gallery", isPresented: $model.showPresetGallery) { PresetGallery() }
         .mgSheet("character-gallery", isPresented: $model.showCharacterGallery) { CharacterGallery() }
         .mgSheet("character-editor", item: $model.editingCharacter) { e in CharacterEditor(edit: e) }
         .mgSheet("character-creator", item: $model.creatingCharacter) { e in CharacterCreator(edit: e) }
@@ -190,12 +189,13 @@ struct ContentView: View {
         .mgSheet("library-add", item: $model.libraryRequest) { r in
             if let lib = model.store?.library { LibraryAddSheet(request: r, library: lib) }
         }
-        .mgSheet("save-preset", isPresented: $model.showSavePresetSheet) { SavePresetSheet() }
         .mgSheet("llm-add", item: $model.llmAddRequest) { r in LLMAddSheet(request: r) }
         .mgSheet("llm-settings", item: $model.llmSettingsRequest) { r in LLMSettingsSheet(request: r) }
         .mgSheet("studio-run-gate", item: $model.studioRunGate) { gate in CostGateSheet(gate: gate) }
         .mgSheet("prompt-engine-gate", item: $model.promptEngineGate) { gate in CostGateSheet(gate: gate) }
         .task { model.llm.start() }
+        // The gallery and the Save as Preset sheet: MetalGraphics, in AppKit sheets on this window.
+        .background(alignment: .topLeading) { MainSheetsHost() }
         .mgPresentationHost(model.presenter)
     }
 

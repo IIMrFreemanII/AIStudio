@@ -80,6 +80,17 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `queue.cancel` | `id` | a running row's button: Cancel a job, Stop an XY plot with cells left (finished cells are still saved as a grid) |
 | `queue.remove` | `id` | a finished or waiting row's button: Remove (an XY plot only once all its cells are done) |
 | `queue.move` | `from` (row indices), `to` (an offset) | what dragging a row does, with SwiftUI's `move(fromOffsets:toOffset:)` arguments; `invalid_state` with an XY plot queued or out of range |
+| `presets.open` | none | opens the rail on the Presets panel; returns `presets.inspect` |
+| `presets.inspect` | none | `presets` in the panel's order (`id`, `name`, `model`, `category`, `available`, `missing`: what its button says when it can't run, `builtIn`, `thumbnail`), `gallery` (`shown`, `query`, `matches`: the cards the search shows, by id), `save` (the sheet's `name`, `category`, `summary`, `folder`; null while it is down) |
+| `presets.gallery` | none | File ▸ New Workflow from Preset… (⌘N), the panel's Gallery…: shows the gallery |
+| `presets.search` | `query` (`""` clears it) | types into the gallery's search |
+| `presets.use` | `id` | a row's or a card's click: opens the preset in a new tab and closes the gallery; `invalid_state` when it can't run; returns `aistudio.inspect` with `presets` |
+| `presets.getModel` | `id` | a dimmed preset's Get/Get Model… (the Models window) or Add/Add GPU Server… (the Servers panel); `invalid_state` when it runs |
+| `presets.delete` | `id` | a user preset's Delete Preset (its menu); `invalid_state` for a built-in one |
+| `presets.blank` | none | the gallery's Blank Text to Image |
+| `presets.saveSheet` | none | File ▸ Save as Preset…, the inspector's and the panel's buttons: shows the sheet, named after the tab |
+| `presets.save` | `name`, `category` (`image`, `video`, `sound`, `music`, `speech`, `model3d`), `summary`, all optional | fills the sheet and presses Save Preset; `invalid_state` with the sheet down or no name |
+| `presets.dismiss` | none | Cancel on the gallery or the sheet |
 
 The tokens have no commands (the Models window's, a server's): type into the secure fields and press their buttons, so
 no secret goes through automation.
@@ -107,6 +118,10 @@ Before the window has opened, every command returns `not_ready`.
 | | the editor (a window of its own, scene `presentation`, attached to the app's) | `Kind` (segments `Mac server`/`GPU server`, new servers only); the fields by their prompts: name `Studio Mac` or `Modal`, URL `https://studio.tail1234.ts.net` or `https://you--aistudio-gpu-api.modal.run`, token (secure field) `from aistudio-cli serve`, `wk-….ws-… (Modal proxy token)` or `unchanged`; `Test`, `Cancel`, `Save` |
 | Queue panel (scene `queue`, in the rail) | the header | `Clear Finished`, `Cancel All` |
 | | a row | its button by `.help`: `Cancel` (running), `Remove`, `Stop the plot (finished cells are still saved as a grid)`; use `within` the row's title. Drag a row (`act` `drag`) to reorder |
+| Presets panel (scene `presets`, in the rail) | the header and foot | `Gallery…`, `Save Current Workflow as Preset…` |
+| | a preset's row | a click opens it (`type: "ListRow"`, by its name); `Get` (`.help` "Get … in the Models window") or `Add` (`.help` "Add a GPU server (Servers panel)") on one that can't run; its menu (right click): `Open`, `Delete Preset` (yours only) |
+| The gallery (a sheet on the main window, scene `presentation`) | | the search field by its prompt `Search presets`; a card by its name (click opens it), `Get Model…`, `Add GPU Server…`; `Blank Text to Image (⌘T)`, `Open Workflow…`, `Cancel` |
+| Save as Preset (a sheet on the main window, scene `presentation`) | | `Name`, `Category` (a menu picker), `Description` (prompt `What it makes`), `Cancel`, `Save Preset` |
 
 The Settings window's Coding Agent tab is still SwiftUI (ChatKit's, until phase 5): reach it through `native` menus
 or computer use.

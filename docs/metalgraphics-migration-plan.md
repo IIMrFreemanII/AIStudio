@@ -319,7 +319,24 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
     - Checked live through MCP: ⌘↩ (Generate ▸ Queue Workflow) queued a job, which failed at once with no model in
       the isolated session, and its row said why; a real click on its Remove button removed it. The panel idles;
       audit clean.
-- Next: Presets gallery.
+- Done: Presets, on the same pattern: the sidebar's panel, the gallery (⌘N) and Save as Preset.
+  - `PresetsPanel` in `MGSurfaces` lists the presets by category (`SidebarTitle`, `ListRow`, `KindBadge`); each row
+    binds a `PresetItem` of its own. One that can't run is dimmed, with Get (the Models window) or Add (a GPU server).
+  - The gallery and the sheet are MetalGraphics sheets on the main window (`.presentationWindow(.attached)`), presented
+    by `PresetSheets`, a tree one point in size behind the window's content (scene `main-sheets`) until the window
+    moves in phase 4. The menus, the welcome page and the inspector still set `showPresetGallery` and
+    `showSavePresetSheet`; the bridge shows the sheets and clears the flags when they close.
+  - The gallery's cards are rows of three (`HList` in a `VList` row), the 820-point sheet SwiftUI's adaptive grid
+    made; the bridge filters them by the search.
+  - `PresetsBridge` on main mirrors `AppModel.presets`, the installed models and the GPU servers
+    (`withObservationTracking`), reads a user preset's thumbnail once, and does what the panel asks (`PresetsAction`).
+  - Gone: the SwiftUI `PresetsPanel`, `PresetGallery`, `PresetCard` and `SavePresetSheet`, and the snapshot tool's
+    shots 13–14 (shots 6 and 23 now have the sidebar closed); the goldens are `MGSurfacesTests`'
+    `presets-panel-*.png`, `preset-gallery-*.png` and `save-preset-*.png`.
+  - Commands: `presets.open`, `presets.inspect`, `presets.gallery`, `presets.search`, `presets.use`,
+    `presets.getModel`, `presets.delete`, `presets.blank`, `presets.saveSheet`, `presets.save`, `presets.dismiss`;
+    File ▸ New Workflow from Preset… and Save as Preset… map to `presets.gallery` and `presets.saveSheet`.
+- Next: Assets.
 
 ### 4. The workflow editor
 

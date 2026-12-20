@@ -124,7 +124,7 @@ enum Snapshot {
         if let src = model.referenceImageNode?.id {
             model.setLiteral(.string(ref.path), node: src, input: "path", undoManager: nil)
             if let m = model.graph[AppModel.inpaintIDs.mask]?.id { model.setLiteral(.string(mask.path), node: m, input: "path", undoManager: nil) }
-            panel(.presets)
+            panel(nil)  // the Presets panel is MetalGraphics: an offscreen SwiftUI render can't show it
             await render(model, to: dir.appendingPathComponent("6-inpaint-preset.png"))
             model.selection = [src]
             await render(model, to: dir.appendingPathComponent("7-load-image-inspector.png"))
@@ -142,17 +142,15 @@ enum Snapshot {
         }
         model.closeTab(inpaint.id)
 
-        // 11. Settings; 12–14. the XY plot sheet, the preset gallery and save as preset, on the window.
+        // 11. Settings; 12. the XY plot sheet, on the window. (13–14, the preset gallery and Save as Preset, are drawn by
+        // MetalGraphics: their goldens are MGSurfacesTests' preset-*.png.)
         // The Coding Agent tab: the General tab is drawn by MetalGraphics, which an offscreen SwiftUI render can't show.
         await render(CodingAgentSettingsTab().mgWindow("Settings").environment(model).environment(store),
                      to: dir.appendingPathComponent("11-settings.png"), size: CGSize(width: 600, height: 900))
         panel(.workflows)
-        for (n, id, view) in [(12, "plot", AnyView(PlotSheet())), (13, "gallery", AnyView(PresetGallery())),
-                              (14, "save-preset", AnyView(SavePresetSheet()))] {
-            model.presenter.present(id: id) { view }
-            await render(model, to: dir.appendingPathComponent("\(n)-\(["plot-sheet", "preset-gallery", "save-preset"][n - 12]).png"))
-            model.presenter.dismiss(id)
-        }
+        model.presenter.present(id: "plot") { PlotSheet() }
+        await render(model, to: dir.appendingPathComponent("12-plot-sheet.png"))
+        model.presenter.dismiss("plot")
 
         // 15–17. A/B compare in the results pane; 18. the viewer; 19. history as a grid in the Queue panel.
         let images = model.history.indices.filter { model.history[$0].kind == .image }
@@ -214,7 +212,7 @@ enum Snapshot {
         let poster = await MediaIO.posterFrame(videoURL)
         let vt = m.openPreset(m.preset(id: "ltx-t2v")!)
         vt.record([EngineOutput(node: "save", kind: .video, image: poster, url: videoURL)])
-        panel(.presets)
+        panel(nil)  // the Presets panel is MetalGraphics: an offscreen SwiftUI render can't show it
         await render(m, to: dir.appendingPathComponent("23-video-result.png"))
         m.openViewer()
         await render(m, to: dir.appendingPathComponent("24-video-viewer.png"))

@@ -81,6 +81,23 @@ struct QueuePanelHost: View {
     }
 }
 
+/// The sidebar's Presets panel, drawn by MetalGraphics (`PresetsPanel`, kept in step by `PresetsBridge`).
+struct PresetsPanelHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "presets") { PresetsPanel(store: .shared) }
+    }
+}
+
+/// The main window's MetalGraphics sheets (the preset gallery, Save as Preset), until the window itself moves: a point
+/// in the window whose tree presents them in AppKit sheets on it, and draws nothing.
+struct MainSheetsHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "main-sheets") { PresetSheets(store: .shared) }
+            .frame(width: 1, height: 1)
+            .allowsHitTesting(false)
+    }
+}
+
 /// The rail's MetalGraphics Preview panel.
 struct MetalGraphicsPreviewPanel: View {
     var body: some View {

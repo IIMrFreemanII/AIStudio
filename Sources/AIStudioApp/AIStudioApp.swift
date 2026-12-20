@@ -186,6 +186,7 @@ package struct AIStudioApp: App {
             ModelsBridge.current = ModelsBridge(model: model, modelStore: store)
             ServersBridge.current = ServersBridge(model: model)
             QueueBridge.current = QueueBridge(model: model)
+            PresetsBridge.current = PresetsBridge(model: model)
         }
     }
 
@@ -206,6 +207,7 @@ package struct AIStudioApp: App {
                     if ModelsBridge.current == nil { ModelsBridge.current = ModelsBridge(model: model, modelStore: store) }
                     if ServersBridge.current == nil { ServersBridge.current = ServersBridge(model: model) }
                     if QueueBridge.current == nil { QueueBridge.current = QueueBridge(model: model) }
+                    if PresetsBridge.current == nil { PresetsBridge.current = PresetsBridge(model: model) }
                 }
         }
         .defaultSize(width: 1440, height: 900)

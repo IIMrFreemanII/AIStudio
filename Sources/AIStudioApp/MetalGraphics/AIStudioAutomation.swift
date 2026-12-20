@@ -366,6 +366,80 @@ package enum AIStudioAutomation {
                         "Rows can't move with an XY plot queued, or the indices are out of range.")
                 return try queueInspect()
             },
+            "presets.open": { _ in
+                _ = try presetsBridge()
+                // The rail's Presets icon, as the user opens the panel.
+                AppDefaults.shared.set(SidebarPanel.presets.rawValue, forKey: "sidebarPanel")
+                AppDefaults.shared.set(true, forKey: "sidebarOpen")
+                return try presetsInspect()
+            },
+            "presets.inspect": { _ in try presetsInspect() },
+            "presets.gallery": { _ in
+                // File ▸ New Workflow from Preset… (⌘N) and the panel's Gallery… set the same flag.
+                try presetsBridge().perform(.showGallery)
+                return try presetsInspect()
+            },
+            "presets.search": { a in
+                let bridge = try presetsBridge()
+                guard let query = a["query"].string else {
+                    throw AutomationError("invalid_argument", "presets.search needs a query (\"\" clears it).")
+                }
+                bridge.search(query)
+                return try presetsInspect()
+            },
+            "presets.use": { a in
+                let bridge = try presetsBridge()
+                let item = try presetItem(a)
+                try did(item.available, "\(item.name) can't run yet: presets.getModel gets what it lacks.")
+                try did(bridge.perform(.open(item.id)), "\(item.name) could not open.")
+                return try inspect(adding: ["presets": try presetsInspect()])
+            },
+            "presets.getModel": { a in
+                let bridge = try presetsBridge()
+                let item = try presetItem(a)
+                try did(!item.available, "\(item.name) already runs here.")
+                bridge.perform(.getModel(item.id))
+                return try presetsInspect()
+            },
+            "presets.delete": { a in
+                let bridge = try presetsBridge()
+                let item = try presetItem(a)
+                try did(!item.isBuiltIn, "\(item.name) is built in; only your own presets can be deleted.")
+                bridge.perform(.delete(item.id))
+                return try presetsInspect()
+            },
+            "presets.blank": { _ in
+                try presetsBridge().perform(.blank)
+                return try inspect()
+            },
+            "presets.saveSheet": { _ in
+                // File ▸ Save as Preset…, the inspector's and the panel's buttons.
+                try presetsBridge().perform(.showSave)
+                return try presetsInspect()
+            },
+            "presets.save": { a in
+                let bridge = try presetsBridge()
+                let m = PresetsStore.shared.model
+                try did(m.saveShown, "The Save as Preset sheet is not up (presets.saveSheet shows it).")
+                if let name = a["name"].string { m.saveName = name }
+                if let category = a["category"].string {
+                    guard PresetCategoryStyle.order.contains(category) else {
+                        throw AutomationError("invalid_argument", "category is one of \(PresetCategoryStyle.order.joined(separator: ", ")).")
+                    }
+                    m.saveCategory = category
+                }
+                if let summary = a["summary"].string { m.saveSummary = summary }
+                try did(bridge.perform(.save), "A preset needs a name.")
+                return try presetsInspect()
+            },
+            "presets.dismiss": { _ in
+                let bridge = try presetsBridge()
+                let m = PresetsStore.shared.model
+                try did(m.galleryShown || m.saveShown, "Neither the gallery nor the Save as Preset sheet is up.")
+                bridge.closeGallery()
+                bridge.closeSave()
+                return try presetsInspect()
+            },
             "state.save": { _ in
                 let model = try ready()
                 let tabs: [AutomationValue] = try model.tabs.map { tab in
@@ -536,6 +610,41 @@ package enum AIStudioAutomation {
                  "progress": .number(item.progress)]
             }),
         ]
+    }
+
+    /// The presets, as the panel and the gallery show them, and the sheets.
+    static func presetsInspect() throws -> AutomationValue {
+        let bridge = try presetsBridge()
+        let store = PresetsStore.shared
+        let m = store.model
+        return [
+            "presets": .array(store.allItems.map { item in
+                ["id": .string(item.id), "name": .string(item.name), "model": .string(item.modelName),
+                 "category": .string(item.category), "available": .bool(item.available),
+                 "missing": item.available ? .null : .string(item.missingLabel), "builtIn": .bool(item.isBuiltIn),
+                 "thumbnail": .bool(item.hasThumbnail)]
+            }),
+            "gallery": [
+                "shown": .bool(m.galleryShown), "query": .string(m.query),
+                "matches": .array(bridge.galleryMatches.map { .string($0) }),
+            ],
+            "save": m.saveShown
+                ? ["name": .string(m.saveName), "category": .string(m.saveCategory), "summary": .string(m.saveSummary),
+                   "folder": .string(m.presetsFolder)]
+                : .null,
+        ]
+    }
+
+    private static func presetsBridge() throws -> PresetsBridge {
+        guard let bridge = PresetsBridge.current else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        return bridge
+    }
+
+    private static func presetItem(_ a: AutomationValue) throws -> PresetItem {
+        guard let id = a["id"].string, let item = PresetsStore.shared.item(id) else {
+            throw AutomationError("not_found", "No preset with that id (presets.inspect lists them).")
+        }
+        return item
     }
 
     private static func queueBridge() throws -> QueueBridge {
