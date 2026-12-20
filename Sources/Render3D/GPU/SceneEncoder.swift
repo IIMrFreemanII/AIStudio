@@ -47,9 +47,10 @@ struct GBufferTargets {
 /// 2. The tone-map pass (`encodeTonemap`): a full-screen triangle reads that image and writes the final sRGB target.
 ///
 /// The encoder never creates passes, targets or command buffers beyond the helpers that make descriptors and
-/// targets: its owners (OffscreenRenderer, Render3DView) cache those by size and begin the encoders.
+/// targets: its owners (OffscreenRenderer, Render3DFrameDriver) cache those by size and begin the encoders.
 ///
-/// Not thread-safe: one owner at a time (OffscreenRenderer holds its lock, Render3DView is main-thread).
+/// Not thread-safe: one owner at a time (OffscreenRenderer holds its lock, a Render3DFrameDriver belongs to its
+/// host's thread).
 final class SceneEncoder {
     static let hdrFormat = MTLPixelFormat.rgba16Float
     static let depthFormat = MTLPixelFormat.depth32Float

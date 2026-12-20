@@ -563,6 +563,7 @@ let package = Package(
                 "CodeEditing",
                 "MGSurfaces",
                 "MGChat",
+                "Render3DViewport",
                 mg("MetalGraphicsLib"),
                 mg("MetalGraphicsAutomation"),
                 .product(name: "MLX", package: "mlx-swift"),
@@ -706,6 +707,17 @@ let package = Package(
             name: "Render3DTests",
             dependencies: ["Render3D"],
             resources: [.copy("Fixtures")]
+        ),
+        // Render3D's frame driver in a MetalGraphics RenderViewport (docs/metalgraphics-migration-plan.md, 5.8): the
+        // viewer's second host beside Render3DView. Imports MetalGraphicsLib, never SwiftUI.
+        .target(
+            name: "Render3DViewport",
+            dependencies: ["Render3D", mg("MetalGraphicsLib"), mg("MetalGraphicsRendering")]
+        ),
+        // The viewport host headless (HeadlessApp: no window, the window's executor on the test thread).
+        .testTarget(
+            name: "Render3DViewportTests",
+            dependencies: ["Render3DViewport", "Render3D", mg("MetalGraphicsLib"), mg("MetalGraphicsRendering")]
         ),
         // Our own retopology tool: polygon mesh core, OBJ I/O, surface index and the benchmark quality metrics.
         // Always optimized: the remesh, unwrap and bake are 8–100× slower unoptimized, too slow for the Debug app.
