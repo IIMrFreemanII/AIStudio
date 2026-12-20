@@ -10,14 +10,21 @@ import ReactiveUI
 public final class GraphCanvas: SingleChildElement {
     @Bindable let model: EditorModel
     let store: EditorStore
+    /// The mask editor and the XY plot: sheets on the window, presented by this tree.
+    @Bindable let mask: MaskModel
+    @Bindable let plot: PlotModel
+    let sheets: SheetsStore
     /// The node graph's label: what the `graph.*` commands find it by.
     public static let label = "Workflow"
     /// AIStudio's grid: the dots' spacing and what a drag snaps to.
     public static let grid: Float = 24
 
-    public init(store: EditorStore = .shared) {
+    public init(store: EditorStore = .shared, sheets: SheetsStore = .shared) {
         self.model = store.model
         self.store = store
+        self.mask = sheets.mask
+        self.plot = sheets.plot
+        self.sheets = sheets
         super.init()
     }
 
@@ -92,6 +99,8 @@ public final class GraphCanvas: SingleChildElement {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $model.paletteShown) { NodePaletteSheet(store: self.store) }
+        .sheet(isPresented: $mask.shown) { MaskEditorPanel(store: self.sheets) }
+        .sheet(isPresented: $plot.shown) { PlotPanel(store: self.sheets) }
         .presentationWindow(.attached)
     }
 

@@ -193,6 +193,7 @@ package struct AIStudioApp: App {
             EditorBridge.current = EditorBridge(model: model)
             InspectorBridge.current = InspectorBridge(model: model)
             ResultsBridge.current = ResultsBridge(model: model)
+            SheetsBridge.current = SheetsBridge(model: model)
         }
     }
 
@@ -220,6 +221,7 @@ package struct AIStudioApp: App {
                     if EditorBridge.current == nil { EditorBridge.current = EditorBridge(model: model) }
                     if InspectorBridge.current == nil { InspectorBridge.current = InspectorBridge(model: model) }
                     if ResultsBridge.current == nil { ResultsBridge.current = ResultsBridge(model: model) }
+                    if SheetsBridge.current == nil { SheetsBridge.current = SheetsBridge(model: model) }
                 }
         }
         .defaultSize(width: 1440, height: 900)

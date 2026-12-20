@@ -390,10 +390,10 @@ extension AppModel {
 }
 
 /// Which image the mask editor paints over.
-struct MaskEditorTarget: Identifiable {
-    let id = UUID()
-    let imageNode: String
-    let imagePath: String
+package struct MaskEditorTarget: Identifiable {
+    package let id = UUID()
+    package let imageNode: String
+    package let imagePath: String
 }
 
 // MARK: - results & viewer

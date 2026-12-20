@@ -175,6 +175,9 @@ extension AIStudioAutomation {
         commands.merge(mine) { _, new in new }
         commands.merge(Self.inspectorCommands) { _, new in new }
         commands.merge(Self.resultsCommands) { _, new in new }
+        commands.merge(Self.sheetsCommands) { _, new in new }
+        // The library's mask.* (the mask editor's painter, by its label): real strokes through the painter.
+        commands.merge(MediaAutomation.commands.filter { $0.key.hasPrefix("mask.") }) { _, new in new }
         return commands
     }
 

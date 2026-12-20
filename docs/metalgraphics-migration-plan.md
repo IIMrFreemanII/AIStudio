@@ -540,7 +540,7 @@ are the Workflows panel's (phase 3).
 - **Moving:**
   - the mask editor: `MaskPainter` with its toolbar;
   - the XY plot: `PlotSheet` on `Form`;
-  - the upscale cost gate, the Studio run gate and the prompt engine gate.
+  - the upscale cost gate, the Studio run gate and the prompt engine gate (moved to 4.7: see the status).
 - **Commands:** the library's `mask.*`, and `plot.*`.
 - **What goes:** shots 8 and 12.
 - **Staying SwiftUI until phase 5, shown from a SwiftUI host on the window:**
@@ -565,6 +565,9 @@ are the Workflows panel's (phase 3).
   - the centre: the welcome page, or the canvas over the results;
   - the inspector;
   - the window-wide file drop.
+- **The window's sheets** (from 4.6): the three cost gates (upscale, Studio run, prompt engine; `CostGateContent`
+  stays SwiftUI for the prompt chats' card and the Movie studio until phase 5) and Add from Link / Add File, one
+  MetalGraphics sheet that the main window and the Models window each present when they ask for it.
 - **Not moved yet:** the chats, Movies, 3D Objects, Sessions and Servers' Language Models tab sit in
   `NativeView(NSHostingView)`. `MainSheetsHost` goes, since the sheets belong to the tree.
 - **Anchors:** the tree's frames feed `MGTestAnchors` for the Studio agent, `results-button` and `generate-button`
@@ -672,7 +675,33 @@ are the Workflows panel's (phase 3).
   - Known: the audit reports the picture's right-click area as unlabeled — the library's `.contextMenu` wrapper takes
     no label from what it wraps (a library change).
   - Not run: `--smoke-chrome` (the screen was still locked).
-- Next: 4.6, the editor's sheets.
+- Done (MetalGraphics#197): a component mounted while another thread wrote a model it reads kept the old value: it
+  read its models while built and subscribed after. `--smoke-metalgraphics` failed on "the canvas draws its cards"
+  about two runs in five because of it (the canvas host is rebuilt as tabs change); its mount now reads them again
+  when any model was written meanwhile.
+- Done: 4.6, the editor's sheets.
+  - `MaskEditorPanel` (MGSurfaces, `EditorSheets.swift`): Brush / Eraser, the brush size, Undo Stroke, Clear, Cancel,
+    Use Mask, and the library's `MaskPainter` over the picture with the mask it had. `SheetsBridge` opens it from the
+    inspector's Paint Mask… (`maskEditorTarget`); Use Mask renders the strokes at the picture's size
+    (`MaskRaster`), saves the PNG and wires it in as before (one undo step).
+  - `PlotPanel`: each axis's Input menu, Values field (with its hint), Search and replace switch and what the values
+    read as, the count, Queue Plot. The bridge parses the axes as they are typed; X starts on the first Sampler's
+    seed.
+  - Both are sheets the canvas's tree presents; Escape closes them.
+  - Gone: `MaskEditorView`, `MaskEditorSheet`, `PlotSheet`; the snapshot tool's shots 8 and 12.
+  - Commands: `plot.open`, `plot.inspect`, `plot.set`, `plot.queue`, `plot.cancel`, `maskEditor.open`,
+    `maskEditor.inspect`, `maskEditor.stroke`, `maskEditor.brush`, `maskEditor.undo`, `maskEditor.clear`,
+    `maskEditor.use`, `maskEditor.cancel`, and the library's `mask.list`, `mask.inspect`, `mask.stroke` (its
+    `image.*` and `media.*` wait for checks on the results pane) — coverage: 169 commands, no gaps.
+  - Checks: `EditorSheetsTests` (3: a drag paints and Undo Stroke takes it back, Use Mask and Queue Plot ask main,
+    goldens of both light and dark); `--smoke-metalgraphics` (Queue Plot and Use Mask where they refuse, nothing
+    queued or saved); `--smoke-chrome` passes again; checked live with real input: a drag on the picture paints one
+    stroke, Undo Stroke and Escape; Values typed reads "seed 5 · seed 6", "2 × 1 = 2 images"; audit clean, idle, no
+    log errors.
+  - Moved to 4.7: the three cost gates and Add from Link / Add File. The gates open while the welcome page, a chat
+    or a movie is in front, where the canvas's tree is not mounted, and the Models window shows Add from Link too;
+    in 4.7 one tree is always there to present them.
+- Next: 4.7, the spike of SwiftUI inside a tree, then the window's frame.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the

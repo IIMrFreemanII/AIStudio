@@ -168,6 +168,7 @@ extension SmokeTest {
         await checkEditor(model, check: check, run: run, commands: commands)
         await checkInspector(model, check: check, run: run, commands: commands)
         await checkResults(model, check: check, run: run, commands: commands)
+        await checkSheets(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
