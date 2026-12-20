@@ -216,7 +216,8 @@ the tab's results, Escape to close.
 ### The editor's sheets (MetalGraphics, on scene `main`)
 
 The mask editor (the inspector's Paint Mask… on a Load Image) and the XY plot (the title bar's XY Plot button) are
-sheets the canvas's tree presents. The cost gates and Add from Link / Add File are still SwiftUI sheets until 4.7.
+sheets the canvas's tree presents. A cost sheet (a cloud upscale, a Studio run, a prompt engine draft waiting on its
+price) is a sheet the window's tree presents, whatever is in front. Add from Link / Add File is still SwiftUI.
 
 | Command | Arguments | Does |
 | --- | --- | --- |
@@ -225,6 +226,10 @@ sheets the canvas's tree presents. The cost gates and Add from Link / Add File a
 | `plot.set` | `axis` (`x`, default, or `y`), `input` (a key or label; `""` for Y's None), `values`, `replace` | the axis's Input menu, Values field and Search and replace switch; `invalid_argument` for an unknown input |
 | `plot.queue` | none | Queue Plot; `invalid_state` while an axis doesn't read |
 | `plot.cancel` | none | Cancel, Escape |
+| `gate.inspect` | none | the cost sheet: `shown`, `title`, `plans` (`parallel`, `title`), `chosen`, `lines` (`label`, `jobs`, `gpu`, `time`, `cost`), `total`, `run`, `notes` |
+| `gate.choose` | `parallel` | a click on a plan: its lines and price |
+| `gate.run` | none | Run: closes the sheet, tells the plan, starts the run (it costs money: use it on a run you mean); `invalid_state` with none open |
+| `gate.cancel` | none | Cancel, Escape |
 | `maskEditor.open` | `node` (a Load Image with a picture; the reference image when left out) | the inspector's Paint Mask… |
 | `maskEditor.inspect` | none | `shown`, `strokes`, `hasBase` (the mask it had), `brush`, `erasing`, `canUse`; `saveError` when Use Mask could not save |
 | `maskEditor.stroke` | `points` (`[[x, y], …]`, 0…1 from the picture's top left), `width`, `erase` | a drag on the picture: one stroke |

@@ -735,8 +735,12 @@ are the Workflows panel's (phase 3).
     (the window's commands, the settings restored) and `--smoke-chrome` pass; checked live with real input: the
     Sessions panel and the welcome page in their native views, a SwiftUI menu from the welcome page, Blank Workflow
     back to the canvas, the inspector's handle dragged to its 460 limit; idle, no log errors.
-- Next: 4.7b, the title bar in the tree (with the library's drag regions), the welcome page, the three cost gates and
-  Add from Link / Add File (one sheet for the main and Models windows), the viewer over the window in the tree, and
+- Done: the three cost gates (the upscale's, Studio's run, the prompt engine's) are one MetalGraphics sheet the
+  window's tree presents (`CostGatePanel`: the plans, the lines and total, the notes, Cancel and Run), shown by
+  `SheetsBridge` whichever gate waits and closed when the app clears it. `CostGateSheet` stays SwiftUI for the Movie
+  studio and the prompt chats' card (phase 5). Commands `gate.inspect`, `gate.choose`, `gate.run`, `gate.cancel`;
+  checks: a golden light and dark, `--smoke-metalgraphics` on a gate it makes (its Run only notes that it ran).
+- Next: 4.7b, the title bar in the tree (with the library's drag regions), the welcome page, Add from Link / Add File (one sheet for the main and Models windows), the viewer over the window in the tree, and
   the snapshot tool's remaining shots of the window.
 
 **Risks:**

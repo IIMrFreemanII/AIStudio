@@ -5,6 +5,7 @@ import GraphRuntime
 import MGSurfaces
 import ImageIO
 import MetalGraphicsAutomation
+import MovieCore
 import UniformTypeIdentifiers
 
 extension SmokeTest {
@@ -49,6 +50,39 @@ extension SmokeTest {
         _ = await run("plot.cancel", .object([:]))
         check(SheetsStore.shared.plot.shown == false, "plot.cancel closes it")
         await refuses("plot.cancel", .object([:]), "with it closed")
+
+        // A cost sheet, on a gate made here: its Run only notes that it ran.
+        await refuses("gate.run", .object([:]), "with no cost sheet open")
+        var ran: [Int] = []
+        let estimate = CostEstimate(title: "Upscale 4 images", plans: [
+            CostEstimate.Plan(parallel: 1, lines: [CostEstimate.Line(label: "Upscale", count: 4, gpu: "L4", seconds: 240, usd: 0.08)], wallSeconds: 240),
+            CostEstimate.Plan(parallel: 2, lines: [CostEstimate.Line(label: "Upscale", count: 4, gpu: "L4", seconds: 300, usd: 0.11)], wallSeconds: 150),
+        ], chosen: 1, notes: ["Prices are estimates."])
+        model.pendingCostGate = CostGate(estimate: estimate, run: { ran.append(0) }, choose: { ran.append($0) })
+        await settle()
+        if let r = await run("gate.inspect", .object([:])) {
+            check(r["shown"].bool == true && r["plans"].array?.count == 2 && r["chosen"].number == 1,
+                  "a run waiting on its cost shows the sheet, one GPU each chosen")
+            check(r["run"].string == "Run (≈ $0.08)" && r["lines"].array?.first?["time"].string == "4:00", "with its lines and price")
+        }
+        if let r = await run("gate.choose", ["parallel": 2]) {
+            check(r["run"].string == "Run (≈ $0.11)", "choosing two GPUs shows that plan's price")
+        }
+        _ = await run("gate.run", .object([:]))
+        await settle()
+        check(ran == [2, 0] && model.pendingCostGate == nil && !SheetsStore.shared.gate.shown,
+              "Run closes the sheet, tells the plan, then runs")
+        model.pendingCostGate = CostGate(estimate: estimate, run: { ran.append(-1) })
+        await settle()
+        _ = await run("gate.cancel", .object([:]))
+        await settle()
+        check(!ran.contains(-1) && model.pendingCostGate == nil, "Cancel closes it and runs nothing")
+        model.studioRunGate = CostGate(estimate: estimate, run: {})
+        await settle()
+        check(SheetsStore.shared.gate.shown, "Studio's run gate shows the same sheet")
+        model.studioRunGate = nil
+        await settle()
+        check(!SheetsStore.shared.gate.shown, "and the app clearing it closes it")
 
         // The mask editor, on a picture made here.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-mask-\(UUID().uuidString)")

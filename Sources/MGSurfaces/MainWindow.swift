@@ -167,6 +167,8 @@ public final class MainWindowStore: @unchecked Sendable {
 public final class MainWindow: SingleChildElement {
     @Bindable let model: MainWindowModel
     let store: MainWindowStore
+    /// The cost gates: sheets on the window, whatever is in front.
+    @Bindable let gate: CostGateModel
     let centreHost: NativeViewHost
     let helperHost: NativeViewHost
     let sidebarHost: NativeViewHost
@@ -178,6 +180,7 @@ public final class MainWindow: SingleChildElement {
     public init(store: MainWindowStore = .shared) {
         self.model = store.model
         self.store = store
+        self.gate = SheetsStore.shared.gate
         self.centreHost = store.centre ?? NativeViewHost(label: "Centre") { NSView() }
         self.helperHost = store.helper ?? NativeViewHost(label: "Graph Helper") { NSView() }
         self.sidebarHost = store.sidebar ?? NativeViewHost(label: "Sidebar") { NSView() }
@@ -329,6 +332,8 @@ public final class MainWindow: SingleChildElement {
             VList(spacing: 0, items: self.slot) { _ in PresetSheets(store: .shared) }.frame(width: 1, height: 1)
         }
         .dropDestination(for: ExternalItem.self, action: self.dropped, isTargeted: self.targeted)
+        .sheet(isPresented: $gate.shown) { CostGatePanel(store: .shared) }
+        .presentationWindow(.attached)
     }
 
     private func drag(_ value: DragGesture.Value, _ current: Float, _ delta: Float) -> Float {
