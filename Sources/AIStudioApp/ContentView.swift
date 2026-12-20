@@ -68,7 +68,6 @@ struct ContentView: View {
         }
         .navigationTitle(model.active.name + (model.active.isDirty ? " — Edited" : ""))
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }
-        .mgSheet("upscale-cost-gate", item: $model.pendingCostGate) { gate in CostGateSheet(gate: gate) }
         .mgSheet("character-gallery", isPresented: $model.showCharacterGallery) { CharacterGallery() }
         .mgSheet("character-editor", item: $model.editingCharacter) { e in CharacterEditor(edit: e) }
         .mgSheet("character-creator", item: $model.creatingCharacter) { e in CharacterCreator(edit: e) }
@@ -79,8 +78,6 @@ struct ContentView: View {
         }
         .mgSheet("llm-add", item: $model.llmAddRequest) { r in LLMAddSheet(request: r) }
         .mgSheet("llm-settings", item: $model.llmSettingsRequest) { r in LLMSettingsSheet(request: r) }
-        .mgSheet("studio-run-gate", item: $model.studioRunGate) { gate in CostGateSheet(gate: gate) }
-        .mgSheet("prompt-engine-gate", item: $model.promptEngineGate) { gate in CostGateSheet(gate: gate) }
         .task { model.llm.start() }
         .mgPresentationHost(model.presenter)
     }

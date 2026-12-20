@@ -16,6 +16,31 @@ extension AIStudioAutomation {
                 return try plotInspect()
             },
             "plot.inspect": { _ in try plotInspect() },
+            "gate.inspect": { _ in try gateInspect() },
+            "gate.choose": { a in
+                _ = try sheets()
+                let g = SheetsStore.shared.gate
+                try did(g.shown, "No cost sheet is open.")
+                guard let parallel = a["parallel"].number.map(Int.init), g.plans.contains(where: { $0.parallel == parallel }) else {
+                    throw AutomationError("invalid_argument", "gate.choose needs parallel, one of the plans' (gate.inspect lists them).")
+                }
+                // A click on the plan.
+                g.chosen = parallel
+                try await Task.sleep(for: .milliseconds(50))
+                return try gateInspect()
+            },
+            "gate.run": { _ in
+                let bridge = try sheets()
+                try did(SheetsStore.shared.gate.shown && bridge.runGate(), "No cost sheet is open.")
+                return try gateInspect()
+            },
+            "gate.cancel": { _ in
+                let bridge = try sheets()
+                try did(SheetsStore.shared.gate.shown, "No cost sheet is open.")
+                bridge.cancelGate()
+                try await Task.sleep(for: .milliseconds(50))
+                return try gateInspect()
+            },
             "plot.set": { a in
                 _ = try sheets()
                 let p = SheetsStore.shared.plot
@@ -120,6 +145,19 @@ extension AIStudioAutomation {
             "y": ["input": .string(p.title(p.yKey, none: true)), "values": .string(p.yText), "replace": .bool(p.yReplace),
                   "reads": .string(p.yInfo), "failed": .bool(p.yFailed)],
             "summary": .string(p.summary), "ready": .bool(p.ready),
+        ]
+    }
+
+    static func gateInspect() throws -> AutomationValue {
+        _ = try sheets()
+        let g = SheetsStore.shared.gate
+        return [
+            "shown": .bool(g.shown), "title": .string(g.title),
+            "plans": .array(g.plans.map { ["parallel": .number(Double($0.parallel)), "title": .string($0.title)] }),
+            "chosen": .number(Double(g.chosen)),
+            "lines": .array(g.lines.map { ["label": .string($0.label), "jobs": .string($0.count), "gpu": .string($0.gpu),
+                                           "time": .string($0.time), "cost": .string($0.cost)] }),
+            "total": .string(g.totalCost), "run": .string(g.runTitle), "notes": .string(g.notes),
         ]
     }
 

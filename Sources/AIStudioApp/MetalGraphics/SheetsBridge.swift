@@ -4,6 +4,7 @@ import GraphRuntime
 import ImageIO
 import MetalGraphicsLib
 import MGSurfaces
+import MovieCore
 import Observation
 import UniformTypeIdentifiers
 
@@ -21,6 +22,7 @@ package final class SheetsBridge {
     private let store: SheetsStore
     private var mask: MaskModel { self.store.mask }
     private var plot: PlotModel { self.store.plot }
+    private var gate: CostGateModel { self.store.gate }
     private var watchers: [ModelWatcher] = []
     private var mirroring = false
     /// The picture being painted on, at its own size.
@@ -31,7 +33,7 @@ package final class SheetsBridge {
         self.model = model
         self.store = store
         store.setActions(perform: { [weak self] action in self?.perform(action) })
-        for observers in [store.mask.__observers(named: "*"), store.plot.__observers(named: "*")] {
+        for observers in [store.mask.__observers(named: "*"), store.plot.__observers(named: "*"), store.gate.__observers(named: "*")] {
             let watcher = ModelWatcher { [weak self] in self?.treeChanged() }
             observers.add(watcher, token: 0)
             self.watchers.append(watcher)
@@ -39,14 +41,106 @@ package final class SheetsBridge {
         self.observe()
     }
 
-    /// Opens the mask editor when the inspector asks for it.
+    /// Opens the mask editor when the inspector asks for it, and a cost sheet when a run waits on one.
     private func observe() {
         guard let model else { return }
-        let target = withObservationTracking { model.maskEditorTarget } onChange: { [weak self] in
+        let (target, gates) = withObservationTracking { () -> (MaskEditorTarget?, [CostGate?]) in
+            (model.maskEditorTarget, [model.pendingCostGate, model.studioRunGate, model.promptEngineGate])
+        } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
         if let target, !self.mask.shown { self.openMask(target) }
         if target == nil, self.mask.shown { self.set { self.mask.shown = false } }
+        self.showGate(gates)
+    }
+
+    // MARK: Cost gates
+
+    /// Which of the app's three gates is shown: the upscale's, Studio's run, the prompt engine's.
+    private var gateSource: Int?
+    private var gateID: UUID?
+
+    /// The first gate waiting, shown; none (cleared by Run, Cancel or the app itself), closed.
+    private func showGate(_ gates: [CostGate?]) {
+        guard let index = gates.firstIndex(where: { $0 != nil }), let gate = gates[index] else {
+            if self.gate.shown { self.set { self.gate.shown = false } }
+            self.gateSource = nil
+            self.gateID = nil
+            return
+        }
+        guard gate.id != self.gateID else { return }
+        self.gateSource = index
+        self.gateID = gate.id
+        let e = gate.estimate
+        // The estimate's own pick (one GPU unless several save real waiting).
+        let chosen = e.plans.first { $0.lines == e.lines }?.parallel ?? e.plans.first?.parallel ?? 0
+        self.set {
+            self.gate.title = e.title
+            self.gate.plans = e.plans.count > 1 ? e.plans.map { plan in
+                let gpus = plan.parallel == 1 ? "One GPU each" : "Up to \(plan.parallel) GPUs at once"
+                return CostGatePlan(
+                    id: "\(gate.id)-\(plan.parallel)", parallel: plan.parallel,
+                    title: "\(gpus) · ≈ \(CostEstimate.format(plan.usd)) · done in ~\(Self.time(plan.wallSeconds))",
+                    help: plan.parallel == 1 ? "Cheapest: one GPU per kind of job, the jobs one after another"
+                        : "Sooner: each extra GPU loads the model and stays up after its last job, so it costs more")
+            } : []
+            self.gate.chosen = chosen
+            self.gate.notes = e.notes.map { "• " + $0 }.joined(separator: "\n")
+            self.gate.shown = true
+        }
+        self.readGate()
+    }
+
+    /// The chosen plan's lines and total (the estimate's own lines when it offers no choice).
+    private func readGate() {
+        guard let gate = self.currentGate() else { return }
+        let e = gate.estimate
+        let lines = e.plans.first { $0.parallel == self.gate.chosen }?.lines ?? e.lines
+        let usd = lines.reduce(0) { $0 + $1.usd }, seconds = lines.reduce(0) { $0 + $1.seconds }
+        let id = "\(gate.id)-\(self.gate.chosen)"
+        self.set {
+            put(self.gate, \.lines, lines.enumerated().map { i, line in
+                CostGateLine(id: "\(id)-\(i)", label: line.label, count: "\(line.count)", gpu: line.gpu,
+                             time: Self.time(line.seconds), cost: CostEstimate.format(line.usd))
+            })
+            put(self.gate, \.totalTime, Self.time(seconds))
+            put(self.gate, \.totalCost, "≈ " + CostEstimate.format(usd))
+            // No amount when the price isn't known (the notes say so), rather than "≈ $0.00".
+            put(self.gate, \.runTitle, usd > 0 ? "Run (≈ \(CostEstimate.format(usd)))" : "Run")
+        }
+    }
+
+    private func currentGate() -> CostGate? {
+        guard let model, let source = self.gateSource else { return nil }
+        return [model.pendingCostGate, model.studioRunGate, model.promptEngineGate][source]
+    }
+
+    private func clearGate() {
+        guard let model, let source = self.gateSource else { return }
+        switch source {
+        case 0: model.pendingCostGate = nil
+        case 1: model.studioRunGate = nil
+        default: model.promptEngineGate = nil
+        }
+    }
+
+    /// Run: the sheet closes, the chosen plan is told, the run starts.
+    @discardableResult package func runGate() -> Bool {
+        guard let gate = self.currentGate() else { return false }
+        let plan = gate.estimate.plans.isEmpty ? nil : self.gate.chosen
+        self.clearGate()
+        if let plan { gate.choose(plan) }
+        gate.run()
+        return true
+    }
+
+    package func cancelGate() { self.clearGate() }
+
+    /// "1:05", "0:08", "1:02:05".
+    static func time(_ seconds: Double) -> String {
+        let s = Int(seconds.rounded())
+        if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     private func set(_ body: () -> Void) {
@@ -59,6 +153,9 @@ package final class SheetsBridge {
     private func treeChanged() {
         guard !self.mirroring, let model else { return }
         if !self.mask.shown, model.maskEditorTarget != nil { model.maskEditorTarget = nil }
+        // Escape closed the cost sheet: Cancel. A plan chosen: its lines.
+        if !self.gate.shown, self.gateSource != nil { self.clearGate() }
+        if self.gate.shown { self.readGate() }
         if self.plot.shown { self.readPlot() }
     }
 
@@ -220,6 +317,8 @@ package final class SheetsBridge {
         case .cancelMask: self.closeMask()
         case .queuePlot: self.queuePlot()
         case .cancelPlot: self.closePlot()
+        case .runGate: self.runGate()
+        case .cancelGate: self.cancelGate()
         }
     }
 }

@@ -70,7 +70,8 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - **Results and the viewer** (MetalGraphics, scene `main`; the viewer is scene `viewer`): `results.inspect`, `results.show {id|index,
   open}`, `results.reveal`, `results.copy`, `results.hide`, `viewer.open`, `viewer.step {by}`, `viewer.zoom {to}`,
   `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model.
-- **The editor's sheets** (MetalGraphics, on scene `main`): the XY plot, `plot.open`, `plot.inspect`,
+- **The editor's sheets** (MetalGraphics, on scene `main`): a cost sheet, `gate.inspect`, `gate.choose {parallel}`,
+  `gate.run` (starts a paid run: only on one the user means), `gate.cancel`; the XY plot, `plot.open`, `plot.inspect`,
   `plot.set {axis, input, values, replace}`, `plot.queue`, `plot.cancel`; the mask editor, `maskEditor.open {node}`,
   `maskEditor.inspect`, `maskEditor.stroke {points, width, erase}`, `maskEditor.brush {size, erasing}`,
   `maskEditor.undo`, `maskEditor.clear`, `maskEditor.use`, `maskEditor.cancel`; the library's `mask.list`,

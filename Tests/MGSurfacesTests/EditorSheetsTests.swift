@@ -111,4 +111,30 @@ final class EditorSheetsTests: XCTestCase {
             assertSnapshot(plot.snapshot(), named: "plot-sheet-\(theme.0)", testCase: self)
         }
     }
+
+    func testTheCostSheetLooksAsRecorded() {
+        let store = SheetsStore()
+        let g = store.gate
+        g.title = "Upscale 4 images"
+        g.plans = [
+            CostGatePlan(id: "a", parallel: 1, title: "One GPU each · ≈ $0.08 · done in ~4:00", help: ""),
+            CostGatePlan(id: "b", parallel: 2, title: "Up to 2 GPUs at once · ≈ $0.11 · done in ~2:30", help: ""),
+        ]
+        g.chosen = 1
+        g.lines = [
+            CostGateLine(id: "l1", label: "Upscale ×4", count: "4", gpu: "L4", time: "4:00", cost: "$0.08"),
+            CostGateLine(id: "l2", label: "Load the model", count: "1", gpu: "L4", time: "0:40", cost: "$0.01"),
+        ]
+        g.totalTime = "4:40"
+        g.totalCost = "≈ $0.09"
+        g.notes = "• Prices are estimates."
+        g.runTitle = "Run (≈ $0.09)"
+        let h = UIHarness(size: float2(560, 420)) { CostGatePanel(store: store) }
+        defer { h.context.setTheme(.light) }
+        for theme in [("light", Theme.light), ("dark", Theme.dark)] {
+            h.context.setTheme(theme.1)
+            h.settle()
+            assertSnapshot(h.snapshot(), named: "cost-gate-\(theme.0)", testCase: self)
+        }
+    }
 }
