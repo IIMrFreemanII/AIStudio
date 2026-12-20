@@ -40,6 +40,10 @@ package final class MainWindowBridge {
         let views = MainWindowHosting.views(model: model, store: modelStore)
         // The sidebar panels of the modules above MGSurfaces.
         store.setPanel(MainPanel.chats.rawValue) { SessionsPanel(store: .shared) }
+        store.setPanel(MainPanel.servers.rawValue) { ServersTabsPanel(servers: .shared, store: .shared) }
+        // The language models' sheets, which the window's tree presents (`LanguageModelsBridge` asks for them).
+        store.setSheet(LanguageModelsBridge.addSheet) { LLMAddPanel(store: .shared) }
+        store.setSheet(LanguageModelsBridge.settingsSheet) { LLMSettingsPanel(store: .shared) }
         store.setHosts(centre: NativeViewHost(views.centre, label: "Centre"),
                        helper: NativeViewHost(views.helper, label: "Graph Helper"),
                        sidebar: NativeViewHost(views.sidebar, label: "Sidebar panel"))
@@ -154,6 +158,10 @@ package final class MainWindowBridge {
             if panel == .assets { AssetsBridge.current?.appeared() }
             if panel == .workflows { WorkflowsBridge.current?.appeared() }
             if panel == .chats { SessionsBridge.current?.appeared() }
+            if panel == .servers {
+                ServersBridge.current?.appeared()
+                if ServersStore.shared.model.tab == ServersTab.languageModels.rawValue { LanguageModelsBridge.current?.appeared() }
+            }
         }
         if !open { self.shownPanel = nil }
     }

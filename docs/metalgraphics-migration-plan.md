@@ -1196,6 +1196,31 @@ the library's docs)
       delete it, then deletes it;
     - `--smoke-sessions`, `--smoke-explorer` (its sidebar anchors), `--smoke-chrome` pass;
     - checked live: the panel in the tree, audit clean, idle, no log errors.
+- Done: 5.3's language models: the Servers panel is wholly in the window's tree, and its two sheets are the tree's.
+  - `ServersTabsPanel` (MGChat, registered with `MainWindowStore.setPanel`): the library's segmented `Picker` over
+    MGSurfaces' `ServersPanel` and `LanguageModelsPanel`; the tab is `ServersModel.tab`. `.servers` is no longer a
+    SwiftUI panel: one `NativeView` fewer, and `ServersListHost`'s nested host is gone.
+  - `LanguageModelsPanel`: Add a model, each server's error, installs in progress, the models (facts, the engine chip
+    as `EngineChip` draws it, a failed action with ×, the menu: New Chat, Start / Shut Down GPU / Cancel the Start,
+    GPUs and Context…, Make Mac Copy…, Remove…) and the Mac copies (Retry, Dismiss, ×).
+  - `LLMAddPanel` and `LLMSettingsPanel`, presented by the window's tree through `MainWindowStore.setSheet` (a sheet
+    slot for modules above MGSurfaces). `ContentView`'s `llm-add` and `llm-settings` `.mgSheet`s are gone, and
+    `ChatsModel.llmAddRequest` (the chat header's Add a Model from a Link…) now opens the tree's sheet.
+  - `LanguageModelsBridge` mirrors `LLMCatalog` and runs the sheets' work (inspect, install, plan, update, warm,
+    stop, remove, Mac copies; the file panel on main). `EngineChip`'s words moved to `EngineText` (ChatKit, no UI),
+    which both draw. `LLMModelsSection.swift` and the SwiftUI `ServersRailPanel` are deleted; the snapshot tool's shots
+    58 and 60 (both settings sheets) go, their goldens being `MGChatTests`'.
+  - The anchors `servers-tabs`, `llm-action-error` and `mac-copy-row` come from the tree's frames.
+  - Commands `llm.*` (`inspect`, `add`, `lookUp`, `install`, `settings`, `close`, `chat`, `start`, `stop`,
+    `macCopy`, `remove`, `dismissError`); `servers.show` switches the tree's tab.
+  - Checks:
+    - `LanguageModelsPanelTests` (9, goldens light and dark of the tab and both sheets); `MGSurfacesTests` pass;
+    - `--smoke-metalgraphics` opens the panel in the tree and, on a GPU server where nothing listens, its error, the
+      Add sheet and a failed Look Up, and every refusal; `--smoke-chat` on the fake GPU server lists the fake model,
+      looks a link up (installs nothing), loads, re-plans and saves its settings, chats with it, asks before Remove,
+      refuses Start and Mac copy where they can't, and shuts it down; `--smoke-chrome`, `--smoke-local-llm`,
+      `--smoke-explorer` pass; coverage 226 commands, no gaps;
+    - checked live: the tab and both sheets driven by label, audit clean, idle, no log errors.
 
 - Done: 5.8's engine part, no UI moved yet.
   - `Render3DFrameDriver` (`Render3D`) holds what `Render3DView` did: the scene, the camera and its animation, the

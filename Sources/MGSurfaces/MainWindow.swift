@@ -14,7 +14,7 @@ public final class MainWindowModel {
     public var sidebarOpen: Bool = true
     /// `MainPanel`'s raw value.
     public var panel: String = "workflows"
-    /// The panel is SwiftUI (Movies, 3D Objects, Sessions, Servers): shown in the sidebar's native view.
+    /// The panel is SwiftUI (Movies, 3D Objects): shown in the sidebar's native view.
     public var swiftUIPanel: Bool = false
     public var sidebarWidth: Float = 270
     /// The workflow is in front: the canvas over the results; else the centre's native view.
@@ -54,6 +54,10 @@ public final class MainWindowModel {
     public var studioFrame: SIMD4<Float> = .zero
     public var generateFrame: SIMD4<Float> = .zero
     public var resultsButtonFrame: SIMD4<Float> = .zero
+    /// A sheet from a module above this one (`MainWindowStore.setSheet`): its id, and whether it is up. The language
+    /// models' Add a Model and settings sheets.
+    public var appSheet: String = ""
+    public var appSheetShown: Bool = false
 
     public init() {}
 }
@@ -94,7 +98,7 @@ public enum MainPanel: String, CaseIterable, Sendable {
     }
 
     /// Still SwiftUI: shown in the sidebar's native view.
-    public var isSwiftUI: Bool { [.movies, .objects, .servers].contains(self) }
+    public var isSwiftUI: Bool { [.movies, .objects].contains(self) }
 }
 
 /// A model in memory, in the gauge's menu: Unload frees it, unless a run holds it.
@@ -196,6 +200,8 @@ public final class MainWindowStore: @unchecked Sendable {
     /// Sidebar panels drawn by modules above this one (the chats' and the studios'), made by the app: a panel's
     /// rail id to its content.
     private var panelMakers: [String: @Sendable () -> UIElement] = [:]
+    /// Sheets drawn by modules above this one, by id (`MainWindowModel.appSheet`).
+    private var sheetMakers: [String: @Sendable () -> UIElement] = [:]
 
     public init() {}
 
@@ -207,6 +213,17 @@ public final class MainWindowStore: @unchecked Sendable {
     /// The registered panel's content, or nothing.
     public func makePanel(_ id: String) -> UIElement {
         let make = self.lock.withLock { self.panelMakers[id] }
+        return make?() ?? EmptyElement()
+    }
+
+    /// Registers a sheet from a module above this one, shown while `appSheet` names it and `appSheetShown` is set.
+    public func setSheet(_ id: String, _ make: @escaping @Sendable () -> UIElement) {
+        self.lock.withLock { self.sheetMakers[id] = make }
+    }
+
+    /// The registered sheet's content, or nothing.
+    public func makeSheet(_ id: String) -> UIElement {
+        let make = self.lock.withLock { self.sheetMakers[id] }
         return make?() ?? EmptyElement()
     }
 
@@ -384,6 +401,9 @@ public final class MainWindow: SingleChildElement {
                         if self.model.panel == "chats" {
                             VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("chats") }
                         }
+                        if self.model.panel == "servers" {
+                            VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("servers") }
+                        }
                         if self.model.panel == "metalgraphics" {
                             VList(spacing: 0, items: self.slot) { _ in PreviewPanel(store: .shared) }
                         }
@@ -524,6 +544,7 @@ public final class MainWindow: SingleChildElement {
         .dropDestination(for: ExternalItem.self, action: self.dropped, isTargeted: self.targeted)
         .sheet(isPresented: $gate.shown) { CostGatePanel(store: .shared) }
         .sheet(isPresented: $libraryAdd.mainShown) { LibraryAddPanel(store: .shared) }
+        .sheet(isPresented: $model.appSheetShown) { self.store.makeSheet(self.model.appSheet) }
         .presentationWindow(.attached)
     }
 

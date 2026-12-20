@@ -60,7 +60,7 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `models.dismiss` | none | closes the window's sheets, its dialog and the Add sheet |
 | `servers.open` | none | opens the rail on the Servers panel (what Manage Servers… and the Add a GPU Server buttons do); returns `servers.inspect` |
 | `servers.inspect` | none | the panel as the bridge keeps it: `tab` (`servers`, `languageModels`), `target` (where the active tab runs: `local` or a server's id), `refreshing`, the rows `mac` (This Mac first, id `local`) and `gpu` (`id`, `name`, `detail`, `status`: `none`/`unknown`/`checking`/`online`/`offline`, `target`, `info`, `failure`, `insecure`, `functions`, `functionsOpen`), and the `editor` (`shown`, `id`, `new`, `kind`, `name`, `url`, `urlValid`, `insecure`, `tokenTyped`, `testing`, `result`, `ok`) |
-| `servers.show` | `tab` (`servers`, `languageModels`) | the panel's tab switch; Language Models (SwiftUI) only while a GPU server is saved |
+| `servers.show` | `tab` (`servers`, `languageModels`) | the panel's tab switch (its segments); Language Models only while a GPU server is saved (`llm.*` below) |
 | `servers.refresh` | none | the header's refresh: checks every server and the language models (network); `invalid_state` while a check runs |
 | `servers.target` | `id` (`local` for This Mac) | a click on a Mac row, or Run This Tab Here: the active tab runs there |
 | `servers.check` | `id` | Check Connection: asks the server for its info (network; a GPU server starts no GPU) |
@@ -319,7 +319,8 @@ Before the window has opened, every command returns `not_ready`.
 | | a folder's row | `Use for Images`, `Remove` |
 | | the sheets | download: `I accept the license`, `Read the License`, `Cancel`, `Download`; rename: `Name`, `Cancel`, `Rename`; the dialog: `Move to Trash`, `Cancel` |
 | | the fields | `Hugging Face token`, `Civitai API key` (secure fields) |
-| Servers panel (scene `main`, the list in its own view, scene `servers`, in the rail) | the header | `Check every server` (`Checking the servers…` while it runs), `Add a server` (icon buttons, by `.help`) |
+| Servers panel (scene `main`, in the rail) | the tab switch | segments `Servers` and `Language Models` (`.accessibilityLabel` "Servers tab", while a GPU server is saved) |
+| | the header | `Check every server` (`Checking the servers…` while it runs), `Add a server` (icon buttons, by `.help`) |
 | | a server's row | a click on a Mac row runs the tab there; its menu (right click): `Run This Tab Here`, `Check Connection` (`Checking…`), `Open Dashboard`, `Edit…`, `Remove`; a GPU server's functions are a disclosure titled with their summary |
 | | the editor (a window of its own, scene `presentation`, attached to the app's) | `Kind` (segments `Mac server`/`GPU server`, new servers only); the fields by their prompts: name `Studio Mac` or `Modal`, URL `https://studio.tail1234.ts.net` or `https://you--aistudio-gpu-api.modal.run`, token (secure field) `from aistudio-cli serve`, `wk-….ws-… (Modal proxy token)` or `unchanged`; `Test`, `Cancel`, `Save` |
 | Queue panel (scene `main`, in the rail) | the header | `Clear Finished`, `Cancel All` |
@@ -340,8 +341,45 @@ Before the window has opened, every command returns `not_ready`.
 The Settings window's Coding Agent tab is still SwiftUI (ChatKit's, until phase 5): reach it through `native` menus
 or computer use.
 
-The Servers panel's Language Models tab is still SwiftUI (ChatKit's section and its sheets, until phase 5):
-`servers.show {tab: "languageModels"}` switches to it; drive it through computer use. The tab switch itself is SwiftUI.
+### Language models (MetalGraphics, scene `main`: the Servers panel's tab, and two sheets the window presents)
+
+The Servers panel's `Language Models` tab (its segment, while a GPU server is saved): the header's `Add a model` (+,
+`.help` "Add a model from a Hugging Face link"), then per server its error, its installs in progress (name, state,
+a bar), its models and This Mac's Mac copies. A model's row (by its `.help` "Chat with <name>") chats with it on a
+click; its engine chip (`.help`: the state's tooltip); a failed action's line with `Dismiss`; its menu (right click):
+`New Chat`, then (not Claude's) `Start` / `Shut Down GPU` / `Cancel the Start` (or what runs, greyed out),
+`GPUs and Context…` (This Mac's: `Context…`), `Make Mac Copy…` (a GPU server's, while This Mac's server can run),
+`Remove…`. A Mac copy's row: `Retry` and `Dismiss` when it failed, `Cancel` (×). The Studio agent's anchors:
+`servers-tabs`, `llm-action-error`, `mac-copy-row`.
+
+The sheets (windows of their own, scene `presentation`, attached to the main window; Escape closes them):
+- **Add a Model from a Link**: `Server` (a menu, with several), the link field (its prompt `Qwen/Qwen3.8-Flash-Next-FP8
+  or a Civitai link`, or on This Mac `A Hugging Face GGUF link, or choose a .gguf file on this Mac`; Return looks it
+  up), `Look Up`; on This Mac `Choose GGUF File…`, `Choose Projector…` / `Choose Another…`, `Remove`; once found the
+  `Quantization`, `GPUs` and `Context` menus (by `.help`: "The GGUF file it downloads", "The GPUs it runs on", "How
+  many tokens of context"), the fields `Name` and `ID`; `Cancel`, `Install`.
+- **GPUs, Context and Start-up**: the `Context` and `GPUs` menus, the fallback list (each GPU's `Try it earlier` and
+  `Don't try this GPU`, and the `Add a GPU to Try` menu), `Weight loading` (a menu: `Standard`, `Fast start`, `Run:ai
+  streamer`), the switches `GPU snapshot (experimental)` and `Faster replies (MTP)`; `Cancel`, `Save and Restart`
+  (a running model), `Save`.
+
+Install, Start, Make Mac Copy and Remove start real work (a download, a GPU billed by the second, a conversion, a
+deletion on the server): check them only where they refuse, and never run them unasked. Look Up and the settings'
+plan only ask the server.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `llm.inspect` | none | `tab`, `canAdd`, `hint`, `errors` (a line per server that didn't answer), `installs` (`id`, `name`, `state`, `progress`, `error`), `models` (`server`, `model`, `name`, `detail`, `subscription`, `state`, `chip`, `busy`, `failure`, `menu`: `power`, `powerEnabled`, `settings`, `idle`, `macCopy`, `macCopyEnabled`), `macCopies` (`server`, `model`, `name`, `state`, `failed`, `error`), and the sheets: `add` (`servers`, `server`, `local`, `link`, `busy`, `error`, `file`, `projector`, `found` (`repo`, `facts`, `parsers`, `notes`, `noFit`), `quants`, `gpus`, `gpu`, `contexts`, `context`, `name`, `id`, `canInstall`; each list's `id`, `title`, `checked`) and `settings` (`server`, `model`, `title`, `loaded`, `error`, `busy`, `replanning`, `contexts`, `context`, `gpus`, `gpu`, `fallbacks`, `fallbackChoices`, `smaller`, `note`, `agents`, `loadFormat`, `loadFormatEnabled`, `snapshot`, `snapshotEnabled`, `mtp`, `coldStart`, `lastStart`, `running`), null when closed |
+| `llm.add` | `server`, `link`, `name`, `id`, `file`, `projector` (paths, This Mac), `quant`, `gpu` (a label: `H100`, `2× H200`), `context` (tokens); each optional | the header's + (on `server`), then the fields as typed or picked; `file`/`projector` stand for the open panel and look the link up; `quant` looks it up again |
+| `llm.lookUp` | none | Look Up (Return in the link field): waits for it (the server reads the model's files' facts; nothing downloads) |
+| `llm.install` | none | Install: the server downloads the model; `invalid_state` before a Look Up found one that fits |
+| `llm.settings` | `server`, `model` (to open it), `context` (tokens; re-planned), `gpu` (a label), `loadFormat` (`auto`, `processed`, `runai`), `fallbacks` (GPU labels, in order), `snapshot`, `mtp`, `save` (`true`, or `"restart"`) | GPUs and Context… on the model's menu, then the sheet's menus and switches, then Save (and Restart) |
+| `llm.close` | none | the sheet's Cancel |
+| `llm.chat` | `server`, `model`, `new` | a click on the model's row (its chat, else a new one); `new: true` is the menu's New Chat |
+| `llm.start` / `llm.stop` | `server`, `model` | the menu's Start / Shut Down GPU or Cancel the Start; `invalid_state` when the menu doesn't offer it (a subscription model, one that runs or is stopping) |
+| `llm.macCopy` | `server`, `model`, `action` (`start`, `cancel`, `retry`) | Make Mac Copy… (the cost sheet comes first), or a copy's ×/Dismiss and Retry |
+| `llm.remove` | `server`, `model` | Remove…: the window asks first; nothing is removed until it is answered |
+| `llm.dismissError` | `server`, `model` | the × on the model's failed action |
 
 ### Add from Link and Add LoRA File (MetalGraphics, a sheet on scene `main` or `models`)
 

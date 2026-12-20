@@ -58,14 +58,6 @@ struct ModelsWindow: View {
     }
 }
 
-/// The Servers panel's server list, drawn by MetalGraphics (`ServersPanel`, kept in step by `ServersBridge`).
-/// `ServersRailPanel` holds it beside ChatKit's language models.
-struct ServersListHost: View {
-    var body: some View {
-        MetalGraphicsHost(sceneID: "servers") { ServersPanel(store: .shared) }
-    }
-}
-
 /// The main window under its title bar: one MetalGraphics tree (`MainWindow`, kept in step by `MainWindowBridge`) with
 /// the canvas, the results, the inspector, the sidebar's panels, and the SwiftUI not moved yet in native views.
 struct MainWindowHost: View {

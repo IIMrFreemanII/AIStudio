@@ -12,6 +12,10 @@ public final class ServersModel {
     public var refreshing: Bool = false
     public var hasMacServers: Bool = false
     public var hasGPUServers: Bool = false
+    /// The panel's tab: "servers", or "languageModels" (MGChat's, only while a GPU server is saved).
+    public var tab: String = "servers"
+    /// The tab switch's frame in the window (x, y, width, height): the Studio agent's `servers-tabs` anchor.
+    public var tabsFrame: SIMD4<Float> = .zero
 
     // The editor sheet: a new server or one saved (its id), what is typed, and what the bridge worked out from it.
     public var editorShown: Bool = false

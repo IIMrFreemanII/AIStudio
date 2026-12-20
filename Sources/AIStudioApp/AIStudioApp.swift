@@ -190,6 +190,7 @@ package struct AIStudioApp: App {
             AssetsBridge.current = AssetsBridge(model: model)
             WorkflowsBridge.current = WorkflowsBridge(model: model)
             SessionsBridge.current = SessionsBridge(model: model)
+            LanguageModelsBridge.current = LanguageModelsBridge(model: model)
             NodeLibraryBridge.current = NodeLibraryBridge(model: model)
             EditorBridge.current = EditorBridge(model: model)
             InspectorBridge.current = InspectorBridge(model: model)
@@ -222,6 +223,7 @@ package struct AIStudioApp: App {
                     if AssetsBridge.current == nil { AssetsBridge.current = AssetsBridge(model: model) }
                     if WorkflowsBridge.current == nil { WorkflowsBridge.current = WorkflowsBridge(model: model) }
                     if SessionsBridge.current == nil { SessionsBridge.current = SessionsBridge(model: model) }
+                    if LanguageModelsBridge.current == nil { LanguageModelsBridge.current = LanguageModelsBridge(model: model) }
                     if NodeLibraryBridge.current == nil { NodeLibraryBridge.current = NodeLibraryBridge(model: model) }
                     if EditorBridge.current == nil { EditorBridge.current = EditorBridge(model: model) }
                     if InspectorBridge.current == nil { InspectorBridge.current = InspectorBridge(model: model) }

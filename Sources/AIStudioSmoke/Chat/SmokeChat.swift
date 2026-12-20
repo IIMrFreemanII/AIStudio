@@ -236,6 +236,7 @@ extension SmokeTest {
         model.chatsModel.closeChat(doc.id)
 
         if fake {
+            ok = await checkLanguageModels(model, key: key, say: say) && ok
             ok = await checkActionGuards(model, key: key, say: say) && ok
             await llm.stop(key)
             if llm.status(key)?.state != "cold" { say("stop didn't stop it"); ok = false }

@@ -5,7 +5,7 @@ import ReactiveUI
 /// The sidebar's Servers panel, drawn by MetalGraphics (docs/metalgraphics-migration-plan.md, phase 3): This Mac and
 /// the Macs running `aistudio-cli serve` (a tab's run target), the GPU servers, and the editor that adds or changes
 /// one. The app's bridge keeps `ServersModel` and the rows' items; the buttons and menus ask main through the store.
-/// The GPU servers' language models stay SwiftUI (ChatKit's section) on a tab of their own until ChatKit moves.
+/// With a GPU server saved, MGChat's `ServersTabsPanel` holds it beside the GPU servers' language models.
 @Component
 public final class ServersPanel: SingleChildElement {
     @Bindable let model: ServersModel
