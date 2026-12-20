@@ -77,7 +77,9 @@ enum Snapshot {
         panel(.workflows)
         await render(model, to: dir.appendingPathComponent("1-workflow.png"))
 
-        // 2. Mid-run: queue, node states, the live preview under the sampler, a second (unsaved) tab.
+        // 2. Mid-run: node states, the live preview under the sampler, a second (unsaved) tab. The Queue panel is
+        // MetalGraphics now (a Metal layer isn't cached), so the sidebar is closed: its goldens are MGSurfacesTests'
+        // `queue-panel-*.png`.
         let g = model.graph
         model.queue = [
             QueueItem(graph: g, title: "A red fox standing in fresh snow at sunrise", seed: 1,
@@ -92,7 +94,7 @@ enum Snapshot {
         model.active.previewImage = model.displayedImage
         model.active.previewNode = "sampler"
         model.setLiteral(.string("A cozy coffee shop storefront with a wooden sign"), node: "prompt", input: "prompt", undoManager: nil)
-        panel(.queue)
+        panel(nil)
         await render(model, to: dir.appendingPathComponent("2-running.png"))
         model.queue = []
         model.runningDocID = nil

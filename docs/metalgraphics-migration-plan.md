@@ -298,7 +298,28 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
     - Checked live through MCP: Add a server opened the editor in its window; the fields typed by real input and
       Save saved the server, whose check came back offline; a click on its row made it the tab's run target. The
       panel idles; audit clean.
-- Next: Queue.
+- Done: the sidebar's Queue panel, on the same pattern.
+  - `QueuePanel` in `MGSurfaces` binds `QueueModel` (the header's Clear Finished and Cancel All, the empty text);
+    each row binds a `QueueRowItem` of its own, a job or one row for an XY plot's cells, kept by id so a row follows
+    its job's steps. The status is the theme's animated glyphs (clock, spinner, checkmark, error); the rows drag to
+    reorder through `VList.onMove(perform: self.move)`.
+  - `QueueBridge` on main mirrors `AppModel.queue` (`withObservationTracking`, one mirror per main-queue turn while a
+    job reports steps) and does what the panel asks (`QueueAction`). A move is refused with an XY plot queued, as
+    before.
+  - Gone: the SwiftUI `QueuePanel`, `QueueRow` and `PlotQueueRow`; the history list in the same file (`OutputList`,
+    Assets › Output) stays, in `OutputList.swift`, until Assets moves. The snapshot tool's shot 2 keeps the mid-run
+    window with the sidebar closed; the panel's goldens are `MGSurfacesTests`' `queue-panel-*.png`.
+  - Commands: `queue.open`, `queue.inspect`, `queue.clearFinished`, `queue.cancelAll`, `queue.cancel`,
+    `queue.remove`, `queue.move`. Queuing stays the main window's ⌘↩.
+  - Checks:
+    - `QueuePanelTests`: 4 tests, goldens light and dark.
+    - `--smoke-metalgraphics` checks the mirror and every command on jobs queued with their status set (none runs),
+      an XY plot included.
+    - The coverage check has no gaps (50 commands).
+    - Checked live through MCP: ⌘↩ (Generate ▸ Queue Workflow) queued a job, which failed at once with no model in
+      the isolated session, and its row said why; a real click on its Remove button removed it. The panel idles;
+      audit clean.
+- Next: Presets gallery.
 
 ### 4. The workflow editor
 

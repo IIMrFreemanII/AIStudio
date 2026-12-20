@@ -42,6 +42,10 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `servers.dismiss`; `servers.remove {id}`. The editor is a window of its own (scene `presentation`): its fields are
   found by their prompts (docs/Automation.md ▸ Labels). A token is typed into its secure field only, never through a
   command, so a new server can't be saved by commands alone. Never `servers.remove` a server the user saved unasked.
+- **Queue panel** (MetalGraphics, scene `queue`, in the rail): `queue.open`, `queue.inspect`, `queue.clearFinished`,
+  `queue.cancelAll`, `queue.cancel {id}` (a running job, or an XY plot's cells left), `queue.remove {id}`,
+  `queue.move {from, to}` (a drag's arguments; refused with an XY plot queued). Queuing a job is the main window's
+  ⌘↩, still SwiftUI. Never `queue.cancelAll` or cancel a job the user started unasked.
 - **The thing under test through real input:** `act` on the panel by label (`New Tab`, a tab's name with
   `type: "ListRow"`). Its actions hop to the main thread, so give `act` an `until` (`{"label": "2 tabs"}`) rather
   than reading its `changes`.
