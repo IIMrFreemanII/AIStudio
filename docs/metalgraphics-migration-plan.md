@@ -271,7 +271,34 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
     - The coverage check has no gaps; Generate ▸ Models… and Window ▸ Models map to `models.open`.
     - Checked live through MCP: a real click on Download… opened the sheet, which fetched the real file list, and
       Cancel closed it. The window idles; the audit flags only a long LoRA title cut at its one line.
-- Next: Servers.
+- Done: the sidebar's Servers panel, on the same pattern, with two tabs as Settings has.
+  - **Servers** is MetalGraphics: `ServersPanel` in `MGSurfaces` binds `ServersModel` (the header's refresh, the
+    empty texts, the editor sheet); each row binds a `ServerItem` of its own (This Mac, the Macs running
+    `aistudio-cli serve`, the GPU servers with their functions in a disclosure). A click on a Mac row runs the active
+    tab there; a row's menu is `.contextMenu { return self.menuEntries() }`.
+  - The editor is a sheet on the app's window (`.presentationWindow(.attached)`): inline, it would be clipped to the
+    270-pt sidebar the panel's host is.
+  - **Language Models** stays SwiftUI (ChatKit's `LLMModelsSection` and its sheets) until ChatKit moves in phase 5.
+    The switch (SwiftUI, above both) shows only while a GPU server is saved.
+  - `ServersBridge` on main mirrors `ConnectionStore`, the language models' refresh and the active tab's run target
+    (`withObservationTracking`), works out the editor's URL as it is typed (a `ModelWatcher`), and does what the
+    panel asks (`ServersAction`). The editor's token is typed only and never mirrored back; it is cleared on close.
+  - Gone: the SwiftUI `ServersPanel`, `ServerRow`, `StatusDot`, `GPUTasksSummary` and `ServerEditor`, and the snapshot
+    tool's shots 49–52; the goldens are `MGSurfacesTests`' `servers-panel-*.png` and `server-editor-*.png`.
+  - **A library gap found here:** `.contextMenu(self.menuEntries)`, a method reference, compiles to a broken call:
+    the modifier takes only a closure. A closure with an explicit `return` works (the builder transform is skipped),
+    and a `UIElementBuilder.buildExpression([UIElement])` would let `.contextMenu { self.menuEntries() }` work too.
+  - Commands: `servers.open`, `servers.inspect`, `servers.show`, `servers.refresh`, `servers.target`, `servers.check`,
+    `servers.dashboard`, `servers.functions`, `servers.add`, `servers.edit`, `servers.editor`, `servers.test`,
+    `servers.save`, `servers.remove`, `servers.dismiss`. No command types a token.
+  - Checks:
+    - `ServersPanelTests`: 6 tests, goldens light and dark of the panel and the editor.
+    - `--smoke-metalgraphics` checks the mirror and every command against a throwaway server on 127.0.0.1:9.
+    - The coverage check has no gaps (43 commands).
+    - Checked live through MCP: Add a server opened the editor in its window; the fields typed by real input and
+      Save saved the server, whose check came back offline; a click on its row made it the tab's run target. The
+      panel idles; audit clean.
+- Next: Queue.
 
 ### 4. The workflow editor
 

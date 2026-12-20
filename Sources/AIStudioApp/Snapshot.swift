@@ -1200,44 +1200,12 @@ enum Snapshot {
                          size: CGSize(width: 480, height: 420))
         }
 
-        // 49. The Servers panel with this tab sent to a server (nothing listens there, so it shows offline; the public
-        // plain-http one is never contacted and shows its warning); 50. the editor.
-        let studio = ServerConnection(name: "Studio Mac", baseURL: "http://127.0.0.1:9")
-        let rented = ServerConnection(name: "Rented Mac", baseURL: "http://203.0.113.7:8188")
-        model.connections.save(studio, token: "snapshot")
-        model.connections.save(rented, token: "snapshot")
-        model.active.backendID = studio.id
-        panel(.servers)
-        await model.connections.test(studio.id)
-        await render(model, to: dir.appendingPathComponent("49-servers.png"))
-        await render(sheet(ServerEditor(connection: rented).environment(model)), to: dir.appendingPathComponent("50-server-editor.png"),
-                     size: CGSize(width: 500, height: 360))
-        model.active.backendID = BackendID.local
-        for c in [studio, rented] { model.connections.remove(c.id) }
-
-        // 51. A GPU server in the Servers panel (a Modal deployment with Wan installed, FLUX not yet); 52. adding one;
-        // 53. a Cloud GPU preset with its node selected (the inspector's server picker), after a run.
+        // 49–52, the Servers panel and its editor, are MetalGraphics now (a Metal layer isn't cached): their goldens are
+        // MGSurfacesTests' `servers-panel-*.png` and `server-editor-*.png`.
+        // 53. A Cloud GPU preset with its node selected (the inspector's server picker), after a run.
         let gpu = ServerConnection(name: "Modal", kind: .gpu, baseURL: "https://you--aistudio-gpu-api.modal.run")
         model.connections.save(gpu, token: "snapshot")
-        model.connections.save(studio, token: "snapshot")
         model.connections.checksOnAppear = false
-        let info = try? JSONDecoder().decode(GPUServerInfo.self, from: Data("""
-            {"server":"aistudio-gpu","version":"0.1.0","api":1,"runner":"modal","idleSeconds":120,"tasks":[
-             {"id":"wan22-t2v","title":"Wan 2.2 Text to Video","kind":"video","gpu":"H100","pricePerSecond":0.001097,"installed":true,"inputs":[]},
-             {"id":"wan22-i2v","title":"Wan 2.2 Image to Video","kind":"video","gpu":"H100","pricePerSecond":0.001097,"installed":true,"inputs":["image"]},
-             {"id":"wan22-s2v","title":"Wan 2.2 Speech to Video","kind":"video","gpu":"H100","pricePerSecond":0.001097,"installed":false,"inputs":["image","audio"]},
-             {"id":"flux1-dev","title":"FLUX.1 dev","kind":"image","gpu":"L40S","pricePerSecond":0.000542,"installed":false,"inputs":[]},
-             {"id":"ace-step-xl","title":"ACE-Step 1.5 XL music","kind":"audio","gpu":"L40S","pricePerSecond":0.000542,"installed":true,"inputs":[]},
-             {"id":"stable-audio-3","title":"Stable Audio 3 sound","kind":"audio","gpu":"L40S","pricePerSecond":0.000542,"installed":true,"inputs":[]},
-             {"id":"qwen3-tts","title":"Qwen3-TTS speech","kind":"audio","gpu":"L40S","pricePerSecond":0.000542,"installed":true,"inputs":[],"optionalInputs":["reference"]},
-             {"id":"test-video","title":"Test pattern video","kind":"video","gpu":"CPU","pricePerSecond":null,"installed":true,"inputs":[]}]}
-            """.utf8))
-        if let info { model.connections.status[gpu.id] = .gpuOnline(info) }
-        await model.connections.test(studio.id)
-        panel(.servers)
-        await render(model, to: dir.appendingPathComponent("51-gpu-server.png"))
-        await render(sheet(ServerEditor(connection: ServerConnection(name: "", kind: .gpu, baseURL: "https://")).environment(model)),
-                     to: dir.appendingPathComponent("52-gpu-server-editor.png"), size: CGSize(width: 500, height: 420))
         if let preset = model.preset(id: "cloud-wan-t2v") {
             let doc = model.openPreset(preset)
             doc.nodeStates = ["cloud": .done(seconds: 61.4, peakMemory: nil), "save": .done(seconds: 0.2, peakMemory: nil)]
@@ -1305,7 +1273,7 @@ enum Snapshot {
             lib.reload()
         }
         model.connections.checksOnAppear = true
-        for c in [gpu, studio] { model.connections.remove(c.id) }
+        model.connections.remove(gpu.id)
     }
 
     static let appearances: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]

@@ -7,6 +7,7 @@ import MetalGraphicsAutomation
 import MGDesign
 import MGSurfaces
 import MLXDiffusionCore
+import NodesRemote
 import NodesStandard
 
 extension SmokeTest {
@@ -158,6 +159,7 @@ extension SmokeTest {
             check(false, "settings.set: \(error)")
         }
         await checkModelsWindow(model, check: check, run: run, commands: commands)
+        await checkServersPanel(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
@@ -263,5 +265,101 @@ extension SmokeTest {
         _ = await run("models.library", ["id": "smoke-models-lora", "action": "remove"])
         check(lib.item("smoke-models-lora") == nil && store.libraryItems(.loras).isEmpty,
               "models.library's Remove from Library removes it")
+    }
+}
+
+extension SmokeTest {
+    /// The sidebar's Servers panel (MetalGraphics): the bridge mirrors the connection store and the run target; the
+    /// `servers.*` commands do what its buttons, menus and editor do. The servers here are throwaway (an automated
+    /// run keeps no connections or tokens) and point at 127.0.0.1:9, where nothing listens, so every check fails fast.
+    @MainActor
+    static func checkServersPanel(
+        _ model: AppModel, check: (Bool, String) -> Void,
+        run: (String, AutomationValue) async -> AutomationValue?,
+        commands: [String: AutomationHost.Command]
+    ) async {
+        func refuses(_ name: String, _ arguments: AutomationValue, _ code: String, _ what: String) async {
+            do {
+                _ = try await commands[name]!(arguments)
+                check(false, what)
+            } catch let error as AutomationError {
+                check(error.code == code, "\(what) (\(code))")
+            } catch {
+                check(false, "\(name): \(error)")
+            }
+        }
+        /// Asks `servers.inspect` until `done` holds, for up to 3 s.
+        func until(_ done: (AutomationValue) -> Bool) async -> AutomationValue? {
+            for _ in 0..<30 {
+                if let r = await run("servers.inspect", .object([:])), done(r) { return r }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return await run("servers.inspect", .object([:]))
+        }
+        func row(_ r: AutomationValue?, _ id: String) -> AutomationValue? {
+            ((r?["mac"].array ?? []) + (r?["gpu"].array ?? [])).first { $0["id"].string == id }
+        }
+        guard ServersBridge.current != nil else { return check(false, "the window's model has a servers bridge") }
+        let store = ServersStore.shared
+        check(store.items(.mac).first?.name == "This Mac", "the servers bridge lists This Mac first")
+        check(await run("servers.open", .object([:])) != nil, "servers.open opens the rail's panel")
+
+        let mac = ServerConnection(name: "Smoke Mac", baseURL: "http://127.0.0.1:9")
+        model.connections.save(mac, token: "smoke")
+        let shown = await until { row($0, mac.id) != nil }
+        check(row(shown, mac.id)?["name"].string == "Smoke Mac", "the bridge mirrors a saved server")
+
+        if let r = await run("servers.target", ["id": .string(mac.id)]) {
+            check(r["target"].string == mac.id && model.active.backendID == mac.id, "servers.target runs the tab there")
+        }
+        let marked = await until { row($0, mac.id)?["target"].bool == true }
+        check(row(marked, mac.id)?["target"].bool == true, "and its row is marked")
+        _ = await run("servers.check", ["id": .string(mac.id)])
+        let offline = await until { row($0, mac.id)?["status"].string == "offline" }
+        check(row(offline, mac.id)?["status"].string == "offline", "servers.check finds nothing listening (offline)")
+        if let r = await run("servers.dashboard", ["id": .string(mac.id)]) {
+            check(r["dashboard"].string == "http://127.0.0.1:9", "servers.dashboard says where, and opens nothing")
+        }
+        await refuses("servers.functions", ["id": .string(mac.id)], "invalid_state", "servers.functions refuses a Mac server")
+        await refuses("servers.check", ["id": "nope"], "not_found", "servers.check refuses an unknown server")
+        await refuses("servers.show", ["tab": "languageModels"], "invalid_state",
+                      "servers.show refuses Language Models with no GPU server")
+
+        // Edit: renamed, saved, the kind fixed.
+        if let r = await run("servers.edit", ["id": .string(mac.id)]) {
+            check(r["editor"]["shown"].bool == true && r["editor"]["new"].bool == false, "servers.edit opens the editor")
+        }
+        await refuses("servers.editor", ["kind": "gpu"], "invalid_state", "servers.editor can't change a saved server's kind")
+        _ = await run("servers.editor", ["name": "Smoke Mac 2"])
+        if let r = await run("servers.save", .object([:])) {
+            check(r["editor"]["shown"].bool == false && model.connections.connection(mac.id)?.name == "Smoke Mac 2",
+                  "servers.save saves the edit")
+        }
+
+        // Add: a GPU server, its URL typed, tested (refused fast); no token, so no save.
+        if let r = await run("servers.add", ["kind": "gpu"]) {
+            check(r["editor"]["new"].bool == true && r["editor"]["kind"].string == "gpu", "servers.add opens a new editor")
+        }
+        if let r = await run("servers.editor", ["url": "http://203.0.113.7:8000"]) {
+            check(r["editor"]["urlValid"].bool == true && r["editor"]["insecure"].bool == true,
+                  "the editor flags plain http to a public address")
+        }
+        _ = await run("servers.editor", ["url": "http://127.0.0.1:9"])
+        await refuses("servers.save", .object([:]), "invalid_state", "servers.save refuses a new server with no token")
+        _ = await run("servers.test", .object([:]))
+        let tested = await until { $0["editor"]["testing"].bool == false && !($0["editor"]["result"].string ?? "").isEmpty }
+        check(tested?["editor"]["ok"].bool == false, "servers.test reports the failed connection")
+        if let r = await run("servers.dismiss", .object([:])) {
+            check(r["editor"]["shown"].bool == false && r["editor"]["tokenTyped"].bool == false, "servers.dismiss closes it")
+        }
+
+        check(await run("servers.refresh", .object([:])) != nil, "servers.refresh checks every server")
+        _ = await until { $0["refreshing"].bool == false }
+        if let r = await run("servers.remove", ["id": .string(mac.id)]) {
+            check(row(r, mac.id) == nil || model.connections.connection(mac.id) == nil, "servers.remove removes it")
+            check(model.active.backendID == "local", "and the tab it ran comes back to This Mac")
+        }
+        let gone = await until { row($0, mac.id) == nil }
+        check(row(gone, mac.id) == nil, "its row goes")
     }
 }
