@@ -407,7 +407,7 @@ package final class AppModel {
     package var pendingCostGate: CostGate?
     package var upscaling: [URL: String] = [:]
     /// The Node Library asked the editor to add a node; Assets asked for a Load node for a file.
-    var nodeAddRequest: NodeAddRequest?
+    package var nodeAddRequest: NodeAddRequest?
     var assetAddRequest: URL?
     package var showSavePresetSheet = false
     /// The Load Image node whose mask is being painted.
@@ -524,7 +524,7 @@ package final class AppModel {
         if node.type == Graph.subgraphType { return graph.subgraphSchema(node) }
         return registry.schema(node.type)
     }
-    var schemas: [NodeSchema] { registry.schemas }
+    package var schemas: [NodeSchema] { registry.schemas }
 
     // MARK: undoable edits
 

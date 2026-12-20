@@ -374,7 +374,21 @@ Assets, Workflows list, Node Library. They exercise forms, lists, menus, sheets 
     rows have no SwiftUI anchor now.
   - Commands: `workflows.open`, `inspect`, `search`, `refresh`, `toggle`, `openFile`, `activate`, `close`,
     `closeOthers`, `save`, `duplicateTab`, `newFolder`, `rename`, `duplicate`, `move`, `trash`, `import`, `dismiss`.
-- Next: Node Library.
+- Done: the sidebar's Node Library, on the same pattern.
+  - `NodeLibraryPanel` in `MGSurfaces` lists every node type by category (`SidebarTitle`, `ListRow`, `KindBadge` in
+    the category's hue), searchable; each row binds a `NodeLibraryItem`. A click adds the node at the centre of the
+    graph on its release; a drag carries `aistudio-node:` and the type, an AppKit drag once it leaves the panel, which
+    the graph editor's drop already reads.
+  - `NodeLibraryBridge` on main mirrors `AppModel.schemas` (remote nodes come and go with the GPU servers) and
+    filters it; a click sets `nodeAddRequest`, as before.
+  - Gone: the SwiftUI `NodeLibraryPanel` (`NodeAddRequest` stays: the graph editor takes it). The snapshot tool's
+    shot 20 has the sidebar closed; the goldens are `MGSurfacesTests`' `node-library-*.png`.
+  - Commands: `nodes.open`, `nodes.inspect`, `nodes.search`, `nodes.add`.
+- **Phase 3 is done.** Every sidebar panel but Movies, 3D Objects and Sessions (phase 5) is MetalGraphics, with the
+  Settings window's General tab, the Models window, and the preset gallery and Save as Preset sheets. Left in
+  SwiftUI on purpose: Settings' Coding Agent tab and Servers' Language Models tab (ChatKit, phase 5), and the
+  Add from Link / Add File sheet (the main window's, phase 4).
+- Next: phase 4, the workflow editor.
 
 ### 4. The workflow editor
 

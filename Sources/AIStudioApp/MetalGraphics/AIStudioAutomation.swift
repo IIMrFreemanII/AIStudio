@@ -366,6 +366,29 @@ package enum AIStudioAutomation {
                         "Rows can't move with an XY plot queued, or the indices are out of range.")
                 return try queueInspect()
             },
+            "nodes.open": { _ in
+                _ = try nodesBridge()
+                // The rail's Node Library icon, as the user opens the panel.
+                AppDefaults.shared.set(SidebarPanel.nodes.rawValue, forKey: "sidebarPanel")
+                AppDefaults.shared.set(true, forKey: "sidebarOpen")
+                return try nodesInspect()
+            },
+            "nodes.inspect": { _ in try nodesInspect() },
+            "nodes.search": { a in
+                let bridge = try nodesBridge()
+                guard let query = a["query"].string else {
+                    throw AutomationError("invalid_argument", "nodes.search needs a query (\"\" clears it).")
+                }
+                bridge.search(query)
+                return try nodesInspect()
+            },
+            "nodes.add": { a in
+                let bridge = try nodesBridge()
+                guard let type = a["type"].string else { throw AutomationError("invalid_argument", "nodes.add needs a type.") }
+                // A click on its row: the graph editor adds it at the centre of the view.
+                try did(bridge.perform(.add(type)), "No node type \(type) (nodes.inspect lists them).")
+                return try inspect()
+            },
             "workflows.open": { _ in
                 let bridge = try workflowsBridge()
                 // The rail's Workflows icon, as the user opens the panel.
@@ -852,6 +875,21 @@ package enum AIStudioAutomation {
                  "progress": .number(item.progress)]
             }),
         ]
+    }
+
+    /// The Node Library as its search leaves it: each node type with its name and category.
+    static func nodesInspect() throws -> AutomationValue {
+        _ = try nodesBridge()
+        let store = NodeLibraryStore.shared
+        return [
+            "query": .string(store.model.query), "noMatches": .bool(store.model.noMatches),
+            "nodes": .array(store.shown.map { ["type": .string($0.id), "name": .string($0.displayName), "category": .string($0.category)] }),
+        ]
+    }
+
+    private static func nodesBridge() throws -> NodeLibraryBridge {
+        guard let bridge = NodeLibraryBridge.current else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        return bridge
     }
 
     /// The Workflows panel's rows, as the bridge keeps them.

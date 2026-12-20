@@ -164,6 +164,7 @@ extension SmokeTest {
         await checkPresetsPanel(model, check: check, run: run, commands: commands)
         await checkAssetsPanel(model, check: check, run: run, commands: commands)
         await checkWorkflowsPanel(model, check: check, run: run, commands: commands)
+        await checkNodeLibrary(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
@@ -811,5 +812,47 @@ extension SmokeTest {
         _ = await run("workflows.trash", ["path": .string(folder)])
         let trashed = await until { entry($0, "New Folder") == nil }
         check(entry(trashed, "New Folder") == nil, "workflows.trash moves the folder to the Trash")
+    }
+
+    /// The Node Library (MetalGraphics): the bridge mirrors the registry, the search narrows it, and `nodes.add` asks
+    /// the graph editor for the node as a click does. A drag carries `NodeLibraryStore.dragPrefix` and the type, which
+    /// the graph editor's drop reads with `NodeAddRequest.dragPrefix`: the two are held equal here.
+    @MainActor
+    static func checkNodeLibrary(
+        _ model: AppModel, check: (Bool, String) -> Void,
+        run: (String, AutomationValue) async -> AutomationValue?,
+        commands: [String: AutomationHost.Command]
+    ) async {
+        guard NodeLibraryBridge.current != nil else { return check(false, "the window's model has a node library bridge") }
+        check(NodeLibraryStore.dragPrefix == NodeAddRequest.dragPrefix, "a library row's drag carries what the graph editor reads")
+        if let r = await run("nodes.open", .object([:])) {
+            check(AppDefaults.shared.string(forKey: "sidebarPanel") == "nodes", "nodes.open opens the rail on the panel")
+            check(r["nodes"].array?.count == model.schemas.count, "the node library bridge mirrors the registry")
+        }
+        if let r = await run("nodes.search", ["query": "text encode"]) {
+            check(r["nodes"].array?.contains { $0["type"].string == "TextEncode" } == true
+                  && (r["nodes"].array?.count ?? 0) < model.schemas.count, "nodes.search narrows it")
+        }
+        if let r = await run("nodes.search", ["query": "no such node anywhere"]) {
+            check(r["noMatches"].bool == true, "and says when nothing matches")
+        }
+        _ = await run("nodes.search", ["query": ""])
+        if let r = await run("nodes.inspect", .object([:])) {
+            check(r["query"].string == "" && r["nodes"].array?.count == model.schemas.count, "nodes.inspect lists them all again")
+        }
+        model.nodeAddRequest = nil
+        if await run("nodes.add", ["type": "TextEncode"]) != nil {
+            // The graph editor takes the request at once while it shows; headless, the request waits.
+            check(model.nodeAddRequest?.type == "TextEncode" || model.nodeAddRequest == nil, "nodes.add asks for the node")
+            model.nodeAddRequest = nil
+        }
+        do {
+            _ = try await commands["nodes.add"]!(["type": "NoSuchNode"])
+            check(false, "nodes.add refuses an unknown type")
+        } catch let error as AutomationError {
+            check(error.code == "invalid_state", "nodes.add refuses an unknown type (\(error.code))")
+        } catch {
+            check(false, "nodes.add: \(error)")
+        }
     }
 }

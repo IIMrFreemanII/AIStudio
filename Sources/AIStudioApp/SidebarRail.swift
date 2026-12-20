@@ -160,7 +160,7 @@ struct SidebarPanelView: View {
         case .presets: PresetsPanelHost()
         case .assets: AssetsPanelHost()
         case .queue: QueuePanelHost()
-        case .nodes: NodeLibraryPanel()
+        case .nodes: NodeLibraryPanelHost()
         case .servers: ServersRailPanel()
         case .metalGraphics: MetalGraphicsPreviewPanel()
         }
@@ -174,51 +174,14 @@ struct SidebarPanelView: View {
 
 // MARK: - node library
 
-struct NodeLibraryPanel: View {
-    @Environment(AppModel.self) private var model
-    @State private var query = ""
-
-    var body: some View {
-        let q = query.lowercased()
-        let matches = model.schemas.filter {
-            q.isEmpty || $0.displayName.lowercased().contains(q) || $0.type.lowercased().contains(q)
-                || $0.category.lowercased().contains(q)
-        }
-        let categories = Array(Set(matches.map(\.category))).sorted()
-        VStack(spacing: 0) {
-            PanelHeader(title: "Node Library") { EmptyView() }
-            MGSearchField(prompt: "Search nodes", text: $query)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(categories, id: \.self) { cat in
-                        MGListHeader(title: cat.capitalized)
-                        ForEach(matches.filter { $0.category == cat }, id: \.type) { s in
-                            HStack(spacing: 8) {
-                                MGKindBadge(color: s.tint, letter: String(s.displayName.prefix(1)), size: 16)
-                                Text(s.displayName).lineLimit(1)
-                                Spacer()
-                            }
-                            .mgRow()
-                            .onTapGesture { model.nodeAddRequest = NodeAddRequest(type: s.type) }
-                            .draggable(NodeAddRequest.dragPrefix + s.type)
-                            .mgHelp("Click to add at the centre of the graph, or drag onto it")
-                        }
-                    }
-                }
-                .padding(.bottom, 8)
-            }
-            .mgScrollIndicators()
-        }
-    }
-}
+// The Node Library is MetalGraphics: `NodeLibraryPanel` in MGSurfaces, kept in step by `NodeLibraryBridge`.
 
 /// A node the library asked the editor to add (at the view centre, or where it was dropped).
-struct NodeAddRequest: Equatable {
-    static let dragPrefix = "aistudio-node:"
+package struct NodeAddRequest: Equatable {
+    /// What a Node Library row's drag carries: `NodeLibraryStore.dragPrefix`, which the smoke check holds it to.
+    package static let dragPrefix = "aistudio-node:"
     let id = UUID()
-    let type: String
+    package let type: String
 }
 
 // MARK: - assets
