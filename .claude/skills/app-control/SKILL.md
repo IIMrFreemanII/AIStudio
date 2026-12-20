@@ -60,6 +60,9 @@ here. Commands, labels and limits: `docs/Automation.md`.
   so `act` addresses its window), `editor.groupColor`, `editor.deleteGroup`, `editor.addOn`, `editor.drop`.
   Real input: drag cards by their titles' labels (`GraphNode`), sockets by `Title.socket` (`GraphSocket`), right-click
   for menus; a field opened on a card takes `type` and Return.
+- **Inspector** (MetalGraphics, scene `inspector`): `inspector.inspect` (the rows for the selection),
+  `inspector.set {label|id, value}`, `inspector.press {label|id, button}`. Real input: rows are labelled by their
+  label's text; a field keeps its text on Return or after a pause.
 - **Workflows panel** (MetalGraphics, scene `workflows`, in the rail): `workflows.open`, `workflows.inspect`,
   `workflows.search {query}`, `workflows.refresh`, `workflows.toggle {path}`, `workflows.openFile {path}`, the open
   workflows by tab id (`workflows.activate`, `workflows.close`, `workflows.closeOthers`, `workflows.save`,

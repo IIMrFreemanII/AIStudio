@@ -162,6 +162,21 @@ Reroute, Delete Wire), a group's (Color, Delete Group, Delete Group and Its Node
 Workflow, Paste, Arrange Graph, Fit Graph to Window). Cards edit in place: a toggle on a click, a number or short string
 in a field laid over it (Return keeps it, Escape gives it up), a choice from a menu; a note's words on a double click.
 
+### Inspector (MetalGraphics, scene `inspector`)
+
+The inspector beside the canvas is rows the bridge describes for the selection: the workflow (Name, File, Save,
+Batch, Randomize seed, Add to Workflow, Model), one node (Title, Type, ID, Last run, its extras — model, size, prompt
+tools and style, picture and mask, GPU server, LoRA — then its inputs and outputs), a group (Title, Color, Nodes inside,
+Delete), or several nodes.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `inspector.inspect` | none | `rows`: each one's `id`, `kind` (`header`, `info`, `note`, `text`, `multiline`, `number`, `seed`, `path`, `toggle`, `choice`, `stepper`, `buttons`, `thumbnail`, `status`), `label`, `value`, `enabled`, a switch's `on`, a stepper's `number`, a choice's or a buttons row's `options` (`value`, `title`, `enabled`), a picture's `detail` |
+| `inspector.set` | `label` or `id`, `value` (text, a number, `true`/`false`, or an option's value or title) | types into a field and presses Return, flips a switch, steps a count, or picks an option, as the row does: one undo step; a value that doesn't read as the input's type is refused |
+| `inspector.press` | `label` or `id`, `button` (an id or title) | presses a row's button: Save, Enhance, Choose…, Paint Mask…, Random, Delete Group…, or a choice's action (Add from Link…) |
+
+Typing in a field is kept on Return, or after a pause.
+
 The tokens have no commands (the Models window's, a server's): type into the secure fields and press their buttons, so
 no secret goes through automation.
 

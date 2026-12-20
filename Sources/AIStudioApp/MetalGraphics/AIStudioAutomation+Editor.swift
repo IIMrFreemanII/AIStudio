@@ -173,6 +173,7 @@ extension AIStudioAutomation {
             },
         ]
         commands.merge(mine) { _, new in new }
+        commands.merge(Self.inspectorCommands) { _, new in new }
         return commands
     }
 

@@ -138,3 +138,11 @@ struct GraphCanvasHost: View {
             .onAppear { EditorBridge.current?.mirror() }
     }
 }
+
+/// The main window's inspector, drawn by MetalGraphics (`InspectorPanel`, kept in step by `InspectorBridge`).
+struct InspectorHost: View {
+    var body: some View {
+        MetalGraphicsHost(sceneID: "inspector") { InspectorPanel(store: .shared) }
+            .onAppear { InspectorBridge.current?.mirror() }
+    }
+}

@@ -148,7 +148,7 @@ struct ContentView: View {
                 }
                 if showInspector && model.workflowInFront {
                     MGDivider(vertical: true, gap: true)
-                    InspectorView()
+                    InspectorHost()
                         .frame(width: inspectorWidth)
                         .frame(maxHeight: .infinity)
                         .background(MG.groupedBackground)

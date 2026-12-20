@@ -628,7 +628,30 @@ are the Workflows panel's (phase 3).
   - Not run: `--smoke-studio-agent` and `--smoke-welcome`, which need the fake GPU server, whose Python environment
     does not resolve here (its `models` and `music` extras pin different `transformers`). The Studio agent's
     `graph-node:` anchors are what SmokeChrome's card menu check aims its right click by.
-- Next: 4.4, the inspector.
+- Done: 4.4, the inspector.
+  - `InspectorPanel` (MGSurfaces) draws rows `InspectorBridge` describes for the selection, each kind a small
+    component: headers, label and value, notes, fields (text, number, seed with Random, path with Choose…), a multiline
+    editor, switches, menus, a stepper, rows of buttons, a picture with lines, a spinner with Stop. Every row binds an
+    `InspectorRowItem` of its own, kept by id, so a field keeps its text while the rest change.
+  - `InspectorBridge` builds the rows on main from what `InspectorView` and `NodeExtras` showed: the workflow (name,
+    file, Save, batch, Randomize seed, Add to Workflow, model), a node (title, type, id, last run, inputs by widget,
+    outputs) with its extras (model menu and Choose Folder, size presets, prompt tools and style, picture with its
+    mask buttons, video and sound, voice preview, Prompt Builder and Engine Chat, GPU server and what it says, Prompt
+    Engine's character, the LoRA card with trigger words), a group (title, colour, count, delete) and several nodes.
+    Each edit is the same model call as before: one undo step. Typed text is kept on Return or after a 0.7 s pause
+    (MetalGraphics' TextField has no focus-change handler a body can set).
+  - Gone: `InspectorView`, `WorkflowInspector`, `NodeInspector`, `GroupInspector`, `LiteralBindings`, `NodeExtras`,
+    `LibraryPicker` and `LibraryItemCard`; `SettingsView.swift` keeps the Settings window's tabs and `Thumbnail`.
+    SmokeChrome's pop-up picker and text-menu checks were on the SwiftUI inspector and are retired.
+  - The Add from Link / Add File sheet (`LibraryAddSheet`) stays SwiftUI, shown from the main window as before: it
+    moves with the editor's sheets (4.6).
+  - Commands: `inspector.inspect`, `inspector.set`, `inspector.press` (coverage: 144 commands, no gaps).
+  - Checks: `InspectorPanelTests` (2, goldens light and dark); `--smoke-metalgraphics` drives the workflow, a node, a
+    group and several nodes; checked live: audit clean in both, the seed typed with real keys and Return (one "Change
+    seed" step), idle.
+  - Not re-run: `--smoke-chrome` after this change — the Mac's screen was locked (loginwindow in front), so no app
+    could become active for its real events; it passed in full at the end of 4.3.
+- Next: 4.5, results and the viewer.
 
 **Risks:**
 - **Threads and display links.** Phase 3 left eight hosts in the window, each with its own thread. Until 4.7 the

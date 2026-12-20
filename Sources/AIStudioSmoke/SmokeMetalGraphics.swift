@@ -166,6 +166,7 @@ extension SmokeTest {
         await checkWorkflowsPanel(model, check: check, run: run, commands: commands)
         await checkNodeLibrary(model, check: check, run: run, commands: commands)
         await checkEditor(model, check: check, run: run, commands: commands)
+        await checkInspector(model, check: check, run: run, commands: commands)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
