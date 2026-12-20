@@ -77,7 +77,9 @@ here. Commands, labels and limits: `docs/Automation.md`.
   label's text; a field keeps its text on Return or after a pause.
 - **Results and the viewer** (MetalGraphics, scene `main`, the viewer over the window in it): `results.inspect`, `results.show {id|index,
   open}`, `results.reveal`, `results.copy`, `results.hide`, `viewer.open`, `viewer.step {by}`, `viewer.zoom {to}`,
-  `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model.
+  `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model. The library's
+  `image.*` (`list`, `inspect`, `zoom`, `pan`, `split`) and `media.*` (`list`, `inspect`, `play`, `pause`, `toggle`,
+  `seek`) reach the pane's and the viewer's pictures and players by label: `Result`, `Viewer`.
 - **The editor's sheets** (MetalGraphics, on scene `main`): a cost sheet, `gate.inspect`, `gate.choose {parallel}`,
   `gate.run` (starts a paid run: only on one the user means), `gate.cancel`; the XY plot, `plot.open`, `plot.inspect`,
   `plot.set {axis, input, values, replace}`, `plot.queue`, `plot.cancel`; the mask editor, `maskEditor.open {node}`,

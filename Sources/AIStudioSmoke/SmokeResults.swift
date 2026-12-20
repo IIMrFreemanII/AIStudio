@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import ImageIO
 import MetalGraphicsAutomation
+import MLXDiffusionCore
 import UniformTypeIdentifiers
 
 extension SmokeTest {
@@ -70,11 +71,29 @@ extension SmokeTest {
         }
         _ = await run("results.show", ["index": 1])
         check(tab.displayedURL == results[0].url, "results.show shows an older one, as a click on the strip does")
+        // The library's image.* on the pane's picture: zoomed, panned and fitted as the pointer does.
+        await settle()
+        if let r = await run("image.list", .object([:])) {
+            check(r["viewers"].array?.contains(.string("Result")) == true, "image.list has the pane's picture (\(r["viewers"]))")
+        }
+        if let r = await run("image.zoom", ["viewer": "Result", "to": 2]) {
+            check(r["zoom"].number == 2, "image.zoom zooms the pane's picture")
+        }
+        if let r = await run("image.pan", ["viewer": "Result", "by": [10, 5]]) {
+            check(r["fitted"].bool == false, "image.pan moves it")
+        }
+        if let r = await run("image.zoom", ["viewer": "Result", "to": "fit"]) {
+            check(r["fitted"].bool == true, "…and image.zoom fits it again")
+        }
+        await refuses("image.split", ["viewer": "Result", "to": 0.3], "out of a split compare")
         _ = await run("viewer.open", .object([:]))
         await settle()
         if let r = await run("results.inspect", .object([:])) {
             check(r["viewer"]["shown"].bool == true && r["viewer"]["position"].string == "1 of 2" && r["viewer"]["size"].string == "64 × 48",
                   "viewer.open opens it in the viewer, with its place and size")
+        }
+        if let r = await run("image.inspect", ["viewer": "Viewer"]) {
+            check(r["viewer"].string == "Viewer" && r["mode"].string == "single", "image.inspect reads the viewer's picture")
         }
         _ = await run("viewer.step", ["by": 1])
         check(model.viewerResult?.url == results[1].url, "viewer.step goes to the next")
@@ -88,6 +107,27 @@ extension SmokeTest {
         check(model.viewerResult == nil, "viewer.close closes it")
         await refuses("viewer.step", ["by": 1], "with the viewer closed")
         await refuses("viewer.close", .object([:]), "with the viewer closed")
+        // The library's media.* on a sound result: played, paused and sought as its controls do.
+        let soundURL = dir.appendingPathComponent("result-sound.wav")
+        try? await MediaIO.writeAudio(MediaOps.tone(frequency: 440, seconds: 2, sampleRate: 48000), to: soundURL)
+        let sound = NodeResult(node: "save", kind: .audio, image: nil, url: soundURL)
+        tab.outputs = results + [sound]
+        model.show(sound, in: tab)
+        try? await Task.sleep(for: .milliseconds(800))
+        if let r = await run("media.list", .object([:])) {
+            check(r["players"].array?.contains(.string("Result")) == true, "media.list has the pane's player (\(r["players"]))")
+        }
+        if let r = await run("media.inspect", ["player": "Result"]) {
+            check(r["kind"].string == "audio" && (r["duration"].number ?? 0) > 1.5, "media.inspect reads the sound (\(r["duration"]))")
+        }
+        if let r = await run("media.seek", ["player": "Result", "fraction": 0.5]) {
+            check(abs((r["position"].number ?? 0) - (r["duration"].number ?? 0) / 2) < 0.1, "media.seek moves to the middle (\(r["position"]) s)")
+        }
+        if let r = await run("media.play", ["player": "Result"]) { check(r["playing"].bool == true, "media.play plays it") }
+        if let r = await run("media.pause", ["player": "Result"]) { check(r["playing"].bool == false, "media.pause pauses it") }
+        if let r = await run("media.toggle", ["player": "Result"]) { check(r["playing"].bool == true, "media.toggle plays it again") }
+        _ = await run("media.pause", ["player": "Result"])
+        await refuses("media.seek", ["player": "Result"], "with nowhere to go")
         _ = await run("results.hide", .object([:]))
         check(!model.showResultsPane, "results.hide hides the pane")
     }
