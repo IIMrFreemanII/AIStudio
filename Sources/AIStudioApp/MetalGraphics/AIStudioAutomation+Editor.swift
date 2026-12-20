@@ -190,6 +190,7 @@ extension AIStudioAutomation {
         commands.merge(Self.windowCommands) { _, new in new }
         commands.merge(Self.welcomeCommands) { _, new in new }
         commands.merge(Self.libraryAddCommands) { _, new in new }
+        commands.merge(Self.sessionsCommands) { _, new in new }
         // The library's image.*, mask.* and media.*: the results pane's and the viewer's pictures (`Result`,
         // `Viewer`), the mask editor's painter, and their players, through the paths their pointers take.
         commands.merge(MediaAutomation.commands) { _, new in new }

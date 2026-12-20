@@ -2,6 +2,7 @@ import AIStudioLibrary
 import AppKit
 import Foundation
 import MetalGraphicsLib
+import MGChat
 import MGSurfaces
 import Observation
 
@@ -37,6 +38,8 @@ package final class MainWindowBridge {
         self.model = model
         self.store = store
         let views = MainWindowHosting.views(model: model, store: modelStore)
+        // The sidebar panels of the modules above MGSurfaces.
+        store.setPanel(MainPanel.chats.rawValue) { SessionsPanel(store: .shared) }
         store.setHosts(centre: NativeViewHost(views.centre, label: "Centre"),
                        helper: NativeViewHost(views.helper, label: "Graph Helper"),
                        sidebar: NativeViewHost(views.sidebar, label: "Sidebar panel"))
@@ -150,6 +153,7 @@ package final class MainWindowBridge {
             self.shownPanel = panel.rawValue
             if panel == .assets { AssetsBridge.current?.appeared() }
             if panel == .workflows { WorkflowsBridge.current?.appeared() }
+            if panel == .chats { SessionsBridge.current?.appeared() }
         }
         if !open { self.shownPanel = nil }
     }

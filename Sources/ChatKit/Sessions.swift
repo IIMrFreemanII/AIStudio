@@ -286,11 +286,11 @@ extension ChatsModel {
         chats.first(where: { $0.id == id })?.transcript ?? chatStore.load(id)
     }
 
-    func setPinned(_ id: UUID, _ on: Bool) {
+    package func setPinned(_ id: UUID, _ on: Bool) {
         changeSession(id) { $0.pinned = on ? true : nil }
     }
 
-    func setArchived(_ id: UUID, _ on: Bool) {
+    package func setArchived(_ id: UUID, _ on: Bool) {
         guard on, let w = savedTranscript(id)?.worktree else {
             changeSession(id) { $0.archived = on ? true : nil }
             return
@@ -304,13 +304,13 @@ extension ChatsModel {
         })
     }
 
-    func rename(_ id: UUID, to title: String) {
+    package func rename(_ id: UUID, to title: String) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         changeSession(id) { $0.title = t }
     }
 
-    func stopSession(_ id: UUID) {
+    package func stopSession(_ id: UUID) {
         if let d = chats.first(where: { $0.id == id }) { stopReply(d) }
     }
 

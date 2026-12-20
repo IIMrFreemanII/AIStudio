@@ -716,8 +716,8 @@ extension SmokeTest {
         check(MGTestAnchors.frame("session-group:project:\(repo.path)") != nil, "the session's project is a group")
         check(MGTestAnchors.frame("session-row:\(doc.id.uuidString)") != nil, "the session has its row")
         let now = Date()
-        check(SessionRow.ago(now.addingTimeInterval(-20), now: now) == "now" && SessionRow.ago(now.addingTimeInterval(-300), now: now) == "5m"
-              && SessionRow.ago(now.addingTimeInterval(-7200), now: now) == "2h" && SessionRow.ago(now.addingTimeInterval(-3 * 86_400), now: now) == "3d",
+        check(SessionItem.ago(now.addingTimeInterval(-20), now: now) == "now" && SessionItem.ago(now.addingTimeInterval(-300), now: now) == "5m"
+              && SessionItem.ago(now.addingTimeInterval(-7200), now: now) == "2h" && SessionItem.ago(now.addingTimeInterval(-3 * 86_400), now: now) == "3d",
               "times read now, 5m, 2h, 3d")
         if let keptPanel { defaults.set(keptPanel, forKey: "sidebarPanel") } else { defaults.removeObject(forKey: "sidebarPanel") }
         if let keptOpen { defaults.set(keptOpen, forKey: "sidebarOpen") } else { defaults.removeObject(forKey: "sidebarOpen") }

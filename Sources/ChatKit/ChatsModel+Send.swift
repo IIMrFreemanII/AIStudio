@@ -67,7 +67,7 @@ extension ChatsModel {
 
     /// A new coding session in `url`, in a git worktree of its own when `worktree` (default: the choice last made in
     /// the folder panel).
-    func startCodingSession(in url: URL, worktree: Bool? = nil) {
+    package func startCodingSession(in url: URL, worktree: Bool? = nil) {
         let wanted = worktree ?? (AppDefaults.shared.object(forKey: "newChatWorktree") as? Bool ?? true)
         guard wanted, !Self.isAutomatedRun || worktree == true else { newCodingChat(project: url); return }
         Task { @MainActor in

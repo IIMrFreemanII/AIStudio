@@ -4,7 +4,7 @@ import LLMClient
 extension ChatStore {
     /// Saved chats whose text contains `query` (case-insensitive): id → a snippet of about 120 characters around the
     /// first match. Reads the files directly, so it is safe off the main actor. At most 50 results.
-    nonisolated func search(_ query: String) -> [UUID: String] {
+    package nonisolated func search(_ query: String) -> [UUID: String] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [:] }
         let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []

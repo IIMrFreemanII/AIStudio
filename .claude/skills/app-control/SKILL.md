@@ -61,6 +61,11 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `welcome.ask {text}` (the Studio Agent: needs a language model), `welcome.start {kind}`, `welcome.showAll {panel}`,
   `welcome.open {id}`, `welcome.made {index|file}`, `welcome.reload`; its controls by label (the idea box's prompt,
   `Ask the Studio Agent`, the start cards' titles, `Show All <column>`, each recent's and tile's title).
+- **Sessions** (MetalGraphics, scene `main`, in the rail): `sessions.open`, `sessions.inspect`, `sessions.search
+  {query}`, `sessions.toggle {group}`, `sessions.new {kind, project}`, `sessions.select {id}`, `sessions.rename {id,
+  title}`, `sessions.pin`/`sessions.archive {id, on}`, `sessions.fork {id}`, `sessions.stop {id}`, `sessions.delete
+  {id}` (asks first); its controls by label (`New session`, `More`, `Search sessions`, a session's title as a
+  `ListRow`, `Pin`, `Archive`).
 - **Workflow editor** (MetalGraphics, scene `main`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
   `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
   `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,

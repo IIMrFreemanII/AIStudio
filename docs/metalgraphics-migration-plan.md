@@ -1176,6 +1176,26 @@ the library's docs)
     5.6), the `AnyView` seams (5.4 and 5.10), and the shared pieces.
   - Checks: the app builds; `AIStudioLibraryTests` pass; `--smoke-sessions`, `--smoke-flow`, `--smoke-git`,
     `--smoke-characters`, `--smoke-metalgraphics` and `--smoke-chrome` pass.
+- Done: 5.3's Sessions panel, the first piece of the new `MGChat` module (with `MGChatTests`).
+  - `SessionsPanel`:
+    - New session and its More menu (recent projects, Choose a Folder…, New Chat, New Character Chat…, New Prompt
+      Chat);
+    - the search: titles at once, transcripts after a pause, off main;
+    - the groups, folding, kept between launches;
+    - each session's row: status, title, snippet, to-dos, branch, age; Pin and Archive on hover; a double click
+      renames; its menu; the rename sheet.
+  - `SessionsBridge` keeps the rows from the chats. The list's logic moved to `ChatsModel+SessionList` (no UI), and
+    the SwiftUI `SessionsPanel` is gone.
+  - `MainWindowStore.setPanel` lets the app put a panel from a module above `MGSurfaces` in the sidebar, so the
+    Sessions panel is in the window's tree, one `NativeView` fewer.
+  - The Studio agent's anchors (`new-session`, `session-group:`, `session-row:`) come from the tree's frames.
+  - Commands `sessions.*` (coverage: 214 commands, no gaps).
+  - Checks:
+    - `SessionsPanelTests` (6, goldens light and dark);
+    - `--smoke-metalgraphics` creates a chat and renames, pins, archives, searches, folds, forks, stops and asks to
+      delete it, then deletes it;
+    - `--smoke-sessions`, `--smoke-explorer` (its sidebar anchors), `--smoke-chrome` pass;
+    - checked live: the panel in the tree, audit clean, idle, no log errors.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive
