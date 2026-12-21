@@ -87,7 +87,7 @@ Each phase lands as its own PRs, each a surface that works end to end, with its 
 
 ### 0. Spike (no merge)
 
-A throwaway package, `Spikes/MGEmbedSpike` on `spike/metalgraphics-embedding`, answers:
+A throwaway package, `MGEmbedSpike` (never committed, deleted 2026-12-21; its findings are §0 Spike results), answers:
 
 - **A.** Does a `RetainedWindowContent` view work as one view among others in a SwiftUI window: sizing, resizing,
   clicks, typing in a field, keys, the theme, two of them in one window, a shared store edited from both sides?
@@ -2570,9 +2570,9 @@ checks of a surface are ported when the surface moves, not before.
 
 ## 0. Spike results
 
-Run 2026-12-19 on the local branch `spike/metalgraphics-embedding`, which is not merged (`Spikes/MGEmbedSpike`: `./bundle.sh`, then open
-`.build/MGEmbedSpike.app`), checked by hand with real mouse and keyboard input. Screenshots in
-`Spikes/MGEmbedSpike/screenshots/`.
+Run 2026-12-19 in a throwaway package, `MGEmbedSpike`, checked by hand with real mouse and keyboard input. It was
+never committed, and was deleted on 2026-12-21, once the app had no SwiftUI left to embed in: what follows is its only
+record.
 
 **Verdict: the gradual path works.** Both kinds of embedding do what the plan needs. Five things need fixing first,
 four of them in the library.
