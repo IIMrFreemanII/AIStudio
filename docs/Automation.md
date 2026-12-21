@@ -197,7 +197,7 @@ rename sheet: the field by its prompt `Title`, `Cancel`, `Rename`. The Studio ag
 ### Chat (MetalGraphics, scene `main`)
 
 The Centre's chats, the Graph Helper and the prompt dock are MGChat's `ChatSurface`s in the window's tree (the 3D
-object's chat is one in a host of its own; the Studio panel's chat is still SwiftUI until phase 5.10). A chat is named by `id` (a session's id, as
+object's chat is one in a host of its own; the Studio panel's chat is one too, in the panel's host: see Studio agent). A chat is named by `id` (a session's id, as
 `sessions.inspect` lists it); without one, the chat in front, else the helper's. The Centre keeps the last three chats
 built and hidden, so a switch to one of them builds nothing.
 
@@ -348,6 +348,36 @@ one it says so). Anchors: `prompt-builder-engine-chat` (the sheet), `prompt-buil
 | `promptBuilder.engineChat` | `builder` | the sheet's Engine Chat…: the sheet closes and the prompt dock opens for the node |
 | `promptBuilder.preview` | `builder`, `action` (`start`, `stop`, `show`, `compare`, `done`, `restore`, `copyPrompt`, `delete`), `id` (a shot's; none for the one shown) | Preview (paid), Stop, a click in the strip, Compare, Done, Use These Choices, the picture's menu |
 | `promptBuilder.close` | `builder` | the sheet's Cancel, or the window's close button |
+
+### Studio agent (MetalGraphics: its floating panel, scene `studio-panel`; the overlay over the display)
+
+Window ▸ Studio Agent (⌥⌘A, the title bar's `Studio Agent`) opens a floating `NSPanel` whose content is one
+MetalGraphics host (translucent): the header (`WindowToolbar`: the agent's orb, `Studio Agent`, the pace menu titled
+with its pace — `Fast`, `Watchable`, `Step by Step`, `Wander when idle` — then `New Conversation`, `Fold`, `Close`),
+and the agent's chat on MGChat's surface (the chat's own header, transcript, composer and permission card; its step
+rows have `Put Back` and `Show Where`). Under the chat's header: the model's note, the plan card (`Approve`,
+`Change…` with its field `What should change?` and `Send`, `Reject`; approved, each task with `Show <worker>'s
+Steps`, `Show the Plan's Tasks`/`Hide the Plan's Tasks`), the prompt card (`Show the Checklists and Drafts`, then each
+actor's run card, 5.9's); over the composer the gate bar (`Resume` and `Stop`, or `Next` and `Skip`, or the hourglass
+while a cost sheet waits for Run). Folded, the pill: what the agent does, `Resume` or `Next`, `Stop`, `Unfold`.
+Anchors from the panel's tree: `studio-header-icon` (the architect's dock), `studio-task-icon:<task>` (a worker's),
+`studio-pace`, `studio-fold`, `studio-unfold`, `studio-resume`, `studio-next`, `studio-plan-card`, `studio-plan-approve`,
+`studio-plan-reject`, `studio-prompt-card`, `studio-prompt-card-fold`, `studio-revert:<call>`, `studio-revisit:<call>`.
+The agent's replies are its own: no command sends to a model (`chat.compose` on its chat id types in its composer).
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `studio.inspect` | none | `shown`, `folded`, `pace`, `wanders`, `working`, `chat`, `empty`, `canNew`, `modelNote`, `pill`, `gate` (`kind`: `""`, `waiting`, `paused`, `next`; `text`), `plan` (`shown`, `waiting`, `folded`, `changing`, `progress`, `tasks`: `id`, `worker`, `title`, `status`, `open`, `steps`), `prompt` (`shown`, `folded`, `lines`), `steps` (each call: `id`, `name`, `canRevert`, `reverted`, `canRevisit`), `anchors` (the `studio-*` names placed), `overlay` (`visible`, `actors`: `actor`, `state`, `caption`, `offscreen`, `position`, `ring`) |
+| `studio.open` | `chat` (a Studio agent session's id) | without it, Window ▸ Studio Agent; with it, Sessions' Open on that session |
+| `studio.close` | none | the header's Close (a reply in progress stops) |
+| `studio.fold` | `folded` (default true) | Fold, or the pill's Unfold |
+| `studio.pace` | `pace` (`fast`, `watchable`, `step`), `wander` | the pace menu's items |
+| `studio.new` | none | New Conversation (this one stays in Sessions) |
+| `studio.plan` | `answer` (`approve`, `reject`, `change` with `note`), or `task` (a row to open or close), or `fold` | the plan card's buttons, Change…'s field and Send, a task's chevron, the card's fold |
+| `studio.next` | `skip` | Step pace's Next, or Skip |
+| `studio.resume` | none | Resume after you used the window |
+| `studio.step` | `id` (a call id), `action` (`revert`, `revisit`) | a step's Put Back or Show Where |
+| `studio.prompt` | `open` (default true) | the prompt card's fold |
 
 ### Movies (MetalGraphics, scene `main`: the Movies panel in the rail, the movie's workspace in the centre)
 

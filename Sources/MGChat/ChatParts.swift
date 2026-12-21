@@ -17,31 +17,31 @@ public enum ChatSurfaceMetrics {
 }
 
 /// Building blocks the chat surface's parts share: buttons and menus from their specs, notices, chips, thumbnails,
-/// and named controls (anchors).
-enum ChatUI {
-    static var footnote: TextFont { Theme.current.typography.footnote }
-    static var callout: TextFont { Theme.current.typography.callout }
-    static var body: TextFont { Theme.current.typography.body }
-    static var mono: TextFont { Theme.current.typography.monoSmall }
+/// and named controls (anchors). Public for the studios' parts of a chat (MGStudios' Studio agent panel).
+public enum ChatUI {
+    public static var footnote: TextFont { Theme.current.typography.footnote }
+    public static var callout: TextFont { Theme.current.typography.callout }
+    public static var body: TextFont { Theme.current.typography.body }
+    public static var mono: TextFont { Theme.current.typography.monoSmall }
 
-    static func semibold(_ font: TextFont) -> TextFont {
+    public static func semibold(_ font: TextFont) -> TextFont {
         var f = font
         f.weight = .semibold
         return f
     }
 
-    static func medium(_ font: TextFont) -> TextFont {
+    public static func medium(_ font: TextFont) -> TextFont {
         var f = font
         f.weight = .medium
         return f
     }
 
     /// An SF Symbol tinted by a role.
-    static func symbol(_ name: String, size: CGFloat = 11, color: float4 = .secondaryLabel) -> UIElement {
+    public static func symbol(_ name: String, size: CGFloat = 11, color: float4 = .secondaryLabel) -> UIElement {
         Image(nsImage: ChatIcons.symbol(name, size: size)).renderingMode(.template).foregroundColor(color)
     }
 
-    static func tone(_ tone: ChatNotice.Tone) -> float4 {
+    public static func tone(_ tone: ChatNotice.Tone) -> float4 {
         switch tone {
         case .warning: .warning
         case .secondary: .secondaryLabel
@@ -51,7 +51,7 @@ enum ChatUI {
     }
 
     /// A warning or a note: its symbol and its text, wrapping.
-    static func notice(_ notice: ChatNotice) -> UIElement {
+    public static func notice(_ notice: ChatNotice) -> UIElement {
         let color = Self.tone(notice.tone)
         let row = HStack(alignment: .top, spacing: 6) {
             Self.symbol(notice.symbol, size: 11, color: color).frame(width: 14, height: 14)
@@ -62,7 +62,7 @@ enum ChatUI {
     }
 
     /// A button from its spec; it asks main to run its action.
-    static func button(_ spec: ChatButtonSpec, chat: String, store: ChatSurfaceStore) -> UIElement {
+    public static func button(_ spec: ChatButtonSpec, chat: String, store: ChatSurfaceStore) -> UIElement {
         let run: () -> Void = { [weak store] in store?.request(.invoke(chat, spec.action)) }
         let button: Button
         switch spec.style {
@@ -88,14 +88,14 @@ enum ChatUI {
         return element
     }
 
-    static func buttons(_ specs: [ChatButtonSpec], chat: String, store: ChatSurfaceStore, spacing: Float = 8) -> UIElement {
+    public static func buttons(_ specs: [ChatButtonSpec], chat: String, store: ChatSurfaceStore, spacing: Float = 8) -> UIElement {
         HStack(spacing: spacing) { () -> [UIElement] in
             specs.map { Self.button($0, chat: chat, store: store) }
         }
     }
 
     /// A menu's items from their specs, made each time it opens.
-    static func menuItems(_ entries: [ChatMenuEntry], chat: String, store: ChatSurfaceStore) -> [UIElement] {
+    public static func menuItems(_ entries: [ChatMenuEntry], chat: String, store: ChatSurfaceStore) -> [UIElement] {
         entries.map { entry -> UIElement in
             switch entry.kind {
             case .separator: return MenuSeparator()
@@ -112,19 +112,19 @@ enum ChatUI {
     }
 
     /// A menu button: its title, and the items when it opens.
-    static func menu(_ title: String, _ entries: [ChatMenuEntry], chat: String, store: ChatSurfaceStore, help: String = "") -> UIElement {
+    public static func menu(_ title: String, _ entries: [ChatMenuEntry], chat: String, store: ChatSurfaceStore, help: String = "") -> UIElement {
         let menu = Menu(title) { Self.menuItems(entries, chat: chat, store: store) }
         return help.isEmpty ? menu : menu.help(help)
     }
 
     /// A right-click menu over `element`.
-    static func contextMenu(_ element: UIElement, _ entries: [ChatMenuEntry], chat: String, store: ChatSurfaceStore) -> UIElement {
+    public static func contextMenu(_ element: UIElement, _ entries: [ChatMenuEntry], chat: String, store: ChatSurfaceStore) -> UIElement {
         guard !entries.isEmpty else { return element }
         return element.contextMenu { Self.menuItems(entries, chat: chat, store: store) }
     }
 
     /// A capsule chip: a symbol and a line of text.
-    static func chip(_ text: String, symbol: String = "") -> UIElement {
+    public static func chip(_ text: String, symbol: String = "") -> UIElement {
         HStack(spacing: 4) {
             if !symbol.isEmpty { Self.symbol(symbol, size: 9) }
             Text(text).font(Self.footnote).lineLimit(1)
@@ -136,7 +136,7 @@ enum ChatUI {
     }
 
     /// Pictures and videos as thumbnails, files as chips; a click opens the viewer, ✕ removes a pending one.
-    static func attachments(_ items: [ChatAttachmentSpec], chat: String, store: ChatSurfaceStore, height: Float = ChatSurfaceMetrics.thumbnail,
+    public static func attachments(_ items: [ChatAttachmentSpec], chat: String, store: ChatSurfaceStore, height: Float = ChatSurfaceMetrics.thumbnail,
                             tool: Bool = false) -> UIElement {
         WrapStack(spacing: 6, lineSpacing: 6) { () -> [UIElement] in
             items.map { Self.attachment($0, chat: chat, store: store, height: height, tool: tool) }
@@ -144,7 +144,7 @@ enum ChatUI {
     }
 
     /// A tool's media is named `tool-image:`, `tool-video:` or `tool-model3d:`; a message's `attachment:`.
-    static func attachment(_ a: ChatAttachmentSpec, chat: String, store: ChatSurfaceStore, height: Float, tool: Bool = false) -> UIElement {
+    public static func attachment(_ a: ChatAttachmentSpec, chat: String, store: ChatSurfaceStore, height: Float, tool: Bool = false) -> UIElement {
         let open: () -> Void = { [weak store] in if !a.action.isEmpty { store?.request(.invoke(chat, a.action)) } }
         var element: UIElement
         switch a.kind {
@@ -205,7 +205,7 @@ enum ChatUI {
 
     /// Names a control for the Studio agent's pointer and the smoke checks: its frame is kept in the store while it
     /// is in the tree.
-    static func anchored(_ name: String, chat: String, store: ChatSurfaceStore, _ element: UIElement) -> UIElement {
+    public static func anchored(_ name: String, chat: String, store: ChatSurfaceStore, _ element: UIElement) -> UIElement {
         ChatAnchor(name: name, chat: chat, store: store, element)
     }
 }
@@ -235,16 +235,16 @@ final class ChatAnchor: SingleChildElement {
 }
 
 /// A slot whose content is swapped as a whole: what the surface's parts use for "this, or nothing".
-final class ChatSlot: SingleChildElement {
+public final class ChatSlot: SingleChildElement {
     private let box = VStack(alignment: .leading, spacing: 0)
-    private(set) var current: [UIElement] = []
+    public private(set) var current: [UIElement] = []
 
-    override init() {
+    public override init() {
         super.init()
         self.child = self.box
     }
 
-    func set(_ elements: [UIElement], _ context: UIContext?) {
+    public func set(_ elements: [UIElement], _ context: UIContext?) {
         guard elements.count != self.current.count || zip(elements, self.current).contains(where: { $0 !== $1 }) else { return }
         self.current = elements
         if let context { self.box.replaceChildren(elements, context) } else { self.box.children = elements }

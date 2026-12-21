@@ -2,7 +2,6 @@ import AIStudioAppCore
 import Agent
 import AppKit
 import LLMClient
-import SwiftUI
 import ChatKit
 
 extension AppModel {
@@ -22,8 +21,15 @@ extension StudioController: StudioAgentPort {
         app?.studioReply(doc, key: key, client: client, add: add)
     }
 
-    package func stepRow(doc: ChatDocument, call: ToolCall, result: ChatTurn?) -> AnyView {
-        AnyView(StudioStepRow(doc: doc, call: call, result: result))
+    package func step(_ callID: String) -> StudioStepFacts {
+        StudioStepFacts(canRevert: reverts[callID] != nil && !reverted.contains(callID), reverted: reverted.contains(callID),
+                        canRevisit: revisits[callID] != nil,
+                        waitingOnUser: (chat?.permission?.call.id != callID) && waitingOnUser != nil)
+    }
+
+    package func perform(_ action: String) -> Bool {
+        guard let app else { return false }
+        return StudioPanelBridge.ensure(model: app).perform(action)
     }
 
     /// The agent for `app` (the app's factory, set in `main.swift`). Its `model` stays nil until its panel first

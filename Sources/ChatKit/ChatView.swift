@@ -775,8 +775,8 @@ struct ChatTurnView: View {
             case "exit_plan": PlanCard(doc: doc, call: call, result: result)
             case "todo_write": TodoUpdateRow(call: call)
             default:
-                // The Studio panel's own step row (the other chats are MGChat's).
-                model.host.studio.stepRow(doc: doc, call: call, result: result)
+                // Every chat, the Studio panel's too, is MGChat's now: nothing draws this view's steps.
+                EmptyView()
             }
         }
         .mgContextMenu {
