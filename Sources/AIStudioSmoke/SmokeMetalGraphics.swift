@@ -35,6 +35,9 @@ extension SmokeTest {
             }
         }
 
+        let layout = layOutWhileHidden()
+        defer { layout.cancel() }
+
         // First, on the fresh launch's workflow: the tree's chrome through automation's input (once --smoke-chrome's).
         await checkTreeChrome(model, check: check)
 

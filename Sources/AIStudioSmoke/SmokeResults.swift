@@ -109,7 +109,9 @@ extension SmokeTest {
         await refuses("viewer.close", .object([:]), "with the viewer closed")
         // The library's media.* on a sound result: played, paused and sought as its controls do.
         let soundURL = dir.appendingPathComponent("result-sound.wav")
-        try? await MediaIO.writeAudio(MediaOps.tone(frequency: 440, seconds: 2, sampleRate: 48000), to: soundURL)
+        // Long enough that its second half outlasts a command's wait for the windows to go idle (2 s; a player at work
+        // never does).
+        try? await MediaIO.writeAudio(MediaOps.tone(frequency: 440, seconds: 8, sampleRate: 48000), to: soundURL)
         let sound = NodeResult(node: "save", kind: .audio, image: nil, url: soundURL)
         tab.outputs = results + [sound]
         model.show(sound, in: tab)

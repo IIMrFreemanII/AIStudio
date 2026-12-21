@@ -901,8 +901,8 @@ locked).
   `Sources/StudioAgent/StudioFallbackTools.swift`) acts on the main window's tree (scene `main`) at a named control's
   frame (`ScreenAnchors`), a control's label, or a point of `app_look`'s picture (automation's `capture`); the overlay's
   pointer flies there first. A key refuses the Quit, Close, Hide and Minimize menus (and ⌘Q, ⌘W). Before the pointer
-  goes to a card below the fold, the page scrolls to it and the window draws frames until the card is in view and
-  still (a covered window or a locked screen draws none of its own).
+  goes to a control, the window is laid out as it is now; to a card below the fold, the page scrolls and the window
+  lays out frames until the card is in view and still (a covered window or a locked screen draws none of its own).
 
 Checks: `--smoke-ui-self` (no server: `ui_apps`, `ui_elements`, `ui_screenshot`, a click on the canvas selecting a
 node's card, and refusals of a click on a chat's Attach button, typing into its focused composer and ⌘H),
@@ -929,6 +929,8 @@ accessibility: the `--ui-fixture` window, then two of them brought to the front 
   when it serves, and its host answered in process: describe, `app_commands` listing every command, `app_command`);
   the app graph (`checkAppGraph`: every `appgraph.*` command on the open workflow, a rename seen, a new chat, movie and
   3D object read, and the link's `graph_query` and per-turn block).
+  With the main window covered or the screen locked it is laid out every 50 ms (`layOutWhileHidden`), and the two
+  checks that need a 3D viewport to draw are skipped with a note.
   First, the window's chrome through automation's input (`SmokeTreeChrome`: `act` through `AutomationHost.inProcess`,
   a `LiveAutomation` of the app's windows, so it passes with the app in the background and the screen locked): right-click on the canvas,
   ↓ Return (Add Node…), Esc and a click outside closing the menu, the viewer covering the canvas, the title bar's

@@ -93,7 +93,12 @@ extension SmokeTest {
         check(ScreenAnchors.frame("model3d-lighting") != nil, "the viewer's Lighting menu is on screen (model3d-lighting)")
         if let r = await run("viewer3d.orbit", ["viewer": "result", "azimuth": 90, "elevation": 20, "zoom": 1.5]) {
             let az = r["camera"]["azimuth"].number ?? 0, el = r["camera"]["elevation"].number ?? 0, z = r["camera"]["zoom"].number ?? 0
-            check(abs(az - 90) < 0.5 && abs(el - 20) < 0.5 && abs(z - 1.5) < 0.01, "viewer3d.orbit moves the camera to a shot (\(az)°, \(el)°, ×\(z))")
+            if mainWindowIsHidden {
+                // The camera moves in the viewport's next drawn frame.
+                print("[smoke-metalgraphics] skip: viewer3d.orbit moves the camera to a shot (the window is covered or the screen locked)")
+            } else {
+                check(abs(az - 90) < 0.5 && abs(el - 20) < 0.5 && abs(z - 1.5) < 0.01, "viewer3d.orbit moves the camera to a shot (\(az)°, \(el)°, ×\(z))")
+            }
         }
         if let r = await run("viewer3d.orbit", ["viewer": "result", "dx": 40]) {
             check(abs((r["camera"]["azimuth"].number ?? 90) - 90) > 1, "viewer3d.orbit by a drag turns it (\(r["camera"]["azimuth"]))")
@@ -115,20 +120,24 @@ extension SmokeTest {
             check(image != nil && max(image!.width, image!.height) == 256, "viewer3d.capture writes a still of it (\(r["width"]) × \(r["height"]))")
             try? FileManager.default.removeItem(atPath: path)
         }
-        // Still: the refinement finishes and the viewport stops drawing.
-        var idle = false
-        var last: AutomationValue?
-        let start = ContinuousClock.now
-        for _ in 0..<300 {
-            try? await Task.sleep(for: .milliseconds(100))
-            last = await viewer("result")
-            guard let a = last, a["samples"]["done"].number == a["samples"]["target"].number else { continue }
-            let before = a["framesDrawn"].number ?? 0
-            try? await Task.sleep(for: .milliseconds(500))
-            if let b = await viewer("result"), b["framesDrawn"].number == before { idle = true; break }
+        if mainWindowIsHidden {
+            print("[smoke-metalgraphics] skip: a still model refines, then its viewport draws nothing (the window is covered or the screen locked)")
+        } else {
+            // Still: the refinement finishes and the viewport stops drawing.
+            var idle = false
+            var last: AutomationValue?
+            let start = ContinuousClock.now
+            for _ in 0..<300 {
+                try? await Task.sleep(for: .milliseconds(100))
+                last = await viewer("result")
+                guard let a = last, a["samples"]["done"].number == a["samples"]["target"].number else { continue }
+                let before = a["framesDrawn"].number ?? 0
+                try? await Task.sleep(for: .milliseconds(500))
+                if let b = await viewer("result"), b["framesDrawn"].number == before { idle = true; break }
+            }
+            let ms = Int((ContinuousClock.now - start) / .milliseconds(1))
+            check(idle, "a still model refines, then its viewport draws nothing (\(ms) ms; samples \(last?["samples"]["done"] ?? .null)/\(last?["samples"]["target"] ?? .null), \(last?["framesDrawn"] ?? .null) frames)")
         }
-        let ms = Int((ContinuousClock.now - start) / .milliseconds(1))
-        check(idle, "a still model refines, then its viewport draws nothing (\(ms) ms; samples \(last?["samples"]["done"] ?? .null)/\(last?["samples"]["target"] ?? .null), \(last?["framesDrawn"] ?? .null) frames)")
         // The full-window viewer: the pane's viewport gives way.
         model.viewerResult = result
         let v = await waitLive(Viewer3DBridge.viewer)

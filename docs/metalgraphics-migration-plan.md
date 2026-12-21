@@ -2520,6 +2520,12 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
     through automation now (#360, #361; MetalGraphics #221), nothing posted to the app's queue; they passed with the
     app in the background, where origin/main's build failed. The last runs (2 of 2 `--smoke-studio-agent`) were made
     with the screen unlocked; no run was confirmed on a locked screen.
+    Run on a locked screen since (2026-12-21): "shot 4's card was scrolled into view" still failed, every time. The
+    window had been given a smaller size and not laid out at it, so the page took the card to be in view by its old
+    layout and didn't scroll. `StudioController.settle` now lays the window out before it decides. The tree's chrome
+    checks passed; 17 other checks of `--smoke-metalgraphics` failed, all waiting for frames a locked window doesn't
+    draw: they ask for them now (`layOutWhileHidden`), and two of the 3D viewport's are skipped with a note (it draws
+    nothing then). `studio-agent`, `metalgraphics` and `ui-self` pass locked.
   - Headless MCP launch and the smoke checks in memory: done (6.8, #365): 0.33 s to the first `inspect`;
     `AIStudioAppTests.SmokeTests` runs `--smoke-metalgraphics`' scenario in memory; coverage launches headless.
   - Build times: about the same. Release, `.build/xcode` emptied but its packages: 358 s wall / 1,453 s CPU before
@@ -2537,7 +2543,8 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
     accessibility path, unchanged). Both fixed since: macOS refuses `NSRunningApplication.activate()` from an app that
     isn't in front about every other time (3 of 6 measured), so `UIDriver` sets the app's accessibility "frontmost"
     attribute (6 of 6), and `--smoke-ui` ends with two fixtures brought to the front in turn (5 runs of 5 pass);
-    `--smoke-media` puts a stand-in through the model cache when no image model is installed, and passes. `python3 Tools/test-consumers.py` in MetalGraphics passes with AIStudio (627 s).
+    `--smoke-media` puts a stand-in through the model cache when no image model is installed, and passes.
+    `python3 Tools/test-consumers.py` in MetalGraphics passes with AIStudio (627 s).
 
 **Risks:**
 - **The menu bar is the app's most-used surface after the canvas.** A missed shortcut or a wrong enabled state is
