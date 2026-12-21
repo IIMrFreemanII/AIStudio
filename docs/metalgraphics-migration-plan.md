@@ -2040,6 +2040,7 @@ Renderer. AIStudio's shell needs more:
   the library's delegate.
 - **Checks:** `RetainedApplicationTests` for each; `python3 Tools/test-consumers.py` for the Renderer, the Editor and
   the template. The menus are AppKit's, not components, so they need no story.
+- **6.1 status (2026-12-21):** done, MetalGraphics #222 (`05dadc6`). `run(scenes:launch:…setup:menus: (AppMenuBar) -> Void)`, `AppMenuBar` with standard items and a Help menu, live `addCommand`/`insertCommand` (enabled/checked/title closures), dynamic submenus and sections, `.settings` scenes, `withMinimumSize`, `Windows.setTitle(_:edited:for:)`, `AppLaunch.headless`, lifecycle hooks; `native menus` sees all of it. Docs: `docs/AppShell.md`.
 
 **6.2 The Settings window** (MGSurfaces, the app)
 - **One scene, `settings`:** the library's segmented tab bar over the two panels that exist, General
@@ -2115,6 +2116,77 @@ front (the tab's selection), and Help has SwiftUI's hidden Toggle Sidebar (`syst
   - `mgRoot`/`mgWindow`, and `MGFonts.register`: the library registers its own JetBrains Mono.
 - **`UIFixture` becomes AppKit:** a window of `NSButton`s, an `NSTextField` and an `NSTableView`, the same labels and
   rows. It stays the target the `ui_*` tools' accessibility path is tested against (`--smoke-ui`).
+
+**Status (2026-12-21): 6.3 and 6.4 done, together** (SwiftUI's commands owned the menu bar while its `App` ran).
+- Library (MetalGraphics #223): `TextFont.registerBundledFonts()`, the bundled JetBrains Mono by name for the app's
+  own AppKit views (the terminal, `MGTextMenu`), as `MGFonts.register` did. The trees never needed it.
+- **The app on `RetainedApplication.run`:** `@main enum AIStudioMain` (`Sources/AIStudioAppMain/AIStudioMain.swift`)
+  hands the Studio agent and the smoke hooks over and calls `AIStudioShell.run()` (`AIStudioShell.swift`):
+  - scenes `main` (`.single`, translucent, 1440×900, at least 1000×640), `models` (680×720, at least 620×560),
+    `prompt-builder` (1000×720, at least 880×600) and `settings` (`.settings`, 600×720: 6.2's tree); `--headless` is
+    `launch: .headless`, `terminatesAfterLastWindowClosed: false`;
+  - `setup`: the legacy migration, Claude Code's launch, the fonts, `AppModel`, the UI-control pill,
+    `Bridges.install(model:store:)` (every bridge once, in one place: the `.current == nil` guards, the headless copy
+    in `init` and `onAppear`'s copy went), the appearance;
+  - will-finish: the text-substitution defaults and `ApplePersistenceIgnoreState` for launch-hook runs; did-finish:
+    activation, the text menu, automation, the agent link, the token provider, the local server, the model loaded
+    at launch and the LLM client (`ContentView`'s tasks; not headless), the smoke hooks and `--install-links`,
+    `--install-llm`, `--open`/`--generate`, `--export-presets`; will-terminate: as `AppDelegate`'s.
+  - A scene's root closure tells main its window (`SceneWindows.watch`: found by its `WindowHandle`, named after
+    the scene in `NSWindow.identifier`): `EditorBridge.canvasView`, the Models window's and the Prompt Builder's
+    opened and closed. The title ("<workflow> — Edited", and the edited dot) is `Windows.setTitle` from
+    `MainWindowBridge`. `AppDelegate.model` is `AIStudioShell.model`, made in `setup`, so `waitForModel` returns
+    at once.
+  - `ModelsBridge` keeps `@Observable`: `LibraryAddBridge` watches its `addRequest` (not only SwiftUI, as the plan
+    thought). The `MetalGraphicsPreview` flag and its Preview panel went (`PreviewPanel`, the rail's
+    `metalgraphics` item, `aistudio.inspect`'s `metalGraphicsPreview`); `TabsStore` and `TabsBridge` stay for
+    `aistudio.inspect`'s `revision`.
+- **The menu bar** (`AppMenuBar.swift`, `AIStudioMenuBar`, AppKit only) on 6.1's menus: every item of `AppCommands`
+  with its title (the live ones: Close …, Undo/Redo with the action's name, Arrange Graph/Selection, Expand/Collapse
+  Node, Stop Reply/Cancel Current, Hide/Show …), shortcut, order, enabled and checked closures; Add to Workflow and
+  Align as dynamic submenus (`MenuEntry+AppKit`, replacing `MGNativeMenuItems`), the open items ⌘1–⌘9 as a dynamic
+  section before Bring All to Front; Window ▸ AIStudio, Models, Prompt Builder; Edit ▸ Delete; Help ▸ AIStudio
+  Help. Appearance is `AppAppearance` (`appearance` key, values kept) applied to `NSApp.appearance` and
+  `ThemeStore.appearanceOverride`, replacing `MGAppearance`.
+- **Gone:** `AIStudioApp.swift` (the SwiftUI `App`, `AppDelegate`, `AppCommands`), `MetalGraphicsHost.swift`,
+  `ContentView.swift`, `MetalGraphicsPreview.swift`, `AppModel+Objects3DHost`'s SwiftUI environment helper (no 3D
+  object window was SwiftUI any more), `mgRoot`/`mgWindow`, `MGFonts.register`, `MGNativeMenuItems`, `MGAppearance`
+  (unused, left in `MGDesign` for 6.5). `UIFixture` is AppKit (`NSTextField` Name, `NSButton` Count and its count,
+  an Enabled checkbox, an `NSTableView` of the same rows). SwiftUI is left in `Sources/MGDesign` and
+  `Sources/AIStudioSmoke/SmokeChrome.swift`, both 6.5's.
+- **Checks:**
+  - `python3 Tools/menubar.py --check`: 0 differences in the three states after one deliberate re-record: View gains
+    AppKit's Enter Full Screen (⌃⌘F) at its end, so the separator before it now counts as AppKit's; SwiftUI's hidden
+    Help ▸ Toggle Sidebar is gone. Titles, shortcuts, order, enabled and checked are otherwise SwiftUI's, quirks
+    included (Align on with a chat in front).
+  - `python3 Tools/coverage.py`: 359 commands (after the rebase over 6.7 and 6.8), 110 menu items, 0 gaps.
+  - `python3 Tools/test.py MGSurfacesTests MGChatTests AIStudioLibraryTests`: 151 XCTest + 97 swift-testing pass.
+  - Smokes: `metalgraphics` (with new checks: the main window is scene `main`, titled after the workflow, at least
+    1000×640), `workflows`, `tokens`, `explorer`, `chat`, `prompt-chat`, `graph-helper` (also `--headless`),
+    `sessions`, `flow`, `git`, `agent`, `code-graph`, `characters`, `movie`, `object3d`, `object3d-agent`,
+    `object3d-reach`, `prompt-engine-fake`, `welcome`, `--perf-chats` pass; after the rebase over 6.7 and 6.8 also
+    `metalgraphics` with the tree's chrome checks, `ui-self`, `chrome` and `studio-agent` (screen locked).
+    `media` stops at its model-eviction check as an origin/main build does (no model installed). `movie` and
+    `workflows` failed once each in `MediaIO`/AVFoundation writing a video (a crash in `writeVideo`'s pixel buffer
+    pool; files gone from the shared `AIStudio-previews` folder while other sessions' runs clear it), an
+    origin/main build the same way, and passed when run again. `ui` fails to see the fixture's window through
+    accessibility here, and an origin/main build's SwiftUI fixture fails the same way: the AppKit fixture is not
+    verified.
+  - Launch hooks with isolated data: `--export-presets` writes 43 of 44 presets (Image to Image needs FLUX.1 [dev]);
+    an origin/main build here waits 60 s for a window and exits 3. `--open` (a live automation session) opens the
+    graph in front, the window titled after it; `--install-links` reaches its GPU-server check with the model's
+    store (no server in an isolated run, as before); `--headless` opens no window and keeps the menu bar.
+  - Live through MCP: each scene opened from its menu item (Generate ▸ Models…, Prompt Builder…, Settings…), `audit`
+    clean on all four, `perf duration:1` idle (0.2 % CPU), `logs errors:true` empty; View ▸ Appearance ▸ Dark and
+    back reach the setting and the Settings window; a disabled item (Graph ▸ Duplicate) refuses; ⌘T through `act`
+    finds File ▸ New Blank Workflow. Restored windows: `state save`, then a launch with that state, reopens `main`,
+    `models` and `prompt-builder` (not `settings`, as designed).
+  - Build times (Release, the machine shared with other sessions, load average 4–9): clean 372 s wall / 1,568 s CPU
+    (`.build/xcode` emptied but `SourcePackages`; 358 s / 1,453 s before 6.1); incremental 56 s after touching
+    `AIStudioShell.swift` (57 s after `ContentView.swift` before), 29 s after one MGSurfaces file (29 s).
+  - Not run: a first launch over a session an origin/main build saved. A launch that restores tabs isn't an
+    automated run, so it reads the user's GPU servers and checks them; nothing isolates that. The session code is
+    unchanged (`AppModel.init` restores it, now from `setup`); `--smoke-workflows`' restored-session checks pass.
 
 **6.5 `MGDesign` goes**
 - **`ChatQuoting`** (Reply with Selection on an AppKit text) moves to `ChatKit`, with no UI.

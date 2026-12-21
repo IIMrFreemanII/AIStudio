@@ -10,7 +10,7 @@ import ReactiveUI
 public final class SettingsModel {
     public static let shared = SettingsModel()
 
-    // Appearance: "system", "light" or "dark" (`MGAppearance`).
+    // Appearance: "system", "light" or "dark" (`AppAppearance` in the app).
     public var appearance: String = "system"
 
     // Library and folders. `libraryNext` is a folder chosen for the next launch, "" when none.

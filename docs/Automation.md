@@ -3,10 +3,11 @@
 AIStudio's windows are MetalGraphics trees (`docs/metalgraphics-migration-plan.md`, phases 3–5), driven by agents
 through MetalGraphics' MCP server: the `metalgraphics` Claude plugin (`.claude/settings.json`), whose server is built
 from this package (`swift build --product MetalGraphicsMCP`). Tools and their arguments:
-`../MetalGraphics/docs/Automation.md`. What is still SwiftUI is the app's shell until phase 6: the menu bar
-(`AppCommands`; `native` with `action: "menus"` lists it and `action: "menu"` runs an item, and each maps to a command
-in `Tools/coverage.json`) and the scenes that hold the trees. The Settings window is one tree (scene `settings`) with
-its own tab bar (`settings.open {tab}`).
+`../MetalGraphics/docs/Automation.md`. The app runs on the library's `RetainedApplication.run` (`AIStudioShell`):
+four scenes, `main`, `models`, `prompt-builder` and `settings`, each window one tree. The menu bar is AppKit's, on the
+library's menus (`AIStudioMenuBar`): `native` with `action: "menus"` lists it and `action: "menu"` runs an item, and
+each maps to a command in `Tools/coverage.json`. The Settings window is one tree (scene `settings`) with its own tab
+bar (`settings.open {tab}`).
 The `--smoke-…` launch arguments (README ▸ App) still work as before. The agents' tools that drive the UI (coding chats'
 `ui_*`, the Studio agent's `app_*`) reach AIStudio's own windows through automation too: see The agents' UI tools.
 
@@ -15,23 +16,21 @@ The `--smoke-…` launch arguments (README ▸ App) still work as before. The ag
 Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the MCP `launch` tool and
 `executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio`, `mode: "live"`.
 
-- **Live only.** The app's windows are SwiftUI scenes holding the trees, so there is no headless mode, and `launch` with `build: true` cannot
+- **Live only.** No headless mode yet (phase 6.8 adds `AutomationHost.runHeadlessIfRequested`), and `launch` with `build: true` cannot
   build it (SwiftPM cannot compile MLX's Metal shaders; the app builds with `xcodebuild`). `relaunch` rebuilds the
   same way, so rebuild with the script and `launch` again.
 - **Isolated.** A session automation launched uses a throwaway library (no restored tabs, nothing saved to your
   workflows, no restored windows), throwaway chats and server settings, as the `--smoke-…` runs do, and every setting
   it reads or writes, its windows' `@AppStorage` included, is in the session's own preferences suite (`AppDefaults.shared`,
   `METALGRAPHICS_DEFAULTS_SUITE`, removed when the session closes): your preferences stay as they were.
-- **The preview is on** in such a session, and its window opens with the MetalGraphics Preview panel shown:
-  `launch` waits until the app shows a MetalGraphics window, and `windows` lists the MetalGraphics views (each a
-  "window" with its own id and scene), not the SwiftUI windows around them.
+- `launch` waits until the main window shows, and `windows` lists the app's windows, each with its scene.
 
 ## Commands
 
 | Command | Arguments | Result |
 | --- | --- | --- |
-| `aistudio.inspect` | none | `tabs` (`id`, `name`, `dirty`, `active`), `activeTab`, `revision` (advanced by every tab change the MetalGraphics surfaces see), `metalGraphicsPreview` |
-| `tabs.new` | none | a new text-to-image tab in front, as the panel's New Tab: the inspect result plus `added` (its id) |
+| `aistudio.inspect` | none | `tabs` (`id`, `name`, `dirty`, `active`), `activeTab`, `revision` (advanced by every tab change the MetalGraphics surfaces see, through `TabsStore`) |
+| `tabs.new` | none | a new text-to-image tab in front, as File ▸ New Blank Workflow (⌘T): the inspect result plus `added` (its id) |
 | `tabs.select` | `id` | that tab in front, as a click on its row; `not_found` for an id that is not open |
 | `state.save` | none | the open tabs (`name`, `graph` as JSON) and `active` (an index) |
 | `state.restore` | what `state.save` returned | those tabs, replacing the open ones, with the same one in front |
@@ -150,7 +149,7 @@ Files dropped on the window open, as before.
 | `window.sidebar` | `open` | the title bar's sidebar button, ⌃⌘S |
 | `window.panel` | `panel` (a raw value or title) | a rail button: opens the sidebar on it |
 | `window.home` | none | the rail's Home: the welcome page in front |
-| `window.show` | none | Window ▸ AIStudio (SwiftUI's item for the main window's scene, run as the user runs it): the main window brought forward, opened again once closed; `window` (`visible`, `key`, `miniaturized`) |
+| `window.show` | none | Window ▸ AIStudio (the menu's item for the main window's scene, run as the user runs it): the main window brought forward, opened again once closed; `window` (`visible`, `key`, `miniaturized`) |
 | `window.showOpenItem` | `by` (1 or -1), `last: true`, `index` (1–9) or `title` | View ▸ Show Next / Previous Open Item (⇧⌘] / ⇧⌘[), Switch to Last Used (⌃⇥), or one of the Window menu's open workflows, movies, 3D objects and recent chats (⌘1–⌘9) by its place in that list (from 1) or its title; `item` names the one in front. `invalid_argument` for an index the list doesn't reach, `not_found` for a title it doesn't show |
 | `window.toggle` | `what` (`results`, `helper`, `inspector`), `on` | the title bar's Results, Graph Helper and Inspector buttons |
 | `window.resize` | `column` (`sidebar`, `helper`, `inspector`, `results`), `to` (points) | a handle's drag, clamped the same (240–420, 320–600, 280–460, 150–900); saved in the settings |
@@ -379,7 +378,7 @@ GPU server; training only through its cost sheet's Run), and the checks use them
 
 ### Prompt Builder (MetalGraphics: scene `prompt-builder`, and a sheet over scene `main`)
 
-Generate ▸ Prompt Builder… (⌥⌘P) opens its window, a MetalGraphics host in a SwiftUI `Window` (scene
+Generate ▸ Prompt Builder… (⌥⌘P) opens its window (scene
 `prompt-builder`); a Cloud GPU node's Prompt Builder… in the inspector opens it as a sheet the main window's tree
 presents (`scene: "presentation"`), writing for the node's model. Each keeps its own draft; both save it in the
 defaults (`promptBuilder.draft`) on every change. Escape or a click outside closes the sheet. Commands take `builder`
@@ -710,9 +709,6 @@ Before the window has opened, every command returns `not_ready`.
 
 | Surface | Control | Label |
 | --- | --- | --- |
-| MetalGraphics Preview (scene `main`) | New Tab button | `New Tab` |
-| | a tab's row (`ListRow`) | the tab's name |
-| | the tab count | `1 tab`, `2 tabs`… |
 | Settings window (scene `settings`) | the tab bar | `Settings tab` (segments `General`, `Coding Agent`) |
 | Settings ▸ General (scene `settings`) | the controls | their labels: `Appearance`, `Wires` (segments `System`/`Light`/`Dark`, `Right-angle`/`Curved`/`Straight`), `Show model wires`, `Snap nodes to the grid`, `Show minimap`, `Models may use` (slider), `Token` (secure field) |
 | | the buttons | their titles: `Show Library`, `Change Library…`, `Choose Qwen-Image Folder…`, `Choose Output Folder…`, `Get Claude Code`, `Update Claude Code…`, `Check Version Again`, `Save Token`, `Remove Token`, `Get a Token…`, `Start Server`, `Restart Server`, `Stop Server`, `Show Log`, `Get uv`, `Build llama.cpp…`, `Check Again`, `Show Models Folder`, `Add Style`, `Restore Built-in Styles`, `Open Wildcards Folder`, `Customize Enhance` / `Use Default Enhance` (and `… Reference Enhance`, `… Describe`) |
@@ -905,13 +901,14 @@ accessibility: the `--ui-fixture` window), and `AgentTests` (`UIToolsRoutingTest
 
 ## Limits
 
-- The panel's buttons and rows ask the main thread to change the model, and the panel updates from it a moment
-  later, so an `act` on them may return no `changes`: pass `until` (for example `{"label": "2 tabs"}`).
+- A tree's buttons and rows ask the main thread to change the model, and the tree updates from it a moment later,
+  so an `act` on them may return no `changes`: pass `until` (a label that appears).
 
 ## Checks
 
-- `build/AIStudio.app/Contents/MacOS/AIStudio --smoke-metalgraphics` (no model needed): the preview panel in the rail,
-  the store mirroring the tabs, the panel's requests, and every command above; the agent link (`checkAgentLink`:
+- `build/AIStudio.app/Contents/MacOS/AIStudio --smoke-metalgraphics` (no model needed): the store mirroring the tabs
+  and its requests, the main window (scene `main`, titled after the workflow, at least 1000×640), and every command
+  above; the agent link (`checkAgentLink`:
   when it serves, and its host answered in process: describe, `app_commands` listing every command, `app_command`);
   the app graph (`checkAppGraph`: every `appgraph.*` command on the open workflow, a rename seen, a new chat, movie and
   3D object read, and the link's `graph_query` and per-turn block).
@@ -921,13 +918,13 @@ accessibility: the `--ui-fixture` window), and `AgentTests` (`UIToolsRoutingTest
   `Results`, a card's (Collapse Node) and a wire's (Insert Reroute) menus, F framing the graph, the window's alert
   (refusing a right click under its sheet with `window_blocked`, Esc to Cancel, Don't Save) and the save picker.
 - `--smoke-chrome` keeps `MGDesign`'s own chrome with posted events (tooltips, a menu in a popover) until 6.5 removes it.
-- `python3 Tools/test.py MGSurfacesTests`: the panel and its store headless (`UIHarness`).
+- `python3 Tools/test.py MGSurfacesTests`: the surfaces and their stores headless (`UIHarness`).
 - `python3 Tools/coverage.py` (about 10 s, the built app, live): every command in this page or the app-control skill
   and in a smoke check or test, every menu item mapped to its command or ignored with its reason in
   `Tools/coverage.json`, and the app idle when left alone.
 - `python3 Tools/menubar.py --check` (about 10 s, the built app, live): the menu bar against
   `Tests/Fixtures/menubar.json`, read through `native` with `action: "menus"`, `separators: true` and `refresh: true`
-  (each menu as it would open: SwiftUI's commands rebuild their items only then). One isolated session, three states
+  (each menu as it would open: its dynamic items built, its titles, enabled and checked read from the model). One isolated session, three states
   set up with commands: `empty` (the fresh launch's blank workflow), `workflow` (`tabs.new`, one `graph.move`, two nodes
   selected with `graph.select`) and `chat` (`chat.new`). Per item: path, title, key and modifiers, enabled, checked,
   hidden, submenu, and the separators, in order. It reports each missing or extra item or separator, a title (an item in

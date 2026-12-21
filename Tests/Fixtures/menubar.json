@@ -444,6 +444,13 @@
     "system": "the separator of the system's items beside it"
    },
    {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Reply with Selection",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
     "path": "Edit > Writing Tools",
     "title": "Writing Tools",
     "key": "",
@@ -1021,7 +1028,33 @@
     "path": "View > —",
     "separator": true,
     "after": "Show Previous Open Item",
-    "hidden": false
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "View > Enter Full Screen",
+    "title": "Enter Full Screen",
+    "key": "f",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own, for windows that can go full screen"
+   },
+   {
+    "path": "View > Enter Full Screen",
+    "title": "Enter Full Screen",
+    "key": "f",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own, for windows that can go full screen"
    },
    {
     "path": "Generate",
@@ -1608,6 +1641,24 @@
     "submenu": false
    },
    {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Bring All to Front",
+    "hidden": false,
+    "system": "AppKit's window list: the open windows' titles"
+   },
+   {
+    "path": "Window > Untitled",
+    "title": "Untitled",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's window list: the open windows' titles"
+   },
+   {
     "path": "Help",
     "title": "Help",
     "key": "",
@@ -1628,17 +1679,6 @@
     "checked": false,
     "hidden": false,
     "submenu": false
-   },
-   {
-    "path": "Help > Toggle Sidebar",
-    "title": "Toggle Sidebar",
-    "key": "",
-    "modifiers": [],
-    "enabled": false,
-    "checked": false,
-    "hidden": true,
-    "submenu": false,
-    "system": "SwiftUI's own, hidden"
    }
   ],
   "workflow": [
@@ -2075,6 +2115,13 @@
     "checked": false,
     "hidden": false,
     "submenu": false
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Reply with Selection",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
    },
    {
     "path": "Edit > —",
@@ -2661,7 +2708,33 @@
     "path": "View > —",
     "separator": true,
     "after": "Show Previous Open Item",
-    "hidden": false
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "View > Enter Full Screen",
+    "title": "Enter Full Screen",
+    "key": "f",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own, for windows that can go full screen"
+   },
+   {
+    "path": "View > Enter Full Screen",
+    "title": "Enter Full Screen",
+    "key": "f",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own, for windows that can go full screen"
    },
    {
     "path": "Generate",
@@ -3260,6 +3333,24 @@
     "submenu": false
    },
    {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Bring All to Front",
+    "hidden": false,
+    "system": "AppKit's window list: the open windows' titles"
+   },
+   {
+    "path": "Window > Untitled 2 — Edited",
+    "title": "Untitled 2 — Edited",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's window list: the open windows' titles"
+   },
+   {
     "path": "Help",
     "title": "Help",
     "key": "",
@@ -3280,17 +3371,6 @@
     "checked": false,
     "hidden": false,
     "submenu": false
-   },
-   {
-    "path": "Help > Toggle Sidebar",
-    "title": "Toggle Sidebar",
-    "key": "",
-    "modifiers": [],
-    "enabled": false,
-    "checked": false,
-    "hidden": true,
-    "submenu": false,
-    "system": "SwiftUI's own, hidden"
    }
   ],
   "chat": [
@@ -3727,6 +3807,13 @@
     "checked": false,
     "hidden": false,
     "submenu": false
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Reply with Selection",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
    },
    {
     "path": "Edit > —",
@@ -4313,7 +4400,33 @@
     "path": "View > —",
     "separator": true,
     "after": "Show Previous Open Item",
-    "hidden": false
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "View > Enter Full Screen",
+    "title": "Enter Full Screen",
+    "key": "f",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own, for windows that can go full screen"
+   },
+   {
+    "path": "View > Enter Full Screen",
+    "title": "Enter Full Screen",
+    "key": "f",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own, for windows that can go full screen"
    },
    {
     "path": "Generate",
@@ -4924,6 +5037,24 @@
     "submenu": false
    },
    {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Bring All to Front",
+    "hidden": false,
+    "system": "AppKit's window list: the open windows' titles"
+   },
+   {
+    "path": "Window > Untitled 2 — Edited",
+    "title": "Untitled 2 — Edited",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's window list: the open windows' titles"
+   },
+   {
     "path": "Help",
     "title": "Help",
     "key": "",
@@ -4944,17 +5075,6 @@
     "checked": false,
     "hidden": false,
     "submenu": false
-   },
-   {
-    "path": "Help > Toggle Sidebar",
-    "title": "Toggle Sidebar",
-    "key": "",
-    "modifiers": [],
-    "enabled": false,
-    "checked": false,
-    "hidden": true,
-    "submenu": false,
-    "system": "SwiftUI's own, hidden"
    }
   ]
  }

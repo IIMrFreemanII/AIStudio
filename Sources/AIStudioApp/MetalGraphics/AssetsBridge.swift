@@ -18,7 +18,7 @@ import Viewer3D
 /// `AppDefaults`, as the SwiftUI panel kept them.
 @MainActor
 package final class AssetsBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: AssetsBridge?
 
     private weak var model: AppModel?

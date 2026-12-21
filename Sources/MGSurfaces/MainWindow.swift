@@ -95,7 +95,6 @@ public struct WindowAlertButton: Equatable, Sendable, Identifiable {
 /// The rail's panels, in its order (Home first, apart).
 public enum MainPanel: String, CaseIterable, Sendable {
     case workflows, movies, objects, chats, presets, assets, queue, nodes, servers
-    case metalGraphics = "metalgraphics"
 
     public var title: String {
         switch self {
@@ -108,7 +107,6 @@ public enum MainPanel: String, CaseIterable, Sendable {
         case .queue: "Queue"
         case .nodes: "Node Library"
         case .servers: "Servers"
-        case .metalGraphics: "MetalGraphics Preview"
         }
     }
 
@@ -123,7 +121,6 @@ public enum MainPanel: String, CaseIterable, Sendable {
         case .queue: "list.bullet.rectangle"
         case .nodes: "point.3.connected.trianglepath.dotted"
         case .servers: "server.rack"
-        case .metalGraphics: "sparkles.rectangle.stack"
         }
     }
 }
@@ -453,9 +450,6 @@ public final class MainWindow: SingleChildElement {
                         }
                         if self.model.panel == "servers" {
                             VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("servers") }
-                        }
-                        if self.model.panel == "metalgraphics" {
-                            VList(spacing: 0, items: self.slot) { _ in PreviewPanel(store: .shared) }
                         }
                         if self.model.panel == "objects" {
                             VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("objects") }

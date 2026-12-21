@@ -217,7 +217,7 @@ package final class WelcomeBridge {
         case .start(let kind): model.welcomeStart(kind)
         case .blankWorkflow: model.showBlankWorkflow()
         case .presetGallery: model.showPresetGallery = true
-        case .openWorkflow: AppCommands.openPanel(model: model)
+        case .openWorkflow: AIStudioMenuBar.openPanel(model: model)
         case .showAll(let panel):
             let d = AppDefaults.shared
             d.set(panel, forKey: "sidebarPanel")

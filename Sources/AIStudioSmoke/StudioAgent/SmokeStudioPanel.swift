@@ -33,7 +33,7 @@ extension SmokeTest {
             if names.allSatisfy({ ScreenAnchors.frame($0) != nil }) { return true }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        guard let panel = AppDelegate.model?.studioAgent.panel, panel.occlusionState.contains(.visible) else {
+        guard let panel = AIStudioShell.model?.studioAgent.panel, panel.occlusionState.contains(.visible) else {
             print("[smoke] – skipped: \(what): the Studio panel is covered or hidden, so it draws nothing")
             fflush(stdout)
             return nil

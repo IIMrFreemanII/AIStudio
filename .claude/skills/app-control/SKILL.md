@@ -5,8 +5,9 @@ description: Drive and check AIStudio through MCP. Use to launch the app live th
 
 # Driving AIStudio
 
-AIStudio's windows are MetalGraphics trees (`docs/metalgraphics-migration-plan.md`); only the shell is SwiftUI until
-phase 6 (the menu bar, the scenes). The library's own `app-control` skill (from the
+AIStudio's windows are MetalGraphics trees (`docs/metalgraphics-migration-plan.md`), and the app runs on the library's
+`RetainedApplication.run` (`AIStudioShell`: scenes `main`, `models`, `prompt-builder`, `settings`; an AppKit menu bar
+on the library's menus). The library's own `app-control` skill (from the
 `metalgraphics` plugin) covers the MCP tools; this page is what differs here. Commands, labels and limits:
 `docs/Automation.md`.
 
@@ -16,8 +17,8 @@ phase 6 (the menu bar, the scenes). The library's own `app-control` skill (from 
    shaders, so the app builds with `xcodebuild`.
 2. `launch` with `executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio` and `mode: "live"`. Headless does
    not exist for this app.
-3. The session is isolated (throwaway library; every setting and `@AppStorage` in its own preferences suite) and opens
-   with the MetalGraphics Preview panel shown.
+3. The session is isolated (throwaway library; every setting in its own preferences suite) and opens the main
+   window.
 4. After a code change: rebuild with the script, `session_close`, `launch` again (`relaunch` would try `swift build`).
 
 ## Drive
@@ -205,10 +206,10 @@ phase 6 (the menu bar, the scenes). The library's own `app-control` skill (from 
   `presets.inspect`, `presets.gallery` (⌘N), `presets.search {query}`, `presets.use {id}`, `presets.getModel {id}`,
   `presets.delete {id}` (yours only), `presets.blank`, `presets.saveSheet`, `presets.save {name, category, summary}`,
   `presets.dismiss`. Never `presets.delete` or `presets.save` in the user's library unasked.
-- **The thing under test through real input:** `act` on the panel by label (`New Tab`, a tab's name with
-  `type: "ListRow"`). Its actions hop to the main thread, so give `act` an `until` (`{"label": "2 tabs"}`) rather
-  than reading its `changes`.
-- `windows` lists MetalGraphics views only (the main window's tree is scene `main`), titled with their SwiftUI window's title.
+- **The thing under test through real input:** `act` on a tree by label. Its actions hop to the main thread, so give
+  `act` an `until` (a label that appears) rather than reading its `changes`.
+- `windows` lists the app's windows with their scenes (the main window is scene `main`, titled after the workflow in
+  front).
 - Then `perf` with `duration: 1` (should be idle), `audit`, `logs` with `errors: true`, and `capture` only for a visual
   question.
 
@@ -223,7 +224,9 @@ main window's tree by anchor, label or picture point. Checks: `--smoke-ui-self`,
 
 ## The menu bar
 
-The menu bar is the SwiftUI shell's (`AppCommands`): `native` with `action: "menus"` lists it and `action: "menu"`,
+The menu bar is AppKit's, on the library's menus (`AIStudioMenuBar`; titles, enabled and checks read from the model
+when a menu opens, Add to Workflow, Align and the open items built then): `native` with `action: "menus"` lists it and
+`action: "menu"`,
 `path: "View > Wire Style > Curved"` runs an item. Every item maps to its command in `Tools/coverage.json` (or is
 ignored there with its reason: AppKit's own, or real work like Queue Workflow); prefer the command.
 

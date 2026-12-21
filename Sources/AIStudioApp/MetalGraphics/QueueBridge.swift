@@ -11,7 +11,7 @@ import Observation
 /// the panel's buttons and drags ask (the pattern `ModelsBridge` follows). The truth stays in the app's queue.
 @MainActor
 package final class QueueBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: QueueBridge?
 
     private weak var model: AppModel?

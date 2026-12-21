@@ -16,9 +16,11 @@ The UI is moving from SwiftUI to MetalGraphics, the retained UI library in `../M
 named otherwise (`METALGRAPHICS_PATH=../MetalGraphics-x`), delete `.build/xcode/Build` and
 `.build/xcode/SourcePackages/workspace-state.json`, or the next build looks for `metalgraphics-x_…` products.
 
-- MetalGraphics trees live in `Sources/MGSurfaces`, which never imports SwiftUI: the two UIs share names (`Text`,
-  `Button`, `VStack`…) and a file importing both fails to compile. The SwiftUI glue that hosts a tree
-  (`Sources/AIStudioApp/MetalGraphics/MetalGraphicsHost.swift`) names nothing they share.
+- MetalGraphics trees live in `Sources/MGSurfaces` (and `MGChat`, `MGStudios`), which never import SwiftUI: the two
+  UIs share names (`Text`, `Button`, `VStack`…) and a file importing both fails to compile. The app runs on the
+  library's `RetainedApplication.run` (`Sources/AIStudioApp/AIStudioShell.swift`: the four scenes and the lifecycle
+  hooks); its menu bar is AppKit on the library's menus (`AppMenuBar.swift`); `Bridges.install` makes every bridge
+  in `setup`, before the first window.
 - A tree runs on its own window thread: it reads app state from a thread-safe store (`TabsStore`), never from
   `AppModel`, and asks main to change the model (the plan's "State bridge").
 - Before writing or changing MetalGraphics UI, load the plugin's `ui-authoring` and `design-system` skills; take every
@@ -27,8 +29,6 @@ named otherwise (`METALGRAPHICS_PATH=../MetalGraphics-x`), delete `.build/xcode/
   test shard's own suite when `METALGRAPHICS_DEFAULTS_SUITE` names one. Every `@AppStorage` names it as its store
   (`store: AppDefaults.shared`; `.defaultAppStorage` misses `Commands` and views AppKit hosts). `AppDefaultsTests` fails
   on a `UserDefaults.standard` or an `AppStorage` without it in `Sources/`; a deliberate one carries `// defaults: <reason>`.
-- The preview surfaces are off for users: on with `--metalgraphics-preview`, `AISTUDIO_METALGRAPHICS_PREVIEW=1` or in
-  an automation session.
 
 ## Tests
 
@@ -47,8 +47,8 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 | `Sources/MGStudios` (the studios' MetalGraphics surfaces: Characters, Movies, 3D Objects, the Prompt Builder, the Prompt Engine's run card, the Studio agent's panel and overlay) | `python3 Tools/test.py MGStudiosTests`, `--smoke-metalgraphics` (its character sheets, movies, 3D objects and Prompt Builder checks), `--smoke-characters`, `--smoke-movie`, `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach` and `--smoke-prompt-engine-fake` against the fake GPU server, `--smoke-studio-agent` (with `AISTUDIO_LLM_SIZING=cloud`) for the Studio panel and overlay and their bridges (`StudioPanelBridge`, `StudioOverlayBridge`, `StudioAutomation`), and `python3 Tools/coverage.py` |
 | The bridge, the automation commands, the preview's rail panel (`Sources/AIStudioApp/MetalGraphics`) | `--smoke-metalgraphics`, `python3 Tools/coverage.py`, and a live check through MCP (docs/Automation.md) |
 | A new library checkout (a pull in `../MetalGraphics`) | the app builds, `python3 Tools/test.py MGSurfacesTests`, `--smoke-metalgraphics`, `python3 Tools/coverage.py` (the library's `test-consumers` does not check AIStudio) |
-| A menu item (`AppCommands`) | `python3 Tools/coverage.py` (map it to its command, or ignore it with a reason) |
-| The menu bar (`AppCommands`, or the AppKit menu bar replacing it in phase 6) | `python3 Tools/menubar.py --check` (the built app live, about 10 s): titles, shortcuts, order, enabled, checked and separators in three states against `Tests/Fixtures/menubar.json`; `--record` rewrites it, for a deliberate change only |
+| A menu item (`AIStudioMenuBar`, `Sources/AIStudioApp/AppMenuBar.swift`) | `python3 Tools/coverage.py` (map it to its command, or ignore it with a reason) |
+| The menu bar (`AIStudioMenuBar`) or the shell (`AIStudioShell`, `Bridges`) | `python3 Tools/menubar.py --check` (the built app live, about 10 s): titles, shortcuts, order, enabled, checked and separators in three states against `Tests/Fixtures/menubar.json`; `--record` rewrites it, for a deliberate change only; for the shell also `python3 Tools/coverage.py`, `--smoke-metalgraphics`, `--smoke-ui` (the AppKit `--ui-fixture`) and the launch-argument hooks (`--open`, `--export-presets`, `--install-links`) with a throwaway library |
 | A target with MLX in its tests (Flux, LTX2, MLXDiffusionCore, ModelImport, NodesRemote, StableAudio, Wan) | the related-tests skill (`xcodebuild test`) |
 | `Render3D`'s frame loop (`Render3DFrameDriver`, `Render3DView`), `Render3DViewport` or the 3D viewers (`Viewer3DBridge`, MGSurfaces' `Model3DPane`) | `python3 Tools/test.py Render3DTests Render3DViewportTests`, then `--smoke-object3d-agent` and `--smoke-object3d-reach` |
 | The agents' UI tools (`Sources/Agent/UITools.swift`, `UIDriving.swift`, `AutomationUIDriver.swift`; `UIControl`; `UIAutomationRouter`; `StudioFallbackTools`) | `python3 Tools/test.py AgentTests UIControlTests`, `--smoke-ui-self` (no server), `--smoke-ui` (needs Accessibility and Screen Recording) and `--smoke-studio-agent <url>` |
@@ -62,8 +62,8 @@ There is no CI: name what was not run in the summary.
 ## Automation
 
 Before adding or changing a feature, invoke the `automation-first` skill. MetalGraphics surfaces are driven through
-MetalGraphics' MCP server (the `metalgraphics` plugin) in a live session; the SwiftUI shell's menu bar through
-`native` (each item maps to a command). How to launch and drive the app: `docs/Automation.md` and `.claude/skills/app-control/SKILL.md`.
+MetalGraphics' MCP server (the `metalgraphics` plugin) in a live session; the AppKit menu bar through `native` (each
+item maps to a command). How to launch and drive the app: `docs/Automation.md` and `.claude/skills/app-control/SKILL.md`.
 Every feature on a MetalGraphics surface ships with its command (on the UI's own path), labels, a line in both
 docs, a test, a check in `--smoke-metalgraphics` (or a smoke run of its own), and a passing coverage check:
 `python3 Tools/coverage.py` (the library's, byte-identical, with `mcp_client.py`; about 10 s) launches the built app
