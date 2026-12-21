@@ -347,8 +347,7 @@ Graphs can also hold `groups` (visual frames), `subgraphs` (definitions shared b
     - the controls (`MGControls`: buttons, fields, switch, segmented picker, rows, slider, stepper, progress, spinner; `MGForm`: sections; `MGGlass`);
     - floating surfaces in borderless child panels (`MGFloating`), with `MGMenu` (one item model for context menus, pop-up pickers and the menu bar), `MGTooltip` (`.mgHelp`) and `.mgPopover`;
     - `MGPresent.swift`: alerts, confirmation dialogs, prompts and sheets, drawn over the window by a presenter (`.mgPresentationHost`);
-    - `MGWindowChrome.swift` (the title bars), `MGFilePicker.swift`, `MGScroll.swift` (scroll indicators) and `MGTextMenu.swift` (the text edit menu);
-    - `MGMappings.swift`: which hue each data type, category and group colour uses.
+    - `MGWindowChrome.swift` (the title bars), `MGFilePicker.swift`, `MGScroll.swift` (scroll indicators) and `MGTextMenu.swift` (the text edit menu; its Reply with Selection posts through ChatKit's `ChatQuoting`, which the app hands it).
 
     The tokens come from `design/metalgraphics/tokens.json`, the design system's own export. To re-sync, copy a new one over it and run `swift scripts/sync-design-tokens.swift`. The fonts are in `Resources/Fonts` with their OFL licence.
 

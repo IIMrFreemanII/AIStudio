@@ -7,7 +7,6 @@ import Foundation
 import LLMClient
 import MetalGraphicsLib
 import MGChat
-import MGDesign
 import MGSurfaces
 import NodesRemote
 import Observation
