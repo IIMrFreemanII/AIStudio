@@ -440,6 +440,9 @@ package final class StudioController {
         let deadline = Date().addingTimeInterval(1.5)
         try? await Task.sleep(for: .milliseconds(60))
         guard let target else { return }
+        // Where things are now: a covered window or a locked screen hasn't laid out a page or a size it was just given,
+        // and by its old layout a card below the fold can seem to be in view (its page then doesn't scroll).
+        await StudioFallback.drawFrame()
         if !onScreen(target) {
             // Below the fold (or not laid out yet, in a lazy list): its page scrolls to it. A covered window or a locked
             // screen draws no frames of its own, so the scroll is laid out by frames asked for until the card is in view.
