@@ -177,6 +177,12 @@ extension AIStudioAutomation {
 
     private static func promptBuilderSettled() async throws -> AutomationValue {
         try await Task.sleep(for: .milliseconds(80))
+        // The fields' writes come back from the window's tree as posted messages: wait until both builders' forms and
+        // drafts agree (2 s at most) instead of trusting the fixed time above on a busy machine.
+        let end = Date().addingTimeInterval(2)
+        while !(PromptBuilderBridge.window?.settled ?? true && PromptBuilderBridge.sheet?.settled ?? true), Date() < end {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         return try promptBuilderInspect()
     }
 
