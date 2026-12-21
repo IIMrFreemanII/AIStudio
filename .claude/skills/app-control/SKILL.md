@@ -39,7 +39,9 @@ phase 6 (the menu bar, the scenes, the Settings window's tab bar). The library's
   {id, title}`; `models.addFromLink {kind}` and `models.addFile {path}` open the Add sheet (MetalGraphics, shared with the main
   window's LoRA rows: `libraryAdd.inspect`, `libraryAdd.set {link, name, family, targets}`, `libraryAdd.lookUp`,
   `libraryAdd.add`, `libraryAdd.cancel`; never `libraryAdd.add` unasked: it downloads); `models.dismiss`
-  closes any sheet. Never `models.startDownload` or press `Move to Trash` unasked: they download gigabytes or trash
+  closes any sheet. Generate ▸ Load Model Now is `models.load` (reads the image model into memory, gigabytes: only
+  when the user asks; checked only where it refuses, no model chosen or one not on disk) and Unload Models is
+  `models.unload` (frees them; both return `status`, `loading`, `loaded`). Never `models.startDownload` or press `Move to Trash` unasked: they download gigabytes or trash
   the user's models. The tokens have no commands.
 - **Servers panel** (MetalGraphics, scene `main`, in the rail): `servers.open` opens the rail on it;
   `servers.inspect`, `servers.show {tab}` (the Servers / Language Models switch, while a GPU server is saved),
@@ -59,15 +61,16 @@ phase 6 (the menu bar, the scenes, the Settings window's tab bar). The library's
   server or delete its weights. Look Up and the settings' plan only ask.
 - **Queue panel** (MetalGraphics, scene `main`, in the rail): `queue.open`, `queue.inspect`, `queue.clearFinished`,
   `queue.cancelAll`, `queue.cancel {id}` (a running job, or an XY plot's cells left), `queue.remove {id}`,
-  `queue.move {from, to}` (a drag's arguments; refused with an XY plot queued). Queuing a job is the main window's
-  ⌘↩ (or the toolbar's Generate). Never `queue.cancelAll` or cancel a job the user started unasked.
+  `queue.move {from, to}` (a drag's arguments; refused with an XY plot queued). Queuing a job is `queue.add`
+  (Generate ▸ Queue Workflow, ⌘↩, the toolbar's Generate): it starts a generation, so only on a run the user means;
+  checks call it only where it refuses (a workflow with no nodes, or one that doesn't validate). Never `queue.cancelAll` or cancel a job the user started unasked.
 - **Node Library** (MetalGraphics, scene `main`, in the rail): `nodes.open`, `nodes.inspect`, `nodes.search {query}`,
   `nodes.add {type}` (a click: at the centre of the graph). Dropping a node where it should go is a drag onto the
   graph editor (`editor.drop`, or real input).
 - **The main window** (MetalGraphics, scene `main`): one tree, the title bar row included (its toolbar's buttons by
   label: `Sidebar`, `Studio Agent`, `Cancel`, `XY Plot`, `Generate`, `Results`, `Graph Helper`, `Inspector`; the run
   target and the memory gauge are menus titled with their values); `window.inspect`,
-  `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.showOpenItem {by | last}`, `window.toggle {what, on}`, `window.resize {column, to}`.
+  `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.showOpenItem {by | last}`, `window.show` (Window ▸ AIStudio: the main window forward), `window.toggle {what, on}`, `window.resize {column, to}`.
   AppKit content owned by a model (web pages, widgets, the terminal, PDF, Quick Look, video) is a `NativeView`:
   automation sees the element, not its content.
 - **The welcome page** (MetalGraphics, scene `main`, in front with nothing open): `welcome.inspect`,
@@ -100,7 +103,8 @@ phase 6 (the menu bar, the scenes, the Settings window's tab bar). The library's
   `changes.inspect`, `changes.diff {path, scope}`, `plans.inspect {select}`, `web.open {url}` (local files and
   about:blank in checks), `web.back`, `web.forward`, `web.reload`, `terminal.inspect {lines}` (read only),
   `code.open {path, line}`, `code.inspect {text}`, `code.edit {text | find, replace | insert, line, column}`,
-  `code.save` (`code.inspect`'s `document` is the window's editor: `inSync`, `styledLines`, `folds`). Commit, push and Create Pull Request only where they refuse, on a repository the check makes. Controls
+  `code.save`, `code.reply` (Edit ▸ Reply with Selection, ⌘L, the header's Reply: the editor's selected lines into the
+  quote bar of the chat in front; refused with none selected or the editor off screen) (`code.inspect`'s `document` is the window's editor: `inSync`, `styledLines`, `folds`). Commit, push and Create Pull Request only where they refuse, on a repository the check makes. Controls
   by label: the rail's buttons (`Changes, 3`, `Hide the Side Panel`), `Filter files`, the tree's rows, `Widen`,
   `Expand`, `Reply`, `Commit message`, `Draft`, `Commit`, `Create Pull Request…`, `Approve`, `Keep Planning`,
   `Enter a web address`, `Back`, `New Terminal`, `Add to Chat`; the code editor `Editor` (a `TextEditor`; ⌘F, ⌘L, its
@@ -137,7 +141,8 @@ phase 6 (the menu bar, the scenes, the Settings window's tab bar). The library's
 - **Workflow editor** (MetalGraphics, scene `main`): the canvas is the library's `NodeGraph` labelled `Workflow` (`graph.list`, `graph.inspect`,
   `graph.select`, `graph.viewport`, `graph.move`, `graph.connect`, `graph.disconnect`, `graph.delete`, `graph.group`,
   `graph.moveGroup`, `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate`, `graph.setValue`,
-  `graph.edit`, `graph.menu`, each with `graph: "Workflow"`: one undo step each), and `editor.inspect`,
+  `graph.edit`, `graph.menu`, each with `graph: "Workflow"`: one undo step each; Edit ▸ Delete with the canvas focused
+  is `graph.delete`), and `editor.inspect`,
   `editor.enterSubgraph`, `editor.exitSubgraph`, `editor.expandSubgraph`, `editor.collapseSubgraph`, `editor.copy`,
   `editor.cut`, `editor.paste`, `editor.duplicate`, `editor.group`, `editor.toggleCollapse`, `editor.align {mode}`,
   `editor.arrange`, `editor.undo`, `editor.redo`, `editor.view {wireStyle, modelWires, minimap, snap}`, `editor.fit`,

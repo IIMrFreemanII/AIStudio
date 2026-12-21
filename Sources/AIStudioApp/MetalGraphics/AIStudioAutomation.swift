@@ -138,6 +138,21 @@ package enum AIStudioAutomation {
                 menu.performActionForItem(at: index)
                 return try modelsInspect()
             },
+            "models.load": { _ in
+                let model = try ready()
+                // Generate ▸ Load Model Now: the workflow's image model read into memory (gigabytes): only when the user
+                // asks. It refuses with no model chosen, one not on disk, or one loading already.
+                try did(!model.modelLoading, "A model is loading already.")
+                model.preloadModel()
+                try did(model.modelLoading, model.lastError ?? "The model did not start loading.")
+                return memoryInspect(model)
+            },
+            "models.unload": { _ in
+                let model = try ready()
+                // Generate ▸ Unload Models: every loaded image model freed (the memory menu frees them one at a time).
+                await model.unloadModels().value
+                return memoryInspect(model)
+            },
             "models.inspect": { _ in try modelsInspect() },
             "models.download": { a in
                 let bridge = try modelsBridge()
@@ -336,6 +351,21 @@ package enum AIStudioAutomation {
                 return try queueInspect()
             },
             "queue.inspect": { _ in try queueInspect() },
+            "queue.add": { _ in
+                let model = try ready()
+                _ = try queueBridge()
+                // Generate ▸ Queue Workflow (⌘↩), the toolbar's Generate: the workflow in front, queued, which starts a
+                // generation (real work on the model; a paid server's run asks in its cost sheet first). Only on a run
+                // the user means; checks reach it only where it refuses.
+                let ids = model.enqueue(undoManager: model.activeUndoManager)
+                try did(!ids.isEmpty, model.lastError ?? "The workflow was not queued.")
+                var r = try queueInspect()
+                if case .object(var o) = r {
+                    o["added"] = .array(ids.map { .string($0.uuidString) })
+                    r = .object(o)
+                }
+                return r
+            },
             "queue.clearFinished": { _ in
                 try did(try queueBridge().perform(.clearFinished), "Nothing in the queue has finished.")
                 return try queueInspect()
@@ -869,6 +899,14 @@ package enum AIStudioAutomation {
             throw AutomationError("not_found", "No server with that id (servers.inspect lists them).")
         }
         return id
+    }
+
+    /// The image models in memory, as the toolbar's memory menu and the inspector's Loaded row show them.
+    static func memoryInspect(_ model: AppModel) -> AutomationValue {
+        [
+            "status": .string(model.modelStatus), "loading": .bool(model.modelLoading), "modelPath": .string(model.modelPath),
+            "loaded": .array(model.loadedModels.map { ["key": .string($0.key), "bytes": .number(Double($0.bytes)), "pinned": .bool($0.pinned)] }),
+        ]
     }
 
     /// The Queue panel's rows, as the bridge keeps them, and its header.

@@ -1,4 +1,5 @@
 import AIStudioLibrary
+import AppKit
 import Foundation
 import MetalGraphicsAutomation
 import MetalGraphicsLib
@@ -31,6 +32,25 @@ extension AIStudioAutomation {
                     bridge.rail(panel.rawValue)
                 }
                 return try await settled()
+            },
+            "window.show": { _ in
+                _ = try ready()
+                // Window ▸ AIStudio, SwiftUI's item for the main window's scene: brings it forward (opens it again once
+                // closed), as the user does.
+                guard let menu = NSApp.windowsMenu, let index = menu.items.firstIndex(where: { $0.title == "AIStudio" }) else {
+                    throw AutomationError("not_found", "The Window menu has no AIStudio item.")
+                }
+                NSApp.activate(ignoringOtherApps: true)
+                menu.performActionForItem(at: index)
+                for _ in 0 ..< 40 where !(mainNSWindow()?.isVisible ?? false) { try await Task.sleep(for: .milliseconds(50)) }
+                var r = try await settled()
+                if case .object(var o) = r {
+                    let w = mainNSWindow()
+                    o["window"] = ["visible": .bool(w?.isVisible ?? false), "key": .bool(w?.isKeyWindow ?? false),
+                                   "miniaturized": .bool(w?.isMiniaturized ?? false)]
+                    r = .object(o)
+                }
+                return r
             },
             "window.home": { _ in
                 let bridge = try mainWindow()
@@ -114,6 +134,11 @@ extension AIStudioAutomation {
             "rail": .array(rail.map { ["id": .string($0.id), "title": .string($0.title), "selected": .bool($0.selected),
                                        "badge": .number(Double($0.badge))] }),
         ]
+    }
+
+    /// The main window's AppKit window (its identifier starts with the scene's id, "main").
+    package static func mainNSWindow() -> NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
     }
 
     private static func mainWindow() throws -> MainWindowBridge {
