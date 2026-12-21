@@ -13,12 +13,20 @@ The `--smoke-…` launch arguments (README ▸ App) still work as before. The ag
 
 ## Launching
 
-Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the MCP `launch` tool and
-`executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio`, `mode: "live"`.
+Build the app (`scripts/build-app.sh Debug`), then launch it with the MCP `launch` tool and
+`executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio`, headless (the default, `mode: "headless"`) or
+`mode: "live"`.
 
-- **Live only.** No headless mode yet (phase 6.8 adds `AutomationHost.runHeadlessIfRequested`), and `launch` with `build: true` cannot
-  build it (SwiftPM cannot compile MLX's Metal shaders; the app builds with `xcodebuild`). `relaunch` rebuilds the
-  same way, so rebuild with the script and `launch` again.
+- **Headless** (`AIStudioShell.automation`, served by `AutomationHost.runHeadlessIfRequested`): the four scenes
+  offscreen (real Metal, no AppKit window), synthetic input, the fake clock (`step`, `wait` advance it), at
+  `width`×`height` (1440×900 is the main window's size). From `launch` to the first `inspect`: about 0.35 s (live:
+  0.4 s), 2.3 s for the first launch after a build. It is an automated run and starts nothing beside the app: no local server, no model loaded at launch,
+  no language models' client, no agent link, no launch hooks; its output folder is a temporary one. Use it for
+  anything a command or `act` reaches; AppKit's own (a native menu opening, the file panels, real `NSEvent`s, an
+  AVKit player) needs `live`.
+- **Live**: the real windows, as the user sees them.
+- `launch` with `build: true` cannot build it (SwiftPM cannot compile MLX's Metal shaders; the app builds with
+  `xcodebuild`). `relaunch` rebuilds the same way, so rebuild with the script and `launch` again.
 - **Isolated.** A session automation launched uses a throwaway library (no restored tabs, nothing saved to your
   workflows, no restored windows), throwaway chats and server settings, as the `--smoke-…` runs do, and every setting
   it reads or writes, its windows' `@AppStorage` included, is in the session's own preferences suite (`AppDefaults.shared`,
@@ -906,6 +914,13 @@ accessibility: the `--ui-fixture` window), and `AgentTests` (`UIToolsRoutingTest
 
 ## Checks
 
+- `python3 Tools/test.py AIStudioAppTests`: the smoke suite (`AIStudioSmoke`, `Sources/AIStudioSmokeChecks`) in
+  memory, through MetalGraphics' `InProcessSmoke`: each check on a new headless copy of the app in the test process
+  (`AIStudioShell.automation`), by command and by label: one workflow at launch, the session isolated (throwaway
+  library and output folder), tabs, a click on the tab strip's +, Settings on each tab, the preset gallery, the Models
+  window, the app graph, `state.save`/`state.restore`, idle; and the library's own (a fresh copy matches the first
+  launch, idle when left alone, audit). About 20 s. The launch-argument runs below stay: they check the real windows,
+  every bridge's commands and the studios' work.
 - `build/AIStudio.app/Contents/MacOS/AIStudio --smoke-metalgraphics` (no model needed): the store mirroring the tabs
   and its requests, the main window (scene `main`, titled after the workflow, at least 1000×640), and every command
   above; the agent link (`checkAgentLink`:

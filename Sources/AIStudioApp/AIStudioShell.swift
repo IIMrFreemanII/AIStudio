@@ -3,6 +3,7 @@ import AIStudioLibrary
 import AppKit
 import ChatKit
 import ClaudeEngine
+import MetalGraphicsAutomation
 import MetalGraphicsLib
 import MGChat
 import MGStudios
@@ -20,6 +21,10 @@ import NodesStandard
 /// `willFinishLaunching` sets the text defaults; the windows open (restored when the user keeps windows, else the main
 /// window; none with `--headless`); `didFinishLaunching` starts automation, the agent link, the local server and the
 /// launch hooks; `willTerminate` saves the session and stops what runs beside the app.
+///
+/// A headless automation session (MCP's `launch` with `mode: "headless"`, and the smoke suite in memory) runs the same
+/// scenes through `automation` instead: offscreen Metal, synthetic input, the fake clock, and nothing started beside
+/// the app.
 @MainActor
 package enum AIStudioShell {
     package static let mainSceneID = "main"
@@ -36,6 +41,8 @@ package enum AIStudioShell {
     package static func run() {
         // The UI test fixture is a standalone window with none of the app's state: it takes over before anything loads.
         if CommandLine.arguments.contains("--ui-fixture") { UIFixture.run() }
+        // MetalGraphics' MCP `launch` with `mode: "headless"`: the scenes offscreen, served until the session closes.
+        if AutomationHost.runHeadlessIfRequested(automation) { return }
         let headless = SmokeTest.headless
         RetainedApplication.run(
             scenes: scenes,
@@ -48,6 +55,41 @@ package enum AIStudioShell {
             setup: { setup() },
             menus: { bar in if let model { AIStudioMenuBar.install(in: bar, model: model) } }
         )
+    }
+
+    // MARK: Headless
+
+    /// The app as automation launches it headless: the four scenes, what a launch sets up before the first window
+    /// (`configureHeadless`), every command, and the menu bar (so a ⌘ key reaches the same items). An MCP session and
+    /// the in-memory smoke suite (`AIStudioAppTests.SmokeTests`) both start from it.
+    package static var automation: AutomationApp {
+        AutomationApp(scenes: scenes, configure: { _ in configureHeadless() }, commands: AIStudioAutomation.commands,
+                      menus: { bar in if let model { AIStudioMenuBar.install(in: bar, model: model) } })
+    }
+
+    /// Whether this process serves a headless session: its windows have no AppKit window.
+    package private(set) static var isHeadlessSession = false
+
+    /// A headless session's launch, before its first window and again for each new copy in a test: the text defaults,
+    /// the model, its bridges and the appearance, as `willFinishLaunching` and `setup` make them. It is an automated
+    /// run (`METALGRAPHICS_AUTOMATION_MODE`, which the model, the chats and the servers read): a throwaway library,
+    /// chats and server settings, no tokens kept. And it starts nothing a launch starts beside the app: no local
+    /// server, no model loaded at launch, no language models' client, no agent link, no launch hooks; MCP servers and
+    /// Claude Code start only when a chat asks. The output folder, unless the session's preferences name one, is a
+    /// temporary one, so no result lands in the user's.
+    static func configureHeadless() {
+        isHeadlessSession = true
+        setenv("METALGRAPHICS_AUTOMATION_MODE", "headless", 0)
+        let defaults = AppDefaults.shared
+        let testing = NSClassFromString("XCTestCase") != nil
+        if AppDefaults.isIsolated || testing, defaults.string(forKey: "outputDirectory") == nil {
+            let output = FileManager.default.temporaryDirectory
+                .appendingPathComponent("AIStudio-output-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            defaults.set(output.path, forKey: "outputDirectory")
+        }
+        willFinishLaunching()
+        setup(migrating: false)
     }
 
     // MARK: Scenes
@@ -106,9 +148,9 @@ package enum AIStudioShell {
 
     /// Before the menu bar and any window: the folders and settings of an install from before the rename, Claude
     /// Code's launch, the fonts AppKit's views draw in, the model and its bridges, the appearance.
-    private static func setup() {
+    private static func setup(migrating: Bool = true) {
         // An install from before the rename keeps its folders and settings; this runs before either is read.
-        LegacyMigration.run()
+        if migrating { LegacyMigration.run() }
         configureClaude()
         // JetBrains Mono for the app's AppKit views (the terminal, the text edit menu); the trees draw their own.
         TextFont.registerBundledFonts()
@@ -257,9 +299,10 @@ package enum AIStudioShell {
 /// anchors, the Prompt Builder's open state).
 enum SceneWindows {
     /// Called from a scene's root closure, on the window's thread. `opened` runs on main with the window and the view
-    /// the tree draws into; `closed`, when given, as the window closes.
+    /// the tree draws into (both nil in a headless session, which has no AppKit window); `closed`, when given, as the
+    /// window closes.
     nonisolated static func watch(
-        _ scene: WindowScene, opened: @escaping @MainActor @Sendable (NSWindow, NSView) -> Void,
+        _ scene: WindowScene, opened: @escaping @MainActor @Sendable (NSWindow?, NSView?) -> Void,
         closed: (@MainActor @Sendable () -> Void)? = nil
     ) {
         guard let handle = scene.handle else { return }
@@ -267,7 +310,11 @@ enum SceneWindows {
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 guard let window = NSApp.windows.first(where: { ($0.contentView as? MetalWindowView)?.handle === handle }),
-                      let view = window.contentView else { return }
+                      let view = window.contentView else {
+                    // A headless session's window has no AppKit window: what its opening starts still runs.
+                    if AIStudioShell.isHeadlessSession { opened(nil, nil) }
+                    return
+                }
                 window.identifier = NSUserInterfaceItemIdentifier(sceneID)
                 opened(window, view)
                 if let closed { onClose(window, closed) }

@@ -15,8 +15,9 @@ on the library's menus). The library's own `app-control` skill (from the
 
 1. Build: `scripts/build-app.sh Debug` (unsandboxed). Not `launch` with `build: true`: SwiftPM cannot compile MLX's
    shaders, so the app builds with `xcodebuild`.
-2. `launch` with `executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio` and `mode: "live"`. Headless does
-   not exist for this app.
+2. `launch` with `executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio`: headless by default (offscreen,
+   the fake clock, about 0.35 s to the first `inspect`; nothing started beside the app), or `mode: "live"` for real
+   windows (native menus opening, file panels, real events, AVKit).
 3. The session is isolated (throwaway library; every setting in its own preferences suite) and opens the main
    window.
 4. After a code change: rebuild with the script, `session_close`, `launch` again (`relaunch` would try `swift build`).

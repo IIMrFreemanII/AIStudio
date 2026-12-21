@@ -1,5 +1,5 @@
 {
-  "//": "The automation coverage check (python3 Tools/coverage.py, the library's, byte-identical, with mcp_client.py). AIStudio has no headless mode, so it launches the app live: build it first (scripts/build-app.sh Debug). Every menu item maps to its command or is ignored with its reason; a new menu item fails the check.",
+  "//": "The automation coverage check (python3 Tools/coverage.py, the library's, byte-identical, with mcp_client.py). It launches the built app headless (build it first: scripts/build-app.sh Debug); \"mode\": \"live\" checks the real windows. Every menu item maps to its command or is ignored with its reason; a new menu item fails the check.",
   "server": {
     "command": "${CLAUDE_PROJECT_DIR}/../MetalGraphics/ClaudePlugin/scripts/mcp-server.sh"
   },
@@ -36,7 +36,9 @@
     "AIStudio": {
       "executable": "build/AIStudio.app/Contents/MacOS/AIStudio",
       "launch": {
-        "mode": "live"
+        "mode": "headless",
+        "width": 1440,
+        "height": 900
       },
       "menus": {
         "File > New Blank Workflow": "tabs.new",
