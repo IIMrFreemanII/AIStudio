@@ -2419,7 +2419,7 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
 - **`python3 Tools/test-consumers.py`** in MetalGraphics builds and tests AIStudio too: it is the largest app on the
   library.
 - **The Done-when check below,** with the whole suite and every smoke check once.
-- **6.9 status (2026-12-21), the consumer check:** done, MetalGraphics ⟨mgpr⟩ and AIStudio ⟨aspr⟩. The library's
+- **6.9 status (2026-12-21), the consumer check:** done, MetalGraphics #226 and AIStudio #366. The library's
   `python3 Tools/test-consumers.py` finds AIStudio (its manifest reads `METALGRAPHICS_PATH`; one folder per
   repository, so the worktrees beside it are left out) and runs `Tools/consumer.json`'s steps instead of its defaults:
   `scripts/build-app.sh Debug`; `Tools/test.py` on the six targets that use the library (`MGSurfacesTests`,
