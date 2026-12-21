@@ -1051,8 +1051,8 @@ the library's docs)
     host's container caused in a hit test).
   - The chat's sheets, presented by the window's tree (`ChatSheets`, `ChatSheetsBridge`): Create Pull Request (it left
     `ContentView`), Memory (`/memory`, delete asks in the sheet) and Scheduled Prompts (`/schedule`), which the MG chat
-    had not shown since 5.4. Settings' memory and schedule lists and the Studio panel's chat keep SwiftUI's
-    `MemoryPane` and `ScheduleSheet` until they move.
+    had not shown since 5.4, for the chat in front, the Graph Helper's and the Studio agent's. Settings' memory and
+    schedule lists keep SwiftUI's `MemoryPane` and `ScheduleSheet` until Settings moves.
   - `SideMirror` (+Actions) writes the chat's `CodingSideModel` part by part (the rail, each pane, the editor), each
     with its own observation and only while it shows, once per main-queue turn: a streamed token reaches the rail's
     counts (the plans' count is read again only when the transcript gains a turn or a call), not the tree or the diff.
@@ -1064,7 +1064,9 @@ the library's docs)
     tree's frames (`side-plan:<call>` is the Plans pane's row: `plan-row:` stays the transcript's).
   - Deleted: `SidePanel` (`CodingSidePanel`, `SidePanelRail`, `FilesPane`), `GitChangesPane` (`PRPill`,
     `CreatePRSheet`), `PlansPane`, `FlowPanel`, `WebPane`, `TerminalPane`, `FileEditorArea`, `MainWindowSwiftUI`'s
-    `ChatSideColumn` and `ContentView`'s PR sheet host. What was not UI moved to `SidePanelFacts` (UI-free):
+    `ChatSideColumn`, `ContentView`'s PR sheet host and its SwiftUI Memory and Schedule sheets (5.10's, for the Studio
+    agent's chat too: the tree's sheets take every chat), `ToolCards`' SwiftUI `DiffView` and `PlanAnswerControls`,
+    and `FlowCards` (the flow glyph and clock). What was not UI moved to `SidePanelFacts` (UI-free):
     `SidePanelWidths`, git's letters and `confirmPush` (`GitFacts`), `PreviewKind`, the Browser tab's `ChatsModel`
     calls. Still SwiftUI: `FilePreview` and `CodeEditorView` (the media viewer's preview of a text file, a PDF or a 3D
     model), until the editor moves to `TextEditor`.
@@ -1079,6 +1081,20 @@ the library's docs)
     200,000-line diff now); `--smoke-agent`, `--smoke-git`, `--smoke-flow`, `--smoke-code-graph`, `--smoke-chat` pass;
     coverage has no gaps; live: a tree row and the rail clicked, the editor typed into and saved, a local page, the
     terminal, `audit` clean, `perf duration:1` idle, no log errors.
+- 5.5, left: the code editor on the library's `TextEditor` (the second step of the editor). Not started; what it
+  takes:
+  - a `TextDocument` belongs to the window thread that shows it, and `FileBuffer` is the main thread's (its save,
+    three-way merge, conflict and reload, the watcher, `quoteFile`, `flushOpenFiles`, the agent's reads and the smoke
+    checks all read and write its text synchronously). So the step is a buffer whose text lives on the window
+    thread with a main-side copy kept by revisions (or a `FileBuffer` that moves to the window thread, with its disk
+    work posted back), not a view swap;
+  - a `TextStyler` over `CodeEditing`'s tree-sitter highlights, which are async today (`SyntaxStyler` colours an
+    `NSTextView` after the parse): the styler needs per-line tokens from a parse kept in step with the document;
+  - the editor's own features as `TextEditor` modifiers: line numbers, the read-only and partial modes, reveal at a
+    line (`EditorController.goTo`), Reply (⌘L) from the selection (`onSelectionChange`), undo as today;
+  - `--smoke-explorer`'s `FileBuffer` checks (typing, merge, conflict, deleted, wrapped text, the reply anchor) and
+    `code.edit` on the document; then `CodeEditorView`, `CodeTextView`, `LineNumberRuler`, `SyntaxStyler` and
+    `FilePreview`'s text case go (the media viewer's preview of a text file moves with it).
 
 **5.6 Characters**
 - **In `MGStudios`:**
