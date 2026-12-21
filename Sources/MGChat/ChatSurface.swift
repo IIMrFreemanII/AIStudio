@@ -243,8 +243,8 @@ final class ChatTranscriptView: SingleChildElement {
 
 /// One chat as MetalGraphics draws it (docs/metalgraphics-migration-plan.md, phase 5.4): the header, the banners,
 /// the app's bar, the transcript (or the empty state, or a coding chat's expanded editor), the app's card, the
-/// composer, and a coding chat's side panel (still SwiftUI, in a native view). The app's `ChatBridge` keeps the
-/// chat's store in step with the chat on main.
+/// composer, and a coding chat's side panel (`CodingSideColumn`). The app's `ChatBridge` keeps the chat's store in
+/// step with the chat on main.
 public final class ChatSurface: SingleChildElement {
     public let chat: ChatSurfaceChat
     public let store: ChatSurfaceStore
@@ -257,9 +257,9 @@ public final class ChatSurface: SingleChildElement {
     private let gate = ChatSlot()
     private lazy var transcriptBox: UIElement = self.transcriptView.frame(maxWidth: .infinity, maxHeight: .infinity)
     private var editorBox: UIElement?
-    private var sideBox: (host: ObjectIdentifier, width: Float, element: UIElement)?
+    private var sideColumn: CodingSideColumn?
     private weak var context: UIContext?
-    private var layout: (side: Bool, expanded: Bool, empty: Bool, bar: String, gate: String, width: Float)?
+    private var layout: (side: Bool, expanded: Bool, empty: Bool, bar: String, gate: String)?
 
     public init(chat: ChatSurfaceChat, store: ChatSurfaceStore = .shared, compact: Bool = false) {
         self.chat = chat
@@ -325,14 +325,16 @@ public final class ChatSurface: SingleChildElement {
     private func applyLayout(_ context: UIContext?) {
         let m = self.chat.model
         let now = (side: m.sideShown && !self.compact, expanded: m.editorExpanded, empty: m.empty.shown,
-                   bar: m.hasBar ? m.barPart : "", gate: m.hasGate ? m.gatePart : "", width: m.sideWidth)
+                   bar: m.hasBar ? m.barPart : "", gate: m.hasGate ? m.gatePart : "")
         if let l = self.layout, l.side == now.side, l.expanded == now.expanded, l.empty == now.empty, l.bar == now.bar,
-           l.gate == now.gate, l.width == now.width { return }
+           l.gate == now.gate { return }
         let old = self.layout
         self.layout = now
         let id = self.chat.id
-        if now.expanded, let editor = self.chat.host("editor") {
-            let box = self.editorBox ?? NativeView(editor).frame(maxWidth: .infinity, maxHeight: .infinity)
+        if now.expanded {
+            let box = self.editorBox ?? ChatUI.anchored("file-editor-expanded", chat: id, store: self.store,
+                                                        SideEditorArea(chat: self.chat, store: self.store, expanded: true)
+                                                            .frame(maxWidth: .infinity, maxHeight: .infinity))
             self.editorBox = box
             self.centre.set([box], context)
         } else if now.empty {
@@ -340,16 +342,14 @@ public final class ChatSurface: SingleChildElement {
         } else {
             self.centre.set([self.transcriptBox], context)
         }
-        if now.side != old?.side || now.width != old?.width {
-            if now.side, let host = self.chat.host("side") {
-                if self.sideBox?.host != ObjectIdentifier(host) || self.sideBox?.width != now.width {
-                    let element: UIElement = HStack(spacing: 0) {
-                        Divider()
-                        NativeView(host).frame(width: now.width).frame(maxHeight: .infinity)
-                    }
-                    self.sideBox = (ObjectIdentifier(host), now.width, element)
-                }
-                self.side.set([self.sideBox!.element], context)
+        if now.side != old?.side {
+            if now.side {
+                let column = self.sideColumn ?? CodingSideColumn(chat: self.chat, store: self.store)
+                self.sideColumn = column
+                self.side.set([HStack(spacing: 0) {
+                    Divider()
+                    column
+                }], context)
             } else {
                 self.side.set([], context)
             }

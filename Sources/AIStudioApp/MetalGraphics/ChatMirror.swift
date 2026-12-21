@@ -43,6 +43,8 @@ final class ChatMirror {
     /// The quotes posted by text views and code blocks ("Reply with Selection", ⌘L), as SwiftUI's chat takes them.
     private var quoting: NSObjectProtocol?
     private var prWatch: Task<Void, Never>?
+    /// A coding chat's side panel (in the Centre, not the compact columns).
+    private(set) var side: SideMirror?
 
     init(doc: ChatDocument, app: AppModel, bridge: ChatBridge, compact: Bool) {
         self.doc = doc
@@ -51,7 +53,7 @@ final class ChatMirror {
         self.compact = compact
         self.chat = bridge.store.chat(doc.id.uuidString)
         self.reported = doc.draft
-        self.attachHosts()
+        if doc.isCoding, !compact { self.side = SideMirror(doc: doc, chat: self.chat, app: app) }
         // On screen (or kept built behind the one in front), as SwiftUI's chat counts itself: "Reply with Selection"
         // and a file's "Reply to Lines" are offered.
         ChatQuoting.visibleChats += 1
@@ -74,6 +76,7 @@ final class ChatMirror {
         self.quoting = nil
         self.prWatch?.cancel()
         self.prWatch = nil
+        self.side?.detach()
     }
 
     /// In front of the Centre: the repository looked at again, the host told (as SwiftUI's chat did on coming forward).
@@ -154,7 +157,6 @@ final class ChatMirror {
         put(m, \.composer, state.3)
         let side = self.doc.isCoding && !self.compact && !(self.app?.chatViewer != nil || self.app?.viewerResult != nil)
         put(m, \.sideShown, side)
-        put(m, \.sideWidth, self.sideWidth)
         put(m, \.editorExpanded, self.doc.isCoding && self.doc.editorExpanded && self.doc.openFiles.list.active != nil)
         // The Studio agent's chat: its plan, prompt card and gate bar are the agent's parts (MGStudios' Studio panel).
         let studio = self.doc.isStudio
@@ -179,13 +181,6 @@ final class ChatMirror {
         if self.doc.isStudio { return "studio" }
         if self.doc.isObject3D { return "object" }
         return "chat"
-    }
-
-    private var sideWidth: Float {
-        let rail: Float = 41
-        guard let pane = self.doc.sidePanel else { return rail }
-        let json = AppDefaults.shared.string(forKey: "sidePanelWidths") ?? ""
-        return Float(SidePanelWidths.width(json, pane)) + rail + 1
     }
 
     /// A new message or branch goes to the bottom; a highlighted turn (a quote's original) to the middle; a card
@@ -261,6 +256,7 @@ final class ChatMirror {
             self.scheduleMirror()
             return true
         }
+        if name.hasPrefix("side/") { return self.side?.invoke(name) ?? false }
         switch name {
         case "attach":
             guard !ServerConnection.isAutomatedRun else { return false }
@@ -352,18 +348,5 @@ final class ChatMirror {
     func focus() {
         self.focusRevision += 1
         self.scheduleMirror()
-    }
-
-    // MARK: Hosts: the side panel, the expanded editor
-
-    private func attachHosts() {
-        guard self.doc.isCoding, let app else { return }
-        let doc = self.doc
-        if self.chat.host("side") == nil, let make = ChatBridge.makeSide {
-            self.chat.setHost("side", NativeViewHost(label: "Side panel", scrolling: .view) { MainActor.assumeIsolated { make(app, doc) } })
-        }
-        if self.chat.host("editor") == nil, let make = ChatBridge.makeEditor {
-            self.chat.setHost("editor", NativeViewHost(label: "Editor", scrolling: .view) { MainActor.assumeIsolated { make(app, doc) } })
-        }
     }
 }

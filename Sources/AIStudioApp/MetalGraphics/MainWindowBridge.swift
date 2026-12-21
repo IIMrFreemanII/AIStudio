@@ -54,11 +54,14 @@ package final class MainWindowBridge {
         // Sheets the window's tree presents itself, nested ones too: the character sheets (MGStudios).
         store.addSheetHost("characters") { CharacterSheets(store: .shared) }
         store.addSheetHost("promptBuilder") { PromptBuilderSheetHost(store: .sheet) }
+        // A chat's own sheets (MGChat): Create Pull Request, Memory, Scheduled Prompts.
+        store.addSheetHost("chat") { ChatSheets(store: .shared) }
         // The 3D viewers' viewports (the results pane's, the viewer's, the chats', a file's and the 3D objects').
         Viewer3DBridge.ensure(model: model)
         store.setActions(perform: { [weak self] action in self?.perform(action) })
         // The chats the tree draws (MGChat's `ChatSurface`s).
         ChatBridge.ensure(model: model)
+        if ChatSheetsBridge.current == nil { ChatSheetsBridge.current = ChatSheetsBridge(model: model) }
         let watcher = ModelWatcher { [weak self] in self?.treeChanged() }
         store.model.__observers(named: "*").add(watcher, token: 0)
         self.watcher = watcher

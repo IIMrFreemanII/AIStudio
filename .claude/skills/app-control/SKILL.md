@@ -83,6 +83,18 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `Deny`, the plan's buttons, a reply's `Copy`, a prompt chat's `Prompt Chat Record` and its cost card's `Run`/`Cancel`,
   the viewer's `Make 3D`, `Open as 3D Object`, `Go to Source`, `Close`; `chat.inspect` says `bar`, `gate`, `card`. The
   3D object's chat is a surface of its own (scene `chat-<id>`) (docs/Automation.md ▸ Chat).
+- **Side panel** (MetalGraphics, a coding chat's right edge in scene `main`): `side.inspect`, `side.show {pane,
+  toggle}` (the View menu's Side Panel, Files, Changes, Plans, Browser, Terminal with `toggle`), `side.width {width}`,
+  `files.reveal {path, filter, collapse}`, `files.open {path, line, pin}`, `files.preview {markdown, expanded, close}`,
+  `changes.inspect`, `changes.diff {path, scope}`, `plans.inspect {select}`, `web.open {url}` (local files and
+  about:blank in checks), `web.back`, `web.forward`, `web.reload`, `terminal.inspect {lines}` (read only),
+  `code.open {path, line}`, `code.inspect {text}`, `code.edit {text | find, replace | insert, line, column}`,
+  `code.save`. Commit, push and Create Pull Request only where they refuse, on a repository the check makes. Controls
+  by label: the rail's buttons (`Changes, 3`, `Hide the Side Panel`), `Filter files`, the tree's rows, `Widen`,
+  `Expand`, `Reply`, `Commit message`, `Draft`, `Commit`, `Create Pull Request…`, `Approve`, `Keep Planning`,
+  `Enter a web address`, `Back`, `New Terminal`, `Add to Chat`; the native views `Editor`, `Web page`, `Terminal`,
+  `PDF`, `Quick Look`; the chat's sheets `Create Pull Request`, `Memory`, `Scheduled Prompts` (docs/Automation.md ▸
+  Side panel).
 - **Characters** (MetalGraphics sheets: the gallery over scene `main`, the editor, creator and memory sheet over it, each
   a `presentation` window): `characters.inspect`, `characters.gallery {open}` (File ▸ New Character Chat…),
   `characters.new {template}`, `characters.open {id}`, `characters.chat {id}`, `characters.group {pick, start,

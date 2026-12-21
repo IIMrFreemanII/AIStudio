@@ -160,7 +160,7 @@ extension ChatsModel {
         return ok
     }
 
-    func pushBranch(_ doc: ChatDocument) async -> Bool {
+    package func pushBranch(_ doc: ChatDocument) async -> Bool {
         doc.gitError = nil
         guard let git = doc.git, let branch = git.status.branch else { return false }
         var ok = false
@@ -209,7 +209,7 @@ extension ChatsModel {
     }
 
     /// Pushes the branch if needed and opens the pull request written in `doc.prSheet`.
-    func createPullRequest(_ doc: ChatDocument) async -> Bool {
+    package func createPullRequest(_ doc: ChatDocument) async -> Bool {
         doc.gitError = nil
         guard let git = doc.git, let sheet = doc.prSheet, let branch = git.status.branch else { return false }
         do {
@@ -239,7 +239,7 @@ extension ChatsModel {
         return ok
     }
 
-    func openPullRequest(_ doc: ChatDocument) {
+    package func openPullRequest(_ doc: ChatDocument) {
         if let s = doc.git?.pr?.url, let url = URL(string: s) { NSWorkspace.shared.open(url) }
     }
 }

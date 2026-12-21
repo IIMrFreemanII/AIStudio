@@ -3,37 +3,11 @@ import AppKit
 import ChatKit
 import MGDesign
 import SwiftUI
+import Viewer3D
 
 // The SwiftUI the main window's MetalGraphics tree (`MainWindow`) hosts until it moves (docs/
 // metalgraphics-migration-plan.md, phase 5): a coding chat's side panel and expanded editor, a widget's card, a
 // file's preview. This file imports SwiftUI only.
-
-/// A coding chat's side panel and its rail, beside the MetalGraphics chat (as `ChatView` drew them).
-struct ChatSideColumn: View {
-    @Environment(AppModel.self) private var model
-    let doc: ChatDocument
-    @AppStorage("sidePanelWidths", store: AppDefaults.shared) private var paneWidths = ""
-
-    var body: some View {
-        HStack(spacing: 0) {
-            if let pane = doc.sidePanel {
-                let width = SidePanelWidths.binding($paneWidths, pane)
-                CodingSidePanel(doc: doc)
-                    .frame(width: width.wrappedValue)
-                    .overlay(alignment: .leading) { MGResizeHandle(width: width, range: SidePanelWidths.range).offset(x: -3) }
-            }
-            MGDivider(vertical: true)
-            SidePanelRail(doc: doc)
-        }
-        .frame(maxHeight: .infinity)
-        .background(MG.windowBackground)
-        .environment(model.chatsModel)
-        .environment(\.openURL, OpenURLAction { url in
-            model.chatsModel.openChatLink(url, in: doc) ? .handled : .systemAction
-        })
-        .environment(\.chatFiles, ChatFilesContext(index: doc.fileIndex, folder: model.chatsModel.chatStore.filesFolder(doc.id), root: doc.projectURL))
-    }
-}
 
 /// A live widget's card in the MetalGraphics chat: SwiftUI's `WidgetCard`, its call and result read from the chat.
 struct ChatWidgetCardHost: View {
@@ -87,9 +61,6 @@ enum MainWindowHosting {
                 .defaultAppStorage(MetalGraphicsPreview.appStorage)
                 .mgRoot())
         }
-        // A coding chat's side panel and its expanded editor, in the MetalGraphics chat (still SwiftUI until 5.5).
-        ChatBridge.makeSide = { model, doc in host(ChatSideColumn(doc: doc)) }
-        ChatBridge.makeEditor = { model, doc in host(FileEditorArea(doc: doc, expanded: true).environment(model.chatsModel)) }
         ChatSurfaceHosting.make3D = { url in AnyView(Model3DFileHostView(url: url).id(url)) }
         ChatBridge.makePreview = { model, url, title in
             host(FilePreview(url: url, title: title, onClose: { model.chatViewer = nil }, dark: true).environment(model.chatsModel))
