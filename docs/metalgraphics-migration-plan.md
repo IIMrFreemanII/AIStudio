@@ -128,6 +128,7 @@ the rail behind a flag.
   uses of the library is small (`MGSurfaces`, the automation host). After pulling a library change, AIStudio runs
   `MGSurfacesTests`, `--smoke-metalgraphics` and the coverage check (CLAUDE.md's test table). Revisit in phase 3,
   when real surfaces are on the library: the check would then take a consumer's own list of targets.
+  **Superseded (2026-12-21, 6.9):** AIStudio joins the check with steps of its own (`Tools/consumer.json`).
 - Not yet: headless sessions and `relaunch` (the app builds with `xcodebuild`).
 - Test targets (checked 2026-12-19): every target without MLX passes under `Tools/test.py`, 27 XCTest and 1,493
   swift-testing tests in about a minute, twice in a row. Seven targets need MLX and are skipped there (xcodebuild
@@ -2418,6 +2419,22 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
 - **`python3 Tools/test-consumers.py`** in MetalGraphics builds and tests AIStudio too: it is the largest app on the
   library.
 - **The Done-when check below,** with the whole suite and every smoke check once.
+- **6.9 status (2026-12-21), the consumer check:** done, MetalGraphics #226 and AIStudio #366. The library's
+  `python3 Tools/test-consumers.py` finds AIStudio (its manifest reads `METALGRAPHICS_PATH`; one folder per
+  repository, so the worktrees beside it are left out) and runs `Tools/consumer.json`'s steps instead of its defaults:
+  `scripts/build-app.sh Debug`; `Tools/test.py` on the six targets that use the library (`MGSurfacesTests`,
+  `MGChatTests`, `MGStudiosTests`, `AIStudioAppTests` with the smoke suite in memory, `AIStudioGraphTests`,
+  `Render3DViewportTests`: 269 tests); `--smoke-metalgraphics` through the new `Tools/smoke.py` (`smokes.sh`'s
+  isolation in the repo: a preferences suite and a library of its own per check, a timeout, the log kept on failure);
+  `Tools/menubar.py --check`; the coverage check. It checks `origin/main` (fetched), not the main checkout's working
+  tree, in a copy kept in `~/Library/Caches/MetalGraphics/consumers/AIStudio`: each run rewrites only the files
+  whose content changed; the first clones the checkout's `.build` (`cp -c -R`) and drops its module caches and
+  precompiled headers. `METALGRAPHICS_PATH` points at a link named `MetalGraphics` beside the copy, so a library
+  worktree builds as `metalgraphics` too. `--from AIStudio=<folder>` checks a working tree instead (this repo's
+  CLAUDE.md row for `Tools/consumer.json`).
+  - Times: cold (no `.build` at all) 710 s (build 253 s, tests 311 s with 267 s of it the test build, smoke 125 s,
+    menu bar 12 s, coverage 7 s); warm, nothing changed, 166 s (build 13 s, tests 41 s, smoke 98 s, menu bar 7 s,
+    coverage 7 s); after switching to another library checkout (the link's target changes: the library and what uses it rebuild) 380 s (build 139 s, tests 128 s).
 
 **Done when:**
 - no file in AIStudio imports SwiftUI, and the `MGDesign` module is gone;

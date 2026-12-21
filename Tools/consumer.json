@@ -1,0 +1,16 @@
+{
+ "//": "How MetalGraphics' python3 Tools/test-consumers.py checks AIStudio against a library checkout (its docstring has the format). It checks origin/main, not the main checkout's working tree, in a copy kept between runs (~/Library/Caches/MetalGraphics/consumers/AIStudio), with METALGRAPHICS_PATH set to the library: the first run clones this checkout's .build and drops the module caches whose precompiled headers point here. The tests are the targets that use the library (CLAUDE.md's test map; AIStudioAppTests holds the smoke suite in memory); the smokes isolate themselves (Tools/smoke.py: a preferences suite and library of their own; menubar.py and coverage.py: an automation session of their own).",
+ "stage": {
+  "ref": "origin/main",
+  "keep": [".build", "build"],
+  "reset": [".build/*/ModuleCache", ".build/*/ModuleCache.noindex", ".build/out/PCH", ".build/xcode/Build/Intermediates.noindex/PrecompiledHeaders"]
+ },
+ "environment": {"CLAUDE_PROJECT_DIR": "{folder}"},
+ "build": ["scripts/build-app.sh", "Debug"],
+ "test": ["python3", "Tools/test.py", "MGSurfacesTests", "MGChatTests", "MGStudiosTests", "AIStudioAppTests", "AIStudioGraphTests", "Render3DViewportTests"],
+ "smoke": {
+  "metalgraphics": ["python3", "Tools/smoke.py", "metalgraphics"],
+  "menubar": ["python3", "Tools/menubar.py", "--check"]
+ },
+ "coverage": ["python3", "Tools/coverage.py"]
+}
