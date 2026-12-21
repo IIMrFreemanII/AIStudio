@@ -1,7 +1,6 @@
 import Agent
 import AppKit
 import LLMClient
-import SwiftUI
 
 /// The Studio agent as the app sees it. The agent is its own library *above* the app (StudioAgent: it drives every
 /// part of the app and shows the chat views), so the app reaches it only through this port; `main.swift` hands the
@@ -24,8 +23,30 @@ package protocol StudioAgentPort: AnyObject {
     func toggle()
     /// Answers the agent's conversation (the app's send path hands its chats with `isStudio` here).
     func reply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void)
-    /// A tool call's row in the agent's transcript.
-    func stepRow(doc: ChatDocument, call: ToolCall, result: ChatTurn?) -> AnyView
+    /// What a tool call's row in the agent's transcript offers (the chat surface draws it): Put Back, Show Where.
+    func step(_ callID: String) -> StudioStepFacts
+    /// An action of the panel's (`studio:<action>` from the chat surface: a step's Put Back or Show Where, the plan's
+    /// and the gate's buttons, the header's). False when it can't be done now.
+    func perform(_ action: String) -> Bool
+}
+
+/// A step row's extras in the Studio agent's chat.
+package struct StudioStepFacts: Equatable, Sendable {
+    /// Its free change can be put back (and hasn't been).
+    package var canRevert = false
+    /// It was put back.
+    package var reverted = false
+    /// A click goes back to where it happened.
+    package var canRevisit = false
+    /// A step waiting on the user (its cost sheet).
+    package var waitingOnUser = false
+
+    package init(canRevert: Bool = false, reverted: Bool = false, canRevisit: Bool = false, waitingOnUser: Bool = false) {
+        self.canRevert = canRevert
+        self.reverted = reverted
+        self.canRevisit = canRevisit
+        self.waitingOnUser = waitingOnUser
+    }
 }
 
 /// No agent (a model made without the factory, e.g. in a test): nothing opens, nothing replies.
@@ -42,5 +63,6 @@ package final class NoStudioAgent: StudioAgentPort {
     package func open(chatID: UUID?) {}
     package func toggle() {}
     package func reply(_ doc: ChatDocument, key: LLMKey, client: LLMServerClient, add: @escaping (ChatTurn) -> Void) {}
-    package func stepRow(doc: ChatDocument, call: ToolCall, result: ChatTurn?) -> AnyView { AnyView(EmptyView()) }
+    package func step(_ callID: String) -> StudioStepFacts { StudioStepFacts() }
+    package func perform(_ action: String) -> Bool { false }
 }

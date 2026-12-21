@@ -69,6 +69,10 @@ extension ChatMirror {
             return ["Explain what this workflow does", "Why doesn't it run?", "Add an upscale before Save",
                     "Write a better prompt, run it and check the result"]
         }
+        if self.doc.isStudio {
+            return ["Open my latest movie and tell me what's left to do", "Look at the keyframes and retake any that are wrong",
+                    "Make an image of a lighthouse at dawn on the cloud GPU"]
+        }
         if self.doc.isPrompt {
             return ["A red fox in a snowy forest at dawn, whole body in frame", "A lighthouse keeper on a stormy night, cinematic",
                     "A cozy reading nook with rain on the window, then animate it"]
@@ -96,6 +100,11 @@ extension ChatMirror {
             e.symbol = "wand.and.sparkles"
             e.title = "Graph Helper"
             e.message = "It reads this workflow, changes it (one undo step per reply), runs it and looks at the results."
+            e.suggestions = self.emptySuggestions
+        } else if doc.isStudio {
+            e.symbol = "sparkles"
+            e.title = "I can use AIStudio for you"
+            e.message = "Make a movie from an idea, write prompts, make images, video and sound, look at the results and fix what's wrong. You'll see where I'm working in the window; any click or key there pauses me. Paid runs wait for you to press Run on the cost sheet."
             e.suggestions = self.emptySuggestions
         } else if doc.isPrompt {
             e.symbol = "wand.and.stars"

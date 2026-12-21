@@ -1465,6 +1465,42 @@ the library's docs)
     `AttachmentStrip`), `StepViews`, `MarkdownView`, `CollapsedText`, `FlowRunCard` (a `flow` call's card), and the
     inline media (`ChatMediaBlock`, `ChatVideoCard`). The coding chat's side panel (`CodingSidePanel`, its panes) and
     expanded editor stay SwiftUI in native views until 5.5.
+- 5.10, first part: the Studio agent's panel on MetalGraphics.
+  - `StudioPanelWindow` keeps its floating `NSPanel`; its content is one MetalGraphics host (`RetainedWindowContent`,
+    scene `studio-panel`, translucent) drawing MGStudios' `StudioPanelView`: the header (a `WindowToolbar`: the
+    architect's orb, the pace menu with Wander when idle, New Conversation, Fold, Close) or, folded, the pill (what the
+    agent does, Resume or Next, Stop, Unfold), then the agent's chat on MGChat's `ChatSurface` (compact): the chat's
+    header, transcript, permission card, attachments, empty state (with the agent's suggestions) and composer, as every
+    other chat's. `ChatSurfaceModel.barPart`/`gatePart` name the app's parts a chat shows: the Studio chat's are
+    MGStudios' `StudioBarPart` (the model's note, the plan card with its tasks, Change…'s field, each task's steps, the
+    prompt card folded to a line per actor or open to each actor's run card, 5.9's `PromptEngineRunView`) and
+    `StudioGatePart` (waiting for Run, paused with Resume and Stop, Step pace's Next and Skip).
+  - `StudioAgentPort.stepRow` is data: `step(callID) -> StudioStepFacts` (Put Back, put back, Show Where, waiting on
+    the user) and `perform(action)`; the chat's mirror gives the agent's steps `Put Back` and `Show Where` buttons and
+    "(put back)". The port imports no SwiftUI. A panel button is `studio:<action>` through the chat's store, which the
+    chat's mirror hands to the agent (`StudioPanelBridge.perform`, StudioAgent), as the commands do.
+  - `StudioPanelBridge` mirrors the controller (pace, gate, plan, workers' steps, the prompt records, a running task's
+    clock once a second while the agent works) into `StudioPanelStore`, and attaches the panel's chat to `ChatBridge` as
+    a chat on a surface of its own (its anchors read through the panel's view). `PromptEngineFill` (AIStudioAppCore)
+    fills a run card from a record for both the prompt chat's bar and the panel.
+  - Anchors from the tree: `studio-header-icon`, `studio-task-icon:<task>` (the docks), `studio-pace`, `studio-fold`,
+    `studio-unfold`, `studio-resume`, `studio-next`, `studio-plan-card`, `studio-plan-approve`, `studio-plan-reject`,
+    `studio-prompt-card`, `studio-prompt-card-fold`, `studio-revert:<call>`, `studio-revisit:<call>`.
+  - Commands `studio.*` (StudioAgent's `StudioAutomation`, handed to the app as `AIStudioAutomation.extraCommands` by
+    `main.swift`): `inspect`, `open`, `close`, `fold`, `pace`, `new`, `plan` (approve, reject, change with a note, a
+    task's row, fold), `next` (Skip), `resume`, `step` (revert, revisit), `prompt`. Window ▸ Studio Agent maps to
+    `studio.open`.
+  - Departures: the orb is the library's glass in a disc, rimmed and dotted in the actor's colour (no shader); a step's
+    row is the library's `ToolCallCard` (Put Back and Show Where as its buttons, not hover icons and a row click); the
+    header is a `WindowToolbar`, 52 points in the title bar's row (the pill too).
+  - Deleted: `StudioPanel`'s SwiftUI (`StudioPanelView`, its header, empty state, gate bar, pill, `StudioStepRow`),
+    `StudioPlanCard` and `StudioPromptCard`. Still SwiftUI until the next part: the overlay (`StudioOverlay`,
+    `StudioUI`'s `StudioOrb` and `StudioTrail`), and the SwiftUI chat views the panel used (no user now).
+  - Checks: `StudioPanelTests` (10, goldens light and dark of the empty panel, a waiting plan, an approved plan with
+    the prompt card and the gate bar, the pill; idle at rest); `--smoke-studio-agent` drives the panel through the
+    commands (the pace, New refused, Fold and Unfold, Close and Window ▸ Studio Agent, a step's Put Back, Resume,
+    Next, the plan's Change… and Approve) and reads its anchors (waiting for the tree's frames, skipped with a note
+    while the panel is covered).
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

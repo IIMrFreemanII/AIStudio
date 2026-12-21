@@ -496,6 +496,20 @@ extension ChatMirror {
             d.buttons.append(ChatButtonSpec("Show File", action: self.act("file:" + id) { [weak chats] in chats?.showProjectFile(doc, path: path, line: line) },
                                             symbol: "eye", help: "Show the file in the side panel", style: .icon))
         }
+        // The Studio agent's steps: Put Back (a free change), Show Where (back to where it happened).
+        if doc.isStudio, let app = self.app {
+            let facts = app.studio.step(call.id)
+            if facts.reverted { d.title += " (put back)" }
+            if facts.waitingOnUser, status == "running" { d.status = "waiting" }
+            if facts.canRevert, !doc.isStreaming {
+                d.buttons.append(ChatButtonSpec("Put Back", action: "studio:revert:" + id, symbol: "arrow.uturn.backward",
+                                                help: "Put back what was there before this change", style: .icon, anchor: "studio-revert:" + id))
+            }
+            if facts.canRevisit {
+                d.buttons.append(ChatButtonSpec("Show Where", action: "studio:revisit:" + id, symbol: "scope",
+                                                help: "Show where this happened", style: .icon, anchor: "studio-revisit:" + id))
+            }
+        }
         // What a closed step shows under its line.
         let resultLine: String? = result.flatMap { r in
             status == "running" ? nil : StepSummary.result(name: call.name, arguments: call.arguments, status: status, text: r.text, detail: r.toolDetail)

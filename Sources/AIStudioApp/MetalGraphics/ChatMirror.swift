@@ -156,8 +156,12 @@ final class ChatMirror {
         put(m, \.sideShown, side)
         put(m, \.sideWidth, self.sideWidth)
         put(m, \.editorExpanded, self.doc.isCoding && self.doc.editorExpanded && self.doc.openFiles.list.active != nil)
-        put(m, \.hasBar, self.doc.isPrompt)
-        put(m, \.hasGate, self.doc.costGate != nil)
+        // The Studio agent's chat: its plan, prompt card and gate bar are the agent's parts (MGStudios' Studio panel).
+        let studio = self.doc.isStudio
+        put(m, \.hasBar, self.doc.isPrompt || studio)
+        put(m, \.barPart, studio ? "studio-bar" : "bar")
+        put(m, \.hasGate, self.doc.costGate != nil || studio)
+        put(m, \.gatePart, studio && self.doc.costGate == nil ? "studio-gate" : "gate")
         self.watchPullRequest()
         self.chat.setRows(state.4)
         self.followScrolls()
@@ -305,6 +309,9 @@ final class ChatMirror {
                 chats.sendText(doc, s)
             } else if name.hasPrefix("link:"), let url = URL(string: String(name.dropFirst(5))) {
                 if !chats.openChatLink(url, in: doc), !ServerConnection.isAutomatedRun { NSWorkspace.shared.open(url) }
+            } else if name.hasPrefix("studio:") {
+                // The Studio panel's buttons and its steps' Put Back and Show Where: the agent does them.
+                guard doc.isStudio, app.studio.perform(String(name.dropFirst(7))) else { return false }
             } else if name.hasPrefix("run:") {
                 guard doc.isCoding else { return false }
                 chats.runInTerminal(doc, String(name.dropFirst(4)))

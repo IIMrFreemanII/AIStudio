@@ -591,7 +591,8 @@ let package = Package(
         .target(
             name: "StudioAgent",
             dependencies: ["ClaudeEngine", "AIStudioAppCore", "ChatKit", "StudioUI", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
-                           "Objects3D", "Object3DChats", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote", "PromptStudio"]
+                           "Objects3D", "Object3DChats", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote", "PromptStudio",
+                           "MGChat", "MGStudios", "MGSurfaces", mg("MetalGraphicsLib"), mg("MetalGraphicsAutomation"), mg("ReactiveUI")]
         ),
         // The `--smoke-…` and `--perf-chats` runs: they drive AppModel like the UI does, from outside the app module,
         // so editing a smoke test rebuilds only this module.

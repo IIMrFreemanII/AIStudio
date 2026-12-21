@@ -83,6 +83,7 @@ extension SmokeTest {
         check(studio.panel.isVisible && studio.chat?.isStudio == true, "⌥⌘A's panel is up with a Studio agent chat")
         check(studio.chat?.mode == .acceptEdits, "it has no mode menu: deletes ask, the rest is free")
         check(studio.mainWindow != nil, "it finds the main window")
+        await checkStudioPanel(model, check: check)
         studio.pace = .fast
 
         // The tools, called as the model would.
@@ -195,8 +196,9 @@ extension SmokeTest {
         check(doc.movie.shots[0].keyframePrompt == "A lighthouse at dawn, one girl at the rail." && doc.stage == .keyframes,
               "movie_edit typed shot 1's keyframe prompt on the Keyframes page")
         check(studio.reverts[editID] != nil, "the step can be reverted")
-        studio.revert(editID)
-        check(doc.movie.shots[0].keyframePrompt == before && studio.reverted.contains(editID), "Revert put the old prompt back")
+        let putBack = await studioCommand("studio.step", #"{"id": "\#(editID)", "action": "revert"}"#)
+        check(putBack.refused == nil && doc.movie.shots[0].keyframePrompt == before && studio.reverted.contains(editID),
+              "the step's Put Back (studio.step) put the old prompt back")
 
         // A card below the fold: its page scrolls to it before the pointer goes there.
         if let main = studio.mainWindow {
@@ -244,7 +246,9 @@ extension SmokeTest {
             let paused = Task { @MainActor in await call("studio_open", ["what": "queue"]) }
             await settle(0.4)
             check(AppDefaults.shared.string(forKey: "sidebarPanel") != "queue", "its next action waits")
-            studio.gate.resume()
+            let gate = (await studioCommand("studio.inspect")).result?["gate"] as? [String: Any]
+            check(gate?["kind"] as? String == "paused", "the gate bar says it's paused")
+            check((await studioCommand("studio.resume")).refused == nil, "studio.resume: the gate bar's Resume")
             let r = await paused.value
             check(r.text.hasPrefix(StudioGate.rereadNote) && AppDefaults.shared.string(forKey: "sidebarPanel") == "queue",
                   "after Resume it acts and is told to look again")
@@ -256,7 +260,8 @@ extension SmokeTest {
         let stepped = Task { @MainActor in await call("studio_open", ["what": "presets"]) }
         await settle(0.4)
         if case .awaitingNext = studio.gate.state { check(true, "Step pace waits for Next") } else { check(false, "Step pace waits for Next") }
-        studio.gate.next()
+        await checkPanelAnchors(["studio-next"], "the gate bar's Next is on screen", check: check)
+        check((await studioCommand("studio.next")).refused == nil, "studio.next: the gate bar's Next")
         _ = await stepped.value
         check(AppDefaults.shared.string(forKey: "sidebarPanel") == "presets", "Next let it go")
         studio.pace = .fast
@@ -440,21 +445,14 @@ extension SmokeTest {
             check(false, "the cloud preset's prompt node runs a model the prompt tools write for")
         }
         await settle(0.5)
-        check(MGTestAnchors.frame("studio-prompt-card") != nil, "the panel shows the prompt card")
-        if let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"] {
-            for (name, scheme) in [("dark", NSAppearance.Name.darkAqua), ("light", NSAppearance.Name.aqua)] {
-                let host = NSHostingView(rootView: StudioPromptCard(studio: studio, folded: false)
-                    .frame(width: 380, height: 560, alignment: .top).background(MG.windowBackground).environment(model))
-                let w = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 380, height: 560), styleMask: [.borderless],
-                                 backing: .buffered, defer: false)
-                w.appearance = NSAppearance(named: scheme)
-                w.contentView = host
-                w.orderFront(nil)
-                await settle(1.2)  // the try thumbnails load
-                snapshot(w, "studio-prompt-card-\(name)")
-                w.orderOut(nil)
-            }
-        }
+        await checkPanelAnchors(["studio-prompt-card"], "the panel shows the prompt card", check: check)
+        // Unfolded, each actor's run card (5.9's): its checklist and drafts. MGStudiosTests' goldens show it.
+        let unfolded = await studioCommand("studio.prompt", #"{"open": true}"#)
+        await settle(0.4)
+        check(unfolded.refused == nil && (unfolded.result?["prompt"] as? [String: Any])?["folded"] as? Bool == false,
+              "studio.prompt: the prompt card unfolds to the run cards")
+        await checkPanelAnchors(["studio-prompt-card"], "the unfolded card is on screen", check: check)
+        _ = await studioCommand("studio.prompt", #"{"open": false}"#)
 
         // The upscale tool: a small picture to 4K on the fake server (a plain resize), after the run sheet; the sheet
         // can be cancelled; bad arguments are refused before any sheet.
@@ -534,9 +532,9 @@ extension SmokeTest {
                 for _ in 0..<100 {
                     if studio.pendingPlan != nil {
                         await settle(0.3)
-                        let shown = MGTestAnchors.frame("studio-plan-approve") != nil
-                        studio.answerPlan(answer)
-                        return shown
+                        // The plan card's buttons, through studio.plan.
+                        if case .change(let note) = answer { return await answerStudioPlan("change", note: note) }
+                        return await answerStudioPlan(answer == .approved ? "approve" : "reject")
                     }
                     try? await Task.sleep(for: .milliseconds(50))
                 }
@@ -686,8 +684,9 @@ extension SmokeTest {
         check(watch.sheets == 2 && watch.captions.contains { $0.hasPrefix("Mint · ") } && watch.captions.contains { $0.hasPrefix("Ember · ") },
               "two cost sheets, one at a time, each labelled with its worker (\(watch.captions))")
         check(r1.text.contains("Steps:\n✓ ") && studio.workerSteps["k1"]?.isEmpty == false, "the worker's steps are in its row and saved with the chat")
-        check(studio.panelFrame("studio-task-icon:k1") != nil,
-              "the task row is the worker's dock, outside the main window (\(MGTestAnchors.names(prefix: "studio-task-icon")), \(String(describing: MGTestAnchors.frame("studio-task-icon:k1"))), panel \(MGTestAnchors.window("studio-task-icon:k1") === studio.panel))")
+        if await panelAnchors(["studio-task-icon:k1"], "the task row is the worker's dock") != nil {
+            check(studio.panelFrame("studio-task-icon:k1") != nil, "the task row is the worker's dock, outside the main window")
+        }
         await settle(1.2)
         check(studio.cursor(.worker(1)).position == nil && studio.cursor(.worker(1)).state == .idle, "the finished worker flew home and docked")
 
@@ -750,7 +749,7 @@ extension SmokeTest {
 
         session.finish()
         studio.replyEnded()
-        model.closeStudioAgent()
+        _ = await studioCommand("studio.close")
         await settle(0.3)
         check(!studio.panel.isVisible, "Close hides the panel")
         model.moviesModel.deleteMovie(doc.id)

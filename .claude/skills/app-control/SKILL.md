@@ -121,6 +121,11 @@ here. Commands, labels and limits: `docs/Automation.md`.
   so `act` addresses its window), `editor.groupColor`, `editor.deleteGroup`, `editor.addOn`, `editor.drop`.
   Real input: drag cards by their titles' labels (`GraphNode`), sockets by `Title.socket` (`GraphSocket`), right-click
   for menus; a field opened on a card takes `type` and Return.
+- **Studio agent** (MetalGraphics: its floating panel, scene `studio-panel`, and the overlay): `studio.inspect`,
+  `studio.open {chat}` (Window ▸ Studio Agent), `studio.close`, `studio.fold {folded}`, `studio.pace {pace, wander}`,
+  `studio.new`, `studio.plan {answer: approve|reject|change, note | task | fold}`, `studio.next {skip}`,
+  `studio.resume`, `studio.step {id, action: revert|revisit}`, `studio.prompt {open}`. Its chat is a chat on a surface
+  of its own (`chat.*` by its id). Never let it reply with a paid model; the fake GPU server's fake model only.
 - **Inspector** (MetalGraphics, scene `main`): `inspector.inspect` (the rows for the selection),
   `inspector.set {label|id, value}`, `inspector.press {label|id, button}`. Real input: rows are labelled by their
   label's text; a field keeps its text on Return or after a pause.

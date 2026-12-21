@@ -86,41 +86,15 @@ extension ChatMirror {
         put(run, \.spentHelp, "Drafts \(CostEstimate.format(s.gpuUSD)) on the GPU, \(CostEstimate.format(s.llmUSD)) for the language model")
         put(run, \.hasChecklist, !s.checklist.isEmpty)
         p.engine.setChecklist(s.checklist, width: 600)
-        var items: [(String, AnyObject)] = []
-        var ids: [String] = []
-        for t in s.tries.reversed() {
-            let id = "try:\(t.n)"
-            let item: EngineTryItem = p.engine.lists.item(id) ?? EngineTryItem(id: id)
-            put(item, \.title, "Try \(t.n)")
-            let v = s.verdict(t.n)
-            put(item, \.verdict, v.map { $0.pass ? "pass" : "needsWork" } ?? "")
-            put(item, \.detail, "\(t.model.title) · seed \(t.seed)" + (t.loras.isEmpty ? "" : " · \(t.loras.count) LoRA\(t.loras.count == 1 ? "" : "s")")
-                + (t.costUSD.map { " · \(CostEstimate.format($0))" } ?? ""))
-            put(item, \.issues, v?.issues ?? [])
-            put(item, \.next, (v?.change ?? "").isEmpty ? "" : "Next: \(v!.change)")
-            put(item, \.prompt, t.prompt)
-            put(item, \.negative, t.negative)
-            put(item, \.isVideo, t.model.isVideo)
-            item.setShape(t.aspect.rawValue)
-            if !item.hasImage {
-                let url = URL(fileURLWithPath: t.file)
-                let picture = t.model.isVideo ? ChatsModel.posterURL(url) : url
-                if let image = NSImage(contentsOf: picture) {
-                    item.image = image
-                    item.hasImage = true
-                }
-            }
+        PromptEngineFill.tries(p.engine, s) { t in
             var actions: [EngineTryButton] = []
             if let target = doc.promptTarget, chats.host.canUseEngineTry(in: doc), t.model == target.model {
                 actions.append(EngineTryButton(title: "Use in Node"))
             }
             actions += [EngineTryButton(title: "Copy Prompt"), EngineTryButton(title: "Open as Workflow")]
             if !t.model.isVideo { actions.append(EngineTryButton(title: "Animate", disabled: doc.isStreaming)) }
-            put(item, \.actions, actions)
-            ids.append(id)
-            items.append((id, item))
+            return actions
         }
-        p.engine.lists.setList("tries", ids, items: items)
         p.engine.setActions(perform: { [weak self] action in self?.promptAction(action) })
     }
 

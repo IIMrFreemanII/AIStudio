@@ -26,6 +26,10 @@ public final class ChatSurfaceModel {
     /// The app's bar under the header (a prompt chat's run card) and its card above the composer (a cost gate).
     public var hasBar: Bool = false
     public var hasGate: Bool = false
+    /// Which of the app's parts (`ChatSurfaceStore.setPart`) the bar and the card are: "bar" and "gate", or a feature's
+    /// own (the Studio agent's plan and gate bar).
+    public var barPart: String = "bar"
+    public var gatePart: String = "gate"
     /// Whether the user is at the bottom of the transcript (it follows a streaming reply then).
     public var pinned: Bool = true
 
