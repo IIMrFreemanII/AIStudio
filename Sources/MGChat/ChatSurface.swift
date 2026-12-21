@@ -259,7 +259,7 @@ public final class ChatSurface: SingleChildElement {
     private var editorBox: UIElement?
     private var sideBox: (host: ObjectIdentifier, width: Float, element: UIElement)?
     private weak var context: UIContext?
-    private var layout: (side: Bool, expanded: Bool, empty: Bool, bar: Bool, gate: Bool, width: Float)?
+    private var layout: (side: Bool, expanded: Bool, empty: Bool, bar: String, gate: String, width: Float)?
 
     public init(chat: ChatSurfaceChat, store: ChatSurfaceStore = .shared, compact: Bool = false) {
         self.chat = chat
@@ -324,8 +324,8 @@ public final class ChatSurface: SingleChildElement {
 
     private func applyLayout(_ context: UIContext?) {
         let m = self.chat.model
-        let now = (side: m.sideShown && !self.compact, expanded: m.editorExpanded, empty: m.empty.shown, bar: m.hasBar, gate: m.hasGate,
-                   width: m.sideWidth)
+        let now = (side: m.sideShown && !self.compact, expanded: m.editorExpanded, empty: m.empty.shown,
+                   bar: m.hasBar ? m.barPart : "", gate: m.hasGate ? m.gatePart : "", width: m.sideWidth)
         if let l = self.layout, l.side == now.side, l.expanded == now.expanded, l.empty == now.empty, l.bar == now.bar,
            l.gate == now.gate, l.width == now.width { return }
         let old = self.layout
@@ -354,7 +354,7 @@ public final class ChatSurface: SingleChildElement {
                 self.side.set([], context)
             }
         }
-        if now.bar != old?.bar { self.bar.set(now.bar ? [self.store.makePart("bar", chat: id)].compactMap { $0 } : [], context) }
-        if now.gate != old?.gate { self.gate.set(now.gate ? [self.store.makePart("gate", chat: id)].compactMap { $0 } : [], context) }
+        if now.bar != old?.bar { self.bar.set(now.bar.isEmpty ? [] : [self.store.makePart(now.bar, chat: id)].compactMap { $0 }, context) }
+        if now.gate != old?.gate { self.gate.set(now.gate.isEmpty ? [] : [self.store.makePart(now.gate, chat: id)].compactMap { $0 }, context) }
     }
 }

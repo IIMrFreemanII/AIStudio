@@ -734,7 +734,11 @@ package enum AIStudioAutomation {
                 return try inspect()
             },
         ].merging(Self.editorCommands) { first, _ in first }
+            .merging(Self.extraCommands) { first, _ in first }
     }
+
+    /// Commands of the modules above the app (the Studio agent's `studio.*`), handed over by `main.swift`.
+    package static var extraCommands: [String: AutomationHost.Command] = [:]
 
     /// The open tabs and the revision of what the MetalGraphics surfaces show (every tab change advances it).
     static func inspect(adding extra: [String: AutomationValue] = [:]) throws -> AutomationValue {
@@ -1045,7 +1049,7 @@ package enum AIStudioAutomation {
         return bridge
     }
 
-    static func did(_ ok: Bool, _ why: String) throws {
+    package static func did(_ ok: Bool, _ why: String) throws {
         if !ok { throw AutomationError("invalid_state", why) }
     }
 
@@ -1068,7 +1072,7 @@ package enum AIStudioAutomation {
     }
 
     /// The menu bar's item titled `title`, in whichever menu holds it.
-    static func menuItem(titled title: String) -> (NSMenu, Int)? {
+    package static func menuItem(titled title: String) -> (NSMenu, Int)? {
         func find(_ menu: NSMenu) -> (NSMenu, Int)? {
             for (i, item) in menu.items.enumerated() {
                 if item.title == title { return (menu, i) }
@@ -1085,7 +1089,7 @@ package enum AIStudioAutomation {
     }
 
     /// The window's model; automation can call before the window has handed it over.
-    static func ready() throws -> AppModel {
+    package static func ready() throws -> AppModel {
         guard let model = AppDelegate.model else { throw AutomationError("not_ready", "The main window has not opened yet.") }
         return model
     }

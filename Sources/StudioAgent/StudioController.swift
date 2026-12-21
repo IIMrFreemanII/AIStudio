@@ -665,6 +665,7 @@ package final class StudioController {
     /// The panel was closed: a reply in progress stops, the chat is saved, the overlay goes.
     func panelClosed() {
         panelShown = false
+        StudioPanelBridge.current?.panelClosed()
         if folded { folded = false; panel.setFolded(false) }
         if let chat, let model {
             if chat.isStreaming { model.chatsModel.stopReply(chat) }
