@@ -50,7 +50,7 @@ extension SmokeTest {
         _ = await run("servers.open", .object([:]))
         try? await Task.sleep(for: .milliseconds(200))
         let window = await run("window.inspect", .object([:]))
-        check(window?["sidebar"]["panel"].string == "servers" && window?["sidebar"]["swiftUI"].bool == false,
+        check(window?["sidebar"]["panel"].string == "servers",
               "Servers opens in the window's tree, not a native view")
         await refuses("llm.start", ["server": "nope", "model": "nope"], "not_found", "llm.start refuses an unknown model")
         await refuses("llm.settings", ["server": "nope", "model": "nope"], "not_found", "llm.settings refuses an unknown model")

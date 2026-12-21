@@ -1343,6 +1343,55 @@ the library's docs)
     and waits for a still model to refine and stop drawing (64 samples; about 25 s with the window covered, its frames
     throttled); `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach`, `--smoke-chat` pass;
     coverage 285 commands, no gaps; live: a GLB in the results pane, audit clean, no log errors.
+- Done: 5.8, second part: 3D Objects in `MGStudios`; `Objects3D`, `Object3DChats` and `Viewer3D` import no SwiftUI.
+  - The 3D Objects panel is in the sidebar's tree (`setPanel("objects")`; Move to Trash asks with the tree's alert), and
+    the object in front is drawn in the window's centre by the tree (`setCentre("object3d")`). `MainWindow`'s centre has
+    an arm per id (`movie`, `object3d`), so going straight from a movie to an object builds the other workspace. With
+    that the main window's tree hosts no `NSHostingView`: the centre's and the sidebar's `NativeView`s,
+    `MainWindowStore.setHosts`, `MainCentre`, `MainSidebarPanel` and `swiftUIPanel` are gone.
+  - `Object3DWorkspace`: the agent's column composes MGChat's `ChatSurface` directly (a row keyed by the chat's id;
+    `ChatBridge.attach` mirrors it, its anchors read from the window's tree), the header (hide the agent, rename,
+    Ask over), `Object3DViewerPane` (the views, Inspect and Lighting as tree menus of the "object" viewer's entries;
+    Adjust… and Quads… with their popovers, Pivot, Pin, Loops, Detail, Retopo, Compare, Export; the viewports `object`
+    and `object-compare` with the version's chip, the guide loops' and detail stamps' bars, `Object3DRetopoBar`; the
+    caption; without a version, the empty state with Make 3D…), the job and error bars, `Object3DSidePanel` (the brief,
+    references, concepts with Make 3D… and Redo Texture… popovers, the views with Multi-view and Make Views…, the
+    versions' posters, properties, pins with their notes, Resolved and delete, Ask the Agent to Fix These), and the cost
+    sheet: `CostGatePanel` on a `SheetsStore` of its own (`gate.*` act on it while it is up).
+  - `Objects3DBridge` (+Actions) mirrors the document and syncs its fields both ways; it hands the viewports the shown
+    version's GLB (the sculpt under a retopology cage), the view and lighting (the object's own), the markers (pins,
+    guides while drawing, the draft, detail stamps, the cage's) and lines, the click handler of the mode (a guide point,
+    a stamp, a pin), and the retopology's `Model3DEditHooks` (the host's edit gestures, part 1). The viewports stop
+    drawing while a full-window viewer covers the workspace. Pictures and GLBs dropped on the window while an object is
+    in front become concepts and versions. The file panels stay in the model's side (`Object3DFiles`).
+  - Deleted: `Object3DView`, `Object3DViewer` (the scene host, Adjust and Quads forms), `Object3DPanel` (tiles, Make
+    button and form), `Object3DViewsSection`, `Objects3DPanel`, `Object3DRetopoBar`, Viewer3D's `Model3DLive` and
+    `Model3DView` (`Model3DLiveView`, the lighting and inspect menus, `Model3DView`); `Model3DThumb` moved to ChatKit's
+    `ChatModel3DCard`, the SwiftUI card ChatKit still has. `ChatSurfaceHosting.make` and `ChatSurfaceHostView` went.
+  - Departures: the retopology bar's keys (M, Delete, ⌘Z, ⇧⌘Z, Return, Escape) are its buttons only (a retained tree
+    takes no `.keyboardShortcut`); a pin's note isn't focused when the pin is placed; pictures dropped on the
+    References section land as concepts (one drop for the window); Shift-drag in the Select tool doesn't move the
+    selection (the viewport pans or marks a box with Shift).
+  - Commands `object3d.*` (`inspect`, `new` with `model` for Open as 3D Object, `open`, `trash`, `version`, `compare`,
+    `pin`, `retopo`, `press`, `set`); File ▸ New 3D Object maps to `object3d.new`. Make 3D, Redo Texture, Make Views,
+    Apply and Pivot go through the cost sheet and are checked where they refuse (no GPU server).
+  - Measured (`Render3DViewportHostTests.orbitingAHeavyModelTiming`, Debug, a UV sphere of 262,144 triangles at 1600 ×
+    1000 pixels, 120 drag moves): raster, a viewport frame (input, the draw closure's encode, the compositor) 1.73 ms
+    mean, 3.02 ms p95, 25% of a core; the same driver's frame with the GPU 0.93 ms through the view's path and 0.80 ms
+    through `renderFrame` (CPU 0.16 and 0.17 ms). Ray traced while moving (denoised): 3.69 ms mean, 3.92 ms p95, 37% of a
+    core; `renderFrame` 3.51 ms with the GPU (CPU 1.29 ms). Still, the window goes idle: in the live app, once a still
+    model has refined to 64 samples `perf` reports idle, 0.1% CPU.
+  - Checks: `Objects3DTests` (10, goldens light and dark of the panel, the workspace, its empty state, the retopology
+    bar and the Adjust and Quads forms; the viewport a flat placeholder), `MGStudiosTests`, `MGSurfacesTests`,
+    `MGChatTests`, `Render3DViewportTests`; `--smoke-metalgraphics` (a new object from the menu, a movie and back, a GLB
+    as v1 in the viewport, pins, Adjust's summary, a Remesh on this Mac, Compare, the bars, retopology started empty and
+    closed, Make 3D and Make Views refused without a server, the brief and the name, Close, Move to Trash),
+    `--smoke-object3d` (on the viewports now: the live camera, markers, picking, the lighting, 64 samples, Compare),
+    `--smoke-object3d-agent`, `--smoke-object3d-reach`, `--smoke-chat`, `--smoke-movie` pass; `--smoke-chrome` fails
+    only its right-click and F checks (the screen locked, as on main); coverage 306 commands, no gaps; live: Pin,
+    Retopo and Start Empty clicked by label, audit clean but the chat column's composer prompt cut at 340 points, idle
+    once refined, no log errors.
+  - Left: markers' and lines' upload without a GPU wait (a retopology drag still re-uploads them each move).
 - Done: 5.6, Characters, the first piece of the new `MGStudios` module (with `MGStudiosTests`).
   - In the window's tree, as MetalGraphics sheets: the gallery (cards, the group cast's pick cards), the editor on the
     library's `Form` (persona, look, photos and LoRAs, the character LoRA with its cost sheet, voice samples played

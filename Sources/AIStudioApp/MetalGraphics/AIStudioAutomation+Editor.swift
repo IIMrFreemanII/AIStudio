@@ -196,6 +196,7 @@ extension AIStudioAutomation {
         commands.merge(Self.promptBuilderCommands) { _, new in new }
         commands.merge(Self.moviesCommands) { _, new in new }
         commands.merge(Self.viewer3DCommands) { _, new in new }
+        commands.merge(Self.objects3DCommands) { _, new in new }
         commands.merge(Self.chatCommands) { _, new in new }
         commands.merge(Self.sideCommands) { _, new in new }
         // The library's image.*, mask.* and media.*: the results pane's and the viewer's pictures (`Result`,

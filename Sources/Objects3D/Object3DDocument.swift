@@ -45,15 +45,15 @@ package final class Object3DDocument: Identifiable {
     /// The open retopology session; nil until a cage is loaded.
     package var retopo: RetopoState?
     /// A cage is being loaded (or made) for the retopology.
-    var retopoLoading = false
+    package var retopoLoading = false
     /// The stamp makes more quads (true) or fewer (false).
-    var detailMore = true
+    package var detailMore = true
     /// Stamp radius as a fraction of the model's bounding radius.
-    var detailSize: Float = 0.08
+    package var detailSize: Float = 0.08
     /// One line about the last "Find character loops" run; nil before one.
-    var guideStatus: String?
+    package var guideStatus: String?
     /// "Find character loops" is running.
-    var findingLoops = false
+    package var findingLoops = false
     package var viewMode: Model3DViewMode = .textured
     package var lighting = Model3DLighting()
     /// The live viewer's handle (camera and shape); the main viewer fills it in.

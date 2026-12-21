@@ -2,48 +2,12 @@ import AIStudioLibrary
 import AppKit
 import ChatKit
 import MGDesign
-import Objects3D
-import Object3DChats
 import SwiftUI
 import Viewer3D
 
 // The SwiftUI the main window's MetalGraphics tree (`MainWindow`) hosts until it moves (docs/
-// metalgraphics-migration-plan.md, phase 4.7): what is in front instead of the workflow, the Graph Helper, and the
-// SwiftUI sidebar panels. This file imports SwiftUI only.
-
-/// What is in front instead of the workflow, the welcome page and a movie (the tree draws those): a 3D object, or a chat (the chat in front and
-/// the last few used stay built, hidden: going back to one shows it at once).
-struct MainCentre: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Group {
-            if let object = model.activeObject {
-                Object3DView(doc: object).id(object.id)
-            } else {
-                // The chats are the window tree's (MGChat's `ChatSlotView`).
-                Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MG.windowBackground)
-    }
-}
-
-/// The sidebar's SwiftUI panel: 3D Objects (Movies is MGStudios', Sessions and Servers MGChat's, in the window's tree).
-struct MainSidebarPanel: View {
-    @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
-
-    var body: some View {
-        Group {
-            switch SidebarPanel(rawValue: panelRaw) ?? .workflows {
-            case .objects: Objects3DPanel()
-            default: Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-}
+// metalgraphics-migration-plan.md, phase 5): a coding chat's side panel and expanded editor, a widget's card, a
+// file's preview. This file imports SwiftUI only.
 
 /// A live widget's card in the MetalGraphics chat: SwiftUI's `WidgetCard`, its call and result read from the chat.
 struct ChatWidgetCardHost: View {
@@ -87,16 +51,16 @@ final class ChatSizedHostingView<Content: View>: NSHostingView<Content> {
 
 @MainActor
 enum MainWindowHosting {
-    /// The three hosting views, with the app's environment. Their sheets and alerts go to the window's presenter,
-    /// which ContentView draws over the whole window.
-    static func views(model: AppModel, store: ModelStore) -> (centre: NSView, sidebar: NSView) {
+    /// The SwiftUI the window's tree still hosts (a coding chat's side panel and editor, widgets, a file's preview),
+    /// with the app's environment. Their sheets and alerts go to the window's presenter, which ContentView draws over
+    /// the whole window.
+    static func install(model: AppModel, store: ModelStore) {
         func host<V: View>(_ view: V) -> NSView {
             NSHostingView(rootView: view
                 .environment(model).environment(store).environment(model.presenter)
                 .defaultAppStorage(MetalGraphicsPreview.appStorage)
                 .mgRoot())
         }
-        ChatSurfaceHosting.make = { doc in AnyView(ChatSurfaceHostView(doc: doc).environment(model)) }
         ChatSurfaceHosting.make3D = { url in AnyView(Model3DFileHostView(url: url).id(url)) }
         ChatBridge.makePreview = { model, url, title in
             host(FilePreview(url: url, title: title, onClose: { model.chatViewer = nil }, dark: true).environment(model.chatsModel))
@@ -108,7 +72,6 @@ enum MainWindowHosting {
             view.onHeight = { [weak nativeHost] h in nativeHost?.setContentSize(CGSize(width: 600, height: h)) }
             return view
         }
-        return (host(MainCentre()), host(MainSidebarPanel()))
     }
 }
 

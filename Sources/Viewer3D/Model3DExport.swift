@@ -47,7 +47,7 @@ package enum Model3DPoster {
     }
 
     /// A poster already made for this file (memory cache keyed by path + modification date), or nil.
-    static func cached(_ url: URL) -> CGImage? {
+    package static func cached(_ url: URL) -> CGImage? {
         guard let file = source(url) else { return nil }
         lock.lock(); defer { lock.unlock() }
         return cache[key(file, 512)]

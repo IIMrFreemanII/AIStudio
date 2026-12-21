@@ -41,3 +41,26 @@ struct ChatModel3DCard: View {
         model.chatViewer = ChatViewerItem(urls: urls, index: urls.firstIndex(of: url) ?? 0, titles: titles)
     }
 }
+
+// MARK: thumbnail
+
+/// A thumbnail: the poster, aspect-fit; while rendering (or when there's no model file) a cube placeholder.
+struct Model3DThumb: View {
+    let url: URL
+    @State private var poster: CGImage?
+
+    var body: some View {
+        Rectangle().fill(MG.fill)
+            .overlay {
+                if let poster {
+                    Image(decorative: poster, scale: 1).resizable().aspectRatio(contentMode: .fit).padding(4)
+                } else {
+                    Image(systemName: "cube").font(.system(size: 22, weight: .light)).foregroundStyle(MG.tertiaryLabel)
+                }
+            }
+            .task(id: url) {
+                poster = Model3DPoster.cached(url)
+                if poster == nil { poster = await Model3DPoster.image(for: url) }
+            }
+    }
+}

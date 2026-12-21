@@ -5,8 +5,8 @@ import ReactiveUI
 
 /// The main window's content under its title bar, as one MetalGraphics tree (docs/metalgraphics-migration-plan.md,
 /// phase 4.7): the rail, the sidebar's panel, the canvas over the results (or what is in front instead: the welcome
-/// page, a chat, a movie, a 3D object), the Graph Helper and the inspector, in columns whose widths drag. What hasn't
-/// moved yet is SwiftUI in `NativeView`s the store holds.
+/// page, a chat, a movie, a 3D object), the Graph Helper and the inspector, in columns whose widths drag. The modules
+/// above this one put their panels, centres and sheets in it through the store (`setPanel`, `setCentre`, `setSheet`).
 
 /// The window's layout and what its columns show. Widths are points.
 @Model
@@ -14,15 +14,13 @@ public final class MainWindowModel {
     public var sidebarOpen: Bool = true
     /// `MainPanel`'s raw value.
     public var panel: String = "workflows"
-    /// The panel is SwiftUI (Movies, 3D Objects): shown in the sidebar's native view.
-    public var swiftUIPanel: Bool = false
     public var sidebarWidth: Float = 270
     /// The workflow is in front: the canvas over the results; else the centre's native view.
     public var workflowInFront: Bool = true
     /// The welcome page is in front: drawn by the tree.
     public var welcomeInFront: Bool = false
     /// A surface from a module above this one is in front, drawn by the tree (`MainWindowStore.setCentre`): its id
-    /// ("movie"), or "" for the centre's native view.
+    /// ("movie", "object3d"), or "" for the centre's native view.
     public var centre: String = ""
     public var helperShown: Bool = false
     public var helperWidth: Float = 380
@@ -105,9 +103,6 @@ public enum MainPanel: String, CaseIterable, Sendable {
         case .metalGraphics: "sparkles.rectangle.stack"
         }
     }
-
-    /// Still SwiftUI: shown in the sidebar's native view.
-    public var isSwiftUI: Bool { self == .objects }
 }
 
 /// A model in memory, in the gauge's menu: Unload frees it, unless a run holds it.
@@ -200,11 +195,6 @@ public final class MainWindowStore: @unchecked Sendable {
     private var railItems: [String: RailItem] = [:]
     private let observers = ModelObservers()
     private var perform: @MainActor @Sendable (MainWindowAction) -> Void = { _ in }
-    /// The SwiftUI not moved yet: what is in front instead of the workflow (a 3D object) and the SwiftUI panels. Set
-    /// on main by the bridge before the tree is built.
-    public private(set) var centre: NativeViewHost?
-    public private(set) var sidebar: NativeViewHost?
-
     /// Sidebar panels drawn by modules above this one (the chats' and the studios'), made by the app: a panel's
     /// rail id to its content.
     private var panelMakers: [String: @Sendable () -> UIElement] = [:]
@@ -267,13 +257,6 @@ public final class MainWindowStore: @unchecked Sendable {
         return make?() ?? EmptyElement()
     }
 
-    public func setHosts(centre: NativeViewHost, sidebar: NativeViewHost) {
-        self.lock.withLock {
-            self.centre = centre
-            self.sidebar = sidebar
-        }
-    }
-
     public var changes: ModelObservers { self.observers }
     public var railRows: [ModelsRowID] { self.lock.withLock { self.railIDs.map(ModelsRowID.init) } }
     public func railItem(_ id: String) -> RailItem? { self.lock.withLock { self.railItems[id] } }
@@ -310,8 +293,6 @@ public final class MainWindow: SingleChildElement {
     @Bindable let viewer: ViewerModel
     /// Add from Link and Add LoRA File, from the inspector's LoRA and cloud model rows.
     @Bindable let libraryAdd: LibraryAddModel
-    let centreHost: NativeViewHost
-    let sidebarHost: NativeViewHost
     /// A one-row list: where a component of the app's goes in a body.
     @State var slot: [ModelsRowID] = [ModelsRowID("slot")]
     /// The sheets of the modules above this one (`MainWindowStore.addSheetHost`).
@@ -325,8 +306,6 @@ public final class MainWindow: SingleChildElement {
         self.gate = SheetsStore.shared.gate
         self.viewer = ResultsStore.shared.viewer
         self.libraryAdd = LibraryAddStore.shared.model
-        self.centreHost = store.centre ?? NativeViewHost(label: "Centre") { NSView() }
-        self.sidebarHost = store.sidebar ?? NativeViewHost(label: "Sidebar") { NSView() }
         self.sheetHosts = store.sheetHosts
         super.init()
     }
@@ -450,8 +429,8 @@ public final class MainWindow: SingleChildElement {
                         if self.model.panel == "metalgraphics" {
                             VList(spacing: 0, items: self.slot) { _ in PreviewPanel(store: .shared) }
                         }
-                        if self.model.swiftUIPanel && !self.viewer.shown && !self.model.chatViewerShown {
-                            NativeView(self.sidebarHost).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if self.model.panel == "objects" {
+                            VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("objects") }
                         }
                     }
                     .frame(width: self.model.sidebarWidth)
@@ -528,20 +507,20 @@ public final class MainWindow: SingleChildElement {
                 } else if self.model.welcomeInFront {
                     VList(spacing: 0, items: self.slot) { _ in WelcomePage(store: .shared) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if !self.model.centre.isEmpty {
+                } else if self.model.centre == "movie" {
                     // Built when a surface comes to the front, kept while it stays (another movie in front is the
-                    // same workspace, mirrored again); it hides its own native views under the viewer.
-                    VList(spacing: 0, items: self.slot) { _ in self.store.makeCentre(self.model.centre) }
+                    // same workspace, mirrored again); it hides its own native views under the viewer. Each centre id
+                    // has an arm of its own, so going straight from one to another builds the other.
+                    VList(spacing: 0, items: self.slot) { _ in self.store.makeCentre("movie") }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if self.model.centre == "object3d" {
+                    VList(spacing: 0, items: self.slot) { _ in self.store.makeCentre("object3d") }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if self.model.chatInFront {
                     VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("chat-centre") }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    if self.viewer.shown || self.model.chatViewerShown {
-                        EmptyElement().frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        NativeView(self.centreHost).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                    EmptyElement().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 if self.model.helperShown {
                     Divider()

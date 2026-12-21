@@ -32,7 +32,8 @@ package final class ChatBridge {
     private var previewURL: URL?
     /// Makes the viewer's preview of a file (SwiftUI's `FilePreview`).
     package static var makePreview: (@MainActor (AppModel, URL, String) -> NSView)?
-    /// Chats on a surface of their own in a SwiftUI view (the 3D object's workspace), and the views their trees draw in.
+    /// Chats on a surface of their own (the 3D object's workspace, the Studio agent's panel), and the views of those
+    /// drawn in a host of their own.
     private var extras: [UUID: ChatDocument] = [:]
     private var extraViews: [String: WeakView] = [:]
     final class WeakView { weak var view: NSView?; init(_ v: NSView) { self.view = v } }
@@ -268,7 +269,8 @@ package final class ChatBridge {
         let store = self.store
         EditorAnchors.set(name, frame: { [weak self] in
             MainActor.assumeIsolated {
-                let extras = self.map { Array($0.extraViews.keys) } ?? []
+                // The chats on a surface of their own: in a host of their own (`attachView`) or in the window's tree.
+                let extras = self.map { $0.extras.keys.map(\.uuidString) } ?? []
                 let shown = ["viewer", store.centre.front, store.helper.front].filter { !$0.isEmpty } + extras
                 guard let (chat, f) = store.anchor(name, in: shown) else { return nil }
                 let view = self?.extraViews[chat]?.view ?? EditorBridge.canvasView

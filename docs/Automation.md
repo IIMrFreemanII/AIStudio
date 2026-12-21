@@ -134,15 +134,13 @@ The whole window is one MetalGraphics tree, its title bar row included (`chrome:
 with the memory in use whose items unload models, `Cancel` while a job runs, `XY Plot`, the run target's menu titled
 with its name, `Generate` (`Queue` while one runs, with the batch count), `Results`, `Graph Helper`, `Inspector`; its
 empty parts drag the window), the rail (Home and a button per panel, by its title;
-the queue's count as a badge), the sidebar (the MetalGraphics panels in the tree; Movies, 3D Objects and
-Servers are SwiftUI in a `NativeView` labelled `Sidebar panel`), the canvas over the results (or what is in front
-instead: the welcome page, in the tree; a chat, a movie or a 3D object, in the `NativeView` labelled `Centre`), the Graph Helper
-(`NativeView` `Graph Helper`) and the inspector. The column handles are found by `.help` ("Drag to change the …").
+the queue's count as a badge), the sidebar (every panel is in the tree), the canvas over the results (or what is in
+front instead, in the tree: the welcome page, a chat, a movie or a 3D object), the Graph Helper and the inspector. The column handles are found by `.help` ("Drag to change the …").
 Files dropped on the window open, as before.
 
 | Command | Arguments | Does |
 | --- | --- | --- |
-| `window.inspect` | none | `front` (`workflow`, `welcome`, `chat`, `movie`, `object`), `sidebar` (`open`, `panel`, `swiftUI`, `width`), `helper` and `inspector` (`shown`, `width`), `results` (`shown`, `expanded`, `height`), `running` (the run pill's text), `lastError`, `rail` (`id`, `title`, `selected`, `badge`) |
+| `window.inspect` | none | `front` (`workflow`, `welcome`, `chat`, `movie`, `object`), `sidebar` (`open`, `panel`, `width`), `helper` and `inspector` (`shown`, `width`), `results` (`shown`, `expanded`, `height`), `running` (the run pill's text), `lastError`, `rail` (`id`, `title`, `selected`, `badge`) |
 | `window.sidebar` | `open` | the title bar's sidebar button, ⌃⌘S |
 | `window.panel` | `panel` (a raw value or title) | a rail button: opens the sidebar on it |
 | `window.home` | none | the rail's Home: the welcome page in front |
@@ -564,6 +562,44 @@ size), `image.zoom {viewer, to | step, anchor}` (a zoom, `fit` or `actual`; or a
 `duration`, `position` in seconds, `playing`, `muted`), `media.play`, `media.pause`, `media.toggle {player}`,
 `media.seek {player, to | fraction}`. Each is the pointer's or the control's own path (docs/MediaViews.md in the
 library).
+
+### 3D Objects (MetalGraphics, scene `main`: the 3D Objects panel in the rail, the object's workspace in the centre)
+
+The panel lists the saved objects (a row per object by its name; its menu: `Open`, `Close`, `Reveal in Finder`,
+`Move to Trash…`, which asks), `New 3D Object` and `3D Objects Folder`. The workspace: the agent's column (MGChat's
+chat surface, the object's agent chat), the header (`Show the agent`/`Hide the agent`, the name: a click renames, the
+Ask-over menu), the viewer (viewer `object`, and `object-compare` while comparing: the views, `Inspect`,
+`Lighting`; `Adjust…` and `Quads…` with their popovers, `Pivot`, `Pin`, `Loops`, `Detail`, `Retopo`, `Compare`,
+`Export`; the version's chip; the bar of the mode it is in: the guide loops' `Undo`, `Close Loop`, `End Curve`,
+`Find Character Loops`, `Clear`, `Done`; the detail stamps' `More`/`Less`, `Small`/`Medium`/`Large`; the
+retopology bar), the job and error bars, and the object's panel (the brief, `REFERENCES`, `CONCEPTS` with `Make 3D…`
+and `Redo Texture…`, `VIEWS` with `Multi-view` and `Make Views…`, `VERSIONS`, `PROPERTIES`, `PINS` with each pin's
+field `What needs fixing here?`, `Resolved` and `Delete the pin`, and `Ask the Agent to Fix These`). Make 3D, Redo
+Texture and Make Views show the object's cost sheet first (`gate.*`): check them where they refuse or on the fake GPU
+server. Pictures and GLBs dropped on the window while an object is in front become concepts and versions. File ▸ New
+3D Object maps to `object3d.new`. Anchors from the tree: `object3d-view`, `object3d-chat`, `object3d-viewer`,
+`object3d-viewer-compare`, `object3d-empty`, `object3d-make-empty`, `object3d-adjust`, `object3d-quads`,
+`object3d-pin-toggle`, `object3d-loops-toggle`, `object3d-detail-toggle`, `object3d-retopo-toggle`, `object3d-compare`,
+`object3d-export`, `object3d-job`, `object3d-error`, `object3d-ask-over`, `object3d-panel`, `object3d-reference:<i>`,
+`object3d-concept:<i>`, `object3d-make`, `object3d-retexture`, `object3d-views`, `object3d-view:<side>`,
+`object3d-multiview`, `object3d-make-views`, `object3d-make-multiview`, `object3d-version:<n>`, `object3d-pin:<i>`,
+`object3d-ask-fix-pins`, `object3d-retopo-bar`, `object3d-retopo-tool`, `object3d-retopo-stroke`,
+`object3d-retopo-symmetry`, `object3d-retopo-slide`, `object3d-retopo-save`, `objects-new`, `object-row:<name>`.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `object3d.inspect` | none | `objects` (`id`, `name`, `detail`, `open`, `active`), `trash`, `object`: `id`, `name`, `brief`, `versions` (`number`, `note`, `origin`, `current`, `pins`), `current`, `compare`, `references`, `concepts` (`id`, `file`, `chosen`), `views`, `multiView`, `pins` (`id`, `note`, `resolved`), `modes` (`pin`, `guide`, `detail`, `retopo`), `viewMode`, `chat`, `chatHidden`, `askOver`, `busy`, `job`, `error`, `gate`, `guideDraft`, `guides`, `stamps`, `caption`, `forms`, and in retopology `retopo` (`state`, `status`, `tool`, `select`, `stroke`, `symmetry`, `xray`, `edits`, `canSave`, `canUndo`, `selected`) |
+| `object3d.new` | `model` (a .glb's path) | File ▸ New 3D Object (the panel's `New 3D Object`); with `model`, a model viewer's Open as 3D Object (v1 the GLB) |
+| `object3d.open` | `id`; `close: true` | a click on its row; the row's Close |
+| `object3d.trash` | `id`, then `confirm` or `cancel` | the row's Move to Trash… (asks first), the alert's buttons |
+| `object3d.version` | `number` | a click on the version's tile: shows it |
+| `object3d.compare` | `with` (a version, 0 for Off) | the Compare menu |
+| `object3d.pin` | `mode` (Pin on or off); `add` ([x, y, z] on the model, `normal`), or `id` with `note`, `resolved`, `delete` | the Pin button, a click on the model in Pin mode, a pin's field and Return, its Resolved, its trash |
+| `object3d.retopo` | `mode`; `do`: `start:current`, `start:autoRemesh`, `start:empty`, `tool:<draw\|strokes\|select\|relax\|loopCut>`, `select:<vertices\|faces>`, `stroke:<strip\|contour\|fill\|bridge>`, `symmetry:<off\|x\|y\|z>`, `xray`, `merge`, `delete`, `undo`, `redo`, `makeFace`, `cancelPoints`, `endTube`, `bridge`, `dissolveLoop`, `save`, `done`, `discard` | the Retopo button and the retopology bar's controls; the cage itself is edited on the viewport (real input) |
+| `object3d.press` | `button`: `pin`, `loops`, `detail`, `retopo`, `adjust`, `applyAdjust`, `quads`, `remesh` (free, on this Mac), `make`, `makeEmpty`, `retexture`, `runMake`, `makeViews`, `runMakeViews`, `askFixPins`, `stop`, `dismissError`, `toggleChat`, `pivot:<bottom\|ground\|center>`, `lighting:<entry>`, `view:<mode>`, `guide:<undo\|close\|end\|find\|clear\|confirmClear\|done>`, `detail:<undo\|clear\|confirmClear\|done>`, `chooseConcept:<id>`, `useAsConcept:<id>`, `removePicture:<id>`, `useConceptAsFront`, `removeView:<side>` | the workspace's buttons, menus' items and bars; `runMake`, `runMakeViews`, `applyAdjust` and `pivot:*` start GPU work (the cost sheet over Ask over) |
+| `object3d.set` | `fields`: `brief`, `name`, `viewMode`, `multiView`, `adjustSize`, `adjustAxis`, `adjustPivot`, `adjustFaces`, `quadsTarget`, `quadsSymmetry`, `quadsHardSurface`, `quadsNormalMap`, `makeFaces`, `makeTexture`, `detailMore`, `detailSize`, `viewsMethod`, `askOver` | the fields typed, pickers and switches set, as their controls do |
+
+Export, Add, Choose Picture… and Import GLB… open AppKit panels: drive those with `native`, or not in checks.
 
 ### 3D viewers (MetalGraphics, scene `main`; a file's preview in a tree of its own, scene `model3d-file`)
 
