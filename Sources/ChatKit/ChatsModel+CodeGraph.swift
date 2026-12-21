@@ -30,16 +30,16 @@ extension ChatsModel {
     }
 }
 
-enum CodeGraphInstall {
+package enum CodeGraphInstall {
     /// `uv`, which installs graphify as a tool (`uv tool install graphifyy`), if it's on the login PATH.
-    static var uvPath: String? {
+    package static var uvPath: String? {
         ShellRunner.loginPath.split(separator: ":").lazy
             .map { URL(fileURLWithPath: String($0)).appendingPathComponent("uv").path }
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// Installs graphify with uv; returns nil on success, else the error output's last lines.
-    static func install() async -> String? {
+    package static func install() async -> String? {
         guard let uv = uvPath else { return "uv isn't installed" }
         let r = await ShellRunner().run("\(shellQuoteArg(uv)) tool install graphifyy", cwd: URL(fileURLWithPath: NSHomeDirectory()),
                                         timeout: 600)

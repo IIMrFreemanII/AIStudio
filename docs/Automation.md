@@ -35,7 +35,7 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `tabs.select` | `id` | that tab in front, as a click on its row; `not_found` for an id that is not open |
 | `state.save` | none | the open tabs (`name`, `graph` as JSON) and `active` (an index) |
 | `state.restore` | what `state.save` returned | those tabs, replacing the open ones, with the same one in front |
-| `settings.open` | none | opens the Settings window (⌘,), General first; returns `settings.inspect` |
+| `settings.open` | `tab` (`general`, `agent`; optional) | opens the Settings window (⌘,) on that tab (else the last shown); returns `settings.inspect` |
 | `settings.inspect` | none | the General tab's values as the bridge keeps them: `appearance`, `wireStyle`, `showModelWires`, `snapToGrid`, `showMinimap`, `memoryBudget`, `memoryTotalGB`, `libraryPath`, `libraryNext` (the folder for the next launch), `modelPath`, `outputDirectory`, `claude` (`installed`, `version`, `outdated`, `tokenSaved`), `server` (`state`, `status`, `available`, `uv`, `llamaCommit`), `assistant` (which prompts are customized), `styles` (`name`, `template`) |
 | `settings.set` | `key`, `value` | as the tab's control writes it, applied by the bridge: `appearance` (`system`, `light`, `dark`), `wireStyle` (`rightAngle`, `curved`, `straight`), `showModelWires`, `snapToGrid`, `showMinimap` (booleans), `memoryBudget` (0.5 to 0.95), `enhancePrompt`, `editPrompt`, `describePrompt` (`""` is the built-in prompt); `invalid_argument` otherwise |
 | `settings.chooseFolder` | `folder` (`library`, `model`, `output`), `path` | what the folder panel does with the folder picked: the library from the next launch, the Qwen-Image folder (one undo step), the output folder |
@@ -43,6 +43,9 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `settings.editStyle` | `index`, `name` and/or `template` | as the style's row fields write it; `not_found` for an index out of range |
 | `settings.removeStyle` | `index` | as the row's Remove |
 | `settings.restoreStyles` | none | Restore Built-in Styles |
+| `settings.agent.inspect` | none | Settings ▸ Coding Agent (scene `settings-agent`) as the bridge keeps it: `open` (the tab on screen), `searchKeySaved` (never the key), `autoModeRules`, `branchPrefix`, `gitCoAuthor`, `sandboxCommands`, `codeGraph`, `graphifyInstalled`, `flowConcurrency`, `flowMaxAgents`, `notifySessions`, `memoryOn`, `toolCallCount`, `mcp` (`enabled`, `servers`, `project`, `projectServers`, `projectTrusted`, `errors`), `hooks` (`enabled`, `app`, `project`, `projectHooks`, `projectTrusted`, `errors`, `recent`), `schedules`, `skills` (rows: `id`, `title`, `detail`, `on`, `disabled`), `toolUse` (`shown`, `agent`, `model`, `agents`, `models`, `selected`, `confirmClear`, `rows`), `studioMemory` (`shown`, `scope`, `entries`, `selected`) |
+| `settings.agent.set` | `key`, `value`; `id` for `skill`, `mcpServer`, `schedule` | as the tab's control writes it, applied by the bridge: `autoModeRules`, `branchPrefix` (strings), `gitCoAuthor`, `sandboxCommands`, `codeGraph`, `notifySessions`, `memoryOn`, `mcpEnabled`, `hooksEnabled` (booleans), `flowConcurrency` (0 for Auto, 2, 3, 4, 6, 8, 12, 16), `flowMaxAgents` (5 to 100 by 5), and a row's switch (`skill`, `mcpServer`, `schedule` by `id`; `refused` for an untrusted server or a schedule whose chat is gone). `searchKey` is `refused`: no command saves a key |
+| `settings.agent.press` | `action`, and `tool`, `value` or `id` | the tab's buttons: `toolUse`, `toolUseClose`, `toolUseSelect` (`tool`), `toolUseAgent`/`toolUseModel` (`value`, `""` for all), `toolUseClear` (asks), `toolUseClearCancel`, `studioMemory` (MGChat's memory sheet on the Studio memory), `studioMemoryDone`, `deleteSchedule` (`id`). `refused`: `toolUseClearConfirm` (this Mac's log), `installGraphify`, `reconnectMCP`, `trustMCPProject`, `trustHooksProject` (they run programs), `saveSearchKey`, `removeSearchKey`, `openMCPFile`, `openHooksFile`, `showSkillsFolder`, `newSkill`, `toolUseReveal` (outside the session) |
 | `models.open` | none | opens the Models window (Generate ▸ Models…, ⇧⌘M); returns `models.inspect` |
 | `models.inspect` | none | the window as the bridge keeps it: `modelsDirectory`, `catalog` (`id`, `name`, `state`: `notInstalled`/`checking`/`downloading`/`installed`/`failed`, `progress`, `supported`, `gated`, `resumable`, `failure`), `linkModels` and `loras` (`id`, `title`, `family`, `places`, `triggerWords`, `menu`: each command's `title`, `action`, `enabled`, `checked`), `folders` (`path`, `name`, `detail`, `usable`), `tokens` (`huggingFace`, `civitai`: saved or not), the sheets `download` (`shown`, `id`, `state`, `size`, `free`, `fits`, `licenses`, `accepted`), `trash`, `rename` (`shown`, `id`), and `add` (the Add sheet's request: `source` `link` with `input`, or `file` with `path`; null when closed; `libraryAdd.inspect` has the sheet) |
 | `models.download` | `id` | Download… or Resume…: the sheet, which fetches the file list first (network); `invalid_state` for an entry installed or coming later |
@@ -694,8 +697,16 @@ Before the window has opened, every command returns `not_ready`.
 | The gallery (a sheet on the main window, scene `presentation`) | | the search field by its prompt `Search presets`; a card by its name (click opens it), `Get Model…`, `Add GPU Server…`; `Blank Text to Image (⌘T)`, `Open Workflow…`, `Cancel` |
 | Save as Preset (a sheet on the main window, scene `presentation`) | | `Name`, `Category` (a menu picker), `Description` (prompt `What it makes`), `Cancel`, `Save Preset` |
 
-The Settings window's Coding Agent tab is still SwiftUI (ChatKit's, until phase 5): reach it through `native` menus
-or computer use.
+### Settings ▸ Coding Agent (MetalGraphics, scene `settings-agent`, the Settings window's second tab)
+
+| Control | Label |
+| --- | --- |
+| the fields | `Brave Search API key` (secure field: type and Save Key in the tab only), the auto mode rules' editor (`.help` "In Auto mode a reviewer model…"), `Worktree branch prefix` |
+| the switches | `Add a co-author line to commits`, `Run commands in a sandbox`, `Notify when a background session finishes or needs you`, `Project map for the agent (graphify)`, `Remember things across chats`, `Use MCP servers`, `Run hooks`; a row's: `Use <server>`, `Run “<prompt>”`, `Use the <skill> skill` |
+| the pickers | `Agents at a time` (`Auto`, 2 … 16), `Agents per flow` (stepper) |
+| the buttons | `Save Key`, `Remove Key`, `Install graphify`, `Studio Memory…`, `Show Tool Use…`, `Open mcp.json`, `Trust Project's MCP Servers`, `Reconnect <server>`, `Open settings.json`, `Trust Project's Hooks`, `Delete Schedule` (use `within` the prompt), `Show Skills Folder`, `New Skill…` |
+| Tool Use (a sheet) | `Reveal Log`, `Clear Log` (then `Keep the Log` / `Clear the Log Now`), `Done`, the pickers `Agent` and `Model`, a tool's row by its name |
+| Studio memory (a sheet: MGChat's memory sheet) | as the chat's (`Show in Finder`, `Done`, a memory's row, `Description`, `Memory`, `Delete Memory`, `Save`); the memory is the user's: an automated session reads it, and its Save and Delete do nothing |
 
 ### Language models (MetalGraphics, scene `main`: the Servers panel's tab, and two sheets the window presents)
 

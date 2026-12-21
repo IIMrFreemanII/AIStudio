@@ -64,10 +64,7 @@ enum Snapshot {
         // each node, the results pane and its A/B compare, the viewer, media results, the sidebar's panels and the
         // Models window), are MetalGraphics now: a Metal layer isn't captured offscreen, so their goldens are
         // MGSurfacesTests' (main-window-*, graph-canvas-*, inspector-*, results-*, viewer-*, and each panel's).
-        // 11 is the Settings window's SwiftUI tab (its General tab is MetalGraphics).
-        let model = makeModel(projectOutputs)
-        await render(CodingAgentSettingsTab().mgWindow("Settings").environment(model).environment(store),
-                     to: dir.appendingPathComponent("11-settings.png"), size: CGSize(width: 600, height: 900))
+        // 11, the Settings window, is MetalGraphics too (MGSurfacesTests' settings, MGChatTests' settings-agent).
         let m = makeModel(projectOutputs)
         await renderChrome(m, to: dir)
         await renderCharacters(to: dir)

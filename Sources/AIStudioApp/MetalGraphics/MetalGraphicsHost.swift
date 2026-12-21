@@ -47,6 +47,19 @@ struct SettingsGeneralTab: View {
     }
 }
 
+/// The Settings window's Coding Agent tab, drawn by MetalGraphics (`AgentSettingsPanel`, kept in step by
+/// `AgentSettingsBridge`), with its Tool Use and Studio memory sheets.
+struct CodingAgentSettingsTab: View {
+    @SwiftUI.Environment(AppModel.self) private var model
+
+    var body: some View {
+        let _ = AgentSettingsBridge.ensure(model: model)
+        MetalGraphicsHost(sceneID: "settings-agent") { AgentSettingsPanel(store: .shared) }
+            .onAppear { AgentSettingsBridge.current?.windowOpened() }
+            .onDisappear { AgentSettingsBridge.current?.windowClosed() }
+    }
+}
+
 /// The Models window, drawn by MetalGraphics (`ModelsPanel`, kept in step by `ModelsBridge`); its Add from Link and
 /// Add File sheet is the tree's too (`LibraryAddPanel`, kept by `LibraryAddBridge`), shared with the main window.
 struct ModelsWindow: View {

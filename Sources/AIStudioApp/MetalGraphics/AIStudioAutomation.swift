@@ -35,8 +35,13 @@ package enum AIStudioAutomation {
                 model.activeTabID = id
                 return try inspect()
             },
-            "settings.open": { _ in
+            "settings.open": { a in
                 _ = try ready()
+                if let tab = a["tab"].string {
+                    guard ["general", "agent"].contains(tab) else { throw AutomationError("invalid_argument", "tab is general or agent.") }
+                    // The tab the window shows, as a click on it chooses it.
+                    AppDefaults.shared.set(tab, forKey: "settingsTab")
+                }
                 // The app menu's Settings… item (⌘,), as the user opens it: SwiftUI's Settings window opens no other way.
                 guard let menu = NSApp.mainMenu?.items.first?.submenu,
                       let index = menu.items.firstIndex(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command })

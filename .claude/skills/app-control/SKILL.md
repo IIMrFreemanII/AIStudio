@@ -23,10 +23,14 @@ here. Commands, labels and limits: `docs/Automation.md`.
 
 - **State and setup through commands:** `aistudio.inspect` (tabs, `activeTab`, `revision`), `tabs.new`,
   `tabs.select {id}`, `state.save`/`state.restore`.
-- **Settings ▸ General** (MetalGraphics, scene `settings`): `settings.open` shows the window; `settings.inspect`,
+- **Settings ▸ General** (MetalGraphics, scene `settings`): `settings.open {tab: general|agent}` shows the window; `settings.inspect`,
   `settings.set {key, value}`, `settings.chooseFolder {folder, path}` (no folder panel), `settings.addStyle`,
   `settings.editStyle {index, name, template}`, `settings.removeStyle {index}`, `settings.restoreStyles`. Its controls
-  and buttons are found by their labels (docs/Automation.md ▸ Labels). The Coding Agent tab is still SwiftUI.
+  and buttons are found by their labels (docs/Automation.md ▸ Labels). **Settings ▸ Coding Agent** (MetalGraphics, scene
+  `settings-agent`): `settings.agent.inspect`, `settings.agent.set {key, value[, id]}` (switches, fields, a skill's,
+  an MCP server's or a schedule's switch), `settings.agent.press {action}` (Tool Use and its filters and Clear, the
+  Studio memory sheet, Delete on a schedule). No command saves a key; Install graphify, Reconnect and Trust (they run
+  programs) refuse: check them only that way.
 - **Models window** (MetalGraphics, scene `models`): `models.open`, `models.inspect`; the catalog's
   `models.download {id}` (the sheet; fetches the file list), `models.startDownload {accept}`, `models.stop`,
   `models.use`, `models.trash` (the dialog); the folders' `models.addFolder`/`removeFolder`/`useFolder {path}`; the
