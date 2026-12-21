@@ -42,6 +42,7 @@ final class ChatMirror {
     var notice: String?
     /// The quotes posted by text views and code blocks ("Reply with Selection", ⌘L), as SwiftUI's chat takes them.
     private var quoting: NSObjectProtocol?
+    private var prWatch: Task<Void, Never>?
 
     init(doc: ChatDocument, app: AppModel, bridge: ChatBridge, compact: Bool) {
         self.doc = doc
@@ -71,6 +72,44 @@ final class ChatMirror {
         ChatQuoting.visibleChats -= 1
         if let quoting { NotificationCenter.default.removeObserver(quoting) }
         self.quoting = nil
+        self.prWatch?.cancel()
+        self.prWatch = nil
+    }
+
+    /// In front of the Centre: the repository looked at again, the host told (as SwiftUI's chat did on coming forward).
+    func cameToFront() {
+        guard let chats = self.chats else { return }
+        chats.refreshGitSoon(self.doc)
+        chats.refreshCodeGraph(self.doc)
+        chats.refreshProjectFiles(self.doc)
+        chats.host.chatShown(self.doc)
+    }
+
+    /// The app is active again: files edited elsewhere are read again.
+    func appBecameActive(front: Bool) {
+        guard let chats = self.chats else { return }
+        chats.refreshGitSoon(self.doc)
+        chats.refreshCodeGraph(self.doc)
+        chats.refreshProjectFiles(self.doc)
+        chats.checkOpenFiles(self.doc)
+        self.doc.filesRevision += 1
+        if front { chats.host.chatShown(self.doc) }
+    }
+
+    /// While a pull request's checks run, its state is read again every 30 seconds.
+    private func watchPullRequest() {
+        let pending = (self.doc.git?.pr?.pending ?? 0) > 0
+        guard pending != (self.prWatch != nil) else { return }
+        self.prWatch?.cancel()
+        self.prWatch = nil
+        guard pending else { return }
+        self.prWatch = Task { @MainActor [weak self] in
+            while let self, !self.detached, (self.doc.git?.pr?.pending ?? 0) > 0 {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if Task.isCancelled { break }
+                await self.chats?.refreshGit(self.doc)
+            }
+        }
     }
 
     /// A posted passage: the chat holding it takes it, else the one in front (not a kept one behind it).
@@ -101,7 +140,7 @@ final class ChatMirror {
             let rows = self.rows(chats)
             // The app's parts (a prompt chat's bar and cost card, the widgets' hosts), and what they read.
             self.fillParts(chats)
-            _ = (self.doc.costGate, self.doc.uiAccessNeeded, self.doc.editorExpanded, self.doc.sidePanel)
+            _ = (self.doc.costGate, self.doc.uiAccessNeeded, self.doc.editorExpanded, self.doc.sidePanel, self.doc.git?.pr?.pending)
             return (self.header(chats), self.banners(chats), self.empty(chats), self.composer(chats), rows, self.doc.isStreaming)
         } onChange: { [weak self] in
             Task { @MainActor in self?.scheduleMirror() }
@@ -119,6 +158,7 @@ final class ChatMirror {
         put(m, \.editorExpanded, self.doc.isCoding && self.doc.editorExpanded && self.doc.openFiles.list.active != nil)
         put(m, \.hasBar, self.doc.isPrompt)
         put(m, \.hasGate, self.doc.costGate != nil)
+        self.watchPullRequest()
         self.chat.setRows(state.4)
         self.followScrolls()
         if state.5 != self.wasStreaming {

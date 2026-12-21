@@ -28,7 +28,7 @@ public final class MainWindowModel {
     public var helperWidth: Float = 380
     /// A chat is in front, drawn by the tree (MGChat's `ChatSlotView`, registered as the "chat-centre" panel) rather
     /// than the centre's native view; the helper's column is a chat the tree draws ("chat-helper"); the chats' media
-    /// viewer is up ("chat-viewer"), over everything. Only with the chat flag on (`metalGraphicsChat`).
+    /// viewer is up ("chat-viewer"), over everything.
     public var chatInFront: Bool = false
     public var helperChat: Bool = false
     public var chatViewerShown: Bool = false
@@ -200,10 +200,9 @@ public final class MainWindowStore: @unchecked Sendable {
     private var railItems: [String: RailItem] = [:]
     private let observers = ModelObservers()
     private var perform: @MainActor @Sendable (MainWindowAction) -> Void = { _ in }
-    /// The SwiftUI not moved yet: what is in front instead of the workflow, the Graph Helper (or the prompt dock), and
-    /// the SwiftUI panels. Set on main by the bridge before the tree is built.
+    /// The SwiftUI not moved yet: what is in front instead of the workflow (a 3D object) and the SwiftUI panels. Set
+    /// on main by the bridge before the tree is built.
     public private(set) var centre: NativeViewHost?
-    public private(set) var helper: NativeViewHost?
     public private(set) var sidebar: NativeViewHost?
 
     /// Sidebar panels drawn by modules above this one (the chats' and the studios'), made by the app: a panel's
@@ -268,10 +267,9 @@ public final class MainWindowStore: @unchecked Sendable {
         return make?() ?? EmptyElement()
     }
 
-    public func setHosts(centre: NativeViewHost, helper: NativeViewHost, sidebar: NativeViewHost) {
+    public func setHosts(centre: NativeViewHost, sidebar: NativeViewHost) {
         self.lock.withLock {
             self.centre = centre
-            self.helper = helper
             self.sidebar = sidebar
         }
     }
@@ -313,7 +311,6 @@ public final class MainWindow: SingleChildElement {
     /// Add from Link and Add LoRA File, from the inspector's LoRA and cloud model rows.
     @Bindable let libraryAdd: LibraryAddModel
     let centreHost: NativeViewHost
-    let helperHost: NativeViewHost
     let sidebarHost: NativeViewHost
     /// A one-row list: where a component of the app's goes in a body.
     @State var slot: [ModelsRowID] = [ModelsRowID("slot")]
@@ -329,7 +326,6 @@ public final class MainWindow: SingleChildElement {
         self.viewer = ResultsStore.shared.viewer
         self.libraryAdd = LibraryAddStore.shared.model
         self.centreHost = store.centre ?? NativeViewHost(label: "Centre") { NSView() }
-        self.helperHost = store.helper ?? NativeViewHost(label: "Graph Helper") { NSView() }
         self.sidebarHost = store.sidebar ?? NativeViewHost(label: "Sidebar") { NSView() }
         self.sheetHosts = store.sheetHosts
         super.init()
@@ -558,14 +554,14 @@ public final class MainWindow: SingleChildElement {
                             .onChanged(self.dragHelper)
                             .onEnded(self.endDrag))
                         .help("Drag to change the Graph Helper's width")
+                    // The tab's Graph Helper or prompt dock, a chat the tree draws (MGChat's `ChatHelperColumn`); empty
+                    // for the moment the helper is being made.
                     if self.model.helperChat {
                         VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("chat-helper") }
                             .frame(width: self.model.helperWidth)
                             .frame(maxHeight: .infinity)
-                    } else if self.viewer.shown || self.model.chatViewerShown {
-                        EmptyElement().frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
                     } else {
-                        NativeView(self.helperHost).frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
+                        EmptyElement().frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
                     }
                 }
                 if self.model.inspectorShown {

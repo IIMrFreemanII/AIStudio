@@ -194,11 +194,10 @@ rename sheet: the field by its prompt `Title`, `Cancel`, `Rename`. The Studio ag
 | `sessions.stop` | `id` | Stop: ends its reply |
 | `sessions.delete` | `id` | Delete…: the window asks first; nothing is deleted until it is answered |
 
-### Chat (MetalGraphics, scene `main`, with the chat flag on)
+### Chat (MetalGraphics, scene `main`)
 
-With Settings ▸ General ▸ Chat ▸ `Draw chats with MetalGraphics` on (`settings.set {key: "metalGraphicsChat", value:
-true}`, kept in the preferences), the Centre's chats, the Graph Helper and the prompt dock are MGChat's `ChatSurface`s in
-the window's tree; off, the commands below answer `not_enabled`. A chat is named by `id` (a session's id, as
+The Centre's chats, the Graph Helper and the prompt dock are MGChat's `ChatSurface`s in the window's tree (the 3D
+object's chat is one in a host of its own; the Studio panel's chat is still SwiftUI until phase 5.10). A chat is named by `id` (a session's id, as
 `sessions.inspect` lists it); without one, the chat in front, else the helper's. The Centre keeps the last three chats
 built and hidden, so a switch to one of them builds nothing.
 

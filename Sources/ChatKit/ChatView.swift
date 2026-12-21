@@ -19,28 +19,9 @@ package struct ChatHeader: View {
 
     package init(doc: ChatDocument, compact: Bool = false) { self.doc = doc; self.compact = compact }
 
-    package var body: some View {
-        if compact {
-            twoRows
-        } else {
-            // One row when everything fits at full width; two rows (model on top) rather than squeezing the chips to
-            // "…" — e.g. with the Changes pane open.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    modelMenu
-                    if doc.isCoding || doc.isCharacter || doc.isPrompt { Rectangle().fill(MG.separator).frame(width: 1, height: 16) }
-                    CodingHeaderItems(doc: doc)
-                    model.host.featureHeaderItems(doc)
-                    if doc.isPrompt { PromptHeaderItems(doc: doc) }
-                    Spacer(minLength: 8)
-                    cost
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 44)
-                twoRows
-            }
-        }
-    }
+    /// Only the Studio panel's chat draws this header now (the other chats are MGChat's): the model on top, its
+    /// cost under it.
+    package var body: some View { twoRows }
 
     var twoRows: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -49,9 +30,6 @@ package struct ChatHeader: View {
                 Spacer(minLength: 4)
             }
             HStack(spacing: 8) {
-                CodingHeaderItems(doc: doc)
-                model.host.featureHeaderItems(doc)
-                if doc.isPrompt { PromptHeaderItems(doc: doc) }
                 Spacer(minLength: 4)
                 cost
             }
@@ -661,10 +639,6 @@ struct ChatTurnView: View {
 
     var body: some View {
         switch turn.role {
-        case .user where turn.flowEvent != nil:
-            FlowEventCard(doc: doc, event: turn.flowEvent!)
-        case .user where turn.sessionEvent != nil:
-            SessionEventCard(event: turn.sessionEvent!)
         case .user where turn.summary == true:
             SummaryRow(text: turn.text)
         case .user:
@@ -799,12 +773,10 @@ struct ChatTurnView: View {
             switch call.name {
             case "ask_user": QuestionCard(doc: doc, call: call, result: result)
             case "exit_plan": PlanCard(doc: doc, call: call, result: result)
-            case "show_widget": WidgetCard(doc: doc, call: call, result: result, live: live)
             case "todo_write": TodoUpdateRow(call: call)
-            case "propose_session": SessionProposalCard(doc: doc, call: call, result: result)
             default:
-                if doc.isStudio { model.host.studio.stepRow(doc: doc, call: call, result: result) }
-                else { ToolCard(doc: doc, call: call, result: result) }
+                // The Studio panel's own step row (the other chats are MGChat's).
+                model.host.studio.stepRow(doc: doc, call: call, result: result)
             }
         }
         .mgContextMenu {
@@ -1284,55 +1256,6 @@ struct RunStatsLine: View {
 }
 
 // MARK: empty state & composer
-
-package struct ChatEmptyState: View {
-    @Environment(ChatsModel.self) private var model
-    let doc: ChatDocument
-    package init(doc: ChatDocument) { self.doc = doc }
-
-    package var body: some View {
-        VStack(spacing: 14) {
-            Spacer()
-            if model.llm.servers.isEmpty {
-                MGEmptyState(symbol: "server.rack", title: "No GPU server",
-                             message: "Chats run models on your GPU server (Modal, or a GPU box). Add one in Servers.")
-                Button("Open Servers") { model.host.showServersPanel = true }.buttonStyle(.mg(.bordered))
-            } else if model.llm.models.isEmpty {
-                MGEmptyState(symbol: "link", title: "No models yet",
-                             message: "Add any model from Hugging Face by its link: it's downloaded to your GPU server, which picks the GPUs it needs.")
-                Button("Add a Model from a Link…") { model.llmAddRequest = LLMAddRequest() }.buttonStyle(.mg(.prominent))
-            } else if doc.isGraphHelper {
-                MGEmptyState(symbol: "wand.and.sparkles", title: "Graph Helper",
-                             message: "It reads this workflow, changes it (one undo step per reply), runs it and looks at the results.")
-                VStack(spacing: 6) {
-                    ForEach(["Explain what this workflow does", "Why doesn't it run?", "Add an upscale before Save",
-                             "Write a better prompt, run it and check the result"], id: \.self) { s in
-                        Button(s) { doc.draft = s }.buttonStyle(.mg(.bordered))
-                    }
-                }
-            } else if doc.isPrompt {
-                MGEmptyState(symbol: "wand.and.stars", title: "Prompt Chat",
-                             message: "Describe a picture or a clip. The engine writes the prompt the way the model reads it, drafts it (each draft shows its cost first), looks at it and fixes what's wrong. Then ask for changes.")
-                VStack(spacing: 6) {
-                    ForEach(["A red fox in a snowy forest at dawn, whole body in frame",
-                             "A lighthouse keeper on a stormy night, cinematic",
-                             "A cozy reading nook with rain on the window, then animate it"], id: \.self) { s in
-                        Button(s) { doc.draft = s }.buttonStyle(.mg(.bordered))
-                    }
-                }
-            } else {
-                MGEmptyState(symbol: "bubble.left.and.text.bubble.right",
-                             title: doc.modelKey.flatMap { model.llm.model($0)?.name } ?? doc.transcript.modelID ?? "New Chat",
-                             message: doc.modelKey?.isClaude == true
-                                ? "Ask anything. Claude runs on your Claude plan: nothing to start, and no cost per reply."
-                                : "Ask anything. The GPU starts with your first message and stops a few minutes after the last one.")
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
-    }
-}
 
 package struct ChatComposer: View {
     @Environment(ChatsModel.self) private var model

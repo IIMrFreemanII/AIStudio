@@ -74,7 +74,7 @@ here. Commands, labels and limits: `docs/Automation.md`.
   title}`, `sessions.pin`/`sessions.archive {id, on}`, `sessions.fork {id}`, `sessions.stop {id}`, `sessions.delete
   {id}` (asks first); its controls by label (`New session`, `More`, `Search sessions`, a session's title as a
   `ListRow`, `Pin`, `Archive`).
-- **Chat** (MetalGraphics, scene `main`, with the chat flag on: `settings.set {key: "metalGraphicsChat", value: true}`):
+- **Chat** (MetalGraphics, scene `main`; the Studio panel's chat is still SwiftUI):
   `chat.inspect {id}`, `chat.new {kind, project}`, `chat.open {id}`, `chat.close {id}`, `chat.compose {text, append,
   attachments, mode, effort}`, `chat.send` (only on a fake backend), `chat.stop`, `chat.answer {permission | answers |
   skip | plan, note}`, `chat.steps {on}`, `chat.find {text}`, `chat.scroll {to | row | by}`, `chat.copy {turn}`,

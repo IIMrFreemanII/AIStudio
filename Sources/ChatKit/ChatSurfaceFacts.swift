@@ -498,11 +498,11 @@ package enum ChatFacts {
         let askOver = (AppDefaults.shared.object(forKey: ChatsModel.promptAskOverKey) as? Double) ?? ChatsModel.promptAskOverDefault
         var asks: [MGMenuItem] = []
         for usd in ChatsModel.promptAskOverChoices {
-            asks.append(.button(PromptHeaderItems.askTitle(usd), checked: usd == askOver) {
+            asks.append(.button(askTitle(usd), checked: usd == askOver) {
                 AppDefaults.shared.set(usd, forKey: ChatsModel.promptAskOverKey)
             })
         }
-        out.append(ChatHeaderEntry(id: "ask", title: PromptHeaderItems.askTitle(askOver), symbol: "dollarsign.circle",
+        out.append(ChatHeaderEntry(id: "ask", title: askTitle(askOver), symbol: "dollarsign.circle",
                                    help: "Drafts estimated under this run without a cost card; dearer ones (clips, cold starts) still ask",
                                    menu: asks, anchor: "prompt-chat-ask"))
         if let key = doc.modelKey, let m = model.llm.model(key), m.vision != true {
@@ -584,10 +584,25 @@ package enum ChatFacts {
                         "", { host.upscale(url, fast: false, source: item.source) }))
         }
         if let source = item.source {
-            out.append(("Go to Source", "arrow.up.forward.square", ChatMediaViewer.sourceHelp(source), "viewer-go-to-source",
+            out.append(("Go to Source", "arrow.up.forward.square", sourceHelp(source), "viewer-go-to-source",
                         { [weak model] in model?.chatViewer = nil; host.openRecent(source) }))
         }
         return (host.upscaling[url] ?? "", out)
+    }
+
+    /// Go to Source's help in the viewer: where the file was made.
+    package static func sourceHelp(_ source: WelcomeRecents.Open) -> String {
+        switch source {
+        case .chat: "Open the chat it was made in"
+        case .movie: "Open the movie it was made for"
+        case .object3d: "Open the 3D object it was made for"
+        case .workflowFile, .workflowOutput: "Open the workflow that made it"
+        }
+    }
+
+    /// A prompt chat's ask-over setting as its menu says it.
+    package static func askTitle(_ usd: Double) -> String {
+        usd <= 0 ? "Always ask" : "Ask over \(CostEstimate.format(usd))"
     }
 
     /// A card as data: its title, symbol, text, whether it failed, and its buttons.

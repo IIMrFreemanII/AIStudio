@@ -72,7 +72,6 @@ package final class SettingsBridge {
             self.settings.showModelWires = d.object(forKey: "showModelWires") as? Bool ?? false
             self.settings.snapToGrid = d.object(forKey: "snapToGrid") as? Bool ?? true
             self.settings.showMinimap = d.object(forKey: "showMinimap") as? Bool ?? true
-            self.settings.metalGraphicsChat = d.bool(forKey: ChatBridge.flagKey)
             self.settings.libraryPath = library
             self.settings.libraryNext = next.isEmpty || next == library ? "" : next
             self.settings.enhancePrompt = d.string(forKey: AppModel.assistantDefaultsKey("enhance")) ?? ""
@@ -188,7 +187,6 @@ package final class SettingsBridge {
         set(s.showModelWires, "showModelWires")
         set(s.snapToGrid, "snapToGrid")
         set(s.showMinimap, "showMinimap")
-        set(s.metalGraphicsChat, ChatBridge.flagKey)
         for (key, text) in [("enhance", s.enhancePrompt), ("edit", s.editPrompt), ("describe", s.describePrompt)] {
             let stored = d.string(forKey: AppModel.assistantDefaultsKey(key)) ?? ""
             if stored != text { d.set(text, forKey: AppModel.assistantDefaultsKey(key)) }

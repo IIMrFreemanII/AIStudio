@@ -22,7 +22,7 @@ package final class ChatsModel {
     package var chats: [ChatDocument] = []
     /// Saved chats, newest first (Chats panel).
     package var chatSummaries: [ChatSummary] = []
-    /// A chat's attachment or media shown full-window (`ChatMediaViewer`).
+    /// A chat's attachment or media shown full-window (MGChat's `ChatViewerView`).
     package var chatViewer: ChatViewerItem?
     /// The Add a Model from a Link sheet (language models on a GPU server), and an installed model's settings sheet.
     package var llmAddRequest: LLMAddRequest?
@@ -118,11 +118,7 @@ package protocol ChatsHost: AnyObject {
     func openRecent(_ open: WelcomeRecents.Open)
 
     // MARK: The features chats reach: characters, prompt chats, 4K upscaling, 3D objects, the graph helper.
-    /// A character chat's own items in the chat header (an empty view for other chats).
-    func featureHeaderItems(_ doc: ChatDocument) -> AnyView
-    /// A character chat's bar above the composer (an empty view for other chats).
-    func featureComposerBar(_ doc: ChatDocument) -> AnyView
-    /// The same as data, for the MetalGraphics chat: a character chat's header items, and its bar's rows.
+    /// A character chat's header items, and its bar's rows above the composer (none for other chats).
     func featureHeaderEntries(_ doc: ChatDocument) -> [ChatHeaderEntry]
     func featureBarEntries(_ doc: ChatDocument) -> [ChatBarEntry]
     /// A chat came in front (character chats mark their messages seen).

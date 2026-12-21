@@ -11,10 +11,8 @@ import MGDesign
 // The MetalGraphics chat in the smoke runs (docs/metalgraphics-migration-plan.md, phase 5.4): the chat flag on, the
 // window's tree draws the chats, and the checks read it through the `chat.*` commands and its anchors.
 extension SmokeTest {
-    /// Turns the chat flag on (each smoke run has a preferences suite of its own) and lets the bridge put the chats in
-    /// the tree.
-    @MainActor static func useTreeChats(_ on: Bool = true) async {
-        AppDefaults.shared.set(on, forKey: ChatBridge.flagKey)
+    /// Lets the bridge put the chats in the tree (it does on the next main-queue turn after a change).
+    @MainActor static func settleTreeChats() async {
         ChatBridge.current?.places()
         try? await Task.sleep(for: .milliseconds(200))
     }
@@ -32,7 +30,7 @@ extension SmokeTest {
             say((cond ? "ok   tree: " : "FAIL tree: ") + what)
             if !cond { ok = false }
         }
-        await useTreeChats()
+        await settleTreeChats()
         model.chatsModel.openChat(doc.id)
         try? await Task.sleep(for: .milliseconds(300))
         let id = doc.id.uuidString

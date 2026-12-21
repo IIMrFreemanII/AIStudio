@@ -607,7 +607,7 @@ extension SmokeTest {
         if wf.graph != original { say("plan mode changed the graph"); ok = false }
 
         // The helper drawn by the window's tree: its column shows the chat, compact, with the reply's steps.
-        await useTreeChats()
+        await settleTreeChats()
         try? await Task.sleep(for: .milliseconds(300))
         if let r = try? await chatCommand("chat.inspect", ["id": .string(chat.id.uuidString)]) {
             let rows = r["rows"].array ?? []
@@ -623,7 +623,6 @@ extension SmokeTest {
         } else {
             say("FAIL tree: chat.inspect reads the helper"); ok = false
         }
-        await useTreeChats(false)
 
         // Saved as this tab's helper, with the session.
         if model.chatsModel.chatStore.load(chat.id)?.graphHelper != true { say("not saved as a graph helper"); ok = false }

@@ -30,10 +30,11 @@ package struct Object3DView: View {
                     .padding(.horizontal, 12)
                     .frame(height: 34)
                     MGDivider()
+                    // The chat drawn by MetalGraphics (MGChat's `ChatSurface`, in a host of its own).
                     if let surface = ChatSurfaceHosting.make?(chat) {
                         surface.id(chat.id)
                     } else {
-                        ChatView(doc: chat, compact: true).id(chat.id)
+                        Spacer()
                     }
                 }
                 .frame(width: 340)
@@ -80,12 +81,12 @@ package struct Object3DView: View {
             Spacer()
             MGMenuButton(kind: .bordered) {
                 for usd in ChatsModel.promptAskOverChoices {
-                    MGMenuItem.button(PromptHeaderItems.askTitle(usd), checked: usd == askOver) { askOver = usd }
+                    MGMenuItem.button(ChatFacts.askTitle(usd), checked: usd == askOver) { askOver = usd }
                 }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "dollarsign.circle").foregroundStyle(MG.secondaryLabel)
-                    Text(PromptHeaderItems.askTitle(askOver)).lineLimit(1)
+                    Text(ChatFacts.askTitle(askOver)).lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
                 }
             }
