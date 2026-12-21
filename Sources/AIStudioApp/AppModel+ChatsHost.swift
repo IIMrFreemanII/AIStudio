@@ -204,6 +204,8 @@ extension AppModel {
             if doc.isCharacter { CharacterMediaBar(doc: doc) }
         })
     }
+    package func featureHeaderEntries(_ doc: ChatDocument) -> [ChatHeaderEntry] { chatsModel.characterHeaderEntries(doc) }
+    package func featureBarEntries(_ doc: ChatDocument) -> [ChatBarEntry] { chatsModel.characterBarEntries(doc) }
     package func chatShown(_ doc: ChatDocument) { chatsModel.characterChatShown(doc) }
     package func motionCharacter(_ doc: ChatDocument) -> Companion? { chatsModel.motionCharacter(doc) }
     package func requestMotion(_ doc: ChatDocument, clip: String, character c: Companion) {

@@ -140,7 +140,7 @@ extension ChatsModel {
     // MARK: compacting
 
     /// Replaces the conversation so far, for the model, with a summary (the Compact button, `/compact`).
-    func compact(_ doc: ChatDocument) {
+    package func compact(_ doc: ChatDocument) {
         guard !doc.isStreaming, !doc.compacting, !doc.transcript.turns.isEmpty,
               let key = doc.modelKey, let client = llm.client(key.serverID) else { return }
         doc.compacting = true

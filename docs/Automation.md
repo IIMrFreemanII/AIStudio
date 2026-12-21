@@ -194,6 +194,60 @@ rename sheet: the field by its prompt `Title`, `Cancel`, `Rename`. The Studio ag
 | `sessions.stop` | `id` | Stop: ends its reply |
 | `sessions.delete` | `id` | Delete…: the window asks first; nothing is deleted until it is answered |
 
+### Chat (MetalGraphics, scene `main`, with the chat flag on)
+
+With Settings ▸ General ▸ Chat ▸ `Draw chats with MetalGraphics` on (`settings.set {key: "metalGraphicsChat", value:
+true}`, kept in the preferences), the Centre's chats, the Graph Helper and the prompt dock are MGChat's `ChatSurface`s in
+the window's tree; off, the commands below answer `not_enabled`. A chat is named by `id` (a session's id, as
+`sessions.inspect` lists it); without one, the chat in front, else the helper's. The Centre keeps the last three chats
+built and hidden, so a switch to one of them builds nothing.
+
+A surface, by label: the header's model menu (titled with the model's name; `Add a Model from a Link…` and the GPU's
+Start and Shut Down in it), the feature's items (a coding chat's branch menu and `More`, a character chat's cast and
+scene menus, a prompt chat's pins), the cost; the banners (Bypass Permissions, the helper's `Undo`); the transcript
+(`ChatTranscript`, labelled `Transcript <id>`: `Jump to latest`); each message a `ChatMessage` (yours with `Reply to This
+Message`, `Edit Message`, `Rewind to Here` on hover; a reply with `Copy` and `Reply to This Message`; both with a menu
+on a right click: `Copy`, `Reply`, `Edit…`/`Regenerate`, `Rewind to Here…`, `Fork from Here`), its thinking (a
+`ThinkingBlock`), each tool call a `ToolCallCard` (its header opens it; `Show File`, `Show Page`, `Undo` on it; a
+permission's `Allow`, `Always Allow …`, `Deny` under it), back-to-back reads one line that opens, a question's
+`ChoiceCard`s and `Skip`, a plan's `Approve, Auto-accept Edits`, `Approve, Ask Each Time`, the note's prompt `Note for
+the agent (optional)` and `Keep Planning`, a run's foot (`Regenerate`, `Copy`, `Reply to This Message`, the stats, a
+failed reply's `Details`, `Try Again`, `Compact`), the follow-up chips by their text; the composer: the field `Message`
+(↩ sends, ⇧↩ a new line, ↑ in an empty field the last message, ⇧⇥ the mode, Esc closes the suggestions or stops),
+`Send`, `Stop`, `Attach Files`, `Dictate`, the mode and effort menus, the context ring (`.help` "Context: …", a click
+opens its popover with `Compact`), the "/" and "@" suggestions (a `MentionPopup`), the quote's `Don't Reply to It`, the
+queued message's `Edit` and `Don't Send It`, the MCP bar's `Trust` and `Not Now`, the rewind card's buttons, a
+character's media bar's `Skip`, `Take It`/`Make It`, `Quality`. A coding chat's side panel and its expanded editor are
+still SwiftUI, in `NativeView`s (`Side panel`, `Editor`) beside or instead of the transcript (phase 5.5). The media
+viewer covers the window (`Chat Viewer`: an `ImageViewer` or a `MediaPlayer`, `Previous`, `Next`, `Close`, Esc).
+The Studio agent's and the smoke checks' anchors come from the tree's frames: `tool-step:<call>`, `command-tail:<call>`,
+`task-steps:<call>`, `look-group:<key>`, `plan-row:<call>`, `run-buttons`, `run-buttons-old`, `run-stats`,
+`reply-error`, `try-again`, `error-details`, `adopt-plan`, `status-line`, `status-activity`, `status-todos`,
+`message-more:<turn>`, `message-open:<turn>`, `attachment:<name>`, `code-run:<command>`, `permission-mode`,
+`context-meter`, `cold-hint`, `composer-suggestions`, `queued-bar`, `mcp-trust-bar`, `character-media-bar`,
+`header-project`, `prompt-chat-character`, `prompt-chat-model`, `prompt-chat-speed`, `prompt-chat-ask`.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `chat.inspect` | `id` | the chat on its surface: `title`, `kind`, `front`, `helper`, `kept`, `streaming`, `pinned`, `empty`, `model`, `engine`, `headerItems`, `composer` (`draft`, `placeholder`, `running`, `canSend`, `mode`, `effort`, `context`, `suggestions`, `attachments`, `notices`, `quote`, `queued`), `waiting` (a permission, question or plan and its `call`), `rows` (`id`, `kind`: user, reply, step, looks, foot, event, summary, status, followUps; `title`, `text`, `status`, `expanded`, `asking`, `error`, `streaming`) |
+| `chat.new` | `kind` (`chat`, `coding` with `project`, `prompt`, `character`) | File ▸ New Chat, New Coding Chat…, New Prompt Chat (a coding chat in `project`); `character` opens the gallery (File ▸ New Character Chat…) |
+| `chat.open` | `id` | a session's row: the chat in front |
+| `chat.close` | `id` (default: in front) | ⌘W on the chat: it leaves the front and the recent chats |
+| `chat.compose` | `text`, `append`, `attachments` (paths), `clearAttachments`, `mode` (`ask`, `acceptEdits`, `auto`, `plan`, `bypass`), `effort` (a level, or null) | the field typed in, files attached (as the paperclip or a drop), the mode and effort menus |
+| `chat.send` | `id` | Send (↩): refuses an empty draft. Checked only on the fake GPU server (`--smoke-chat`) |
+| `chat.stop` | `id` | Stop (Esc): refuses with no reply streaming |
+| `chat.answer` | `permission` (`allow`, `always`, `deny`), or `answers` (one `{choices, text}` per question) or `skip`, or `plan` (`acceptEdits`, `ask`, `keepPlanning` with `note`) | the card waiting on the user |
+| `chat.steps` | `on` | View ▸ Show Every Step (⌃O): every step of an agent chat opened |
+| `chat.find` | `text` | the newest message with it: brought to the middle and flashed, as a quote's original; returns `found` (its row) |
+| `chat.scroll` | `to` (`top`, `bottom`), `row` (a row's id), or `by` (points down) | the wheel, Jump to latest, a row brought into view (the library's `transcript.scroll`) |
+| `chat.copy` | `turn` (default: the last reply) | the message's Copy |
+| `chat.viewer.open` | `path`, or the newest message's pictures and `index` | a thumbnail's click: the media viewer over the window |
+| `chat.viewer.step` | `by` (default 1) | ← and → in the viewer |
+| `chat.viewer.close` | none | Close (Esc) |
+
+The library's `transcript.list`, `transcript.inspect` and `transcript.scroll {transcript: "Transcript <id>"}` reach the
+same transcripts.
+
 ### Characters (MetalGraphics, sheets over scene `main`)
 
 File ▸ New Character Chat… opens the character gallery, a sheet the window's tree presents (`scene: "presentation"`, a

@@ -122,6 +122,9 @@ package protocol ChatsHost: AnyObject {
     func featureHeaderItems(_ doc: ChatDocument) -> AnyView
     /// A character chat's bar above the composer (an empty view for other chats).
     func featureComposerBar(_ doc: ChatDocument) -> AnyView
+    /// The same as data, for the MetalGraphics chat: a character chat's header items, and its bar's rows.
+    func featureHeaderEntries(_ doc: ChatDocument) -> [ChatHeaderEntry]
+    func featureBarEntries(_ doc: ChatDocument) -> [ChatBarEntry]
     /// A chat came in front (character chats mark their messages seen).
     func chatShown(_ doc: ChatDocument)
     var charactersModel: CharactersModel { get }

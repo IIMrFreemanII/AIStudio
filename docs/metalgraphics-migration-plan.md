@@ -1331,6 +1331,62 @@ the library's docs)
     no gaps; live: every page with clips, a clip dragged on the timeline with real input, the preview playing, idle when
     paused. `--smoke-studio-agent` (shot 4's card in view, `app_click` on the Assets tab) and `--smoke-chrome` (the
     canvas's right clicks and F) fail the same checks on main before this change, with the window in the background.
+- 5.4, first part: the chat on MetalGraphics, behind the flag (`AppDefaults` `metalGraphicsChat`, Settings ▸ General ▸
+  Chat, `settings.set`; off by default).
+  - `ChatSurface` (MGChat, hand-built: header, banners, the app's bar and card slots, the transcript or the empty
+    state or a coding chat's expanded editor, the composer, a coding chat's side panel) on `ChatSurfaceStore` and
+    `ChatSurfaceChat` (a `ChatSurfaceModel` of plain values and one `ChatRowItem` per row). `ChatBridge` (places,
+    actions, anchors, the viewer) and one `ChatMirror` per chat on a surface (AIStudioApp) keep them; the UI-free
+    words and menus moved to ChatKit's `ChatSurfaceFacts` (`MGMenuItem`s turned into named actions) and CharacterChats'
+    `CharacterChatEntries` (the `featureHeaderEntries`/`featureBarEntries` seams, as data).
+  - The rows: a message is several rows (yours, a reply's text, each tool call, a look group, a reply's foot), plus
+    the agent's status line and the follow-ups; each is updated in place when only its text changes (a token reaches
+    only its reply's `MarkdownText`), else made again. The mirror runs once per main-queue turn and writes only the rows
+    whose data changed. Mapping: header items and menus; `ChatMessage` (hover actions, typing dots); `ThinkingBlock`;
+    `ToolCallCard` with each tool's diff (`DiffView`), command tail, subagent steps, pictures, recordings and 3D files
+    (thumbnails into the viewer), Show File / Show Page / memory Undo, the auto-mode verdict; the permission under its
+    step (Allow, Always Allow…, Deny: not `ApprovalCard`, whose middle answer is "Allow for This Turn", which AIStudio
+    hasn't); `ChoiceCard` per question with Skip; the plan in a card (Markdown, Approve in a mode, Keep Planning with a
+    note: a plan is prose, so `PlanChecklist` draws the to-dos instead, in `todo_write` rows, the status line and over
+    the composer); `ReplyError` card, Adopt Plan, versions, run stats; the composer is the library's `ChatComposer` on a
+    `TextEditor` (↩, ⇧↩, ↑, ⇧⇥, Esc), `MentionPopup` for "/" and "@", attachments, dictation, mode, effort, the context
+    ring (a `VectorCanvas` ring and its popover), the cold hint, the quote, the queued message, the MCP bar, the rewind
+    card and a character's media bar. The media viewer is a window-wide overlay (`ImageViewer`, `MediaPlayer`).
+  - Where it shows with the flag on: the Centre (`chat-centre`: `ChatSlotView` keeps the three chats `keptChats` keeps,
+    hidden and frozen behind the front one: a hidden element is still laid out, so a kept chat's `ChatKeepAlive` skips
+    layout passes), the Graph Helper and the prompt dock (`chat-helper`, compact, with their title rows), the viewer
+    (`chat-viewer`). The SwiftUI `MainCentre`/`MainHelper` and `ChatMediaViewer` stand back.
+  - Commands `chat.*` (inspect, new, open, close, compose, send, stop, answer, steps, find, scroll, copy, viewer.open,
+    viewer.step, viewer.close) and the library's `transcript.*`. File ▸ New Chat, New Coding Chat…, New Prompt Chat map
+    to `chat.new`, View ▸ Show Every Step to `chat.steps`.
+  - Anchors from the tree's frames (`ChatAnchor`, by chat, read while the chat is in front): `tool-step:`,
+    `command-tail:`, `task-steps:`, `look-group:`, `plan-row:`, `run-buttons(-old)`, `run-stats`, `reply-error`,
+    `try-again`, `error-details`, `adopt-plan`, `status-line`, `status-activity`, `status-todos`, `message-more:`,
+    `message-open:`, `attachment:`, `code-run:`, `permission-mode`, `context-meter`, `cold-hint`, `composer-suggestions`,
+    `queued-bar`, `mcp-trust-bar`, `character-media-bar`, `header-project`, `prompt-chat-character`,
+    `prompt-chat-model`, `prompt-chat-speed`, `prompt-chat-ask`. A coding chat's side panel anchors stay SwiftUI's.
+  - Left for the next part: widgets (`show_widget`), the prompt chat's run bar and cost gate card, the macOS access
+    card, the session proposal and flow run cards (they show as plain steps), and the 3D workspace's and the Studio
+    panel's chats.
+  - Measured, Release, the same chats (30 question/answer pairs of Markdown, 143 KB each), the screen locked (a covered
+    window's frames are throttled, so the tree is timed on its thread: the surfaces built, then the frame from its start
+    to its end; SwiftUI's numbers are main-thread layout and display):
+
+    | | SwiftUI (Debug, main) | SwiftUI (Release) | MetalGraphics (Release) |
+    |---|---|---|---|
+    | switch between two kept chats | 66 ms | 77 ms | 13 ms |
+    | open a chat not used lately | 126 ms | 134 ms | 74 ms |
+    | switch between empty chats | 3 ms (a no-op: the run's chats had dropped out) | 32 ms | 49 ms |
+    | scroll, 120 pt steps: median / p95 | 8 / 15 ms | 8 / 15 ms | 3 / 92 ms |
+    | whole scroll | 2.5 s | 2.5 s | 3.9 s |
+    | 20 Hz stream: updates with the end in view | 80/80 | 80/80 | 80/80 |
+    | after scrolling up: the view moved | 0 pt | 0 pt | 0 pt |
+
+    A scroll step that brings a new reply in builds its whole Markdown (a 22-line highlighted code block, a table):
+    one step in seven costs about 90 ms, where SwiftUI split a reply into rows. Cutting replies into rows at their
+    headings, code blocks and tables brought "open a chat not used lately" to 50 ms but made every step dear (49 ms
+    median): any `replaceChildren` lays the window out again (the library's layout epoch), and smaller rows come in
+    more often. So the scroll is the one number the tree is slower at; it does not block main (SwiftUI's steps do).
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

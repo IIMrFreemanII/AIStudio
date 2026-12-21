@@ -87,7 +87,7 @@ package enum CollapsedText {
         /// The lines shown.
         package var text: String
         /// The text's lines in all, and how many aren't shown.
-        var lines: Int
+        package var lines: Int
         package var hidden: Int
     }
 

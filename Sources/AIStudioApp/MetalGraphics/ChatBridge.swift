@@ -1,0 +1,297 @@
+import AIStudioLibrary
+import Agent
+import AppKit
+import ChatKit
+import Foundation
+import MetalGraphicsLib
+import MGChat
+import MGSurfaces
+import Observation
+
+// This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
+
+/// Keeps the MetalGraphics chats (MGChat's `ChatSurface`s) in step with the chats, on main
+/// (docs/metalgraphics-migration-plan.md, phase 5.4), while the chat flag (`metalGraphicsChat`) is on: which chats the
+/// Centre keeps and which one is in front, the Graph Helper's column (or the prompt dock), and the media viewer. Each
+/// chat on a surface has a `ChatMirror` that writes what it shows; what the surfaces ask comes back here.
+@MainActor
+package final class ChatBridge {
+    package static var current: ChatBridge?
+    /// The flag's `AppDefaults` key: Settings ▸ General ▸ Chat.
+    package static let flagKey = "metalGraphicsChat"
+
+    package static var isOn: Bool { AppDefaults.shared.bool(forKey: Self.flagKey) }
+
+    private weak var app: AppModel?
+    package let store: ChatSurfaceStore
+    private var window: MainWindowModel { MainWindowStore.shared.model }
+    private(set) var mirrors: [UUID: ChatMirror] = [:]
+    private var placesPending = false
+    private var defaultsObserver: NSObjectProtocol?
+    private var anchorNames: Set<String> = []
+    /// A streaming reply's clocks (the status line, a running step) move on once a second.
+    private var ticker: Timer?
+    private var flag = false
+    /// Makes a coding chat's side panel and expanded editor: SwiftUI, in `MainWindowSwiftUI`.
+    package static var makeSide: (@MainActor (AppModel, ChatDocument) -> NSView)?
+    package static var makeEditor: (@MainActor (AppModel, ChatDocument) -> NSView)?
+
+    @discardableResult package static func ensure(model: AppModel) -> ChatBridge {
+        if let current { return current }
+        let bridge = ChatBridge(model: model)
+        current = bridge
+        return bridge
+    }
+
+    package init(model: AppModel, store: ChatSurfaceStore = .shared) {
+        self.app = model
+        self.store = store
+        let windowStore = MainWindowStore.shared
+        windowStore.setPanel("chat-centre") { ChatSlotView(slot: store.centre, store: store) }
+        windowStore.setPanel("chat-helper") { ChatHelperColumn(store: store) }
+        windowStore.setPanel("chat-viewer") { ChatViewerView(store: store) }
+        store.setActions(perform: { [weak self] action in self?.perform(action) })
+        store.setAnchorObserver { [weak self] name in
+            DispatchQueue.main.async { self?.register(name) }
+        }
+        self.defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: AppDefaults.shared, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.schedulePlaces() } }
+        self.places()
+    }
+
+    var chats: ChatsModel? { self.app?.chatsModel }
+
+    // MARK: Where chats show
+
+    private func schedulePlaces() {
+        guard !self.placesPending else { return }
+        self.placesPending = true
+        DispatchQueue.main.async {
+            self.placesPending = false
+            self.places()
+        }
+    }
+
+    /// The Centre's chats and the helper's, the flag, and the viewer: again on any change to them.
+    package func places() {
+        guard let app else { return }
+        let on = Self.isOn
+        struct Places {
+            var front: UUID?
+            var kept: [UUID] = []
+            var helper: ChatDocument?
+            var dock = false
+            var viewer: ChatViewerItem?
+        }
+        let p = withObservationTracking { () -> Places in
+            var p = Places()
+            guard on else { return p }
+            p.front = app.activeChatID
+            p.kept = app.keptChats.map(\.id)
+            let helperShown = app.workflowInFront
+                && ((app.promptDock.map { $0.workflowID == app.activeTabID } ?? false) || app.showHelper)
+            if helperShown {
+                if let dock = app.promptDock, dock.workflowID == app.activeTabID {
+                    p.helper = dock
+                    p.dock = true
+                } else {
+                    p.helper = app.existingHelper(app.active)
+                }
+            }
+            p.viewer = app.chatViewer
+            _ = app.chats.count
+            return p
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.schedulePlaces() }
+        }
+        if on, p.helper == nil, app.workflowInFront, app.showHelper, app.promptDock?.workflowID != app.activeTabID {
+            // The column shows the tab's helper: made on first use, as the SwiftUI panel did.
+            DispatchQueue.main.async { [weak app] in
+                guard let app, Self.isOn else { return }
+                app.ensureHelper(app.active)
+            }
+        }
+        self.flag = on
+        let keptIDs = p.front.map { f in [f] + p.kept.filter { $0 != f } } ?? []
+        var wanted: [UUID: ChatDocument] = [:]
+        for id in keptIDs { if let doc = app.chats.first(where: { $0.id == id }) { wanted[id] = doc } }
+        if let helper = p.helper { wanted[helper.id] = helper }
+        // Mirrors for the chats on a surface; the others go.
+        for (id, mirror) in self.mirrors where wanted[id] == nil || wanted[id] !== mirror.doc {
+            mirror.detach()
+            self.mirrors[id] = nil
+            self.store.drop(id.uuidString)
+        }
+        for (id, doc) in wanted where self.mirrors[id] == nil {
+            let mirror = ChatMirror(doc: doc, app: app, bridge: self, compact: id == p.helper?.id && !keptIDs.contains(id))
+            self.mirrors[id] = mirror
+            mirror.mirror()
+        }
+        let centre = self.store.centre
+        put(centre, \.front, p.front?.uuidString ?? "")
+        put(centre, \.kept, keptIDs.map(\.uuidString))
+        let helper = self.store.helper
+        put(helper, \.front, p.helper?.id.uuidString ?? "")
+        if let doc = p.helper {
+            if p.dock {
+                put(helper, \.title, doc.title)
+                put(helper, \.symbol, "wand.and.stars")
+                put(helper, \.buttons, [ChatButtonSpec("Close", action: "dock:close", symbol: "xmark", help: "Close the engine chat (it stays in Prompt chats)", style: .icon)])
+            } else {
+                put(helper, \.title, "Graph Helper")
+                put(helper, \.symbol, "wand.and.sparkles")
+                var buttons: [ChatButtonSpec] = []
+                if !doc.transcript.turns.isEmpty, !doc.isStreaming {
+                    buttons.append(ChatButtonSpec("New Helper Conversation", action: "helper:new", symbol: "square.and.pencil",
+                                                  help: "Start over with a new helper conversation (this one stays in Chats)", style: .icon))
+                }
+                buttons.append(ChatButtonSpec("Hide the Graph Helper", action: "helper:close", symbol: "xmark", help: "Hide the graph helper (⇧⌘H)", style: .icon))
+                put(helper, \.buttons, buttons)
+            }
+        }
+        let windowModel = self.window
+        put(windowModel, \.chatInFront, on && p.front != nil)
+        put(windowModel, \.helperChat, on && p.helper != nil)
+        self.mirrorViewer(on ? p.viewer : nil)
+        self.updateTicker()
+    }
+
+    // MARK: The viewer
+
+    private func mirrorViewer(_ item: ChatViewerItem?) {
+        let viewer = self.store.viewer
+        guard let item else {
+            put(viewer, \.shown, false)
+            put(self.window, \.chatViewerShown, false)
+            return
+        }
+        let items = item.urls.enumerated().map { i, url -> ChatMediaItem in
+            let ext = url.pathExtension.lowercased()
+            let kind: ChatAttachmentSpec.Kind = ["mp4", "mov", "m4v", "webm"].contains(ext) ? .video
+                : ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "bmp"].contains(ext) ? .image
+                : ["glb", "usdz"].contains(ext) ? .model3D : .file
+            return ChatMediaItem(path: url.path, title: item.titles?.chatElement(i) ?? url.lastPathComponent, kind: kind)
+        }
+        put(viewer, \.items, items)
+        put(viewer, \.index, min(max(item.index, 0), max(items.count - 1, 0)))
+        put(viewer, \.shown, true)
+        put(self.window, \.chatViewerShown, true)
+    }
+
+    /// Opens attachments or media in the viewer (`ChatsModel.chatViewer`, which the SwiftUI viewer shows too).
+    package func openViewer(_ urls: [URL], index: Int, titles: [String]) {
+        self.app?.chatViewer = ChatViewerItem(urls: urls, index: index, titles: titles)
+    }
+
+    // MARK: The clocks
+
+    private func updateTicker() {
+        let streaming = self.mirrors.values.contains { $0.doc.isStreaming }
+        if streaming, self.ticker == nil {
+            self.ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    for m in self.mirrors.values where m.doc.isStreaming { m.scheduleMirror() }
+                    if !self.mirrors.values.contains(where: { $0.doc.isStreaming }) {
+                        self.ticker?.invalidate()
+                        self.ticker = nil
+                    }
+                }
+            }
+        }
+    }
+
+    func streamingChanged() { self.updateTicker() }
+
+    // MARK: Anchors
+
+    /// A named control appeared in a chat: `MGTestAnchors` reads its frame from the tree, while its chat is in front.
+    private func register(_ name: String) {
+        guard !self.anchorNames.contains(name) else { return }
+        self.anchorNames.insert(name)
+        let store = self.store
+        EditorAnchors.set(name, frame: {
+            MainActor.assumeIsolated {
+                guard Self.isOn else { return nil }
+                let shown = [store.centre.front, store.helper.front].filter { !$0.isEmpty }
+                guard let f = store.anchorFrame(name, in: shown), let view = EditorBridge.canvasView, let window = view.window else { return nil }
+                let y = view.isFlipped ? CGFloat(f.y) : view.bounds.height - CGFloat(f.y + f.w)
+                return window.convertToScreen(view.convert(CGRect(x: CGFloat(f.x), y: y, width: CGFloat(f.z), height: CGFloat(f.w)), to: nil))
+            }
+        }, window: { MainActor.assumeIsolated { EditorBridge.canvasView?.window } })
+    }
+
+    // MARK: What the surfaces ask
+
+    func mirror(_ chat: String) -> ChatMirror? {
+        guard let id = UUID(uuidString: chat) else { return nil }
+        return self.mirrors[id]
+    }
+
+    @discardableResult package func perform(_ action: ChatAction) -> Bool {
+        guard let app else { return false }
+        switch action {
+        case .invoke(let chat, let name):
+            if chat.isEmpty { return self.slotAction(name, app) }
+            return self.mirror(chat)?.invoke(name) ?? false
+        case .draft(let chat, let text):
+            return self.mirror(chat)?.typed(text) ?? false
+        case .send(let chat):
+            guard let m = self.mirror(chat) else { return false }
+            return m.send()
+        case .stop(let chat):
+            guard let m = self.mirror(chat), m.doc.isStreaming else { return false }
+            app.chatsModel.stopReply(m.doc)
+            return true
+        case .answer(let chat, let call, let answers):
+            guard let m = self.mirror(chat), m.doc.question?.callID == call else { return false }
+            m.doc.answerQuestion(answers.isEmpty ? nil : answers.map { a in
+                UserAnswer(picked: a?.choices ?? [], other: a?.text.flatMap { $0.isEmpty ? nil : $0 })
+            })
+            return true
+        case .keepPlanning(let chat, let note):
+            guard let m = self.mirror(chat), m.doc.plan != nil else { return false }
+            let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            m.doc.answerPlan(.keepPlanning(n.isEmpty ? nil : n))
+            return true
+        case .resend(let chat, let turn, let text):
+            guard let m = self.mirror(chat), let id = UUID(uuidString: turn), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            m.doc.editingTurnID = nil
+            app.chatsModel.resend(m.doc, editing: id, text: text)
+            return true
+        case .drop(let chat, let urls):
+            guard let m = self.mirror(chat) else { return false }
+            m.notice = app.chatsModel.attach(urls, to: m.doc)
+            m.scheduleMirror()
+            return true
+        case .viewerStep(let delta):
+            guard var item = app.chatViewer else { return false }
+            let i = item.index + delta
+            guard item.urls.indices.contains(i) else { return false }
+            item.index = i
+            app.chatViewer = item
+            return true
+        case .viewerClose:
+            guard app.chatViewer != nil else { return false }
+            app.chatViewer = nil
+            return true
+        }
+    }
+
+    /// The helper column's buttons.
+    private func slotAction(_ name: String, _ app: AppModel) -> Bool {
+        switch name {
+        case "dock:close": app.closePromptDock()
+        case "helper:close": app.showHelper = false
+        case "helper:new": app.startNewHelper(app.active)
+        default: return false
+        }
+        return true
+    }
+}
+
+extension Array {
+    /// The element at `i`, or nil past the ends.
+    func chatElement(_ i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}

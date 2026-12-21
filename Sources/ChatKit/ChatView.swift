@@ -1623,10 +1623,10 @@ struct ColdModelHint: View {
 /// A line of the composer's suggestion list: a skill for "/", a project file for "@".
 package struct ComposerSuggestion: Identifiable, Equatable {
     package var id: String { label }
-    let label: String
-    let detail: String
+    package let label: String
+    package let detail: String
     /// A file's path (its icon).
-    var file: String?
+    package var file: String?
     /// The draft once it's chosen.
     package let draft: String
 

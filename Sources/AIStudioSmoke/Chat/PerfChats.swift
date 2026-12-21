@@ -11,6 +11,7 @@ extension SmokeTest {
     /// thinking), switched back and forth, then scrolled top to bottom. Prints how long each switch and each scroll
     /// step takes to lay out and draw. A measurement, not a pass/fail check: it exits 0 unless the window is missing.
     static func runPerfChats(_ model: AppModel) async -> Bool {
+        if ChatBridge.isOn { return await runPerfChatsTree(model) }
         func say(_ s: String) { print("[perf] \(s)"); fflush(stdout) }
         func settle(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
         let pairs = Int(argument("--perf-chats") ?? "") ?? 30
@@ -77,7 +78,11 @@ extension SmokeTest {
         // The same between two empty chats: what a switch costs without any history (the header, composer, …).
         let e1 = ChatDocument(transcript: ChatTranscript(title: "Empty 1", serverID: "perf", modelID: "perf-model"))
         let e2 = ChatDocument(transcript: ChatTranscript(title: "Empty 2", serverID: "perf", modelID: "perf-model"))
-        model.chats += [e1, e2]
+        // Each made recent as it comes: the recent chats are kept to a few, and an unused new one would drop out.
+        model.chats.append(e1)
+        model.chatsModel.activateChat(e1.id)
+        model.chats.append(e2)
+        model.chatsModel.activateChat(e2.id)
         var empty: [Double] = []
         for i in 0..<(12 * rounds) {
             let t0 = CACurrentMediaTime()

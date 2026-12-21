@@ -43,7 +43,7 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 | Change | Run |
 |---|---|
 | `Sources/MGSurfaces` (a MetalGraphics surface or store) | `python3 Tools/test.py MGSurfacesTests`, and `--smoke-metalgraphics` |
-| `Sources/MGChat` (Sessions, the language models) | `python3 Tools/test.py MGChatTests MGSurfacesTests`, `--smoke-metalgraphics`, and `--smoke-chat <url>` on the fake GPU server for the language models |
+| `Sources/MGChat` (Sessions, the language models, the chat surface) | `python3 Tools/test.py MGChatTests MGSurfacesTests`, `--smoke-metalgraphics`, and `--smoke-chat <url>` on the fake GPU server for the language models; for the chat surface and its bridge (`ChatBridge`, `ChatMirror*`) also `--smoke-prompt-chat`, `--smoke-graph-helper` and `--perf-chats` (`--perf-stream`) with the chat flag on |
 | `Sources/MGStudios` (the studios' MetalGraphics surfaces: Characters, Movies, the Prompt Builder, the Prompt Engine's run card) | `python3 Tools/test.py MGStudiosTests`, `--smoke-metalgraphics` (its character sheets, movies and Prompt Builder checks), `--smoke-characters`, `--smoke-movie` and `--smoke-prompt-engine-fake` against the fake GPU server, and `python3 Tools/coverage.py` |
 | The bridge, the automation commands, the preview's rail panel (`Sources/AIStudioApp/MetalGraphics`) | `--smoke-metalgraphics`, `python3 Tools/coverage.py`, and a live check through MCP (docs/Automation.md) |
 | A new library checkout (a pull in `../MetalGraphics`) | the app builds, `python3 Tools/test.py MGSurfacesTests`, `--smoke-metalgraphics`, `python3 Tools/coverage.py` (the library's `test-consumers` does not check AIStudio) |

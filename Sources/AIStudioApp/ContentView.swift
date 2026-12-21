@@ -12,6 +12,7 @@ import Object3DChats
 /// the inspector on the right, and the full-window viewer on top when it's open.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(ChatBridge.flagKey, store: AppDefaults.shared) private var treeChats = false
     /// The snapshot tool's render: the SwiftUI the tree hosts, laid out (`SnapshotWindow`), for the tree.
     var snapshot = false
 
@@ -22,7 +23,8 @@ struct ContentView: View {
         // (MGStudios, phases 5.6 and 5.9).
         Group { if snapshot { SnapshotWindow() } else { MainWindowHost() } }
         .overlay {
-            if model.chatViewer != nil { ChatMediaViewer().transition(.opacity) }
+            // With the chat flag on, the window's tree draws the chats' viewer (MGChat's `ChatViewerView`).
+            if model.chatViewer != nil, !treeChats { ChatMediaViewer().transition(.opacity) }
         }
         .navigationTitle(model.active.name + (model.active.isDirty ? " — Edited" : ""))
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }

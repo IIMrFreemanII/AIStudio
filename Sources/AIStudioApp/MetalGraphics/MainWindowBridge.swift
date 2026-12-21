@@ -57,6 +57,8 @@ package final class MainWindowBridge {
         ResultsStore.shared.model3D = NativeViewHost(views.result3D, label: "3D model")
         ResultsStore.shared.viewer3D = NativeViewHost(views.viewer3D, label: "3D model in the viewer")
         store.setActions(perform: { [weak self] action in self?.perform(action) })
+        // The chats the tree draws while the chat flag is on (MGChat's `ChatSurface`s).
+        ChatBridge.ensure(model: model)
         let watcher = ModelWatcher { [weak self] in self?.treeChanged() }
         store.model.__observers(named: "*").add(watcher, token: 0)
         self.watcher = watcher
