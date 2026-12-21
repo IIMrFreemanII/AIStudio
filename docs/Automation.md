@@ -218,8 +218,9 @@ opens its popover with `Compact`), the "/" and "@" suggestions (a `MentionPopup`
 queued message's `Edit` and `Don't Send It`, the MCP bar's `Trust` and `Not Now`, the rewind card's buttons, a
 character's media bar's `Skip`, `Take It`/`Make It`, `Quality`. A coding chat's side panel and its expanded editor are
 the tree's too (▸ Side panel below). The media
-viewer covers the window (`Chat Viewer`: an `ImageViewer` or a `MediaPlayer`, a 3D model or a document in the
-`Preview` native view; `Previous`, `Next`, `Make 3D`, `Open as 3D Object`, `Upscale to 4K, Fast`/`Quality`,
+viewer covers the window (`Chat Viewer`: an `ImageViewer` or a `MediaPlayer`, a 3D model, a text file read-only in the
+tree's code editor (`Editor`, anchor `viewer-code`), Markdown rendered, a PDF or anything else in a native view (`PDF`,
+`Quick Look`); `Previous`, `Next`, `Make 3D`, `Open as 3D Object`, `Upscale to 4K, Fast`/`Quality`,
 `Go to Source`, `Close`, Esc). The 3D object's workspace hosts its chat as a surface of its own (scene `chat-<id>`).
 The Studio agent's and the smoke checks' anchors come from the tree's frames: `tool-step:<call>`, `command-tail:<call>`,
 `task-steps:<call>`, `look-group:<key>`, `plan-row:<call>`, `run-buttons`, `run-buttons-old`, `run-stats`,
@@ -259,7 +260,9 @@ App`, `Reveal in Finder`, `Copy Relative Path`, `Copy Full Path`; ↑↓ move, �
 open files under it: their tabs (a `DockTab` each; a double click keeps a transient one), `Widen`/`Restore Width`,
 `Expand`/`Back to Chat`, the file's header (`Preview`/`Source` for Markdown, `Reply` while lines are selected, `Mention
 in Message`, `Open in Default App`, `Reveal in Finder`, `Copy Path`), a bar's buttons (`Keep Mine`, `Use Disk Version`,
-`Save Again`), and the file: the code editor's `NSTextView` (`NativeView` `Editor`), a Markdown rendering, an
+`Save Again`), and the file: the code editor, the library's `TextEditor` (label `Editor`; line numbers, folding, the
+find bar on ⌘F with ⌘G/⇧⌘G and Esc, ⌘L and its menu's `Reply to Lines …` and `Copy Path and Lines …`; its document
+follows the buffer on main by revisions, anchor `code-editor`), a Markdown rendering, an
 `ImageViewer`, a `MediaPlayer`, a PDF or Quick Look view (`PDF`, `Quick Look`), a 3D model (`3D model`). Changes (the
 `Changes` segmented control, `Refresh`, `Include <name> in the commit`, each change's row and menu, the selected file's
 `DiffView`, the commit message (`Commit message`), `Draft`, `Commit`/`Commit 1 of 2`, `More` ▸ `Commit and Push`, the
@@ -295,8 +298,8 @@ Anchors: `side-panel`, `side-rail`, `side-tab:<pane>`, `side-panel-toggle`, `fil
 | `web.back`, `web.forward`, `web.reload` | none | Back, Forward, Reload: refuse with nowhere to go |
 | `terminal.inspect` | `lines` (default 20) | the terminals (`title`, `running`, `exitCode`, `active`) and the shown one's last lines. Nothing types into a terminal |
 | `code.open` | `path`, `line`, `pin` (default true) | a text file in the code editor, kept, at its line: returns `code.inspect` |
-| `code.inspect` | `text` (all of it) | the file in front: `path`, `loaded`, `editable`, `state` (clean, dirty, conflict, deleted), `mode`, `language`, `note`, `selection` (with its lines), `lines`, `text` (2,000 characters unless `text`), `canUndo` |
-| `code.edit` | `text` (all of it), or `find` and `replace`, or `insert` (at `line` and `column`, from 1, else the selection) | typing: one undo step, the tab kept, saved a second later (or when the editor gives up focus) |
+| `code.inspect` | `text` (all of it) | the file in front: `path`, `loaded`, `editable`, `state` (clean, dirty, conflict, deleted), `mode`, `language`, `note`, `selection` (the editor's, with its lines), `lines`, `text` (2,000 characters unless `text`), `canUndo`, `revision` (the buffer's), and `document`: what the window's editor holds, read on its thread (`shown`, `length`, `lines`, `revision`, `pending`, `inSync`: the buffer's text with nothing of its own on the way, `styledLines` coloured by the parse, `folds`, `canUndo`) |
+| `code.edit` | `text` (all of it), or `find` and `replace`, or `insert` (at `line` and `column`, from 1, else the selection) | typing: main's edit, which reaches the editor's document as one step it undoes; the tab kept, saved a second later |
 | `code.save` | none | the file written now |
 
 ### Characters (MetalGraphics, sheets over scene `main`)

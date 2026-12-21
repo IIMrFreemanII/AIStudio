@@ -180,6 +180,7 @@ final class SideEditorArea: SideView {
     private var shown: SideEditorData?
     private var contentKey = ""
     private var markdown: MarkdownText?
+    private let code = SideCodeHolder()
 
     init(chat: ChatSurfaceChat, store: ChatSurfaceStore, expanded: Bool) {
         self.expanded = expanded
@@ -315,6 +316,7 @@ final class SideEditorArea: SideView {
 
     private func makeContent(_ p: SidePreviewData) -> UIElement {
         let url = URL(fileURLWithPath: p.file)
+        if p.kind != "text" && !(p.kind == "markdown" && p.source) { self.code.show(nil) }
         switch p.kind {
         case "":
             return EmptyElement().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -338,6 +340,12 @@ final class SideEditorArea: SideView {
         default:
             if !p.error.isEmpty { return SideUI.empty("doc.questionmark", "Can't show this file", message: p.error) }
             if p.loading { return VStack { Spacer(); SideUI.spinner(14); Spacer() }.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if let sync = self.chat.code(p.host) {
+                // The file's editor, kept by its sync: its history and place survive this pane being made again.
+                self.code.show(sync.editorView())
+                return self.anchored("code-editor", self.code.frame(maxWidth: .infinity, maxHeight: .infinity))
+            }
+            self.code.show(nil)
             guard !p.host.isEmpty, let host = self.chat.host(p.host) else { return EmptyElement() }
             return NativeView(host).frame(maxWidth: .infinity, maxHeight: .infinity)
         }

@@ -69,7 +69,6 @@ extension ChatsModel {
         if doc.openFiles.wire == nil {
             doc.openFiles.wire = { [weak self, weak doc] rel, buffer in
                 buffer.onEdited = { [weak doc] in doc?.openFiles.list.pin(rel) }
-                buffer.textView.filePath = rel
                 buffer.onReply = { [weak self, weak doc, weak buffer] range in
                     if let self, let doc, let buffer { self.quoteFile(doc, rel, buffer, range) }
                 }

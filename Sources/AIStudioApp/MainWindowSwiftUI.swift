@@ -62,9 +62,6 @@ enum MainWindowHosting {
                 .mgRoot())
         }
         ChatSurfaceHosting.make3D = { url in AnyView(Model3DFileHostView(url: url).id(url)) }
-        ChatBridge.makePreview = { model, url, title in
-            host(FilePreview(url: url, title: title, onClose: { model.chatViewer = nil }, dark: true).environment(model.chatsModel))
-        }
         ChatParts.makeWidget = { model, doc, callID, nativeHost in
             let view = ChatSizedHostingView(rootView: ChatWidgetCardHost(doc: doc, callID: callID)
                 .environment(model).environment(store).environment(model.presenter)

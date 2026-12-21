@@ -69,7 +69,19 @@ public final class ChatViewerModel {
     /// The file's buttons (Make 3D, Open as 3D Object, Upscale to 4K, Go to Source) and an upscale's status.
     public var buttons: [ChatButtonSpec] = []
     public var status: String = ""
+    /// A file that isn't media: text or code in the read-only code editor (the "viewer" chat's code "preview"), a
+    /// Markdown file rendered, or a PDF or anything else in a native view (its host "preview").
+    public var preview: ChatViewerPreview = ChatViewerPreview()
 
+    public init() {}
+}
+
+/// What the viewer shows a file in: `kind` is code, markdown, native or "" (still reading).
+public struct ChatViewerPreview: Equatable, Sendable {
+    public var kind: String = ""
+    public var markdown: String = ""
+    /// Moves when the preview changed, the same kind showing another file.
+    public var revision: Int = 0
     public init() {}
 }
 
@@ -108,6 +120,7 @@ public final class ChatSurfaceChat: @unchecked Sendable {
     private var items: [String: ChatRowItem] = [:]
     private let observers = ModelObservers()
     private var hosts: [String: NativeViewHost] = [:]
+    private var codes: [String: SideCodeSync] = [:]
 
     public init(id: String) {
         self.id = id
@@ -137,6 +150,14 @@ public final class ChatSurfaceChat: @unchecked Sendable {
 
     public func setHost(_ name: String, _ host: NativeViewHost?) {
         self.lock.withLock { self.hosts[name] = host }
+    }
+
+    /// A file's text in the code editor, between main's buffer and the window's document, by the editor's host name
+    /// ("code:<path>"), kept as chats switch.
+    public func code(_ name: String) -> SideCodeSync? { self.lock.withLock { self.codes[name] } }
+
+    public func setCode(_ name: String, _ sync: SideCodeSync?) {
+        self.lock.withLock { self.codes[name] = sync }
     }
 }
 

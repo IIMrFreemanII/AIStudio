@@ -40,7 +40,7 @@ extension SideMirror {
             if a == "editor:source" { self.markdownSource.insert(rel) } else { self.markdownSource.remove(rel) }
         case "editor:reply":
             guard let rel = doc.openFiles.list.active, let b = doc.openFiles.buffers[rel] else { return false }
-            b.textView.mgReplyWithSelection(nil)
+            b.reply()
         case "editor:mention":
             guard let rel = doc.openFiles.list.active else { return false }
             chats.mentionInDraft(doc, rel)

@@ -1068,8 +1068,7 @@ the library's docs)
     agent's chat too: the tree's sheets take every chat), `ToolCards`' SwiftUI `DiffView` and `PlanAnswerControls`,
     and `FlowCards` (the flow glyph and clock). What was not UI moved to `SidePanelFacts` (UI-free):
     `SidePanelWidths`, git's letters and `confirmPush` (`GitFacts`), `PreviewKind`, the Browser tab's `ChatsModel`
-    calls. Still SwiftUI: `FilePreview` and `CodeEditorView` (the media viewer's preview of a text file, a PDF or a 3D
-    model), until the editor moves to `TextEditor`.
+    calls. (`FilePreview` and `CodeEditorView` went with the second part, below.)
   - Departures: the Reply chip is a header button (a tree overlay can't sit over a native view); a transient tab is
     dimmed, not italic, and file tabs carry no file icon (`DockTab` has neither); Escape doesn't leave the expanded
     editor (Back to Chat, `files.preview {expanded: false}`).
@@ -1081,20 +1080,61 @@ the library's docs)
     200,000-line diff now); `--smoke-agent`, `--smoke-git`, `--smoke-flow`, `--smoke-code-graph`, `--smoke-chat` pass;
     coverage has no gaps; live: a tree row and the rail clicked, the editor typed into and saved, a local page, the
     terminal, `audit` clean, `perf duration:1` idle, no log errors.
-- 5.5, left: the code editor on the library's `TextEditor` (the second step of the editor). Not started; what it
-  takes:
-  - a `TextDocument` belongs to the window thread that shows it, and `FileBuffer` is the main thread's (its save,
-    three-way merge, conflict and reload, the watcher, `quoteFile`, `flushOpenFiles`, the agent's reads and the smoke
-    checks all read and write its text synchronously). So the step is a buffer whose text lives on the window
-    thread with a main-side copy kept by revisions (or a `FileBuffer` that moves to the window thread, with its disk
-    work posted back), not a view swap;
-  - a `TextStyler` over `CodeEditing`'s tree-sitter highlights, which are async today (`SyntaxStyler` colours an
-    `NSTextView` after the parse): the styler needs per-line tokens from a parse kept in step with the document;
-  - the editor's own features as `TextEditor` modifiers: line numbers, the read-only and partial modes, reveal at a
-    line (`EditorController.goTo`), Reply (⌘L) from the selection (`onSelectionChange`), undo as today;
-  - `--smoke-explorer`'s `FileBuffer` checks (typing, merge, conflict, deleted, wrapped text, the reply anchor) and
-    `code.edit` on the document; then `CodeEditorView`, `CodeTextView`, `LineNumberRuler`, `SyntaxStyler` and
-    `FilePreview`'s text case go (the media viewer's preview of a text file moves with it).
+- Done: 5.5, second part: the code editor on the library's `TextEditor` (MetalGraphics #215 for the tokens).
+  - The design: `FileBuffer` stays main's truth (now in `CodeEditing`, UI-free, with `FileWatcher`): its text (an
+    `NSMutableString`, `\n` line endings, the file's own put back on write) and a revision that moves with every
+    change, so save, the three-way merge, conflict and reload, the watcher, `quoteFile`, `flushOpenFiles`, the agent's
+    reads and the smoke checks still read and write it at once. The window thread's `TextDocument` follows it through
+    `SideCodeSync` (MGChat, one per buffer, kept by `SideCodeBridge` as `SideHosts` keeps native views): the user's
+    edits go to main as range replacements with the revision they were made on (the last one taken plus those still on
+    their way); main takes a current one and acknowledges it, refuses a stale one and resets the document to its text
+    (only what differs is replaced; the caret keeps its line and column). Main's own changes post an edit (`code.edit`:
+    applied as a user transaction, one step the editor undoes) or a reset (a reload, a merge, Use Disk Version); a
+    reset moves an epoch, so edits sent before it are dropped without another reset. Undo is the editor's; it comes
+    back to main like typing. Why not the Editor app's way (its `FileBinding` keeps the text on the window thread and
+    main posts work there): every one of `FileBuffer`'s main-side readers would have turned async; one owner on main
+    with a follower by revisions keeps them as they were, and the library had what the follower needs
+    (`TextDocumentListener`, `mapOffset`, posting to the window's `ThreadExecutor`).
+  - Syntax colours: `FileBuffer` parses with tree-sitter off main 150 ms after typing pauses (at once after a load or a
+    reset) and hands on the spans and what folds (`CodeFolding`: bracket pairs across lines, outside strings and
+    comments) with the revision it read; the document takes them only at that revision, through the library's new
+    `TextDocument.setTokens` (stored tokens, which move with edits until the next parse), and only the lines whose
+    tokens changed get new ids and are reshaped. No `TextStyler`: the tokens come from outside.
+  - The editor (`SideCodeView`, kept by the sync, so its history and place survive the pane being made again; one
+    element in one `SideCodeHolder` at a time, the pane's or the expanded editor's): line numbers, folding from the
+    parse, brackets matched in code, soft wrap for Markdown and plain text, read-only for read-only and partial files
+    (typing refused), reveal at a line (selected, centred once laid out), the find bar (⌘F, ⌘G, ⇧⌘G, Esc, replace in an
+    editable file), ⌘L and the menu's `Reply to Lines …` and `Copy Path and Lines …` (the header's Reply shows while
+    lines are selected), the theme's editor colours, light and dark. Its selection and undo state come back to main.
+  - The media viewer's file preview left SwiftUI: text and code read-only in the same editor (`viewer-code`), Markdown
+    rendered (`MarkdownText`), a PDF in `PDFView`, anything else through Quick Look, from `ChatBridge`.
+  - Deleted: `CodeEditorView`, `CodeTextView`, `LineNumberRuler`, `SyntaxStyler`, `FilePreview` (all of it: its
+    image, video, PDF, Quick Look and Markdown cases had no user left), `ChatBridge.makePreview`. `MarkdownView`
+    (ChatKit) has no view left using it; its file stays for `ChatFilesContext` and the inline-Markdown helpers.
+  - Commands: `code.inspect` grew `revision` and `document` (what the window's editor holds, read on its thread:
+    `inSync`, `styledLines`, `folds`, `pending`, `canUndo`), and its `selection` is the editor's; `code.edit` is
+    main's edit that reaches the document as one undo step.
+  - Departures: the Reply button shows while lines are selected, focused or not (the library's `TextEditor` doesn't
+    report its focus); leaving the editor no longer saves by itself (autosave a second after typing, switching tabs and
+    leaving the app still do); a file with mixed line endings is written with the first one it had.
+  - Measured (Debug build, live, the screen locked): a 5,000-line Swift file opens in about 0.4 s (`code.open`, its
+    first frame 88 ms: 270,000 characters into the document and the lines in view shaped), its 5,000 lines coloured and
+    500 folds 0.76 s later; a typed character is one frame of about 3.5 ms (the first after an idle window, wake
+    included: one line reshaped, the keystroke's range sent to main), main's side an `NSMutableString` replace; a
+    scroll's frames 3.5 ms; at rest with the caret blinking two frames a second of 0.02 ms, with the editor unfocused
+    none (`perf duration:2` idle, 0.1 % CPU).
+  - Checks: `CodeEditingTests.FileBufferTests` (typing taken on its revision and saved in place, several changes, a
+    reload while typing refusing the stale edit, merge then conflict and Use Disk Version, CRLF kept on disk,
+    `code.edit` as an undoable change, read-only, the parse handed on, folds); `MGChatTests.CodingSideCodeTests` (typing
+    and undo reaching main, read-only, main's edit undone in the editor, a reload while typing dropped by epoch, main's
+    edit while typing carried by the reset, the caret's line and column across a reset that replaces only what
+    differs, tokens taken at their revision only, a document made later, the menu and ⌘L, ⌘F and Esc, goldens
+    `side-code-editor` light and dark); `--smoke-explorer` (the side panel's editor: line 3 revealed, the document
+    coloured, Reply and the menu, typing pins a tab; buffers with editors of their own: read-only refuses typing, a
+    reload keeps the caret's line, a merge, a reload raced against typing, a conflict, Save Again, `code.edit` undone,
+    a wrapped Markdown file's selection) and `--smoke-metalgraphics` (`code.*`) pass; coverage has no gaps; live: a
+    real click and typing into `Editor`, scrolling, the viewer's text file, `audit` clean in the side panel, no log
+    errors.
 
 **5.6 Characters**
 - **In `MGStudios`:**
@@ -1648,7 +1688,8 @@ the library's docs)
     `TranscriptRow`, `ChatComposer` and their pieces), `StepViews`, `CollapsedText`'s `MessageBubbleText`,
     `FlowRunCard` and `FlowPhaseRow`, and `ToolCards`' cards (`ToolCard`'s view, `PermissionCard`, the to-do rows,
     `PermissionModeMenu`, `QuestionCard`, `PlanCard`, `RewindCard`).
-  - Kept, as the coding chat's side panel (5.5) still draws them: `MarkdownView` (`PlansPane`, `FilePreview`), with
+  - Kept, as the coding chat's side panel (5.5) still draws them: `MarkdownView` (`PlansPane`, `FilePreview`; no view
+    uses it since 5.5's second part), with
     `ChatMediaViewer`'s inline media; `DiffView` (`GitChangesPane`); `PlanAnswerControls` (`PlansPane`); `FlowCards`'
     glyph and clock (`FlowPanel`, `SidePanel`).
   - What the surfaces' logic used moved out of the SwiftUI files: `AgentRuns` and `ComposerSuggestion(s)` to

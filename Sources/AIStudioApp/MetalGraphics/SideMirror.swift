@@ -52,6 +52,7 @@ final class SideMirror {
     private var previews: [String: (view: NSView, revision: Int)] = [:]
     /// The names of the native hosts this mirror put in the chat.
     private var hostNames: Set<String> = []
+    private var codeNames: Set<String> = []
     private var shown3D: URL?
 
     init(doc: ChatDocument, chat: ChatSurfaceChat, app: AppModel) {
@@ -286,6 +287,7 @@ final class SideMirror {
         }
         if data.preview.kind != "model3d" { self.drop3D() }
         self.keepHosts("code:", Set(list.tabs.map { "code:" + $0 }))
+        self.keepCodes(Set(list.tabs.map { "code:" + $0 }))
         put(self.side, \.editor, data)
     }
 
@@ -325,15 +327,19 @@ final class SideMirror {
             p.loading = !buffer.loaded
             p.error = buffer.loadError ?? ""
             if kind == .markdown, buffer.loaded {
-                _ = buffer.edits
+                _ = buffer.revision
                 p.markdown = buffer.text
             }
             p.host = "code:" + rel
-            if self.chat.host(p.host) == nil || SideHosts.host(for: buffer) !== self.chat.host(p.host) {
-                self.chat.setHost(p.host, SideHosts.host(for: buffer, label: "Editor") { buffer.scrollView })
+            if buffer.loaded, buffer.loadError == nil {
+                // The editor's document follows the buffer (`SideCodeBridge`); one per buffer, so a chat made again
+                // shows the same editor.
+                let sync = SideCodeBridge.sync(for: buffer)
+                if self.chat.code(p.host) !== sync { self.chat.setCode(p.host, sync) }
+                SideCodeBridge.update(buffer, path: rel, replies: ChatQuoting.active)
             }
             p.bar = self.bar(buffer)
-            p.canReply = buffer.replyAnchor != nil && ChatQuoting.active
+            p.canReply = buffer.selection.length > 0 && ChatQuoting.active
         }
         return p
     }
@@ -790,6 +796,12 @@ final class SideMirror {
 
     /// The chat's hosts named with `prefix` that are still wanted; the others (a closed page, terminal or file) go,
     /// and their views with them.
+    /// Drops the editors of files no longer open.
+    private func keepCodes(_ wanted: Set<String>) {
+        for name in self.codeNames where !wanted.contains(name) { self.chat.setCode(name, nil) }
+        self.codeNames = wanted.filter { self.chat.code($0) != nil }
+    }
+
     private func keepHosts(_ prefix: String, _ wanted: Set<String>) {
         let names = self.hostNames.filter { $0.hasPrefix(prefix) }
         for name in names where !wanted.contains(name) {

@@ -177,7 +177,8 @@ public final class ChatViewerView: SingleChildElement {
     let store: ChatSurfaceStore
     private let slot = ChatSlot()
     private weak var context: UIContext?
-    private var shown: (Bool, [ChatMediaItem], Int, [ChatButtonSpec], String)?
+    private var shown: (Bool, [ChatMediaItem], Int, [ChatButtonSpec], String, ChatViewerPreview)?
+    private let code = SideCodeHolder()
 
     public init(store: ChatSurfaceStore = .shared) {
         self.viewer = store.viewer
@@ -204,10 +205,11 @@ public final class ChatViewerView: SingleChildElement {
     }
 
     private func refresh(_ context: UIContext) {
-        let now = (self.viewer.shown, self.viewer.items, self.viewer.index, self.viewer.buttons, self.viewer.status)
-        if let s = self.shown, s.0 == now.0, s.1 == now.1, s.2 == now.2, s.3 == now.3, s.4 == now.4 { return }
+        let now = (self.viewer.shown, self.viewer.items, self.viewer.index, self.viewer.buttons, self.viewer.status, self.viewer.preview)
+        if let s = self.shown, s.0 == now.0, s.1 == now.1, s.2 == now.2, s.3 == now.3, s.4 == now.4, s.5 == now.5 { return }
         self.shown = now
         guard now.0, now.2 >= 0, now.2 < now.1.count else {
+            self.code.show(nil)
             self.slot.set([], context)
             return
         }
@@ -225,13 +227,25 @@ public final class ChatViewerView: SingleChildElement {
             // The app's 3D viewport (MGSurfaces' viewer "chat-viewer", which the app's bridge keeps on this file).
             media = Model3DPane(id: "chat-viewer").padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
         case .file:
-            // A text file, a PDF: the app's preview, in a native view (on top: nothing is over the viewer).
-            if let host = store.chat("viewer").host("preview") {
-                media = NativeView(host).padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
+            // Text or code in the read-only editor, Markdown rendered, a PDF or anything else in a native view (on top:
+            // nothing is over the viewer).
+            let preview = now.5
+            let inset = Inset(left: 40, top: 56, right: 40, bottom: 40)
+            if preview.kind == "code", let sync = store.chat("viewer").code("preview") {
+                self.code.show(sync.editorView())
+                media = ChatUI.anchored("viewer-code", chat: "viewer", store: store, self.code).padding(inset)
+            } else if preview.kind == "markdown" {
+                media = ScrollView {
+                    MarkdownText(preview.markdown).padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(inset)
+            } else if preview.kind == "native", let host = store.chat("viewer").host("preview") {
+                media = NativeView(host).padding(inset)
             } else {
                 media = Text(item.title).foregroundColor(.secondaryLabel)
             }
         }
+        if item.kind != .file || now.5.kind != "code" { self.code.show(nil) }
         let count = now.1.count
         let bar = HStack(spacing: 10) {
             Text(item.title).font(Theme.current.typography.headline).lineLimit(1)
