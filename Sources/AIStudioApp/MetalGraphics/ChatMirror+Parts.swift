@@ -195,6 +195,8 @@ extension ChatMirror {
                 ChatButtonSpec("Cancel", action: self.act("rewind:cancel") { doc.rewindTarget = nil; doc.rewindFiles = nil }),
             ]
             c.card = card
+        } else if let card = self.uiAccessCard() {
+            c.card = card
         }
         // The character's media waiting for an OK
         c.bar = chats.host.featureBarEntries(doc).map { e in

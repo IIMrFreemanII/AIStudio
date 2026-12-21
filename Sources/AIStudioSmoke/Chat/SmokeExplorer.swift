@@ -21,6 +21,12 @@ extension SmokeTest {
             if cond { say("ok: \(what)") } else { say("FAIL: \(what)"); ok = false }
         }
         func settle(_ s: Double = 0.4) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+        /// Waits for test anchors: the MetalGraphics chat's come once its window thread has laid the change out.
+        func waitAnchors(_ names: [String], timeout: Double = 3) async -> Bool {
+            let end = Date().addingTimeInterval(timeout)
+            while names.contains(where: { MGTestAnchors.frame($0) == nil }), Date() < end { await settle(0.1) }
+            return !names.contains { MGTestAnchors.frame($0) == nil }
+        }
         func wait(_ seconds: Double, until done: @MainActor () -> Bool) async -> Bool {
             let start = Date()
             while !done() {
@@ -279,7 +285,7 @@ extension SmokeTest {
               "the header chip leaves the GPU's total to the menu (\(header.label("ready")))")
         doc.draft = "look at @mai"
         await settle()
-        check(MGTestAnchors.frame("composer-suggestions") != nil, "typing @mai shows the suggestion list")
+        check(await waitAnchors(["composer-suggestions"]), "typing @mai shows the suggestion list")
         check(MGTestAnchors.frame("permission-mode") != nil, "the mode menu is under the composer")
         doc.draft = ""
         await settle()
@@ -656,7 +662,7 @@ extension SmokeTest {
                 """))
             await settle(0.8)
             let anchors = MGTestAnchors.anchors
-            check(MGTestAnchors.frame("code-run:echo run-me-$((40+2))") != nil, "a suggested ```bash command has Run")
+            check(await waitAnchors(["code-run:echo run-me-$((40+2))"]), "a suggested ```bash command has Run")
             check(!anchors.keys.contains { $0.hasPrefix("code-run:print") }, "a Python block has no Run")
             check(anchors["code-run:echo half-writ"] == nil, "a block still being written has no Run")
             model.chatsModel.runInTerminal(doc, "echo run-me-$((40+2))")
@@ -699,7 +705,7 @@ extension SmokeTest {
         let turn = ChatTurn(role: .user, text: "See", files: attached)
         check(turn.textWithFiles.contains("`data.zip` (ZIP file"), "the model is told about the archive by name")
         await settle()
-        check(MGTestAnchors.frame("attachment:notes.pdf") != nil, "the composer shows the PDF chip")
+        check(await waitAnchors(["attachment:notes.pdf"]), "the composer shows the PDF chip")
 
         // The sidebar: the rail of panel icons at the left edge, the Sessions panel with the project's group and a
         // one-line row.
@@ -708,6 +714,8 @@ extension SmokeTest {
         defaults.set(SidebarPanel.chats.rawValue, forKey: "sidebarPanel")
         defaults.set(true, forKey: "sidebarOpen")
         await settle(0.6)
+        _ = await waitAnchors(["app-sidebar", "sidebar-rail", "sidebar-tab:queue", "new-session",
+                           "session-group:project:\(repo.path)", "session-row:\(doc.id.uuidString)"])
         let sidebarParts = ["app-sidebar", "sidebar-rail", "sidebar-tab:queue", "new-session"].filter { MGTestAnchors.frame($0) == nil }
         check(sidebarParts.isEmpty, "the sidebar shows the rail of panel icons and New session (missing: \(sidebarParts))")
         if let rail = MGTestAnchors.frame("sidebar-rail"), let panel = MGTestAnchors.frame("app-sidebar") {
@@ -741,8 +749,7 @@ extension SmokeTest {
             let long = ChatTurn(role: .user, text: String(repeating: "alpha bravo charlie delta\n", count: 400))
             doc.transcript.append(long)
             await settle()
-            check(MGTestAnchors.frame("message-more:\(long.id.uuidString)") != nil
-                  && MGTestAnchors.frame("message-open:\(long.id.uuidString)") != nil, "a long message shows Show more and Open")
+            check(await waitAnchors(["message-more:\(long.id.uuidString)", "message-open:\(long.id.uuidString)"]), "a long message shows Show more and Open")
             check(MGTestAnchors.frame("status-line") == nil && MGTestAnchors.frame("tool-step:smoke-task") != nil,
                   "a finished run keeps its steps inline, without the status line")
         }

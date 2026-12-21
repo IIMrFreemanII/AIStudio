@@ -214,12 +214,16 @@ permission's `Allow`, `Always Allow …`, `Deny` under it), back-to-back reads o
 the agent (optional)` and `Keep Planning`, a run's foot (`Regenerate`, `Copy`, `Reply to This Message`, the stats, a
 failed reply's `Details`, `Try Again`, `Compact`), the follow-up chips by their text; the composer: the field `Message`
 (↩ sends, ⇧↩ a new line, ↑ in an empty field the last message, ⇧⇥ the mode, Esc closes the suggestions or stops),
-`Send`, `Stop`, `Attach Files`, `Dictate`, the mode and effort menus, the context ring (`.help` "Context: …", a click
+`Send`, `Stop`, `Attach Files`, `Dictate`, the mode and effort menus, a prompt chat's bar (`Prompt Chat Record`, its
+tries' buttons) and cost card (`Run`, `Cancel`), a widget's page (a `NativeView` labelled `Widget`), a flow's and a
+proposed session's cards' buttons, the context ring (`.help` "Context: …", a click
 opens its popover with `Compact`), the "/" and "@" suggestions (a `MentionPopup`), the quote's `Don't Reply to It`, the
 queued message's `Edit` and `Don't Send It`, the MCP bar's `Trust` and `Not Now`, the rewind card's buttons, a
 character's media bar's `Skip`, `Take It`/`Make It`, `Quality`. A coding chat's side panel and its expanded editor are
 still SwiftUI, in `NativeView`s (`Side panel`, `Editor`) beside or instead of the transcript (phase 5.5). The media
-viewer covers the window (`Chat Viewer`: an `ImageViewer` or a `MediaPlayer`, `Previous`, `Next`, `Close`, Esc).
+viewer covers the window (`Chat Viewer`: an `ImageViewer` or a `MediaPlayer`, a 3D model or a document in the
+`Preview` native view; `Previous`, `Next`, `Make 3D`, `Open as 3D Object`, `Upscale to 4K, Fast`/`Quality`,
+`Go to Source`, `Close`, Esc). The 3D object's workspace hosts its chat as a surface of its own (scene `chat-<id>`).
 The Studio agent's and the smoke checks' anchors come from the tree's frames: `tool-step:<call>`, `command-tail:<call>`,
 `task-steps:<call>`, `look-group:<key>`, `plan-row:<call>`, `run-buttons`, `run-buttons-old`, `run-stats`,
 `reply-error`, `try-again`, `error-details`, `adopt-plan`, `status-line`, `status-activity`, `status-todos`,
@@ -229,7 +233,7 @@ The Studio agent's and the smoke checks' anchors come from the tree's frames: `t
 
 | Command | Arguments | Does |
 | --- | --- | --- |
-| `chat.inspect` | `id` | the chat on its surface: `title`, `kind`, `front`, `helper`, `kept`, `streaming`, `pinned`, `empty`, `model`, `engine`, `headerItems`, `composer` (`draft`, `placeholder`, `running`, `canSend`, `mode`, `effort`, `context`, `suggestions`, `attachments`, `notices`, `quote`, `queued`), `waiting` (a permission, question or plan and its `call`), `rows` (`id`, `kind`: user, reply, step, looks, foot, event, summary, status, followUps; `title`, `text`, `status`, `expanded`, `asking`, `error`, `streaming`) |
+| `chat.inspect` | `id` | the chat on its surface: `card` (the rewind or macOS access card's title), `bar` (a prompt chat's bar: "3 tries"), `gate` (its cost card is up), `title`, `kind`, `front`, `helper`, `kept`, `streaming`, `pinned`, `empty`, `model`, `engine`, `headerItems`, `composer` (`draft`, `placeholder`, `running`, `canSend`, `mode`, `effort`, `context`, `suggestions`, `attachments`, `notices`, `quote`, `queued`), `waiting` (a permission, question or plan and its `call`), `rows` (`id`, `kind`: user, reply, step, looks, foot, event, summary, status, followUps; `title`, `text`, `status`, `expanded`, `asking`, `error`, `streaming`) |
 | `chat.new` | `kind` (`chat`, `coding` with `project`, `prompt`, `character`) | File ▸ New Chat, New Coding Chat…, New Prompt Chat (a coding chat in `project`); `character` opens the gallery (File ▸ New Character Chat…) |
 | `chat.open` | `id` | a session's row: the chat in front |
 | `chat.close` | `id` (default: in front) | ⌘W on the chat: it leaves the front and the recent chats |

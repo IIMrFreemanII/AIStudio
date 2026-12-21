@@ -8,6 +8,7 @@ import LLMClient
 import MGDesign
 import MovieCore
 import PromptStudio
+import UIControl
 
 // What the chat's views show, worked out without a UI (docs/metalgraphics-migration-plan.md, phase 5.4): the
 // MetalGraphics chat's bridge reads it, and the SwiftUI chat's views did the same work inline until they go. This file
@@ -558,4 +559,125 @@ package enum ChatFacts {
     @MainActor package static func dictationProblem(_ doc: ChatDocument) -> String? { ChatDictation.shared.problem(in: doc) }
     @MainActor package static func toggleDictation(_ doc: ChatDocument) { ChatDictation.shared.toggle(doc) }
     @MainActor package static func todoListIsCurrent(_ doc: ChatDocument) -> Bool { doc.transcript.todoListIsCurrent }
+
+    /// The viewer's buttons for the file in front: Make 3D on a picture, Open as 3D Object on a GLB (not one from a 3D
+    /// object), Upscale to 4K (Fast, Quality) where 4K would make it bigger, Go to Source; and an upscale's status line.
+    @MainActor package static func viewerActions(_ model: ChatsModel, _ item: ChatViewerItem)
+        -> (status: String, buttons: [(title: String, symbol: String, help: String, anchor: String, action: @MainActor () -> Void)]) {
+        guard item.urls.indices.contains(item.index) else { return ("", []) }
+        let url = item.urls[item.index]
+        let title = item.titles.flatMap { $0.indices.contains(item.index) ? $0[item.index] : nil }
+        guard let host = model.host as (any ChatsHost)? else { return ("", []) }
+        var out: [(title: String, symbol: String, help: String, anchor: String, action: @MainActor () -> Void)] = []
+        let fromObject: Bool = { if case .object3d = item.source { return true }; return false }()
+        if PreviewKind.of(url) == .image {
+            out.append(("Make 3D", "cube", "Make a 3D model of this picture: a new 3D object with it as the concept (a cost sheet asks first when it's over your Ask-over line)",
+                        "viewer-make-3d", { [weak model] in model?.chatViewer = nil; host.makeObject3D(fromPicture: url, title: title) }))
+        } else if url.pathExtension.lowercased() == "glb", !fromObject {
+            out.append(("Open as 3D Object", "cube.transparent", "Open this model as a new 3D object, to adjust it, pin problems or ask its agent",
+                        "viewer-open-3d-object", { [weak model] in model?.chatViewer = nil; host.openModelAsObject3D(url, title: title) }))
+        }
+        if host.upscaling[url] == nil, host.canUpscale(url) {
+            out.append(("Upscale to 4K, Fast", "arrow.up.left.and.arrow.down.right", "Upscale this to 4K with SeedVR2 3B on the cloud GPU; a cost sheet asks first",
+                        "viewer-upscale", { host.upscale(url, fast: true, source: item.source) }))
+            out.append(("Upscale to 4K, Quality", "arrow.up.left.and.arrow.down.right", "Upscale this to 4K with SeedVR2 7B on the cloud GPU; a cost sheet asks first",
+                        "", { host.upscale(url, fast: false, source: item.source) }))
+        }
+        if let source = item.source {
+            out.append(("Go to Source", "arrow.up.forward.square", ChatMediaViewer.sourceHelp(source), "viewer-go-to-source",
+                        { [weak model] in model?.chatViewer = nil; host.openRecent(source) }))
+        }
+        return (host.upscaling[url] ?? "", out)
+    }
+
+    /// A card as data: its title, symbol, text, whether it failed, and its buttons.
+    package struct Card {
+        package var title: String
+        package var symbol: String
+        package var text: String
+        package var failed: Bool
+        package var buttons: [(title: String, prominent: Bool, action: @MainActor () -> Void)]
+    }
+
+    /// A `flow` call once its run exists: the run's name, agents, phase and error, Open, Stop, Resume, Save Flow…,
+    /// Remove Worktrees.
+    @MainActor package static func flowCard(_ model: ChatsModel, _ doc: ChatDocument, _ call: ToolCall, _ result: ChatTurn?) -> Card? {
+        guard doc.toolStatus(result) != "running", let id = doc.flowRunID(for: call, result: result), let run = model.flowController(id) else { return nil }
+        let r = run.run
+        let done = r.agents.filter { $0.status == .done || $0.status == .cached }.count
+        var text = "\(done)/\(r.agents.count) agents"
+        if let p = r.currentPhase, r.status == .running { text += " · \(p)" }
+        if let e = r.error, r.status == .failed { text += "\n\n" + e }
+        var buttons: [(title: String, prominent: Bool, action: @MainActor () -> Void)] = [
+            ("Open", false, { [weak model] in model?.openFlowPanel(r.id, in: doc) }),
+        ]
+        if r.status == .running && !run.readOnly { buttons.append(("Stop", false, { run.stop() })) }
+        if r.isFinished {
+            buttons.append(("Resume", false, { [weak model] in model?.resumeFlow(r, in: doc) }))
+            buttons.append(("Save Flow…", false, { [weak model] in
+                guard let model else { return }
+                var actions: [MGAlertAction] = []
+                if doc.projectURL != nil { actions.append(MGAlertAction(label: "In the Project") { model.saveFlow(r, personal: false, chat: doc) }) }
+                actions.append(MGAlertAction(label: "Personal") { model.saveFlow(r, personal: true, chat: doc) })
+                actions.append(.cancel())
+                model.host.alerts.alert("Save “\(r.meta.name)” as a flow?",
+                                        message: "Project flows live in .aistudio/flows and go with the repository; personal ones are for all projects.",
+                                        actions: actions)
+            }))
+            if !r.branches.isEmpty { buttons.append(("Remove Worktrees", false, { [weak model] in model?.removeFlowWorktrees(r, chat: doc) })) }
+        }
+        let symbol = r.status == .failed ? "xmark.octagon" : r.status == .running ? "arrow.triangle.2.circlepath" : "checkmark.circle"
+        return Card(title: r.meta.name, symbol: symbol, text: text, failed: r.status == .failed, buttons: buttons)
+    }
+
+    /// A `propose_session` call: the session it proposes, and Start Session and Dismiss (or Open once started).
+    @MainActor package static func proposalCard(_ model: ChatsModel, _ doc: ChatDocument, _ call: ToolCall, _ result: ChatTurn?) -> Card? {
+        let spec: SessionSpec
+        if let p = doc.proposals[call.id] {
+            spec = p.spec
+        } else {
+            guard let a = try? ToolArgs(json: call.arguments), let title = a.string("title"), let prompt = a.string("prompt") else { return nil }
+            let context = a.string("context").flatMap(SessionSpec.Context.init(rawValue:)) ?? .fresh
+            spec = SessionSpec(title: title, prompt: prompt, context: context, worktree: a.raw["worktree"] == nil ? true : a.bool("worktree"))
+        }
+        var buttons: [(title: String, prominent: Bool, action: @MainActor () -> Void)] = []
+        if let decision = doc.proposalDecisions[call.id] {
+            if let id = decision { buttons.append(("Open", false, { [weak model] in model?.openChat(id) })) }
+        } else if result != nil {
+            buttons.append(("Start Session", true, { [weak model] in
+                Task { @MainActor in
+                    guard let model else { return }
+                    do {
+                        let info = try await model.startChild(spec, parent: doc)
+                        doc.proposalDecisions[call.id] = .some(info.id)
+                    } catch {
+                        doc.attachNote = error.localizedDescription
+                    }
+                }
+            }))
+            buttons.append(("Dismiss", false, { doc.proposalDecisions[call.id] = .some(nil) }))
+        }
+        let state = doc.proposalDecisions[call.id].map { $0 == nil ? " · Dismissed" : " · Started" } ?? ""
+        return Card(title: "New session: \(spec.title)" + state, symbol: "plus.rectangle.on.rectangle", text: spec.prompt, failed: false, buttons: buttons)
+    }
+
+    /// The card for a macOS permission the `ui_*` tools lack: its words, and Open System Settings, Check Again, Close.
+    @MainActor package static func uiAccessCard(_ doc: ChatDocument, _ kind: UIAccessKind)
+        -> (title: String, lines: [String], buttons: [(title: String, prominent: Bool, anchor: String, action: @MainActor () -> Void)]) {
+        let lines = [kind == .accessibility ? "Accessibility lets the agent read and click other apps' windows."
+                     : "Screen Recording lets the agent take screenshots and recordings of a window.",
+                     "After turning it on, macOS may ask you to quit and reopen AIStudio."]
+        return ("Let AIStudio see and use apps", lines, [
+            ("Open System Settings", true, "ui-access-open", {
+                UIDriver.requestAccess(accessibility: kind == .accessibility, screenRecording: kind == .screenRecording)
+                let pane = kind == .accessibility ? "Privacy_Accessibility" : "Privacy_ScreenCapture"
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) { NSWorkspace.shared.open(url) }
+            }),
+            ("Check Again", false, "ui-access-check", {
+                let access = UIDriver(filesFolder: FileManager.default.temporaryDirectory).access()
+                if kind == .accessibility ? access.accessibility : access.screenRecording { doc.uiAccessNeeded = nil }
+            }),
+            ("Close", false, "ui-access-close", { doc.uiAccessNeeded = nil }),
+        ])
+    }
 }

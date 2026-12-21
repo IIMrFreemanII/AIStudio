@@ -312,6 +312,18 @@ extension SmokeTest {
             check(r["kind"].string == "prompt" && items.count >= 4,
                   "tree: the prompt chat's header has its pins (\(items.joined(separator: ", ")))")
             check((r["rows"].array ?? []).contains { $0["kind"].string == "step" }, "tree: its drafts are tool steps")
+            check(r["bar"].string?.hasSuffix("tries") == true || r["bar"].string?.hasSuffix("try") == true,
+                  "tree: its bar counts the tries (\(r["bar"].string ?? ""))")
+            // A draft's cost card, drawn above the composer by the tree; Cancel declines it.
+            model.chatsModel.sendText(doc, "a red fox in the snow")
+            for _ in 0..<300 where doc.costGate == nil && doc.isStreaming { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            let gated = try? await chatCommand("chat.inspect", ["id": .string(doc.id.uuidString)])
+            check(doc.costGate != nil && gated?["gate"].bool == true,
+                  "tree: a draft's cost card shows above the composer (gate \(doc.costGate != nil), shown \(gated?["gate"].bool ?? false))")
+            doc.costGate = nil
+            model.chatsModel.stopReply(doc)
+            for _ in 0..<100 where doc.isStreaming { try? await Task.sleep(for: .milliseconds(100)) }
         } else {
             check(false, "tree: chat.inspect reads the prompt chat")
         }

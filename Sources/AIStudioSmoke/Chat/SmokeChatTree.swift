@@ -75,6 +75,24 @@ extension SmokeTest {
                 check(false, "chat.send: \(error)")
             }
         }
+        if send != nil {
+            // The widget the interactive run showed is a row of its own, in a native view.
+            if doc.transcript.turns.contains(where: { $0.toolCalls.contains { $0.name == "show_widget" } }) {
+                let r = try? await chatCommand("chat.inspect", ["id": .string(id)])
+                check(r?["rows"].array?.contains { $0["kind"].string == "widget" } == true, "a widget is a row of its own (its page in a native view)")
+            }
+            // A question, answered on its card through chat.answer, as its option and Submit do.
+            _ = try? await chatCommand("chat.compose", ["id": .string(id), "text": "ask me which database"])
+            _ = try? await chatCommand("chat.send", ["id": .string(id)])
+            for _ in 0..<300 where doc.question == nil && doc.isStreaming { try? await Task.sleep(for: .milliseconds(50)) }
+            let asked = try? await chatCommand("chat.inspect", ["id": .string(id)])
+            check(asked?["waiting"]["question"].string?.isEmpty == false && asked?["rows"].array?.contains { $0["asking"].bool == true } == true,
+                  "the question waits on its card")
+            _ = try? await chatCommand("chat.answer", ["id": .string(id), "answers": [["choices": ["Postgres"]]]])
+            let start = Date()
+            while doc.isStreaming, Date().timeIntervalSince(start) < 30 { try? await Task.sleep(for: .milliseconds(100)) }
+            check(doc.transcript.turns.last?.text == "Done: The user answered: Database: Postgres", "chat.answer answers it (\(doc.transcript.turns.last?.text.prefix(60) ?? "none"))")
+        }
         do {
             _ = try await chatCommand("chat.answer", ["id": .string(id), "permission": "allow"])
             check(false, "chat.answer refuses when nothing waits")

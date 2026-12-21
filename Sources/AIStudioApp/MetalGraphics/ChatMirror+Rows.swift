@@ -313,6 +313,7 @@ extension ChatMirror {
         if waiting, !doc.isAgent { d.waiting = ChatFacts.waitingLine(doc) }
         d.streaming = live && text.isEmpty && (t.reasoning ?? "").isEmpty && d.waiting.isEmpty && t.toolCalls.isEmpty
         d.runsCode = doc.isCoding
+        if d.runsCode { d.closedCodeBlocks = ChatRowData.closedCodeBlocks(in: d.text) }
         if !text.isEmpty {
             d.buttons = [ChatButtonSpec("Copy", action: self.act("copy:" + key) { [weak self] in self?.copy(t.text) }, symbol: "doc.on.doc", help: "Copy", style: .icon),
                          ChatButtonSpec("Reply to This Message", action: self.act("reply:" + key) { [weak chats] in chats?.quote(doc, t.text, from: t) },
@@ -444,6 +445,22 @@ extension ChatMirror {
             d.planStatus = status == "running" ? "Waiting…" : result?.toolDetail ?? result?.text ?? "Not answered"
             if doc.isCoding { d.planOpen = self.act("plan:open:" + id) { [weak chats] in chats?.showPlan(doc, id) } }
             d.anchor = "plan-row:" + id
+            return
+        case "show_widget":
+            d.kind = .widget
+            d.title = arg("title") ?? "Widget"
+            return
+        case "propose_session", "flow":
+            let card = call.name == "flow" ? ChatFacts.flowCard(chats, doc, call, result) : ChatFacts.proposalCard(chats, doc, call, result)
+            guard let card else { break }
+            d.kind = .event
+            d.title = card.title
+            d.detail = card.symbol
+            d.text = card.text
+            d.failed = card.failed
+            d.buttons = card.buttons.enumerated().map { i, b in
+                ChatButtonSpec(b.title, action: self.act("card:\(id):\(i)", b.action), style: b.prominent ? .prominent : .bordered)
+            }
             return
         case "todo_write":
             let todos = TodoWriteTool.list(json: call.arguments)

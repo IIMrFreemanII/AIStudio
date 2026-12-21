@@ -33,7 +33,11 @@ extension SmokeTest {
                 return (error as? AutomationError)?.code == code
             }
         }
-        check(await refuses("chat.inspect", .object([:]), "not_enabled"), "the chat commands say the chats are SwiftUI while the flag is off")
+        if !ChatBridge.isOn {
+            check(await refuses("chat.inspect", .object([:]), "not_enabled"), "the chat commands say the chats are SwiftUI while the flag is off")
+        } else {
+            check(true, "(the chat flag is on in this suite: its off check is skipped)")
+        }
         _ = await run("settings.set", ["key": .string(ChatBridge.flagKey), "value": true])
         try? await Task.sleep(for: .milliseconds(200))
         check(d.bool(forKey: ChatBridge.flagKey), "settings.set turns the chat flag on, as Settings ▸ General's toggle does")

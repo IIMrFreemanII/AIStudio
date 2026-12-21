@@ -40,6 +40,8 @@ final class ChatMirror {
     private var lastHighlight: UUID?
     /// A note from the last attach (too big, not a text file…).
     var notice: String?
+    /// The quotes posted by text views and code blocks ("Reply with Selection", ⌘L), as SwiftUI's chat takes them.
+    private var quoting: NSObjectProtocol?
 
     init(doc: ChatDocument, app: AppModel, bridge: ChatBridge, compact: Bool) {
         self.doc = doc
@@ -49,6 +51,12 @@ final class ChatMirror {
         self.chat = bridge.store.chat(doc.id.uuidString)
         self.reported = doc.draft
         self.attachHosts()
+        // On screen (or kept built behind the one in front), as SwiftUI's chat counts itself: "Reply with Selection"
+        // and a file's "Reply to Lines" are offered.
+        ChatQuoting.visibleChats += 1
+        self.quoting = NotificationCenter.default.addObserver(forName: ChatQuoting.notification, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated { self?.quote(note.object as? String) }
+        }
         if let chats = app.chatsModel as ChatsModel? {
             Task { await chats.llm.refreshAll() }
             chats.refreshGitSoon(doc)
@@ -57,7 +65,22 @@ final class ChatMirror {
         }
     }
 
-    func detach() { self.detached = true }
+    func detach() {
+        guard !self.detached else { return }
+        self.detached = true
+        ChatQuoting.visibleChats -= 1
+        if let quoting { NotificationCenter.default.removeObserver(quoting) }
+        self.quoting = nil
+    }
+
+    /// A posted passage: the chat holding it takes it, else the one in front (not a kept one behind it).
+    private func quote(_ text: String?) {
+        guard let text, !self.detached, let app, let chats = self.chats, let bridge else { return }
+        let id = self.doc.id.uuidString
+        guard self.compact || bridge.store.centre.front == id else { return }
+        let holds = self.doc.transcript.turns.contains { $0.text.contains(text) || ($0.toolDetail ?? "").contains(text) }
+        if holds || (app.activeChat === self.doc && !self.compact) { chats.quoteSelection(self.doc, text) }
+    }
 
     private var chats: ChatsModel? { self.app?.chatsModel }
 
@@ -76,6 +99,9 @@ final class ChatMirror {
         guard !self.detached, let chats else { return }
         let state = withObservationTracking { () -> (ChatHeaderData, ChatBannerData, ChatEmptyData, ChatComposerData, [ChatRowItem], Bool) in
             let rows = self.rows(chats)
+            // The app's parts (a prompt chat's bar and cost card, the widgets' hosts), and what they read.
+            self.fillParts(chats)
+            _ = (self.doc.costGate, self.doc.uiAccessNeeded, self.doc.editorExpanded, self.doc.sidePanel)
             return (self.header(chats), self.banners(chats), self.empty(chats), self.composer(chats), rows, self.doc.isStreaming)
         } onChange: { [weak self] in
             Task { @MainActor in self?.scheduleMirror() }

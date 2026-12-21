@@ -136,13 +136,15 @@ enum ChatUI {
     }
 
     /// Pictures and videos as thumbnails, files as chips; a click opens the viewer, ✕ removes a pending one.
-    static func attachments(_ items: [ChatAttachmentSpec], chat: String, store: ChatSurfaceStore, height: Float = ChatSurfaceMetrics.thumbnail) -> UIElement {
+    static func attachments(_ items: [ChatAttachmentSpec], chat: String, store: ChatSurfaceStore, height: Float = ChatSurfaceMetrics.thumbnail,
+                            tool: Bool = false) -> UIElement {
         WrapStack(spacing: 6, lineSpacing: 6) { () -> [UIElement] in
-            items.map { Self.attachment($0, chat: chat, store: store, height: height) }
+            items.map { Self.attachment($0, chat: chat, store: store, height: height, tool: tool) }
         }
     }
 
-    static func attachment(_ a: ChatAttachmentSpec, chat: String, store: ChatSurfaceStore, height: Float) -> UIElement {
+    /// A tool's media is named `tool-image:`, `tool-video:` or `tool-model3d:`; a message's `attachment:`.
+    static func attachment(_ a: ChatAttachmentSpec, chat: String, store: ChatSurfaceStore, height: Float, tool: Bool = false) -> UIElement {
         let open: () -> Void = { [weak store] in if !a.action.isEmpty { store?.request(.invoke(chat, a.action)) } }
         var element: UIElement
         switch a.kind {
@@ -197,7 +199,8 @@ enum ChatUI {
             }
         }
         if !a.help.isEmpty { element = element.help(a.help) }
-        return Self.anchored("attachment:\(a.name)", chat: chat, store: store, element)
+        let prefix = !tool ? "attachment:" : a.kind == .model3D ? "tool-model3d:" : a.kind == .video ? "tool-video:" : "tool-image:"
+        return Self.anchored(prefix + a.name, chat: chat, store: store, element)
     }
 
     /// Names a control for the Studio agent's pointer and the smoke checks: its frame is kept in the store while it

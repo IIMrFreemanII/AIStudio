@@ -238,6 +238,31 @@ final class ChatSurfaceTests: XCTestCase {
         XCTAssertTrue(user.child === userChild, "the other rows are not touched")
     }
 
+    func testRunComesOnlyWhenAStreamedFenceCloses() {
+        let store = ChatSurfaceStore()
+        func reply(_ text: String) -> ChatRowData {
+            var d = ChatRowData(kind: .reply)
+            d.title = "Agent"
+            d.text = text
+            d.runsCode = true
+            d.closedCodeBlocks = ChatRowData.closedCodeBlocks(in: text)
+            return d
+        }
+        let open = "Run this:\n\n```bash\necho half-writ"
+        XCTAssertEqual(ChatRowData.closedCodeBlocks(in: open), 0)
+        XCTAssertEqual(ChatRowData.closedCodeBlocks(in: open + "\n```\n\n```python\nprint(1)\n```"), 2)
+        let rows = [self.row("t:r", .reply) { $0 = reply(open) }]
+        let (h, _) = self.surface(store, rows)
+        func runs() -> Int {
+            let labels: [Text] = h.all(Text.self).filter { $0.mounted && $0.text == "Run" }
+            return labels.filter { $0.nearestAncestor(MarkdownText.self) != nil }.count
+        }
+        XCTAssertEqual(runs(), 0, "a fence still being written has no Run")
+        rows[0].data = reply(open + "\n```")
+        h.settle()
+        XCTAssertEqual(runs(), 1, "the closed fence has Run")
+    }
+
     func testRowsAppendedWhileStreamingAreInserted() {
         let store = ChatSurfaceStore()
         let rows = self.streaming()

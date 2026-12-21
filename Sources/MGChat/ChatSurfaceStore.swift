@@ -63,6 +63,9 @@ public final class ChatViewerModel {
     public var shown: Bool = false
     public var items: [ChatMediaItem] = []
     public var index: Int = 0
+    /// The file's buttons (Make 3D, Open as 3D Object, Upscale to 4K, Go to Source) and an upscale's status.
+    public var buttons: [ChatButtonSpec] = []
+    public var status: String = ""
 
     public init() {}
 }
@@ -205,6 +208,15 @@ public final class ChatSurfaceStore: @unchecked Sendable {
         self.lock.withLock {
             guard let byChat = self.frames[name] else { return nil }
             for chat in chats { if let f = byChat[chat], f.z > 0, f.w > 0 { return f } }
+            return nil
+        }
+    }
+
+    /// The same, with the chat it is in.
+    public func anchor(_ name: String, in chats: [String]) -> (chat: String, frame: SIMD4<Float>)? {
+        self.lock.withLock {
+            guard let byChat = self.frames[name] else { return nil }
+            for chat in chats { if let f = byChat[chat], f.z > 0, f.w > 0 { return (chat, f) } }
             return nil
         }
     }
