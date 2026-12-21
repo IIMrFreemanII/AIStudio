@@ -14,12 +14,14 @@ import SwiftUI
 /// the last few used stay built, hidden: going back to one shows it at once).
 struct MainCentre: View {
     @Environment(AppModel.self) private var model
+    /// The chats are the window tree's (MGChat) while the chat flag is on.
+    @AppStorage(ChatBridge.flagKey, store: AppDefaults.shared) private var treeChats = false
 
     var body: some View {
         Group {
             if let object = model.activeObject {
                 Object3DView(doc: object).id(object.id)
-            } else if model.activeChat != nil {
+            } else if model.activeChat != nil, !treeChats {
                 ZStack {
                     ForEach(model.keptChats) { chat in
                         let on = chat.id == model.activeChatID
@@ -43,10 +45,13 @@ struct MainCentre: View {
 /// The column beside the canvas: the prompt dock of this workflow, else the Graph Helper.
 struct MainHelper: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(ChatBridge.flagKey, store: AppDefaults.shared) private var treeChats = false
 
     var body: some View {
         Group {
-            if let dock = model.promptDock, dock.workflowID == model.activeTabID {
+            if treeChats {
+                Color.clear
+            } else if let dock = model.promptDock, dock.workflowID == model.activeTabID {
                 PromptDockPanel(doc: dock)
             } else {
                 HelperPanel(doc: model.active).id(model.activeTabID)
@@ -104,6 +109,33 @@ struct MainViewer3D: View {
     }
 }
 
+/// A coding chat's side panel and its rail, beside the MetalGraphics chat (as `ChatView` drew them).
+struct ChatSideColumn: View {
+    @Environment(AppModel.self) private var model
+    let doc: ChatDocument
+    @AppStorage("sidePanelWidths", store: AppDefaults.shared) private var paneWidths = ""
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if let pane = doc.sidePanel {
+                let width = SidePanelWidths.binding($paneWidths, pane)
+                CodingSidePanel(doc: doc)
+                    .frame(width: width.wrappedValue)
+                    .overlay(alignment: .leading) { MGResizeHandle(width: width, range: SidePanelWidths.range).offset(x: -3) }
+            }
+            MGDivider(vertical: true)
+            SidePanelRail(doc: doc)
+        }
+        .frame(maxHeight: .infinity)
+        .background(MG.windowBackground)
+        .environment(model.chatsModel)
+        .environment(\.openURL, OpenURLAction { url in
+            model.chatsModel.openChatLink(url, in: doc) ? .handled : .systemAction
+        })
+        .environment(\.chatFiles, ChatFilesContext(index: doc.fileIndex, folder: model.chatsModel.chatStore.filesFolder(doc.id), root: doc.projectURL))
+    }
+}
+
 @MainActor
 enum MainWindowHosting {
     /// The three hosting views, with the app's environment. Their sheets and alerts go to the window's presenter,
@@ -115,6 +147,9 @@ enum MainWindowHosting {
                 .defaultAppStorage(MetalGraphicsPreview.appStorage)
                 .mgRoot())
         }
+        // A coding chat's side panel and its expanded editor, in the MetalGraphics chat (still SwiftUI until 5.5).
+        ChatBridge.makeSide = { model, doc in host(ChatSideColumn(doc: doc)) }
+        ChatBridge.makeEditor = { model, doc in host(FileEditorArea(doc: doc, expanded: true).environment(model.chatsModel)) }
         return (host(MainCentre()), host(MainHelper()), host(MainSidebarPanel()), host(MainResult3D()), host(MainViewer3D()))
     }
 }

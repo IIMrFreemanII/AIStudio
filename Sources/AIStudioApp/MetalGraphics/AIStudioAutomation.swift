@@ -68,6 +68,7 @@ package enum AIStudioAutomation {
                 case "showModelWires": m.showModelWires = try flag()
                 case "snapToGrid": m.snapToGrid = try flag()
                 case "showMinimap": m.showMinimap = try flag()
+                case "metalGraphicsChat": m.metalGraphicsChat = try flag()
                 case "memoryBudget":
                     guard let v = value.number, (0.5 ... 0.95).contains(v) else {
                         throw AutomationError("invalid_argument", "memoryBudget takes 0.5 to 0.95.")
@@ -77,7 +78,7 @@ package enum AIStudioAutomation {
                 case "editPrompt": m.editPrompt = try text()
                 case "describePrompt": m.describePrompt = try text()
                 default:
-                    throw AutomationError("invalid_argument", "settings.set takes appearance, wireStyle, showModelWires, snapToGrid, showMinimap, memoryBudget, enhancePrompt, editPrompt or describePrompt.")
+                    throw AutomationError("invalid_argument", "settings.set takes appearance, wireStyle, showModelWires, snapToGrid, showMinimap, metalGraphicsChat, memoryBudget, enhancePrompt, editPrompt or describePrompt.")
                 }
                 return try settingsInspect()
             },
@@ -759,7 +760,7 @@ package enum AIStudioAutomation {
         let m = SettingsStore.shared.model
         var result: [String: AutomationValue] = [
             "appearance": .string(m.appearance), "wireStyle": .string(m.wireStyle),
-            "showModelWires": .bool(m.showModelWires), "snapToGrid": .bool(m.snapToGrid), "showMinimap": .bool(m.showMinimap),
+            "showModelWires": .bool(m.showModelWires), "snapToGrid": .bool(m.snapToGrid), "showMinimap": .bool(m.showMinimap), "metalGraphicsChat": .bool(m.metalGraphicsChat),
             "memoryBudget": .number(m.memoryBudget), "memoryTotalGB": .number((m.memoryTotalGB * 10).rounded() / 10),
             "libraryPath": .string(m.libraryPath), "libraryNext": .string(m.libraryNext),
             "modelPath": .string(m.modelPath), "outputDirectory": .string(m.outputDirectory),

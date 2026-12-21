@@ -74,6 +74,13 @@ here. Commands, labels and limits: `docs/Automation.md`.
   title}`, `sessions.pin`/`sessions.archive {id, on}`, `sessions.fork {id}`, `sessions.stop {id}`, `sessions.delete
   {id}` (asks first); its controls by label (`New session`, `More`, `Search sessions`, a session's title as a
   `ListRow`, `Pin`, `Archive`).
+- **Chat** (MetalGraphics, scene `main`, with the chat flag on: `settings.set {key: "metalGraphicsChat", value: true}`):
+  `chat.inspect {id}`, `chat.new {kind, project}`, `chat.open {id}`, `chat.close {id}`, `chat.compose {text, append,
+  attachments, mode, effort}`, `chat.send` (only on a fake backend), `chat.stop`, `chat.answer {permission | answers |
+  skip | plan, note}`, `chat.steps {on}`, `chat.find {text}`, `chat.scroll {to | row | by}`, `chat.copy {turn}`,
+  `chat.viewer.open {path | index}`, `chat.viewer.step {by}`, `chat.viewer.close`; the library's `transcript.*` on
+  `Transcript <id>`. Controls by label: the field `Message`, `Send`, `Stop`, `Attach Files`, a step's header, `Allow`,
+  `Deny`, the plan's buttons, a reply's `Copy` (docs/Automation.md ▸ Chat).
 - **Characters** (MetalGraphics sheets: the gallery over scene `main`, the editor, creator and memory sheet over it, each
   a `presentation` window): `characters.inspect`, `characters.gallery {open}` (File ▸ New Character Chat…),
   `characters.new {template}`, `characters.open {id}`, `characters.chat {id}`, `characters.group {pick, start,

@@ -76,6 +76,14 @@ public final class SettingsPanel: SingleChildElement {
             }
 
             Section {
+                Toggle("Draw chats with MetalGraphics", isOn: $model.metalGraphicsChat)
+            } header: {
+                Text("Chat")
+            } footer: {
+                Text("A preview: the chats, the Graph Helper and the prompt dock are drawn by MetalGraphics instead of SwiftUI. Takes effect at once.")
+            }
+
+            Section {
                 Slider("Models may use", value: $model.memoryBudget, in: 0.5 ... 0.95, step: 0.05)
                 LabeledContent("Up to", value: self.model.memoryText(budget: self.model.memoryBudget, total: self.model.memoryTotalGB))
             } header: {

@@ -226,6 +226,8 @@ extension SmokeTest {
         }
         if fake { ok = await runInteractive(model, doc: doc, waitReply: waitReply, say: say) && ok }
         else if CommandLine.arguments.contains("--interactive") { ok = await runLive(model, doc: doc, waitReply: waitReply, say: say) && ok }
+        // The chat drawn by the window's tree: its rows, anchors and commands, and a message sent through them.
+        if fake { ok = await checkChatTree(model, doc: doc, send: "from the tree", say: say) && ok }
         let shown = doc.transcript.turns.count
         say("branches and attachments: \(doc.transcript.nodes.count) turns, \(shown) shown")
 
@@ -603,6 +605,25 @@ extension SmokeTest {
         let planTools = chat.transcript.turns.filter { $0.role == .tool }.suffix(2)
         if planTools.map(\.toolStatus) != ["done", "denied"] { say("plan tools: \(planTools.map(\.toolStatus))"); ok = false }
         if wf.graph != original { say("plan mode changed the graph"); ok = false }
+
+        // The helper drawn by the window's tree: its column shows the chat, compact, with the reply's steps.
+        await useTreeChats()
+        try? await Task.sleep(for: .milliseconds(300))
+        if let r = try? await chatCommand("chat.inspect", ["id": .string(chat.id.uuidString)]) {
+            let rows = r["rows"].array ?? []
+            say((r["helper"].bool == true ? "ok   " : "FAIL ") + "tree: the Graph Helper's column shows the helper chat")
+            if r["helper"].bool != true { ok = false }
+            let steps = rows.filter { $0["kind"].string == "step" || $0["kind"].string == "looks" }
+            say((!steps.isEmpty ? "ok   " : "FAIL ") + "tree: its tool calls are steps (\(steps.count))")
+            if steps.isEmpty { ok = false }
+            if let undo = try? await chatCommand("chat.answer", ["id": .string(chat.id.uuidString), "plan": "ask"]) {
+                _ = undo
+                say("FAIL tree: chat.answer took a plan that isn't there"); ok = false
+            }
+        } else {
+            say("FAIL tree: chat.inspect reads the helper"); ok = false
+        }
+        await useTreeChats(false)
 
         // Saved as this tab's helper, with the session.
         if model.chatsModel.chatStore.load(chat.id)?.graphHelper != true { say("not saved as a graph helper"); ok = false }

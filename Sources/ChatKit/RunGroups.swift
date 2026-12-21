@@ -11,7 +11,7 @@ package struct StepLayout {
     /// The call waiting for permission.
     var asking: String?
     /// The chat has the status line (agent chats): a reply waiting for the model gets no waiting line of its own.
-    var statusLine: Bool
+    package var statusLine: Bool
 
     package init(results: [String: ChatTurn], asking: String? = nil, statusLine: Bool = true) {
         self.results = results; self.asking = asking; self.statusLine = statusLine
@@ -24,7 +24,7 @@ package struct StepLayout {
     static let groupTools: Set<String> = ToolCard.lookTools.subtracting(["ui_screenshot"])
 
     /// A call that joins a look group: a look tool that didn't fail and isn't waiting for permission.
-    func groups(_ call: ToolCall) -> Bool {
+    package func groups(_ call: ToolCall) -> Bool {
         guard Self.groupTools.contains(call.name), call.id != asking else { return false }
         let s = results[call.id]?.toolStatus
         return s != "failed" && s != "denied"

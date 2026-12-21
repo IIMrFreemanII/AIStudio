@@ -62,13 +62,15 @@ final class SettingsPanelTests: XCTestCase {
         let store = self.store()
         let h = UIHarness(size: float2(600, 2400)) { SettingsPanel(store: store) }
         let toggles = h.all(Toggle.self).filter(\.mounted)
-        XCTAssertEqual(toggles.count, 3, "model wires, snap, minimap")
+        XCTAssertEqual(toggles.count, 4, "model wires, snap, minimap, the MetalGraphics chat")
         toggles[0].onIsOnChange?(true)
         toggles[1].onIsOnChange?(false)
+        toggles[3].onIsOnChange?(true)
         XCTAssertTrue(store.model.showModelWires)
         XCTAssertFalse(store.model.snapToGrid)
+        XCTAssertTrue(store.model.metalGraphicsChat)
         XCTAssertNotNil(h.settle())
-        XCTAssertEqual(h.all(Toggle.self).filter(\.mounted).map(\.isOn), [true, false, true], "and show it")
+        XCTAssertEqual(h.all(Toggle.self).filter(\.mounted).map(\.isOn), [true, false, true, true], "and show it")
 
         // The prompt assistant: Customize starts from the built-in prompt, in an editor; Use Default empties it.
         self.button(h, "Customize Enhance")?.action?()

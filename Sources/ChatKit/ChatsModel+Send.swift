@@ -295,7 +295,7 @@ extension ChatsModel {
     }
 
     /// Puts queued text back in the composer, before what's being written.
-    func unqueue(_ doc: ChatDocument, _ text: String? = nil) {
+    package func unqueue(_ doc: ChatDocument, _ text: String? = nil) {
         guard let q = text ?? doc.queued else { return }
         doc.queued = nil
         doc.draft = doc.draft.isEmpty ? q : q + "\n\n" + doc.draft
@@ -316,7 +316,7 @@ extension ChatsModel {
     }
 
     /// Shows the turn a quote came from: its branch, scrolled to and flashed.
-    func showQuoted(_ doc: ChatDocument, _ quote: ChatQuote) {
+    package func showQuoted(_ doc: ChatDocument, _ quote: ChatQuote) {
         // A file's lines: the file in the Files tab with them selected.
         if let path = quote.path, let start = quote.startLine {
             showProjectFile(doc, path: path, line: start)

@@ -26,6 +26,12 @@ public final class MainWindowModel {
     public var centre: String = ""
     public var helperShown: Bool = false
     public var helperWidth: Float = 380
+    /// A chat is in front, drawn by the tree (MGChat's `ChatSlotView`, registered as the "chat-centre" panel) rather
+    /// than the centre's native view; the helper's column is a chat the tree draws ("chat-helper"); the chats' media
+    /// viewer is up ("chat-viewer"), over everything. Only with the chat flag on (`metalGraphicsChat`).
+    public var chatInFront: Bool = false
+    public var helperChat: Bool = false
+    public var chatViewerShown: Bool = false
     public var inspectorShown: Bool = true
     public var inspectorWidth: Float = 330
     public var resultsShown: Bool = true
@@ -448,7 +454,7 @@ public final class MainWindow: SingleChildElement {
                         if self.model.panel == "metalgraphics" {
                             VList(spacing: 0, items: self.slot) { _ in PreviewPanel(store: .shared) }
                         }
-                        if self.model.swiftUIPanel && !self.viewer.shown {
+                        if self.model.swiftUIPanel && !self.viewer.shown && !self.model.chatViewerShown {
                             NativeView(self.sidebarHost).frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -531,8 +537,11 @@ public final class MainWindow: SingleChildElement {
                     // same workspace, mirrored again); it hides its own native views under the viewer.
                     VList(spacing: 0, items: self.slot) { _ in self.store.makeCentre(self.model.centre) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if self.model.chatInFront {
+                    VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("chat-centre") }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    if self.viewer.shown {
+                    if self.viewer.shown || self.model.chatViewerShown {
                         EmptyElement().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         NativeView(self.centreHost).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -549,7 +558,11 @@ public final class MainWindow: SingleChildElement {
                             .onChanged(self.dragHelper)
                             .onEnded(self.endDrag))
                         .help("Drag to change the Graph Helper's width")
-                    if self.viewer.shown {
+                    if self.model.helperChat {
+                        VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("chat-helper") }
+                            .frame(width: self.model.helperWidth)
+                            .frame(maxHeight: .infinity)
+                    } else if self.viewer.shown || self.model.chatViewerShown {
                         EmptyElement().frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
                     } else {
                         NativeView(self.helperHost).frame(width: self.model.helperWidth).frame(maxHeight: .infinity)
@@ -578,6 +591,10 @@ public final class MainWindow: SingleChildElement {
             VList(spacing: 0, items: self.sheetHosts) { row in self.store.makeSheetHost(row.id) }.frame(width: 1, height: 1)
             if self.viewer.shown {
                 VList(spacing: 0, items: self.slot) { _ in ViewerPanel(store: .shared) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if self.model.chatViewerShown {
+                VList(spacing: 0, items: self.slot) { _ in self.store.makePanel("chat-viewer") }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if self.model.dropTargeted {
