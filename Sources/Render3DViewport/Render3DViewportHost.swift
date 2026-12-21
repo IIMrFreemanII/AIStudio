@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Metal
 import MetalGraphicsLib
@@ -33,6 +34,19 @@ public final class Render3DViewportHost: @unchecked Sendable {
         public init() {}
     }
 
+    /// An edit gesture on the viewport while `editing` is on (the retopology's tools), in the viewport's points, y up,
+    /// as `Render3DView`'s `onEditPress`/`onEditDrag`/`onEditRelease`/`onClick`. Every press goes to main as `.press`;
+    /// main decides there whether it is an edit (the drags go to the edit) or not (`orbit(by:)` turns them into a
+    /// camera move, and a release that never dragged is a click). A press with Shift, Option or Command is not an edit:
+    /// it reports a click (`.click`) when it doesn't move; Option-drag orbits.
+    public enum EditEvent: Sendable, Equatable {
+        case press(SIMD2<Float>, modifiers: UInt)
+        case drag(SIMD2<Float>)
+        /// `dragged`: the pointer moved past the click slop (3 points) since the press.
+        case release(SIMD2<Float>, dragged: Bool)
+        case click(SIMD2<Float>, modifiers: UInt)
+    }
+
     /// What a click on the viewport reports: the point in the viewport (points, y up, as `Render3DView`'s), whether
     /// Command was held, and the model surface under it (when `Scene.picking` is set and the ray hits it).
     public struct Click: Sendable {
@@ -50,6 +64,9 @@ public final class Render3DViewportHost: @unchecked Sendable {
     /// The frame last handed to the viewport.
     private var lastFrame: ViewportFrame?
     private let box = ViewportBox()
+    /// An edit gesture is under way (window thread): its last point (y up) and whether it dragged.
+    private var editPoint: SIMD2<Float>?
+    private var editDragged = false
 
     // MARK: Shared state (under `lock`)
 
@@ -81,6 +98,7 @@ public final class Render3DViewportHost: @unchecked Sendable {
     private enum CameraCommand {
         case move(Render3D.OrbitCamera, animated: Bool)
         case frameModel(animated: Bool)
+        case orbit(SIMD2<Float>)
     }
 
     private struct Published {
@@ -98,7 +116,21 @@ public final class Render3DViewportHost: @unchecked Sendable {
         var cameraChange: (@MainActor (Render3D.OrbitCamera) -> Void)?
         var accumulation: (@MainActor (_ done: Int, _ target: Int) -> Void)?
         var click: (@MainActor (Click) -> Void)?
+        var edit: (@MainActor (EditEvent) -> Void)?
         var error: (@MainActor (Error) -> Void)?
+    }
+    /// Presses go to `onEdit` (under `lock`).
+    private var editingOn = false
+
+    /// Presses are edits' first (the retopology tools): see `EditEvent`. Set from any thread.
+    public var editing: Bool {
+        get { lock.withLock { editingOn } }
+        set { lock.withLock { editingOn = newValue } }
+    }
+    /// The edit gestures (main thread), while `editing` is on.
+    public var onEdit: (@MainActor (EditEvent) -> Void)? {
+        get { lock.withLock { callbacks.edit } }
+        set { lock.withLock { callbacks.edit = newValue } }
     }
 
     /// After a gesture or animation moved the camera (main thread).
@@ -187,6 +219,41 @@ public final class Render3DViewportHost: @unchecked Sendable {
             driver.wake()
         }
         viewport.onPickModified = { [weak self] local, size, command in self?.click(local, size: size, command: command) }
+        // Edits: a press is captured while `editing` is on (main decides what it is); a click with a modifier, which
+        // the viewport doesn't capture, comes through its selection callback (box selection is on while editing).
+        viewport.allowsBoxSelection = { [weak self] in self?.editing ?? false }
+        viewport.onBeginManipulation = { [weak self] local, size in
+            guard let self, self.editing else { return false }
+            driver.viewSize = simd_max(size, SIMD2(repeating: 1))
+            driver.interacting = true
+            driver.cancelAnimation()
+            driver.wake()
+            let point = SIMD2(local.x, size.y - local.y)
+            editPoint = point
+            editDragged = false
+            edit(.press(point, modifiers: NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue))
+            return true
+        }
+        viewport.onManipulate = { [weak self] local in
+            guard let self, editPoint != nil else { return }
+            let point = SIMD2(local.x, viewport.hitSize.y - local.y)
+            editPoint = point
+            editDragged = true
+            edit(.drag(point))
+        }
+        viewport.onEndManipulation = { [weak self] in
+            guard let self, let point = editPoint else { return }
+            editPoint = nil
+            driver.interacting = false
+            driver.wake()
+            edit(.release(point, dragged: editDragged))
+        }
+        viewport.onSelection = { [weak self] start, end, modifiers in
+            // A captured press reports its own release; a marquee (Shift- or Command-drag) selects nothing here.
+            guard let self, end == nil, editPoint == nil else { return }
+            let size = viewport.hitSize
+            edit(.click(SIMD2(start.x, size.y - start.y), modifiers: modifiers.intersection(.deviceIndependentFlagsMask).rawValue))
+        }
         viewport.onError = { [weak self] error in
             guard let self, let onError else { return }
             toMain { onError(error) }
@@ -258,6 +325,11 @@ public final class Render3DViewportHost: @unchecked Sendable {
         toMain { onClick(click) }
     }
 
+    private func edit(_ event: EditEvent) {
+        guard let onEdit else { return }
+        toMain { onEdit(event) }
+    }
+
     /// Runs a callback on the main thread, through the executor the host was made with.
     private func toMain(_ work: @escaping @MainActor () -> Void) {
         mainExecutor.post { MainActor.assumeIsolated { work() } }
@@ -284,6 +356,9 @@ public final class Render3DViewportHost: @unchecked Sendable {
             switch command {
             case .move(let goal, let animated): driver.move(to: goal, animated: animated)
             case .frameModel(let animated): driver.frameModel(animated: animated)
+            case .orbit(let delta):
+                driver.cancelAnimation()
+                driver.orbit(by: delta)
             }
         }
         if p.needsRender { driver.setNeedsRender() }
@@ -340,6 +415,9 @@ public final class Render3DViewportHost: @unchecked Sendable {
     public func move(to goal: Render3D.OrbitCamera, animated: Bool = true) {
         command(.move(goal, animated: animated))
     }
+
+    /// Orbits by a drag of `delta` points (y down), as a drag on the viewport does: a press an edit refused.
+    public func orbit(by delta: SIMD2<Float>) { command(.orbit(delta)) }
 
     /// F: frames the model, as the viewport's F key does.
     public func frameModel(animated: Bool = true) { command(.frameModel(animated: animated)) }

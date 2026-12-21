@@ -86,6 +86,8 @@ package final class ResultsBridge {
             shows = .running
         }
         put(self.results, \.shows, shows)
+        // A 3D result is drawn by the tree's viewer ("result"), not while the viewer covers the pane.
+        Viewer3DBridge.current?.show(shows == .model3d && model.viewerResult == nil ? self.results.media : nil, in: Viewer3DBridge.result)
         let key = picture.map(ObjectIdentifier.init)
         if key != self.shownImage {
             self.shownImage = key
@@ -127,6 +129,7 @@ package final class ResultsBridge {
     private func mirrorViewer(_ model: AppModel) {
         put(self.results, \.underViewer, model.viewerResult != nil)
         guard let current = model.viewerResult else {
+            Viewer3DBridge.current?.show(nil, in: Viewer3DBridge.viewer)
             put(self.viewer, \.shown, false)
             self.viewed = nil
             return
@@ -151,7 +154,9 @@ package final class ResultsBridge {
         case .video, .audio, .model3d:
             put(self.viewer, \.shows, Self.shows(current.kind))
             if let url = current.url, self.viewer.media != url { self.viewer.media = url }
+            Viewer3DBridge.current?.show(current.kind == .model3d ? current.url : nil, in: Viewer3DBridge.viewer)
         case .image:
+            Viewer3DBridge.current?.show(nil, in: Viewer3DBridge.viewer)
             let image = current.image ?? current.url.flatMap { self.loaded[$0] }
             if image == nil, let url = current.url { self.load(url) }
             let compares = model.compareImage != nil && current.url != nil && current.url == model.displayedURL

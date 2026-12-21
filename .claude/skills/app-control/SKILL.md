@@ -129,6 +129,12 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model. The library's
   `image.*` (`list`, `inspect`, `zoom`, `pan`, `split`) and `media.*` (`list`, `inspect`, `play`, `pause`, `toggle`,
   `seek`) reach the pane's and the viewer's pictures and players by label: `Result`, `Viewer`.
+- **3D viewers** (MetalGraphics; Render3D's frames in a `RenderViewport`): `viewer3d.inspect`, `viewer3d.orbit
+  {viewer, azimuth, elevation, zoom | dx, dy}`, `viewer3d.frame {viewer}` (F), `viewer3d.lighting {viewer, entry,
+  view}` (the Lighting menu, the segmented views, Inspect), `viewer3d.capture {viewer, size}` (a still into a temporary
+  PNG). Viewers: `result`, `viewer`, `chat-viewer`, `file`, `object`, `object-compare`. Real input: drag on the viewport
+  to orbit, the bar's controls by label (`Textured`…, `Inspect`, `Lighting`, `Render`, `Export GLB…`, `Show in
+  Finder`); `perf` idles once a still model has refined.
 - **The editor's sheets** (MetalGraphics, on scene `main`): a cost sheet, `gate.inspect`, `gate.choose {parallel}`,
   `gate.run` (starts a paid run: only on one the user means), `gate.cancel`; the XY plot, `plot.open`, `plot.inspect`,
   `plot.set {axis, input, values, replace}`, `plot.queue`, `plot.cancel`; the mask editor, `maskEditor.open {node}`,

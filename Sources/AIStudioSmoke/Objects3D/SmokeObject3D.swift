@@ -488,11 +488,11 @@ extension SmokeTest {
                     let t = ContinuousClock.now
                     var reached = false
                     for _ in 0..<150 {
-                        if let a = Model3DLiveView.lastAccumulation, a.target == 64, a.done >= a.target { reached = true; break }
+                        if let a = Model3DLive.lastAccumulation, a.target == 64, a.done >= a.target { reached = true; break }
                         await settle(100)
                     }
                     let ms = Int((ContinuousClock.now - t) / .milliseconds(1))
-                    check(reached, "the viewer's ray tracing reaches 64/64 while still (last \(Model3DLiveView.lastAccumulation.map { "\($0.done)/\($0.target)" } ?? "none"))")
+                    check(reached, "the viewer's ray tracing reaches 64/64 while still (last \(Model3DLive.lastAccumulation.map { "\($0.done)/\($0.target)" } ?? "none"))")
                     say("[perf] ray tracing: 64 samples in \(ms) ms")
                 }
             }
@@ -612,11 +612,11 @@ extension SmokeTest {
                 let data = try? JSONEncoder().encode(doc.project)
                 let back = data.flatMap { try? JSONDecoder().decode(Object3DProject.self, from: $0) }
                 check(back?.guides(of: number) == doc.project.guides(of: number), "guides survive encode and decode")
-                let bare = Model3DLiveView.markers(pins: [], guides: GuideCurves(), draft: [], bounds: b)
+                let bare = Model3DMarkers.markers(pins: [], guides: GuideCurves(), draft: [], bounds: b)
                 let t1 = ContinuousClock.now
-                let with = Model3DLiveView.markers(pins: [], guides: doc.project.guides(of: number), draft: [], bounds: b)
+                let with = Model3DMarkers.markers(pins: [], guides: doc.project.guides(of: number), draft: [], bounds: b)
                 let ms = (ContinuousClock.now - t1) / .microseconds(1)
-                let drafted = Model3DLiveView.markers(pins: [], guides: GuideCurves(), draft: loop, bounds: b)
+                let drafted = Model3DMarkers.markers(pins: [], guides: GuideCurves(), draft: loop, bounds: b)
                 say("[perf] guide markers: \(with.count) in \(ms) us")
                 check(bare.isEmpty && with.count > 8, "guides add marker dots: \(bare.count) -> \(with.count)")
                 check(drafted.count > loop.count && drafted.contains { $0.scale > 0.5 }, "the draft adds dots and bigger point markers")
@@ -653,9 +653,9 @@ extension SmokeTest {
                 let data = try? JSONEncoder().encode(doc.project)
                 let back = data.flatMap { try? JSONDecoder().decode(Object3DProject.self, from: $0) }
                 check(back?.density(of: number) == doc.project.density(of: number), "detail stamps survive encode and decode")
-                let bare = Model3DLiveView.markers(pins: [], guides: GuideCurves(), draft: [], bounds: b)
+                let bare = Model3DMarkers.markers(pins: [], guides: GuideCurves(), draft: [], bounds: b)
                 let t1 = ContinuousClock.now
-                let with = Model3DLiveView.markers(pins: [], guides: GuideCurves(), draft: [], density: doc.project.density(of: number), bounds: b)
+                let with = Model3DMarkers.markers(pins: [], guides: GuideCurves(), draft: [], density: doc.project.density(of: number), bounds: b)
                 let us = (ContinuousClock.now - t1) / .microseconds(1)
                 say("[perf] detail markers: \(with.count) in \(us) us")
                 check(bare.isEmpty && with.count == 2 * 21, "detail stamps add 21 markers each: \(bare.count) -> \(with.count)")

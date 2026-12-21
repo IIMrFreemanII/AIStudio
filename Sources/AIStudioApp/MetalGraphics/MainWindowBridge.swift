@@ -53,8 +53,8 @@ package final class MainWindowBridge {
         store.addSheetHost("promptBuilder") { PromptBuilderSheetHost(store: .sheet) }
         store.setHosts(centre: NativeViewHost(views.centre, label: "Centre"),
                        sidebar: NativeViewHost(views.sidebar, label: "Sidebar panel"))
-        ResultsStore.shared.model3D = NativeViewHost(views.result3D, label: "3D model")
-        ResultsStore.shared.viewer3D = NativeViewHost(views.viewer3D, label: "3D model in the viewer")
+        // The 3D viewers' viewports (the results pane's, the viewer's, the chats', a file's and the 3D objects').
+        Viewer3DBridge.ensure(model: model)
         store.setActions(perform: { [weak self] action in self?.perform(action) })
         // The chats the tree draws (MGChat's `ChatSurface`s).
         ChatBridge.ensure(model: model)

@@ -196,6 +196,7 @@ package final class ChatBridge {
     private func mirrorViewer(_ item: ChatViewerItem?) {
         let viewer = self.store.viewer
         guard let item else {
+            Viewer3DBridge.current?.show(nil, in: Viewer3DBridge.chatViewer)
             put(viewer, \.shown, false)
             put(self.window, \.chatViewerShown, false)
             self.previewURL = nil
@@ -218,10 +219,11 @@ package final class ChatBridge {
             })
             put(viewer, \.status, status)
         }
-        // A 3D model, a text file or a PDF shows in the app's own preview.
+        // A 3D model shows in the tree's viewer; a text file or a PDF in the app's own preview.
         let current = item.urls.indices.contains(item.index) ? item.urls[item.index] : nil
         let kind = items.indices.contains(item.index) ? items[item.index].kind : .image
-        if let current, kind == .file || kind == .model3D, let make = Self.makePreview, current != self.previewURL {
+        Viewer3DBridge.current?.show(kind == .model3D ? current : nil, in: Viewer3DBridge.chatViewer)
+        if let current, kind == .file, let make = Self.makePreview, current != self.previewURL {
             self.previewURL = current
             let title = items[item.index].title
             nonisolated(unsafe) let app = self.app

@@ -168,6 +168,8 @@ extension SmokeTest {
         await checkEditor(model, check: check, run: run, commands: commands)
         await checkInspector(model, check: check, run: run, commands: commands)
         await checkResults(model, check: check, run: run, commands: commands)
+        // After the results' sound: the pane's player gives way to a 3D model that keeps drawing while it refines.
+        await checkViewer3D(model, check: check, run: run, commands: commands)
         await checkSheets(model, check: check, run: run, commands: commands)
         await checkWindow(model, check: check, run: run, commands: commands)
         await checkWelcomePage(model, check: check, run: run, commands: commands)

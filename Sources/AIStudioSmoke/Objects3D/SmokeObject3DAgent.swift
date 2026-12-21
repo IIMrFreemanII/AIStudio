@@ -168,8 +168,8 @@ extension SmokeTest {
         check(doc.lighting.environment == .sunset && doc.lighting.rig == .dramatic, "set_view: sunset environment, dramatic lights")
         check(!doc.lighting.bloom && !doc.lighting.vignette && doc.viewMode == .textured, "set_view: effects off, textured again")
         check(doc.cameraShot == CameraShot(azimuth: 0, elevation: 30, zoom: 1.2), "set_camera: \(String(describing: doc.cameraShot))")
-        if let view = doc.viewHandle.view {
-            let g = CameraShot(view.cameraGoal)
+        if let goal = doc.viewHandle.orbit {
+            let g = CameraShot(goal)
             check(abs(g.azimuth - 0) < 0.01 && abs(g.elevation - 30) < 0.01 && abs(g.zoom - 1.2) < 0.01, "the live viewer moved to the shot: \(g)")
         }
         let renders = doc.folder.appendingPathComponent("renders", isDirectory: true)
