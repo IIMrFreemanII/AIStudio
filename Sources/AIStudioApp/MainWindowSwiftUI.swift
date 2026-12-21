@@ -45,9 +45,6 @@ struct MainSidebarPanel: View {
     }
 }
 
-    }
-}
-
 /// A live widget's card in the MetalGraphics chat: SwiftUI's `WidgetCard`, its call and result read from the chat.
 struct ChatWidgetCardHost: View {
     @Environment(AppModel.self) private var model
