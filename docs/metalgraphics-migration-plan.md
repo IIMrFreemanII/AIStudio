@@ -1028,6 +1028,57 @@ the library's docs)
   - View ▸ Side Panel, Files, Changes, Plans, Browser and Terminal map to these.
 - **Ports:** `--smoke-explorer`, its anchors and its hosted `DiffView` and `FileBuffer` views; `--smoke-agent`,
   `--smoke-git`, `--smoke-flow`, `--smoke-code-graph`. The snapshot tool's coding chat, git and flow panel shots go.
+- Done: 5.5, first part: the side panel, its panes and the chat's sheets in the window's tree (MGChat), the code
+  editor's `NSTextView` still in a native view.
+  - `CodingSideColumn` (hand-built, as `ChatSurface`) beside a coding chat: the rail (counts, a dot while a page loads,
+    the flow run's glyph, show/hide) and the pane shown at its own width (`SidePanelWidths`, a handle on its left
+    edge); each pane is made the first time it shows and kept. Files: the tree (`LazyVStack` of `ListRow`s with git's
+    marks and each row's menu; ↑↓→←↩), the filter, a handle between the tree and the open files. The editor area
+    (`SideEditorArea`, also the expanded editor in place of the transcript): `DockTab`s (document style; a double click
+    keeps a transient tab), Widen, Expand, the file's header (Preview/Source for Markdown, Reply while lines are
+    selected, Mention, Open, Reveal, Copy Path), the conflict/deleted/read-only bars, and the file: the code editor
+    (`FileBuffer.scrollView`), `MarkdownText`, `ImageViewer`, `MediaPlayer`, `PDFView`, `QLPreviewView`, the 3D model
+    (SwiftUI's `Model3DView` until 5.8). Changes: the scope (`Picker`, segmented), the rows with their boxes and menus,
+    the library's `DiffView` (4,000 lines at most: a 200,000-line diff shows in about 120 ms), the commit box on a
+    `TextEditor`, Draft, Commit and Commit and Push (asks first), the pull request's pill or Create Pull Request…. Plans:
+    the rows, the plan in `MarkdownText`, Approve / Keep Planning while it waits. The flow run: agents by phase, an
+    agent's steps and output, Stop, Close Run (the clock is mirrored once a second while a run shows and runs). Browser:
+    Back, Forward, Reload/Stop, the address field, the progress line, the page. Terminal: its tabs, New, Add to Chat,
+    Clear, Restart.
+  - Native views: one host per model object (`SideHosts`: the buffer's scroll view, the page's `WKWebView`, the
+    terminal's SwiftTerm view), so a chat switched back to, even one made again, shows the same views; a closed page,
+    terminal or file drops its host and its view leaves the window (MetalGraphics #211 fixed the crash a released
+    host's container caused in a hit test).
+  - The chat's sheets, presented by the window's tree (`ChatSheets`, `ChatSheetsBridge`): Create Pull Request (it left
+    `ContentView`), Memory (`/memory`, delete asks in the sheet) and Scheduled Prompts (`/schedule`), which the MG chat
+    had not shown since 5.4. Settings' memory and schedule lists and the Studio panel's chat keep SwiftUI's
+    `MemoryPane` and `ScheduleSheet` until they move.
+  - `SideMirror` (+Actions) writes the chat's `CodingSideModel` part by part (the rail, each pane, the editor), each
+    with its own observation and only while it shows, once per main-queue turn: a streamed token reaches the rail's
+    counts (the plans' count is read again only when the transcript gains a turn or a call), not the tree or the diff.
+    Fields report what is typed (`ChatAction.field`); main's own changes reach them by a revision.
+  - Commands `side.inspect`, `side.show`, `side.width`, `files.reveal`, `files.open`, `files.preview`, `changes.inspect`,
+    `changes.diff`, `plans.inspect`, `web.open`, `web.back`, `web.forward`, `web.reload`, `terminal.inspect`,
+    `code.open`, `code.inspect`, `code.edit` (one undo step, through `FileBuffer.edit`), `code.save`; View ▸ Side
+    Panel, Files, Changes, Plans, Browser and Terminal map to `side.show`. The side panel's anchors come from the
+    tree's frames (`side-plan:<call>` is the Plans pane's row: `plan-row:` stays the transcript's).
+  - Deleted: `SidePanel` (`CodingSidePanel`, `SidePanelRail`, `FilesPane`), `GitChangesPane` (`PRPill`,
+    `CreatePRSheet`), `PlansPane`, `FlowPanel`, `WebPane`, `TerminalPane`, `FileEditorArea`, `MainWindowSwiftUI`'s
+    `ChatSideColumn` and `ContentView`'s PR sheet host. What was not UI moved to `SidePanelFacts` (UI-free):
+    `SidePanelWidths`, git's letters and `confirmPush` (`GitFacts`), `PreviewKind`, the Browser tab's `ChatsModel`
+    calls. Still SwiftUI: `FilePreview` and `CodeEditorView` (the media viewer's preview of a text file, a PDF or a 3D
+    model), until the editor moves to `TextEditor`.
+  - Departures: the Reply chip is a header button (a tree overlay can't sit over a native view); a transient tab is
+    dimmed, not italic, and file tabs carry no file icon (`DockTab` has neither); Escape doesn't leave the expanded
+    editor (Back to Chat, `files.preview {expanded: false}`).
+  - Checks: `MGChatTests.CodingSidePanelTests` (the rail, each pane, the editor area, the sheets and what their controls
+    ask; goldens `side-files`, `side-changes`, `side-plans`, `side-flow`, `chat-sheet-pr`, `chat-sheet-memory`,
+    `chat-sheet-schedule`, light and dark, in place of the snapshot tool's shots 59 and 61); `--smoke-metalgraphics`
+    drives every command on a repository it makes (commit and Create Pull Request only where they refuse; web pages
+    only from local files); `--smoke-explorer` reads the panel's anchors (its SwiftUI `DiffView` check is the pane's
+    200,000-line diff now); `--smoke-agent`, `--smoke-git`, `--smoke-flow`, `--smoke-code-graph`, `--smoke-chat` pass;
+    coverage has no gaps; live: a tree row and the rail clicked, the editor typed into and saved, a local page, the
+    terminal, `audit` clean, `perf duration:1` idle, no log errors.
 
 **5.6 Characters**
 - **In `MGStudios`:**

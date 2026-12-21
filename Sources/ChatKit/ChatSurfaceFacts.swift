@@ -391,7 +391,7 @@ package enum ChatFacts {
                 },
                 .button("Push", icon: "arrow.up", enabled: s.branch != nil && (s.upstream == nil || s.ahead > 0)) {
                     guard let branch = s.branch else { return }
-                    GitUI.confirmPush(model, branch: branch) { Task { _ = await model.pushBranch(doc) } }
+                    GitFacts.confirmPush(model, branch: branch) { Task { _ = await model.pushBranch(doc) } }
                 },
                 .divider,
             ]

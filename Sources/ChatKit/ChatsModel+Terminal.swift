@@ -19,7 +19,7 @@ extension ChatsModel {
     }
 
     /// Closes a terminal (its shell and what it started end).
-    func closeTerminal(_ doc: ChatDocument, _ id: UUID) {
+    package func closeTerminal(_ doc: ChatDocument, _ id: UUID) {
         guard let i = doc.terminals.firstIndex(where: { $0.id == id }) else { return }
         doc.terminals[i].terminate()
         doc.terminals.remove(at: i)
@@ -79,7 +79,7 @@ extension ChatsModel {
     }
 
     /// Puts the cursor in the shown terminal (once it's in the window).
-    func focusTerminal(_ doc: ChatDocument) {
+    package func focusTerminal(_ doc: ChatDocument) {
         DispatchQueue.main.async { [weak doc] in
             guard let view = doc?.activeTerminal?.view else { return }
             view.window?.makeFirstResponder(view)

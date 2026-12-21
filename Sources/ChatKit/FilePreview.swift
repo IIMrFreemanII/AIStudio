@@ -9,43 +9,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Viewer3D
 
-/// What kind of viewer a file gets.
-package enum PreviewKind: Equatable {
-    case image, video, audio, model3d, pdf, markdown, text, other
-
-    package static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "avi", "mkv"]
-
-    /// By the file's type; files of no known kind are read as text when they have no NUL bytes.
-    package static func of(_ url: URL) -> PreviewKind {
-        let ext = url.pathExtension.lowercased()
-        if ["md", "markdown", "mdown"].contains(ext) { return .markdown }
-        if videoExtensions.contains(ext) { return .video }
-        if ["glb", "usdz"].contains(ext) { return .model3d }
-        // Extensions TypeScript shares with MPEG transport streams (which the system calls video): text is code.
-        if ["ts", "mts", "cts"].contains(ext), looksLikeText(url) { return .text }
-        if let t = UTType(filenameExtension: ext) {
-            if t.conforms(to: .pdf) { return .pdf }
-            if t.conforms(to: .image) { return .image }
-            if t.conforms(to: .movie) || t.conforms(to: .video) { return .video }
-            if t.conforms(to: .audio) { return .audio }
-            if t.conforms(to: .rtf) || t.conforms(to: .rtfd) || t.conforms(to: .webArchive) { return .other }
-            if t.conforms(to: .text) || t.conforms(to: .sourceCode) || t.conforms(to: .json)
-                || t.conforms(to: .xml) || t.conforms(to: .propertyList) { return .text }
-            if t.conforms(to: .archive) || t.conforms(to: .executable) || t.conforms(to: .presentation)
-                || t.conforms(to: .spreadsheet) { return .other }
-        }
-        return looksLikeText(url) ? .text : .other
-    }
-
-    /// No NUL byte in its first 8 KB (an empty file counts as text).
-    static func looksLikeText(_ url: URL) -> Bool {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? h.close() }
-        let head = (try? h.read(upToCount: 8192)) ?? Data()
-        return !head.contains(0)
-    }
-}
-
 /// A file shown read-only: images, videos, audio, PDFs, Markdown (rendered or as source), text and code with line
 /// numbers, anything else through Quick Look. The header names it and has its actions.
 package struct FilePreview: View {

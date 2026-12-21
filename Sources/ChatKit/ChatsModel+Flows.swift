@@ -16,7 +16,7 @@ extension FlowRun {
     var usdPerSecond: Double? { agents.reversed().lazy.compactMap { $0.usage.usdPerSecond }.first }
 
     /// Run time × the GPU's price (parallel agents share the GPU), nil while no price is known.
-    func estimatedCost(now: Date = Date()) -> Double? {
+    package func estimatedCost(now: Date = Date()) -> Double? {
         guard let rate = usdPerSecond else { return nil }
         return max(0, (endedAt ?? now).timeIntervalSince(startedAt)) * rate
     }
@@ -28,7 +28,7 @@ extension FlowRun {
         var seen = Set<String>()
         return agents.compactMap(\.branch).filter { seen.insert($0).inserted }
     }
-    var isFinished: Bool { status != .running }
+    package var isFinished: Bool { status != .running }
 }
 
 /// One flow run: the live record, and the runtime that fills it.
@@ -39,7 +39,7 @@ package final class FlowController: Identifiable {
     /// The agent row open in the panel.
     package var expandedAgent: String?
     /// Loaded from disk: it can be looked at, not stopped.
-    let readOnly: Bool
+    package let readOnly: Bool
     @ObservationIgnored private(set) var runtime: FlowRuntime?
     @ObservationIgnored private weak var model: ChatsModel?
     @ObservationIgnored private var launch: Launch?

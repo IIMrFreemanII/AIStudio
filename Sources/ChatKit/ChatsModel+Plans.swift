@@ -14,7 +14,7 @@ extension ChatsModel {
 
     /// The plans shown in the Plans tab, oldest first: the transcript's, and one waiting for approval that isn't in
     /// it yet.
-    func plans(_ doc: ChatDocument) -> [ChatPlan] {
+    package func plans(_ doc: ChatDocument) -> [ChatPlan] {
         var out = doc.transcript.plans
         if let p = doc.plan, !out.contains(where: { $0.callID == p.callID }) {
             out.append(ChatPlan(callID: p.callID, plan: p.plan, date: Date(), status: "running", detail: nil))
@@ -29,7 +29,7 @@ extension ChatsModel {
     }
 
     /// Writes the plans that have no file yet (a new one, or an older chat's).
-    func savePlanFiles(_ doc: ChatDocument) {
+    package func savePlanFiles(_ doc: ChatDocument) {
         let all = plans(doc)
         guard !all.isEmpty else { return }
         let folder = plansFolder(doc)
@@ -87,7 +87,7 @@ extension ChatsModel {
     }
 
     /// "Save As…": a copy of the plan wherever the user picks.
-    func savePlanAs(_ plan: ChatPlan) {
+    package func savePlanAs(_ plan: ChatPlan) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = PlanFiles.name(date: plan.date, plan: plan.plan)
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]

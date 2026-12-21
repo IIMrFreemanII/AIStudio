@@ -19,7 +19,7 @@ package final class FileBuffer {
     package private(set) var loaded = false
     package private(set) var loadError: String?
     /// A short-lived notice ("Reloaded — changed on disk."), cleared after 2.5 s.
-    private(set) var note: String?
+    package private(set) var note: String?
     package var isDirty: Bool {
         switch state {
         case .dirty, .conflict: true
@@ -43,7 +43,7 @@ package final class FileBuffer {
     package private(set) var replyAnchor: CGPoint?
     package var text: String { textView.string }
     /// Counts text changes (typing, undo), so SwiftUI can follow edits.
-    private(set) var edits = 0
+    package private(set) var edits = 0
 
     @ObservationIgnored private let wantsEditable: Bool
     @ObservationIgnored private let watches: Bool
@@ -283,6 +283,22 @@ package final class FileBuffer {
     }
 
     // MARK: typing and saving
+
+    /// Replaces `range` with `text` as typing does: one undo step, the tab kept, autosaved (`code.edit`).
+    @discardableResult
+    package func edit(replacing range: NSRange, with text: String) -> Bool {
+        guard editable, loaded, NSMaxRange(range) <= (textView.string as NSString).length else { return false }
+        guard textView.shouldChangeText(in: range, replacementString: text) else { return false }
+        textView.breakUndoCoalescing()
+        textView.textStorage?.replaceCharacters(in: range, with: NSAttributedString(string: text, attributes: CodeTextView.baseAttributes))
+        textView.didChangeText()
+        textView.breakUndoCoalescing()
+        textView.setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
+        return true
+    }
+
+    /// The buffer's language's name ("swift", "markdown"…), nil for plain text.
+    package var languageName: String? { language?.rawValue }
 
     fileprivate func userEdited() {
         edits += 1
