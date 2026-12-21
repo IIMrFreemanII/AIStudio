@@ -93,11 +93,16 @@ extension SmokeTest {
 
         // The tab in the Settings window.
         if let r = await run("settings.open", ["tab": "agent"]) {
-            _ = r
+            check(r["tab"].string == "agent", "settings.open {tab: agent} selects the Coding Agent tab")
             await settle()
             check(AgentSettingsBridge.current?.open == true, "settings.open {tab: agent} shows the Coding Agent tab")
-            NSApp.windows.first { $0.isVisible && ($0.title == "Coding Agent" || $0.title.contains("Settings")) }?.close()
-            AppDefaults.shared.removeObject(forKey: "settingsTab")
+            if let r = await run("settings.open", ["tab": "general"]) {
+                await settle()
+                check(r["tab"].string == "general" && AgentSettingsBridge.current?.open == false,
+                      "and {tab: general} in the open window puts it away")
+            }
+            NSApp.windows.first { $0.isVisible && $0.title.contains("Settings") }?.close()
+            SettingsWindowStore.shared.select(.general)
         }
 
         // The sheets.

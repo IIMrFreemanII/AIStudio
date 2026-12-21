@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import GraphRuntime
 import MetalGraphicsAutomation
+import MGChat
 import MGSurfaces
 import NodesRemote
 
@@ -37,10 +38,10 @@ package enum AIStudioAutomation {
             },
             "settings.open": { a in
                 _ = try ready()
-                if let tab = a["tab"].string {
-                    guard ["general", "agent"].contains(tab) else { throw AutomationError("invalid_argument", "tab is general or agent.") }
-                    // The tab the window shows, as a click on it chooses it.
-                    AppDefaults.shared.set(tab, forKey: "settingsTab")
+                if let text = a["tab"].string {
+                    guard let tab = SettingsTab(rawValue: text) else { throw AutomationError("invalid_argument", "tab is general or agent.") }
+                    // The tab the window shows, as a click on its tab bar chooses it (or the one it opens on).
+                    SettingsWindowStore.shared.select(tab)
                 }
                 // The app menu's Settings… item (⌘,), as the user opens it: SwiftUI's Settings window opens no other way.
                 guard let menu = NSApp.mainMenu?.items.first?.submenu,
@@ -797,6 +798,7 @@ package enum AIStudioAutomation {
         _ = try settingsBridge()
         let m = SettingsStore.shared.model
         var result: [String: AutomationValue] = [
+            "tab": .string(SettingsWindowStore.shared.model.tab),
             "appearance": .string(m.appearance), "wireStyle": .string(m.wireStyle),
             "showModelWires": .bool(m.showModelWires), "snapToGrid": .bool(m.snapToGrid), "showMinimap": .bool(m.showMinimap),
             "memoryBudget": .number(m.memoryBudget), "memoryTotalGB": .number((m.memoryTotalGB * 10).rounded() / 10),

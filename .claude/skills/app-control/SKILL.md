@@ -6,7 +6,7 @@ description: Drive and check AIStudio through MCP. Use to launch the app live th
 # Driving AIStudio
 
 AIStudio's windows are MetalGraphics trees (`docs/metalgraphics-migration-plan.md`); only the shell is SwiftUI until
-phase 6 (the menu bar, the scenes, the Settings window's tab bar). The library's own `app-control` skill (from the
+phase 6 (the menu bar, the scenes). The library's own `app-control` skill (from the
 `metalgraphics` plugin) covers the MCP tools; this page is what differs here. Commands, labels and limits:
 `docs/Automation.md`.
 
@@ -24,11 +24,13 @@ phase 6 (the menu bar, the scenes, the Settings window's tab bar). The library's
 
 - **State and setup through commands:** `aistudio.inspect` (tabs, `activeTab`, `revision`), `tabs.new`,
   `tabs.select {id}`, `state.save`/`state.restore`.
-- **Settings ▸ General** (MetalGraphics, scene `settings`): `settings.open {tab: general|agent}` shows the window; `settings.inspect`,
+- **The Settings window** is one tree (scene `settings`): its tab bar (`Settings tab`: `General`, `Coding Agent`) over
+  the two tabs; `settings.open {tab: general|agent}` shows the window on that tab, `settings.inspect`'s `tab` says which.
+- **Settings ▸ General** (MetalGraphics, scene `settings`): `settings.inspect`,
   `settings.set {key, value}`, `settings.chooseFolder {folder, path}` (no folder panel), `settings.addStyle`,
   `settings.editStyle {index, name, template}`, `settings.removeStyle {index}`, `settings.restoreStyles`. Its controls
   and buttons are found by their labels (docs/Automation.md ▸ Labels). **Settings ▸ Coding Agent** (MetalGraphics, scene
-  `settings-agent`): `settings.agent.inspect`, `settings.agent.set {key, value[, id]}` (switches, fields, a skill's,
+  `settings`, the second tab): `settings.agent.inspect`, `settings.agent.set {key, value[, id]}` (switches, fields, a skill's,
   an MCP server's or a schedule's switch), `settings.agent.press {action}` (Tool Use and its filters and Clear, the
   Studio memory sheet, Delete on a schedule). No command saves a key; Install graphify, Reconnect and Trust (they run
   programs) refuse: check them only that way.
