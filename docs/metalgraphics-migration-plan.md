@@ -1,8 +1,7 @@
 # Moving AIStudio's UI to MetalGraphics — plan
 
-Status: planned 2026-12-19. Phases 0 to 3 are done (each phase's status is under it; for phase 0, §0 Spike results,
-at the end). Headless sessions wait for the app's windows to move. Phase 4, the workflow editor, is planned step by
-step (2026-12-20).
+Status: planned 2026-12-19. Phases 0 to 5 are done (each phase's status is under it; for phase 0, §0 Spike results,
+at the end): every window draws a MetalGraphics tree. Phase 6, the app's shell, is planned step by step (2026-12-21).
 
 AIStudio draws its windows with SwiftUI and AppKit, in the MetalGraphics Frosted Glass look copied into `MGDesign`.
 This plan moves them onto MetalGraphics' retained UI (`MetalGraphicsLib`, `../MetalGraphics`), one surface at a
@@ -1960,9 +1959,226 @@ the library's docs)
 
 ### 6. Finish
 
-Delete `MGDesign`, the SwiftUI workarounds and the bridges; the app is `RetainedApplication.run(scenes:…)`. Serve the
-agent link so the Agent app can drive AIStudio. Replace `UIControl`'s accessibility-based `ui_*` tools for the app's
-own windows with the in-process automation ones.
+After phase 5, every window draws a MetalGraphics tree, but the app around them is still SwiftUI. About 1.3k lines are
+left, plus `MGDesign` (4.3k lines, 19 files):
+
+| What | Where | Lines |
+|---|---|---|
+| the scenes (main, Models, Prompt Builder, Settings), `AppDelegate`, the bridges made in `onAppear` | `AIStudioApp.swift` | 560 |
+| the menu bar (`AppCommands`: File, Edit, View, Generate, Graph, Window, the appearance picker, the open items) | `AIStudioApp.swift` | in the 560 |
+| the hosting glue (`MetalGraphicsHost`, `MainWindowHost`, `ModelsWindow`, `PromptBuilderWindow`, the two Settings tabs) | `MetalGraphicsHost.swift` | 112 |
+| the Settings window's `TabView` | `SettingsView.swift` | 42 |
+| the main window's title and launch tasks | `ContentView.swift` | 15 |
+| the 3D object windows' host | `AppModel+Objects3DHost.swift` | 78 |
+| hue colours nothing calls | `MGMappings.swift` | 70 |
+| the `ui_*` tools' test window (`--ui-fixture`) | `UIFixture.swift` | 68 |
+| checks of `MGDesign`'s own menus, tooltips and popovers | `SmokeChrome.swift` | 295 |
+
+What still uses `MGDesign`:
+- the scenes: `mgRoot`, `mgWindow`, `MGFonts.register`, `MGAppearance`;
+- `MGTextMenu.install`, the edit menu of AppKit text fields;
+- `MGNativeMenuItems`, for the menu bar's Add to Workflow and Align;
+- `ChatQuoting`, for Reply with Selection on an AppKit text (`ChatMirror`, `SideMirror`);
+- `SmokeChrome`.
+
+**What the library has, and lacks.** `RetainedApplication.run(scenes:shouldClose:shouldQuit:setup:menus:)` opens and
+restores the scenes' windows and builds a standard menu bar (`AppMenus`). It is enough for the template and the
+Renderer. AIStudio's shell needs more:
+- **Menus.** An app adds items only to the main and File menus (`menus: (main, file)`), and before Edit, View and
+  Window exist. AIStudio adds to Edit (Delete, Reply with Selection), View (wire style, model wires, minimap, side
+  panel, appearance), Window (Models, Studio Agent, ⌘1–⌘9) and Help, and has two menus of its own, Generate and Graph.
+- **Live menu state.** SwiftUI's commands are re-read with the model: Undo is off with nothing to undo, a toggle shows
+  its check, Add to Workflow lists what fits the selection, the Window menu lists the open items. The library's
+  `addCommand` is a fixed title and action.
+- **Settings.** No Settings scene, and no Settings… (⌘,) item in the app menu.
+- **Titles.** A tree can't set its window's title or edited dot (`navigationTitle`, "— Edited").
+- **Smaller ones:** a minimum window size (1000×640 for the main window), and starting with no window for
+  `--headless`.
+
+**Decisions (proposed 2026-12-21):**
+- **The bridges stay.** The plan's first line for this phase said to delete them, but they are no longer migration
+  scaffolding:
+  - The models stay main-actor (`AppModel`, `ChatsModel` and the studios'), as the plan's decisions say, and the
+    trees run on their windows' threads. The bridges are how one reaches the other: a mirror into `@Model` stores, and
+    requests posted back.
+  - Removing them would mean rewriting every model as a locked store: a different project, with nothing to show for
+    it in this migration.
+  - What goes is what served SwiftUI only. `@Observable` on the bridges (`ModelsBridge`), the 25 lines that make
+    them in two places (`init` for headless, `onAppear` otherwise) become one `Bridges.install(model:store:)`, and
+    the `MetalGraphicsPreview` flag goes with its Preview panel, since every surface is on.
+- **The menu bar is AppKit, on the library's menus.** It is the one place AppKit is the right UI: the system draws it,
+  and its items are `NSMenuItem`s. Every item keeps its title, shortcut and command, so `Tools/coverage.json`'s map,
+  the docs and the smoke checks don't change.
+- **Library first.** What the shell lacks goes into `MetalGraphicsCore`'s app support (`AppMenus`, `AppScene`,
+  `MetalApplication`), public, with tests and docs. The Renderer and the template can then use it. No app-local copy.
+- **The `ui_*` tools see trees through automation.** The accessibility API sees nothing inside a MetalGraphics view
+  (phase 0). The tools therefore work, for AIStudio's own windows and for any MetalGraphics app's, through the
+  library's in-process automation, as `MetalGraphicsAgentUI`'s `AgentUITools` do. Other apps keep the accessibility
+  path.
+
+**Steps.** Each step is a PR or more, and a step that needs the library lands its library PR first.
+
+**6.1 What an app shell needs** (MetalGraphics: `AppMenus`, `AppScene`, `MetalApplication`; tests in
+`RetainedApplicationTests`, docs in `docs/Automation.md` and the plugin's `ui-authoring` reference)
+- **Menus an app fills.**
+  - `menus:` hands the app every standard menu (app, File, Edit, View, Window, Help) after they are built, with the
+    standard items placed so an app can insert before or after them.
+  - It can also add menus of its own between View and Window.
+  - The `menus: (main, file)` form keeps working.
+- **Live state.**
+  - `addCommand(_:key:modifiers:enabled:checked:action:)`: the `enabled` and `checked` closures are read when the menu
+    opens (`NSMenuItemValidation`), not stored.
+  - `addDynamicSubmenu(_:items:)`: rebuilt from a closure each time it opens (`NSMenuDelegate.menuNeedsUpdate`), for
+    Add to Workflow, Align and the open items.
+  - Automation's `native` tool reads them all (it already lists the menu bar).
+- **A Settings scene.** `AppScene(kind: .settings)`: one window, opened by the app menu's Settings… (⌘,), titled and
+  closed like the system's.
+- **Window title and edited state from the app:** `Windows.setTitle(_:edited:for:)` by scene id, safe from any thread.
+- **Scene options:** `minimumSize`, and `launch: .none`, so a run opens no window at launch (AIStudio's
+  `--headless`).
+- **Lifecycle hooks:** `willFinishLaunching`, `didFinishLaunching` and `willTerminate`, so the app need not replace
+  the library's delegate.
+- **Checks:** `RetainedApplicationTests` for each; `python3 Tools/test-consumers.py` for the Renderer, the Editor and
+  the template. The menus are AppKit's, not components, so they need no story.
+
+**6.2 The Settings window** (MGSurfaces, the app)
+- **One scene, `settings`:** the library's segmented tab bar over the two panels that exist, General
+  (`SettingsPanel`) and Coding Agent (`AgentSettingsPanel`), in one tree.
+- **`settings.open {tab}`** keeps working; the tab is kept in the scene's storage, not `@AppStorage`.
+- **Goes:** `SettingsView`, `SettingsGeneralTab`, `CodingAgentSettingsTab`.
+- **Check:** a golden of each tab, light and dark (`settings-window-general`, `settings-window-agent`).
+
+**6.3 The menu bar** (the app: `AppMenuBar.swift`, AppKit only)
+- **Every item of `AppCommands`, in AppKit on 6.1's menus,** calling what the SwiftUI button calls today:
+  - File: the New items, Open…, Save, Save As…, Save as Preset…, Close Workflow (or the key window, as today);
+  - Edit: Undo and Redo (off with nothing to undo), Delete, Reply with Selection;
+  - View: wire style (checked), model wires, minimap, the side panel and its panes, Every Step, Appearance
+    (System, Light, Dark), the open-item steps;
+  - Generate: Queue Workflow, Models…, Prompt Builder…, Load Model Now, Unload Models;
+  - Graph: Add Node…, Arrange, Collapse and Expand, Copy, Cut, Paste, Duplicate, Group, the subgraph items, Add to
+    Workflow and Align (dynamic);
+  - Window: Models, Studio Agent, AIStudio, ⌘1–⌘9 (dynamic).
+- **`MenuEntry` to `NSMenuItem` in one place** (`MenuEntry+AppKit`), replacing `MGNativeMenuItems`.
+- **Appearance** becomes the app's setting applied to the library's theme and `NSApp.appearance`, replacing
+  `MGAppearance`.
+- **The check is the menu bar itself.** Before the switch, the `native` tool dumps today's menu bar as
+  `Tests/Fixtures/menubar.json`: titles, shortcuts, order, enabled and checked in two states, empty and with a
+  workflow and a selection. A test then compares the new menu bar against it. Coverage maps every item as before.
+
+**6.4 The app on `RetainedApplication.run`**
+- **`@main enum AIStudioMain`,** with four scenes:
+  - `main`: translucent chrome, 1440×900, at least 1000×640;
+  - `models` and `prompt-builder`, as single windows;
+  - `settings`, from 6.2.
+- **`AppDelegate`'s work moves to 6.1's hooks:**
+  - the text-substitution defaults and the saved-state rule for smoke runs, at will-finish-launching;
+  - activation, automation, the local server, the token provider and the launch hooks, at did-finish-launching;
+  - saving the session, stopping streams, MCP servers, Claude Code and the local server, at will-terminate.
+- **The window title** ("<workflow> — Edited") follows the model through `Windows.setTitle`, from
+  `MainWindowBridge`. The launch tasks (load the model at launch, start the LLM client) run in `setup`.
+- **`Bridges.install(model:store:)`** makes every bridge once, before the first window. The `.current == nil`
+  guards and the headless copy go.
+- **`--headless`** opens no window, through `launch: .none`, and stays an accessory app.
+- **Goes:**
+  - `MetalGraphicsHost.swift`, `ContentView.swift`, `SettingsView`'s rest, `AppModel+Objects3DHost`'s SwiftUI;
+  - `mgRoot`/`mgWindow`, and `MGFonts.register`: the library registers its own JetBrains Mono.
+- **`UIFixture` becomes AppKit:** a window of `NSButton`s, an `NSTextField` and an `NSTableView`, the same labels and
+  rows. It stays the target the `ui_*` tools' accessibility path is tested against (`--smoke-ui`).
+
+**6.5 `MGDesign` goes**
+- **`ChatQuoting`** (Reply with Selection on an AppKit text) moves to `ChatKit`, with no UI.
+- **`MGTextMenu`:** AppKit text views (the terminal, a widget's page) keep AppKit's own edit menu. The library's
+  fields have theirs.
+- **`SmokeChrome`'s checks:**
+  - those of `MGDesign`'s floating menus, tooltips and popovers go with it;
+  - those of the tree (the canvas's menus and their keys, the title bar, alerts, the save picker) move into
+    `--smoke-metalgraphics`, through automation's input (`act`), not events posted to the app's queue. That
+    also ends their screen-lock failures.
+- **Remove the code:** `MGMappings.swift`, the `MGDesign` target, and its entries in `Package.swift`,
+  `Tools/test.json`, CLAUDE.md and AGENTS.md.
+- **`DesignLint`** then covers every UI folder of the app with no `MGDesign` exception.
+
+**6.6 The agent link** (the app; MetalGraphics' Agent app if needed)
+- **Serve it:** `AgentCommandApp.serve(app: "AIStudio", toolServer: …, about: …, commands:
+  { AIStudioAutomation.commands }, sourceRoot: …)` in `setup`, as the template does. Debug builds serve it at launch;
+  release builds only with `METALGRAPHICS_AGENT_LINK=1`, never under XCTest.
+- **Its chats** go in a folder of their own (`AgentCommandApp.prepare(chatsFolder: "AIStudioAgentChats")`), apart
+  from AIStudio's own chats.
+- **The Agent app launches AIStudio its own way:** `scripts/build-app.sh Debug`, then `build/AIStudio.app`, not
+  `swift build` (SwiftPM can't compile MLX's shaders). That means `AgentAppModel.KnownApp` gets a build command and an
+  executable path per app: a library PR.
+- **Checks:**
+  - `AgentLinkTests`-style: the link's `describe` lists AIStudio's commands;
+  - live, the Agent app connects to a running AIStudio and runs `aistudio.inspect` and one `act`.
+
+**6.7 The `ui_*` tools and the Studio agent on in-process automation**
+- **AIStudio's own windows.** Today the `ui_*` tools refuse AIStudio itself, and the accessibility API sees nothing
+  in a copy of it. Instead:
+  - the chat's agent drives AIStudio's own windows through `AgentUITools` (`ui_inspect`, `ui_act`, `ui_wait`,
+    `ui_capture`, `ui_audit`);
+  - it refuses inside its own chat's surface, and the Quit, Close and Hide menus (`AgentUITools.Refusals`), as the
+    Storybook's agent does;
+  - it asks permission once per chat, as for another app.
+- **Another MetalGraphics app** (a second AIStudio, the Renderer) is driven through its automation session when it
+  serves one: discovery folder, then `inspect` and `act` by label. Otherwise it uses accessibility, as today.
+- **The Studio agent's fallback tools** (`StudioFallbackTools`: `app_click`, `app_key`, `app_scroll`, `app_type`, posting
+  `NSEvent`s at `ScreenAnchors` frames) act through `AutomationHost` on the tree by anchor or label:
+  - the same names and arguments;
+  - nothing posted to the app's queue, so they work in the background and with the screen locked;
+  - the smoke check's "app_click clicked the Assets tab" and "shot 4's card was scrolled into view" then pass in
+    every environment;
+  - the overlay's actor still flies to the anchor first.
+- **Checks:** `--smoke-ui` (other apps, accessibility), `--smoke-studio-agent`, and a new `--smoke-ui-self` (the
+  chat's agent on AIStudio's own window: a refusal inside the chat, an `act` on the canvas).
+
+**6.8 Headless sessions and the app graph**
+- **Headless:**
+  - `AutomationHost.runHeadlessIfRequested` with an `AutomationApp` of the four scenes, so MCP can `launch`
+    AIStudio headless (offscreen Metal, synthetic input, the fake clock) as it does the library's apps;
+  - the smoke checks can then run in memory in XCTest (`SmokeTests`) as well as by launch argument.
+  - What the model starts at launch (the local server, MLX, the LLM client) must stay off in a headless session, as
+    it is in an automated run. Measure the launch.
+- **App graph:** providers for the workflows (tabs, nodes, results), the chats, and the studios' documents, so the
+  Agent app's agent can query AIStudio as it does the Storybook. `AgentCommandHost` says "This app has no app graph"
+  until then.
+
+**6.9 What is left**
+- **Docs:**
+  - README, CLAUDE.md, AGENTS.md, `docs/Automation.md` and the app-control skill: no SwiftUI shell; the menu bar
+    through `native`; the agent link; headless launch;
+  - this plan's status, and the decisions at the top marked done;
+  - `MetalGraphics/docs/ConsumerProjectsPlan.md` gains AIStudio as an app on the library.
+- **`python3 Tools/test-consumers.py`** in MetalGraphics builds and tests AIStudio too: it is the largest app on the
+  library.
+- **The Done-when check below,** with the whole suite and every smoke check once.
+
+**Done when:**
+- no file in AIStudio imports SwiftUI, and the `MGDesign` module is gone;
+- the app runs on `RetainedApplication.run`, its four scenes restoring as today;
+- the menu bar matches `Tests/Fixtures/menubar.json` (titles, shortcuts, order, enabled and checked), and the coverage
+  check ignores only Help ▸ AIStudio Help and AppKit's own items;
+- the Agent app connects to a running AIStudio and drives it;
+- the chat's agent drives AIStudio's own windows through automation, refusing inside its own chat;
+- `--smoke-studio-agent` and the tree's chrome checks pass with the screen locked;
+- MCP launches AIStudio headless, and the smoke checks run in memory;
+- clean and incremental build times are no worse than today (measured before 6.1);
+- the app goes idle at rest, and the chat, editor and canvas timings of phases 4 and 5 are no slower.
+
+**Risks:**
+- **The menu bar is the app's most-used surface after the canvas.** A missed shortcut or a wrong enabled state is
+  felt at once. The fixture comparison of 6.3 is the guard; run it in both states.
+- **Lifecycle order.** SwiftUI made the bridges when the main window appeared. With `run`, they are made in `setup`,
+  before any window. A bridge that reads a window, or the launch hooks' `waitForModel`, may assume the old order.
+  Smoke every launch-argument hook (`--open`, `--install-links`, `--export-presets`) after 6.4.
+- **Restored windows.** `MetalApplication` restores windows by scene id. AIStudio's own session (tabs, chats) is
+  separate. A first launch after the switch must not lose the user's open tabs: test with a saved session from today.
+- **Driving its own windows.** An agent acting on the app it runs in can press its own Send or Stop. The refusals and
+  the per-chat permission are the guard; `--smoke-ui-self` checks both.
+- **Headless launch cost.** `AppModel`'s init touches the library, stores and servers. If a headless session can't be
+  made cheap, 6.8's in-memory smoke checks stay launch-argument runs, and that is named.
+- **Size.** About 1.3k lines of shell and 4.3k of `MGDesign` go. The new code is the library's app support
+  (6.1, the largest library change of the phase), the menu bar (about 400 lines), and the agent and automation
+  wiring (6.6–6.8).
 
 ## Automation and tests
 
