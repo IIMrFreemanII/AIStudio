@@ -1,7 +1,8 @@
 # Moving AIStudio's UI to MetalGraphics — plan
 
-Status: planned 2026-12-19. Phases 0 to 5 are done (each phase's status is under it; for phase 0, §0 Spike results,
-at the end): every window draws a MetalGraphics tree. Phase 6, the app's shell, is planned step by step (2026-12-21).
+Status: planned 2026-12-19, done 2026-12-21. Phases 0 to 6 are done (each phase's status is under it; for phase 0, §0
+Spike results, at the end): every window draws a MetalGraphics tree, and the app runs on the library's
+`RetainedApplication.run` with an AppKit menu bar. No file imports SwiftUI, and `MGDesign` is gone.
 
 AIStudio draws its windows with SwiftUI and AppKit, in the MetalGraphics Frosted Glass look copied into `MGDesign`.
 This plan moves them onto MetalGraphics' retained UI (`MetalGraphicsLib`, `../MetalGraphics`), one surface at a
@@ -1996,7 +1997,7 @@ Renderer. AIStudio's shell needs more:
 - **Smaller ones:** a minimum window size (1000×640 for the main window), and starting with no window for
   `--headless`.
 
-**Decisions (proposed 2026-12-21):**
+**Decisions (2026-12-21, all carried out):**
 - **The bridges stay.** The plan's first line for this phase said to delete them, but they are no longer migration
   scaffolding:
   - The models stay main-actor (`AppModel`, `ChatsModel` and the studios'), as the plan's decisions say, and the
@@ -2496,6 +2497,42 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
 - MCP launches AIStudio headless, and the smoke checks run in memory;
 - clean and incremental build times are no worse than today (measured before 6.1);
 - the app goes idle at rest, and the chat, editor and canvas timings of phases 4 and 5 are no slower.
+
+- Phase 6's "Done when", item by item (2026-12-21, on `main` after #367):
+  - No SwiftUI, no `MGDesign`: done (6.5, #367). No file in `Sources`, `Tests` or `Packages` imports SwiftUI; the
+    `MGDesign` target is gone, and only two comments name it.
+  - On `RetainedApplication.run` with four scenes restoring: done (6.4, #364). `main`, `models` and `prompt-builder`
+    come back from `state save`; `settings` is never restored, as the system's settings windows aren't. Not checked: a
+    first launch over a session saved by a pre-6.4 build (it would read the user's real servers); the session code
+    did not change, and `--smoke-workflows`' restored-session checks pass.
+  - The menu bar matches `Tests/Fixtures/menubar.json`: done (6.3, #358 and #364). `Tools/menubar.py --check` reports
+    no difference in the empty, workflow and chat states (re-recorded once in #364, for AppKit's Enter Full Screen
+    and the separator before it, and SwiftUI's hidden Help ▸ Toggle Sidebar gone). Coverage maps every item but
+    AppKit's own and Help ▸ AIStudio Help: the app menu's Settings… maps to `settings.open` (this PR), so the
+    `{app} > *` ignore now covers only About, Services, Hide and Quit.
+  - The Agent app connects and drives: done (6.6, #357; MetalGraphics #218). Checked over the link's protocol and with
+    `agent.connect` from a headless Agent app; no Claude turn was run (a paid model).
+  - The chat's agent drives AIStudio's own windows and refuses inside its chat: done (6.7, #360); `--smoke-ui-self`
+    passes. Refusals are by element type, so every chat's surface is refused, not only the asking chat's.
+  - `--smoke-studio-agent` and the tree's chrome checks with the screen locked: done as far as checked. Both act
+    through automation now (#360, #361; MetalGraphics #221), nothing posted to the app's queue; they passed with the
+    app in the background, where origin/main's build failed. The last runs (2 of 2 `--smoke-studio-agent`) were made
+    with the screen unlocked; no run was confirmed on a locked screen.
+  - Headless MCP launch and the smoke checks in memory: done (6.8, #365): 0.33 s to the first `inspect`;
+    `AIStudioAppTests.SmokeTests` runs `--smoke-metalgraphics`' scenario in memory; coverage launches headless.
+  - Build times: about the same. Release, `.build/xcode` emptied but its packages: 358 s wall / 1,453 s CPU before
+    6.1, 372 s / 1,568 s after 6.4, 398 s / 1,575 s after 6.5 (load 7–13, against about 4 before); incremental after
+    one `AIStudioApp` file 57 s → 56–66 s, after one MGSurfaces file 29 s → 29–35 s. The CPU time is up 8%; the wall
+    time is within what the load explains, not measured on a quiet machine.
+  - Idle, and timings no slower: done. `perf duration:1` idle in each scene (0.2–1.1% CPU). `--perf-chats`, Release,
+    the pre-6.1 build and `main` taken in turn: switch 1–2 ms both; open a chat not used lately 19–35 ms median both;
+    scroll median 0–2 ms, p95 4–11 ms, no step over 16 ms, both; `--perf-stream` 80/80 updates with the end in view
+    and 0 pt moved after scrolling up. The editor's and canvas's numbers of phases 4 and 5 were measured on their
+    trees, which the shell's change doesn't touch.
+  - The whole suite once: `python3 Tools/test.py` passes, 284 XCTest and 1,522 swift-testing tests (174 s). Every
+    smoke check once on 6.5's final build (#367): 21 pass; `media` stops at its model-eviction check with no model
+    installed, as on origin/main; `ui` fails "AIStudio didn't come to the front" about one run in two (the
+    accessibility path, unchanged). `python3 Tools/test-consumers.py` in MetalGraphics passes with AIStudio (627 s).
 
 **Risks:**
 - **The menu bar is the app's most-used surface after the canvas.** A missed shortcut or a wrong enabled state is

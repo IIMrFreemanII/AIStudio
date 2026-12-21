@@ -41,6 +41,7 @@
         "height": 900
       },
       "menus": {
+        "AIStudio > Settings…": "settings.open",
         "File > New Blank Workflow": "tabs.new",
         "File > Close Workflow": "workflows.close",
         "File > Save": "workflows.save",
