@@ -1527,6 +1527,23 @@ the library's docs)
   - Checks: `StudioOverlayTests` (6: captions, idle at rest, frames only while flying or talking, the frame's cost,
     goldens light and dark); `--smoke-studio-agent` reads that the overlay's tree drew both workers at once, and its
     covers-the-display, above-the-panel and click-through checks pass.
+- 5.10, third part: the SwiftUI chat views the Studio panel used, deleted.
+  - Deleted: `ChatView.swift` (the compact `ChatHeader`, `EngineChip`, `ChatTranscriptView`, `ChatTurnView`,
+    `TranscriptRow`, `ChatComposer` and their pieces), `StepViews`, `CollapsedText`'s `MessageBubbleText`,
+    `FlowRunCard` and `FlowPhaseRow`, and `ToolCards`' cards (`ToolCard`'s view, `PermissionCard`, the to-do rows,
+    `PermissionModeMenu`, `QuestionCard`, `PlanCard`, `RewindCard`).
+  - Kept, as the coding chat's side panel (5.5) still draws them: `MarkdownView` (`PlansPane`, `FilePreview`), with
+    `ChatMediaViewer`'s inline media; `DiffView` (`GitChangesPane`); `PlanAnswerControls` (`PlansPane`); `FlowCards`'
+    glyph and clock (`FlowPanel`, `SidePanel`).
+  - What the surfaces' logic used moved out of the SwiftUI files: `AgentRuns` and `ComposerSuggestion(s)` to
+    `ChatRuns.swift`; `ToolCard` is an enum of tool facts (`lookTools`, `modelFiles`, `model3DTitle`); a plan's
+    collapsed preview is `PlanPreview.collapsed`. `--smoke-explorer` drops its checks of the SwiftUI transcript's rows
+    (`TranscriptRow`); the engine chip's words are checked on `EngineText`.
+  - Fixed on the way: `/memory` and `/schedule` open their panes again for the MetalGraphics chats (the one in front, a
+    graph helper's, the Studio agent's): SwiftUI's `MemoryPane` and `ScheduleSheet` as sheets on the main window
+    (`ContentView`'s `ChatPaneSheets`); since 5.4 only the SwiftUI composer presented them.
+  - Checks: `--smoke-studio-agent` (its `/schedule` and `/memory` open a sheet and send nothing), `--smoke-explorer`,
+    `--smoke-flow`, `--smoke-chat`, `--smoke-agent`, `--smoke-prompt-chat`, `MGChatTests`, `MGStudiosTests` pass.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

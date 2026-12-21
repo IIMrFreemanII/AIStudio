@@ -75,6 +75,20 @@ extension SmokeTest {
         check(refused == "invalid_state", "Resume waits for a pause")
         (_, refused) = await studioCommand("studio.plan", #"{"answer": "approve"}"#)
         check(refused == "invalid_state", "Approve waits for a plan")
+        // `/schedule` and `/memory` in its composer: SwiftUI's panes, as sheets on the main window.
+        if let chat = model.studioAgent.chat {
+            for (command, open) in [("/schedule", { chat.schedulePaneOpen }), ("/memory", { chat.memoryPaneOpen })] {
+                chat.draft = command
+                model.chatsModel.send(chat)
+                try? await Task.sleep(for: .milliseconds(600))
+                let sheet = model.studioAgent.mainWindow?.attachedSheet
+                check(open() && sheet != nil, "\(command) in the Studio chat opens its pane (\(sheet == nil ? "no sheet" : "a sheet"))")
+                chat.schedulePaneOpen = false
+                chat.memoryPaneOpen = false
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            check(chat.transcript.turns.isEmpty, "and sends nothing to the model")
+        }
         (r, _) = await studioCommand("studio.fold")
         await settle()
         (r, _) = await studioCommand("studio.inspect")
