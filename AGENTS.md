@@ -52,6 +52,7 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 | A target with MLX in its tests (Flux, LTX2, MLXDiffusionCore, ModelImport, NodesRemote, StableAudio, Wan) | the related-tests skill (`xcodebuild test`) |
 | `Render3D`'s frame loop (`Render3DFrameDriver`, `Render3DView`), `Render3DViewport` or the 3D viewers (`Viewer3DBridge`, MGSurfaces' `Model3DPane`) | `python3 Tools/test.py Render3DTests Render3DViewportTests`, then `--smoke-object3d-agent` and `--smoke-object3d-reach` |
 | The agents' UI tools (`Sources/Agent/UITools.swift`, `UIDriving.swift`, `AutomationUIDriver.swift`; `UIControl`; `UIAutomationRouter`; `StudioFallbackTools`) | `python3 Tools/test.py AgentTests UIControlTests`, `--smoke-ui-self` (no server), `--smoke-ui` (needs Accessibility and Screen Recording) and `--smoke-studio-agent <url>` |
+| Headless sessions (`AIStudioShell.automation`, `configureHeadless`) or the in-memory smoke suite (`Sources/AIStudioSmokeChecks`) | `python3 Tools/test.py AIStudioAppTests` (the suite in memory, about 20 s), `python3 Tools/coverage.py` (launches headless) and `--smoke-metalgraphics` |
 | The app graph (`Sources/AIStudioGraph`, its providers in `AIStudioApp/MetalGraphics/AIStudioGraph.swift`) | `python3 Tools/test.py AIStudioGraphTests`, `--smoke-metalgraphics` (`checkAppGraph`) and `python3 Tools/coverage.py` |
 | Any other target | `python3 Tools/test.py <its test targets>` |
 | The chats' and studios' models (`ChatKit`, `CharacterChats`, `Characters`, `MovieStudio`, `PromptStudio`, `StudioAgent`; the 3D objects' `Objects3D`, `Object3DChats`, `Viewer3D`) | its smoke runs against the fake GPU server (`scripts/fake-gpu-server.sh`; `AISTUDIO_LLM_SIZING=cloud` for the Studio agent): `--smoke-chat`, `--smoke-prompt-chat`, `--smoke-graph-helper`, `--smoke-sessions`, `--smoke-flow`, `--smoke-git`, `--smoke-agent`, `--smoke-code-graph`, `--smoke-explorer` (no server), `--smoke-characters`, `--smoke-movie`, `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach`, `--smoke-prompt-engine-fake`, `--smoke-welcome`, `--smoke-studio-agent`, each with `<url>` |
@@ -67,7 +68,7 @@ item maps to a command). How to launch and drive the app: `docs/Automation.md` a
 Every feature on a MetalGraphics surface ships with its command (on the UI's own path), labels, a line in both
 docs, a test, a check in `--smoke-metalgraphics` (or a smoke run of its own), and a passing coverage check:
 `python3 Tools/coverage.py` (the library's, byte-identical, with `mcp_client.py`; about 10 s) launches the built app
-live (`scripts/build-app.sh Debug` first) and fails on a command missing from the docs or from every smoke check and
+headless (`scripts/build-app.sh Debug` first) and fails on a command missing from the docs or from every smoke check and
 test, a menu item that neither maps to a command nor is ignored with a reason in `Tools/coverage.json`, or an app that
 doesn't go idle. A new menu item fails it until it maps to its command (or is ignored with its reason).
 Debug builds serve MetalGraphics' agent link (`AIStudioAgentLink`, `METALGRAPHICS_AGENT_LINK`), so the library's

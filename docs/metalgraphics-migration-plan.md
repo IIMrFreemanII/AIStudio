@@ -2382,6 +2382,33 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
   - Found: an isolated session's output folder is still the user's real one (`~/Pictures/AIStudio`; the library is a
     temporary one), so the history, and so the graph's results, list the user's real result files (read only).
 
+**Status (2026-12-21), headless sessions:** done, on 6.4's shell.
+- `AIStudioShell.automation` (an `AutomationApp` of the four scenes, every command, the menu bar) and, first in
+  `run()`, `AutomationHost.runHeadlessIfRequested(automation)`: MCP's `launch` with the built
+  `build/AIStudio.app/Contents/MacOS/AIStudio` and `mode: "headless"` (now the default) serves the scenes offscreen,
+  with synthetic input and the fake clock. No library change: `launch` takes the executable as given; only
+  `build: true` (SwiftPM) can't build the app.
+- `configureHeadless` is what a session starts from: `willFinishLaunching`'s text defaults and `setup` (the model,
+  `Bridges.install`, the appearance; no legacy migration). It marks the process an automated run
+  (`METALGRAPHICS_AUTOMATION_MODE`, which `AppModel`, `ChatsModel` and the servers read: a throwaway library, chats and
+  server settings, no tokens kept) and starts nothing beside the app: no local server, no model loaded at launch, no
+  language models' client, no agent link, no launch hooks. Its output folder is a temporary one when the session's
+  preferences name none (the gap found with the app graph, closed for headless; live sessions keep it).
+- A headless window has no AppKit window, so `SceneWindows.watch` calls `opened(nil, nil)` for it: what a window's
+  opening starts (the bridges' mirrors, the Models and Prompt Builder windows' open state) still runs.
+- Launch to first `inspect`, warm: 0.33 s headless, 0.39 s live (three runs each); the first launch after a build
+  2.3 s.
+- **In memory:** `AppModel`'s init proved cheap and safe in a test process once the run is an automated one. The
+  smoke suite `AIStudioSmoke` (`Sources/AIStudioSmokeChecks`, on `MetalGraphicsSmoke`) runs in
+  `AIStudioAppTests.SmokeTests` through `InProcessSmoke`, each check on a new copy: `--smoke-metalgraphics`'s
+  scenario through commands and labels (one workflow at launch, the session isolated, tabs, a click on the tab
+  strip's +, Settings on each tab, the preset gallery, the Models window, the app graph, `state.save` and
+  `state.restore`, idle) and the library's three (fresh copy, idle, audit): 13 checks, about 20 s with the build
+  cached. The full `--smoke-metalgraphics` and the other launch-argument runs stay: they check the real windows'
+  AppKit side, every bridge's commands and the studios' work.
+- Coverage launches headless now: as complete (359 commands, 110 menu items, 0 gaps) and a little faster (7.2 s
+  against 7.7–8.1 s live, two runs each).
+
 **6.9 What is left**
 - **Docs:**
   - README, CLAUDE.md, AGENTS.md, `docs/Automation.md` and the app-control skill: no SwiftUI shell; the menu bar

@@ -326,6 +326,12 @@ let package = Package(
             name: "AIStudioGraph",
             dependencies: [mg("AppGraph")]
         ),
+        // AIStudio's smoke suite for MetalGraphics' runner (`InProcessSmoke` in `AIStudioAppTests`): checks by command
+        // and by label, with nothing of the app's own.
+        .target(
+            name: "AIStudioSmokeChecks",
+            dependencies: [mg("MetalGraphicsSmoke")]
+        ),
         .target(
             name: "NodesStandard",
             dependencies: [
@@ -624,6 +630,12 @@ let package = Package(
         .testTarget(
             name: "AIStudioGraphTests",
             dependencies: ["AIStudioGraph", mg("AppGraph")]
+        ),
+        // The app itself in the test process, headless (`AIStudioShell.automation`): the smoke suite in memory.
+        .testTarget(
+            name: "AIStudioAppTests",
+            dependencies: ["AIStudioAppCore", "StudioAgent", "AIStudioSmokeChecks", mg("MetalGraphicsSmoke"),
+                           mg("MetalGraphicsSmokeInProcess"), mg("MetalGraphicsAutomation")]
         ),
         .testTarget(
             name: "MLXDiffusionCoreTests",
