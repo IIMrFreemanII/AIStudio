@@ -347,7 +347,7 @@ one it says so). Anchors: `prompt-builder-engine-chat` (the sheet), `prompt-buil
 | `promptBuilder.preview` | `builder`, `action` (`start`, `stop`, `show`, `compare`, `done`, `restore`, `copyPrompt`, `delete`), `id` (a shot's; none for the one shown) | Preview (paid), Stop, a click in the strip, Compare, Done, Use These Choices, the picture's menu |
 | `promptBuilder.close` | `builder` | the sheet's Cancel, or the window's close button |
 
-### Studio agent (MetalGraphics: its floating panel, scene `studio-panel`; the overlay over the display)
+### Studio agent (MetalGraphics: its floating panel, scene `studio-panel`; the overlay over the display, scene `studio-overlay`)
 
 Window ▸ Studio Agent (⌥⌘A, the title bar's `Studio Agent`) opens a floating `NSPanel` whose content is one
 MetalGraphics host (translucent): the header (`WindowToolbar`: the agent's orb, `Studio Agent`, the pace menu titled
@@ -361,11 +361,11 @@ while a cost sheet waits for Run). Folded, the pill: what the agent does, `Resum
 Anchors from the panel's tree: `studio-header-icon` (the architect's dock), `studio-task-icon:<task>` (a worker's),
 `studio-pace`, `studio-fold`, `studio-unfold`, `studio-resume`, `studio-next`, `studio-plan-card`, `studio-plan-approve`,
 `studio-plan-reject`, `studio-prompt-card`, `studio-prompt-card-fold`, `studio-revert:<call>`, `studio-revisit:<call>`.
-The agent's replies are its own: no command sends to a model (`chat.compose` on its chat id types in its composer).
+The overlay (scene `studio-overlay`, a borderless, click-through panel over the main window's display, `WindowChrome.transparent`) draws each actor's orb, ring, caption and echoes; it takes no input and draws only while an actor flies or talks (`perf` on it is idle at rest). The agent's replies are its own: no command sends to a model (`chat.compose` on its chat id types in its composer).
 
 | Command | Arguments | Does |
 | --- | --- | --- |
-| `studio.inspect` | none | `shown`, `folded`, `pace`, `wanders`, `working`, `chat`, `empty`, `canNew`, `modelNote`, `pill`, `gate` (`kind`: `""`, `waiting`, `paused`, `next`; `text`), `plan` (`shown`, `waiting`, `folded`, `changing`, `progress`, `tasks`: `id`, `worker`, `title`, `status`, `open`, `steps`), `prompt` (`shown`, `folded`, `lines`), `steps` (each call: `id`, `name`, `canRevert`, `reverted`, `canRevisit`), `anchors` (the `studio-*` names placed), `overlay` (`visible`, `actors`: `actor`, `state`, `caption`, `offscreen`, `position`, `ring`) |
+| `studio.inspect` | none | `shown`, `folded`, `pace`, `wanders`, `working`, `chat`, `empty`, `canNew`, `modelNote`, `pill`, `gate` (`kind`: `""`, `waiting`, `paused`, `next`; `text`), `plan` (`shown`, `waiting`, `folded`, `changing`, `progress`, `tasks`: `id`, `worker`, `title`, `status`, `open`, `steps`), `prompt` (`shown`, `folded`, `lines`), `steps` (each call: `id`, `name`, `canRevert`, `reverted`, `canRevisit`), `anchors` (the `studio-*` names placed), `overlay` (`visible`, `drawn` — the actors its tree shows —, `actors`: `actor`, `state`, `caption`, `offscreen`, `position`, `ring`) |
 | `studio.open` | `chat` (a Studio agent session's id) | without it, Window ▸ Studio Agent; with it, Sessions' Open on that session |
 | `studio.close` | none | the header's Close (a reply in progress stops) |
 | `studio.fold` | `folded` (default true) | Fold, or the pill's Unfold |
