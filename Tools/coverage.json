@@ -40,6 +40,10 @@
       },
       "menus": {
         "File > New Blank Workflow": "tabs.new",
+        "File > Close Workflow": "workflows.close",
+        "File > Save": "workflows.save",
+        "File > Save As…": "file.saveAs",
+        "File > Open…": "file.open",
         "File > New 3D Object": "object3d.new",
         "File > New Workflow from Preset…": "presets.gallery",
         "File > Save as Preset…": "presets.saveSheet",
@@ -110,10 +114,6 @@
         "View > Terminal": "side.show"
       },
       "ignoreMenus": {
-        "File > Open…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "File > Close Workflow": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "File > Save": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
-        "File > Save As…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Edit > Delete": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "Edit > Reply with Selection": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "View > * Sidebar": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",

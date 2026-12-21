@@ -20,8 +20,7 @@ public struct AlertAction {
 }
 
 /// Where model code asks the user something or tells them something, with no UI of its own: the app draws it
-/// (today the window's SwiftUI presenter, later the window's MetalGraphics tree; docs/metalgraphics-migration-plan.md,
-/// phase 5.1).
+/// (the main window's MetalGraphics tree, `WindowAlerts`; docs/metalgraphics-migration-plan.md, phases 5.1 and 5.11).
 @MainActor
 public protocol AlertPresenting: AnyObject {
     /// An alert: two buttons or fewer side by side, more stacked; no buttons shows OK.

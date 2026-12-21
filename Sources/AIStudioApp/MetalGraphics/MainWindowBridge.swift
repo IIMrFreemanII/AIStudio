@@ -318,6 +318,7 @@ package final class MainWindowBridge {
         case .runOn(let id): model.active.backendID = id
         case .manageServers: model.showServersPanel = true
         case .unload(let key): model.unloadModel(key)
+        case .answerAlert(let id, let button): model.windowAlerts.answer(id: id, button: button)
         }
     }
 }

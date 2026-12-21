@@ -162,10 +162,10 @@ extension AppModel {
     /// files from outside the input folder are copied into it first, so the workflow keeps working when they move.
     func chooseAsset(_ types: [UTType], title: String, message: String, asMask: Bool = false,
                      then: @escaping @MainActor (URL) -> Void) {
-        presenter.chooseFile(
+        chooseFile(
             title: title, message: message,
-            roots: [MGFileRoot(title: "Input", url: library.input),
-                    MGFileRoot(title: "Output", url: URL(fileURLWithPath: outputDirectory))],
+            roots: [FilePickerRoot(title: "Input", url: library.input),
+                    FilePickerRoot(title: "Output", url: URL(fileURLWithPath: outputDirectory))],
             mode: .open(types: types, multiple: false),
             finder: { Self.chooseFile(types, message: message).map { [$0] } },
             onChoose: { urls in

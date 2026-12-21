@@ -1,27 +1,27 @@
+import AIStudioLibrary
 import AppKit
-import MGDesign
-import SwiftUI
+import UniformTypeIdentifiers
 
 // The open workflows' rows are MetalGraphics now (`WorkflowsPanel`); what closes and saves them stays here.
 
-/// Closing and saving open workflows, shared by the Workflows panel and the menus. Questions go through the window's presenter, so
-/// they finish later: `then` runs once the tab is closed or saved.
+/// Closing and saving open workflows, shared by the Workflows panel and the menus. Questions go through the window's
+/// alerts and file picker (its tree's), so they finish later: `then` runs once the tab is closed or saved.
 @MainActor
 package enum TabCommands {
     /// Closes a tab, asking first when it has unsaved changes.
     package static func close(_ doc: WorkflowDocument, model: AppModel, then: (() -> Void)? = nil) {
         guard doc.isDirty else { model.closeTab(doc.id); then?(); return }
         model.activate(doc.id)
-        model.presenter.alert("Save changes to “\(doc.name)”?", message: "Your changes are lost if you don't save them.",
-                              actions: [
-                                  MGAlertAction(label: "Save") {
-                                      save(doc, model: model) { saved in
-                                          if saved { model.closeTab(doc.id); then?() }
-                                      }
-                                  },
-                                  .destructive("Don't Save") { model.closeTab(doc.id); then?() },
-                                  .cancel(),
-                              ])
+        model.alerts.alert("Save changes to “\(doc.name)”?", message: "Your changes are lost if you don't save them.",
+                           actions: [
+                               AlertAction(label: "Save") {
+                                   save(doc, model: model) { saved in
+                                       if saved { model.closeTab(doc.id); then?() }
+                                   }
+                               },
+                               .destructive("Don't Save") { model.closeTab(doc.id); then?() },
+                               .cancel(),
+                           ])
     }
 
     /// Closes tabs one after another (each dirty one asks); stops at the first Cancel.
@@ -32,16 +32,17 @@ package enum TabCommands {
 
     /// ⌘S: in place, or asks for a name (in the workflows folder) the first time.
     static func save(_ doc: WorkflowDocument, model: AppModel, then: ((Bool) -> Void)? = nil) {
-        if let url = doc.fileURL { then?(model.save(doc, to: url)); return }
+        // Saved first: `then?(…)` alone would skip its argument when `then` is nil.
+        if let url = doc.fileURL { let saved = model.save(doc, to: url); then?(saved); return }
         saveAs(doc, model: model, then: then)
     }
 
     /// Save As: a name and a folder in the workflow library, or anywhere through Finder.
     static func saveAs(_ doc: WorkflowDocument, model: AppModel, then: ((Bool) -> Void)? = nil) {
-        model.presenter.chooseFile(
+        model.chooseFile(
             title: "Save Workflow",
             message: "Workflows are kept in the library; subfolders are fine.",
-            roots: [MGFileRoot(title: "Workflows", url: model.library.workflows)],
+            roots: [FilePickerRoot(title: "Workflows", url: model.library.workflows)],
             mode: .save(name: doc.name, type: .json),
             startIn: doc.fileURL?.deletingLastPathComponent(),
             finder: {
@@ -53,7 +54,8 @@ package enum TabCommands {
             },
             onChoose: { urls in
                 guard let url = urls.first else { return }
-                then?(model.save(doc, to: url))
+                let saved = model.save(doc, to: url)
+                then?(saved)
             })
     }
 }

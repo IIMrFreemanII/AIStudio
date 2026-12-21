@@ -639,6 +639,32 @@ refines to 64 samples and then draws nothing.
 Without `viewer`, a command takes the first viewer that shows a model (the object's first). Render's save panels and
 Export's are not driven by commands: `viewer3d.capture` is the still to check.
 
+### Alerts and the file picker (MetalGraphics, on scene `main`)
+
+What model code asks (`AlertPresenting`: closing a workflow with changes, a chat's or a character's questions, Remove…,
+Revert…) is the window's alert, drawn by its tree as a sheet on the window (scene `presentation`), its buttons by
+their labels; a second one waits until the first has closed. File ▸ Open…, Save As… and the inspector's Choose… (an
+image, a mask, a video, a sound) open the in-app file picker, a sheet of the tree: the location (`Location`,
+segments by root), the breadcrumbs, the rows (a click selects, a double click opens a folder or chooses a file;
+pictures as a grid), `New Folder` (its field `Folder name`, `Create`, `Cancel New Folder`), the field `Name` (Save
+As), `Browse in Finder…` (the system's panel: `native`), `Cancel`, `Open`/`Save`, and over a file that is there the
+alert `Replace`/`Cancel`.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `alert.inspect` | none | the alert up: `title`, `message`, `kind` (`alert`, `confirm`), `buttons` (`label`, `role`), `shown`; and `queued` |
+| `alert.choose` | `button` (a label) | its button's click; `invalid_state` with none up, `invalid_argument` for a label it hasn't |
+| `file.open` | none | File ▸ Open…: the picker on the library and Output; returns `filePicker.inspect` |
+| `file.saveAs` | `id` (a workflow tab; else the one in front) | File ▸ Save As…: the picker on the library, named after the workflow, in its folder |
+| `filePicker.inspect` | none | `shown`, `title`, `message`, `mode` (`open`, `save`), `multiple`, `types`, `roots`, `root`, `folder`, `crumbs`, `entries` (`name`, `path`, `folder`, `selected`), `name`, `canCommit`, `replace` |
+| `filePicker.root` | `root` (a title or index) | the location picker |
+| `filePicker.folder` | `name` (a folder here) or `depth` (a breadcrumb) | a folder's double click, or a breadcrumb |
+| `filePicker.select` | `name` or `names` | a row's click (⌘-click for more, where it takes several) |
+| `filePicker.name` | `name` | typed in Save As's field |
+| `filePicker.newFolder` | `name` | New Folder, its field, Create |
+| `filePicker.choose` | `replace` (when it asks) | Open or Save; over a file that is there it asks first: answer `replace` true or false |
+| `filePicker.cancel` | none | Cancel |
+
 ### The editor's sheets (MetalGraphics, on scene `main`)
 
 The mask editor (the inspector's Paint Mask… on a Load Image) and the XY plot (the title bar's XY Plot button) are

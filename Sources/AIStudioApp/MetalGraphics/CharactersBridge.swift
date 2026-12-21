@@ -1258,7 +1258,7 @@ package final class CharactersBridge {
 }
 
 /// `AlertPresenting` for the characters model: in the character sheet that is up (the window under a sheet takes no
-/// input), else the window's presenter.
+/// input), else the window's alerts (`WindowAlerts`).
 @MainActor
 final class CharacterSheetAlerts: AlertPresenting {
     private weak var bridge: CharactersBridge?
