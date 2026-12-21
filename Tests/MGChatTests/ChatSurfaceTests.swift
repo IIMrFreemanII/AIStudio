@@ -411,6 +411,19 @@ final class ChatSurfaceTests: XCTestCase {
         XCTAssertEqual(actions(), ["expand", "reload", "copy", "save"].map { .invoke(Self.id, "widget:\($0):w1") })
     }
 
+    /// A group chat: two characters answering in turn, each reply titled with its speaker (the snapshot tool's 61c).
+    private func group() -> [ChatRowItem] {
+        [
+            row("t:g1", .user) { d in d.title = "You"; d.text = "Hi you two! What are you both up to tonight?" },
+            row("t:g2", .reply, gap: 18) { d in d.title = "Mia"; d.text = "Closing up the café, then painting till late. Want to swing by?" },
+            row("t:g3", .reply, gap: 18) { d in d.title = "Theo"; d.text = "Sketching a library façade. Mia, save me a cup too." },
+            row("t:g4", .user, gap: 18) { d in d.title = "You"; d.text = "Theo, what's the library like?" },
+            row("t:g5", .reply, gap: 18) { d in d.title = "Theo"; d.text = "Brutalist, all concrete fins. Ugly in daylight, gorgeous at dusk." },
+        ]
+    }
+
+    func testAGroupChatLooksAsRecorded() { self.golden("chat-group", self.group(), size: float2(760, 620)) }
+
     func testWidgetCardsLookAsRecorded() { self.golden("chat-widgets", self.widgets(), size: float2(760, 520)) }
 
     func testTheComposerWithSuggestionsLooksAsRecorded() {

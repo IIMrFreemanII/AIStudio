@@ -492,16 +492,11 @@ let package = Package(
             dependencies: ["Viewer3D", "MovieCore", "AIStudioLibrary", "GraphRuntime", "MLXDiffusionCore",
                            "NodesRemote", "Render3D", "Retopo", "RetopoIO"]
         ),
-        // App-wide views the feature libraries share: the cost sheet, the audio player.
-        .target(
-            name: "StudioUI",
-            dependencies: ["MGDesign", "MovieCore", "MLXDiffusionCore", "Agent"]
-        ),
         // The characters feature (gallery, editor, creator, portraits, voice samples, LoRA training) behind
         // CharactersHost, which the app implements. Character chats stay in the app.
         .target(
             name: "Characters",
-            dependencies: ["StudioUI", "MGDesign", "CharacterCore", "MovieCore", "AIStudioLibrary", "LLMClient",
+            dependencies: ["MGDesign", "CharacterCore", "MovieCore", "AIStudioLibrary", "LLMClient",
                            "NodesRemote", "NodesStandard"],
             // The creator's option example photos (made with OptionImageMaker).
             resources: [.copy("Resources/OptionImages")]
@@ -525,7 +520,7 @@ let package = Package(
         // feature answers gets its reply from a handler the app registers.
         .target(
             name: "ChatKit",
-            dependencies: ["MGDesign", "StudioUI", "Viewer3D", "Characters", "CharacterCore", "PromptStudio", "MovieCore", "Agent",
+            dependencies: ["MGDesign", "Viewer3D", "Characters", "CharacterCore", "PromptStudio", "MovieCore", "Agent",
                            "LLMClient", "ClaudeEngine", "AIStudioLibrary", "AIStudioProtocol", "GraphRuntime", "NodesRemote", "NodesStandard",
                            "UIControl", "CodeEditing",
                            .product(name: "SwiftTerm", package: "SwiftTerm")],
@@ -556,7 +551,6 @@ let package = Package(
                 "Object3DChats",
                 "Viewer3D",
                 "Objects3D",
-                "StudioUI",
                 "Characters",
                 "MovieStudio",
                 "PromptStudio",
@@ -592,7 +586,7 @@ let package = Package(
         // by the factory `main.swift` sets.
         .target(
             name: "StudioAgent",
-            dependencies: ["ClaudeEngine", "AIStudioAppCore", "ChatKit", "StudioUI", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
+            dependencies: ["ClaudeEngine", "AIStudioAppCore", "ChatKit", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
                            "Objects3D", "Object3DChats", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote", "PromptStudio",
                            "MGChat", "MGStudios", "MGSurfaces", mg("MetalGraphicsLib"), mg("MetalGraphicsAutomation"), mg("ReactiveUI")]
         ),
@@ -601,7 +595,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "StudioUI", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", "MGSurfaces", "MGChat", "MGStudios", mg("MetalGraphicsAutomation"),
                 .product(name: "MLX", package: "mlx-swift"),

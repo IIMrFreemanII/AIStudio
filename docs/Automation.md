@@ -1,21 +1,19 @@
 # Automation
 
-AIStudio is driven by agents in two ways while its UI moves from SwiftUI to MetalGraphics
-(`docs/metalgraphics-migration-plan.md`):
-
-- **MetalGraphics surfaces** (the rail's MetalGraphics Preview panel today, more as they move) through
-  MetalGraphics' MCP server: the `metalgraphics` Claude plugin (`.claude/settings.json`), whose server is built
-  from this package (`swift build --product MetalGraphicsMCP`). Tools and their arguments:
-  `../MetalGraphics/docs/Automation.md`.
-- **SwiftUI surfaces** through what the app had before: the `--smoke-…` launch arguments (README ▸ App) and the
-  agents' `ui_*` tools in `UIControl` (accessibility and screen capture).
+AIStudio's windows are MetalGraphics trees (`docs/metalgraphics-migration-plan.md`, phases 3–5), driven by agents
+through MetalGraphics' MCP server: the `metalgraphics` Claude plugin (`.claude/settings.json`), whose server is built
+from this package (`swift build --product MetalGraphicsMCP`). Tools and their arguments:
+`../MetalGraphics/docs/Automation.md`. What is still SwiftUI is the app's shell until phase 6: the menu bar
+(`AppCommands`; `native` with `action: "menus"` lists it and `action: "menu"` runs an item, and each maps to a command
+in `Tools/coverage.json`), the scenes that hold the trees, and the Settings window's tab bar (`settings.open {tab}`).
+The `--smoke-…` launch arguments (README ▸ App) and the agents' `ui_*` tools in `UIControl` still work as before.
 
 ## Launching
 
 Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the MCP `launch` tool and
 `executable: <repo>/build/AIStudio.app/Contents/MacOS/AIStudio`, `mode: "live"`.
 
-- **Live only.** The app's windows are SwiftUI, so there is no headless mode, and `launch` with `build: true` cannot
+- **Live only.** The app's windows are SwiftUI scenes holding the trees, so there is no headless mode, and `launch` with `build: true` cannot
   build it (SwiftPM cannot compile MLX's Metal shaders; the app builds with `xcodebuild`). `relaunch` rebuilds the
   same way, so rebuild with the script and `launch` again.
 - **Isolated.** A session automation launched uses a throwaway library (no restored tabs, nothing saved to your
@@ -94,7 +92,7 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `workflows.toggle` | `path` (a folder) | a click on a folder: shows or hides what is in it |
 | `workflows.openFile` | `path` (a saved workflow) | a click on it: opens it (or brings its tab in front); returns `aistudio.inspect` with `workflows` |
 | `workflows.activate` | `id` (an open workflow) | a click on an open workflow |
-| `workflows.close`, `workflows.closeOthers` | `id` | its × and its menu's Close Others; one with changes asks Save / Don't Save / Cancel in the window first (SwiftUI's alert) |
+| `workflows.close`, `workflows.closeOthers` | `id` | its × and its menu's Close Others; one with changes asks Save / Don't Save / Cancel in the window's alert first (`alert.choose`) |
 | `workflows.save` | `id` (a saved workflow's tab) | its menu's Save; `invalid_state` for one not saved yet (its Save… asks for a name in the window's file picker) |
 | `workflows.duplicateTab` | `id` | its menu's Duplicate: a copy in a new tab |
 | `workflows.newFolder` | `in` (a folder), optional | the header's New folder, or a folder's New Folder Inside |
@@ -147,6 +145,7 @@ Files dropped on the window open, as before.
 | `window.sidebar` | `open` | the title bar's sidebar button, ⌃⌘S |
 | `window.panel` | `panel` (a raw value or title) | a rail button: opens the sidebar on it |
 | `window.home` | none | the rail's Home: the welcome page in front |
+| `window.showOpenItem` | `by` (1 or -1), or `last: true` | View ▸ Show Next / Previous Open Item (⇧⌘] / ⇧⌘[), or Switch to Last Used (⌃⇥); `item` names the one in front |
 | `window.toggle` | `what` (`results`, `helper`, `inspector`), `on` | the title bar's Results, Graph Helper and Inspector buttons |
 | `window.resize` | `column` (`sidebar`, `helper`, `inspector`, `results`), `to` (points) | a handle's drag, clamped the same (240–420, 320–600, 280–460, 150–900); saved in the settings |
 
@@ -669,7 +668,7 @@ alert `Replace`/`Cancel`.
 
 The mask editor (the inspector's Paint Mask… on a Load Image) and the XY plot (the title bar's XY Plot button) are
 sheets the canvas's tree presents. A cost sheet (a cloud upscale, a Studio run, a prompt engine draft waiting on its
-price) is a sheet the window's tree presents, whatever is in front. Add from Link / Add File is still SwiftUI.
+price) is a sheet the window's tree presents, whatever is in front; so is Add from Link / Add File (see below).
 
 | Command | Arguments | Does |
 | --- | --- | --- |
@@ -812,4 +811,4 @@ library already). Escape closes it.
 - `python3 Tools/test.py MGSurfacesTests`: the panel and its store headless (`UIHarness`).
 - `python3 Tools/coverage.py` (about 10 s, the built app, live): every command in this page or the app-control skill
   and in a smoke check or test, every menu item mapped to its command or ignored with its reason in
-  `Tools/coverage.json` (the SwiftUI menus, until their surfaces move), and the app idle when left alone.
+  `Tools/coverage.json`, and the app idle when left alone.

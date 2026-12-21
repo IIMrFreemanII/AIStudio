@@ -3,7 +3,6 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
-import MGDesign
 import UniformTypeIdentifiers
 import WebKit
 
@@ -71,7 +70,7 @@ package enum GitFacts {
     /// Asks before pushing, then runs `then`.
     @MainActor package static func confirmPush(_ model: ChatsModel, branch: String, then: @escaping @MainActor () -> Void) {
         model.host.alerts.alert("Push \(branch) to origin?", message: "This sends its commits to the remote.", actions: [
-            MGAlertAction(label: "Push") { then() },
+            AlertAction(label: "Push") { then() },
             .cancel(),
         ])
     }

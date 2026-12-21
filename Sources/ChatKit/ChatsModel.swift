@@ -9,7 +9,6 @@ import LLMClient
 import NodesRemote
 import Observation
 import PromptStudio
-import SwiftUI
 
 /// Chats: the loaded and saved chats, the send loop and the agent runs, the chat models on the GPU servers, and the
 /// chat UI (transcript, tool cards, composer, sessions list). The app owns one and is its host: the library folders and

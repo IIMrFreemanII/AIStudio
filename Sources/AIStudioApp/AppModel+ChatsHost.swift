@@ -8,7 +8,6 @@ import CodeEditing
 import Foundation
 import GraphRuntime
 import LLMClient
-import SwiftUI
 import NodesRemote
 
 /// The app is the chats' host: their library folders and connections, what is in front, and the reply of each kind

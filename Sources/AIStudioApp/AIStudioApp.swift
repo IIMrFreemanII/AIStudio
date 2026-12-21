@@ -99,12 +99,6 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(ok ? 0 : 1)
             }
         }
-        if let dir = Snapshot.requestedDirectory {
-            Task { @MainActor in
-                await Snapshot.renderAll(to: dir)
-                NSApp.terminate(nil)
-            }
-        }
     }
 
     /// A headless run has no window; it ends with its own exit.
@@ -144,10 +138,6 @@ package struct AIStudioApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @State private var model: AppModel
     @State private var store: ModelStore
-    @State private var modelsPresenter = MGPresenter()
-    @State private var settingsPresenter = MGPresenter()
-    /// The Prompt Builder window's own sheets (the Engine pane's cost sheet); without a host they never show.
-    @State private var builderPresenter = MGPresenter()
 
     /// How the `claude` CLI is launched for Claude models (before the model catalog first looks for the binary).
     private static func configureClaude() {
@@ -255,7 +245,6 @@ package struct AIStudioApp: App {
         Window("Models", id: "models") {
             ModelsWindow()
                 .mgWindow("Models")
-                .mgPresentationHost(modelsPresenter)
                 .environment(model)
                 .environment(store)
                 .mgRoot()
@@ -266,7 +255,6 @@ package struct AIStudioApp: App {
         Window("Prompt Builder", id: "prompt-builder") {
             PromptBuilderWindow()
                 .mgWindow("Prompt Builder")
-                .mgPresentationHost(builderPresenter)
                 .environment(model)
                 .environment(store)
                 .mgRoot()
@@ -277,7 +265,6 @@ package struct AIStudioApp: App {
         Settings {
             SettingsView()
                 .mgWindow("Settings")
-                .mgPresentationHost(settingsPresenter)
                 .environment(model)
                 .environment(store)
                 .mgRoot()

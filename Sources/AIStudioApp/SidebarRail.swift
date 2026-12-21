@@ -5,7 +5,7 @@ import AIStudioLibrary
 import MGDesign
 import MLXDiffusionCore
 import MovieStudio
-import SwiftUI
+import Foundation
 import UniformTypeIdentifiers
 import Objects3D
 import Viewer3D

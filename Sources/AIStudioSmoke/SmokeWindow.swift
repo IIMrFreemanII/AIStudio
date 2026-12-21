@@ -22,6 +22,17 @@ extension SmokeTest {
             for (key, value) in zip(keys, saved) { d.set(value, forKey: key) }
             model.activate(tab)
         }
+        // View ▸ Show Next Open Item and Switch to Last Used, between two workflows.
+        let second = model.newTab()
+        model.activate(tab)
+        if let r = await run("window.showOpenItem", ["by": .number(1)]) {
+            check(model.activeTabID != tab && r["item"].string == second.name, "window.showOpenItem goes to the next open item")
+        }
+        if await run("window.showOpenItem", ["last": true]) != nil {
+            check(model.activeTabID == tab, "and with last, back to the last used")
+        }
+        model.closeTab(second.id)
+        model.activate(tab)
         if let r = await run("window.inspect", .object([:])) {
             check(r["front"].string == "workflow", "the workflow is in front")
             let rail = r["rail"].array ?? []

@@ -51,7 +51,7 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 | A target with MLX in its tests (Flux, LTX2, MLXDiffusionCore, ModelImport, NodesRemote, StableAudio, Wan) | the related-tests skill (`xcodebuild test`) |
 | `Render3D`'s frame loop (`Render3DFrameDriver`, `Render3DView`), `Render3DViewport` or the 3D viewers (`Viewer3DBridge`, MGSurfaces' `Model3DPane`) | `python3 Tools/test.py Render3DTests Render3DViewportTests`, then `--smoke-object3d-agent` and `--smoke-object3d-reach` |
 | Any other target | `python3 Tools/test.py <its test targets>` |
-| A chat or studio surface still in SwiftUI (`ChatKit`, `CharacterChats`, `Characters`, `MovieStudio`, `PromptStudio`; and the 3D objects' models, `Objects3D`, `Object3DChats`, `Viewer3D`) | its smoke runs against the fake GPU server (`scripts/fake-gpu-server.sh`; `AISTUDIO_LLM_SIZING=cloud` for the Studio agent): `--smoke-chat`, `--smoke-prompt-chat`, `--smoke-graph-helper`, `--smoke-sessions`, `--smoke-flow`, `--smoke-git`, `--smoke-agent`, `--smoke-code-graph`, `--smoke-explorer` (no server), `--smoke-characters`, `--smoke-movie`, `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach`, `--smoke-prompt-engine-fake`, `--smoke-welcome`, `--smoke-studio-agent`, each with `<url>` |
+| The chats' and studios' models (`ChatKit`, `CharacterChats`, `Characters`, `MovieStudio`, `PromptStudio`, `StudioAgent`; the 3D objects' `Objects3D`, `Object3DChats`, `Viewer3D`) | its smoke runs against the fake GPU server (`scripts/fake-gpu-server.sh`; `AISTUDIO_LLM_SIZING=cloud` for the Studio agent): `--smoke-chat`, `--smoke-prompt-chat`, `--smoke-graph-helper`, `--smoke-sessions`, `--smoke-flow`, `--smoke-git`, `--smoke-agent`, `--smoke-code-graph`, `--smoke-explorer` (no server), `--smoke-characters`, `--smoke-movie`, `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach`, `--smoke-prompt-engine-fake`, `--smoke-welcome`, `--smoke-studio-agent`, each with `<url>` |
 | `Package.swift` | the app builds (`scripts/build-app.sh Debug`) and `--smoke-metalgraphics` |
 
 There is no CI: name what was not run in the summary.
@@ -59,11 +59,11 @@ There is no CI: name what was not run in the summary.
 ## Automation
 
 Before adding or changing a feature, invoke the `automation-first` skill. MetalGraphics surfaces are driven through
-MetalGraphics' MCP server (the `metalgraphics` plugin) in a live session; SwiftUI surfaces through the `--smoke-…`
-runs and `UIControl`. How to launch and drive the app: `docs/Automation.md` and `.claude/skills/app-control/SKILL.md`.
+MetalGraphics' MCP server (the `metalgraphics` plugin) in a live session; the SwiftUI shell's menu bar through
+`native` (each item maps to a command). How to launch and drive the app: `docs/Automation.md` and `.claude/skills/app-control/SKILL.md`.
 Every feature on a MetalGraphics surface ships with its command (on the UI's own path), labels, a line in both
 docs, a test, a check in `--smoke-metalgraphics` (or a smoke run of its own), and a passing coverage check:
 `python3 Tools/coverage.py` (the library's, byte-identical, with `mcp_client.py`; about 10 s) launches the built app
 live (`scripts/build-app.sh Debug` first) and fails on a command missing from the docs or from every smoke check and
 test, a menu item that neither maps to a command nor is ignored with a reason in `Tools/coverage.json`, or an app that
-doesn't go idle. The SwiftUI menus are ignored item by item until their surfaces move: a new menu item fails it.
+doesn't go idle. A new menu item fails it until it maps to its command (or is ignored with its reason).

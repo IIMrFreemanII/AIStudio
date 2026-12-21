@@ -1764,7 +1764,8 @@ the library's docs)
     page in a `WidgetPageController` (not run: it needs the fake GPU server); coverage 336 commands, no gaps; live:
     `uiControl.show`, the pill's window (328 × 38) `audit` clean and idle, a real click on Stop hides it, no log errors.
   - `--smoke-metalgraphics` has checks that fail now and then under load, on this branch with or without these
-    changes: "Move to Trash… asks about the movie", "chat.send refuses an empty draft" (about one run in four).
+    changes: "Move to Trash… asks about the movie", "chat.send refuses an empty draft" (about one run in four). The
+    two were checks racing main's next turns; the fourth part makes them wait.
 - 5.11, third part: the main window's alerts and file picker in its tree; `ContentView`'s presentation host goes.
   - Alerts: what model code asks (`AlertPresenting`: `AppModel.alerts` is `WindowAlerts` now, not MGDesign's
     presenter; `TabCommands.close`'s Save / Don't Save / Cancel too) goes into `MainWindowModel`'s alert slot (title,
@@ -1797,6 +1798,75 @@ the library's docs)
     window's alert; Save As shows the in-app picker), `--smoke-explorer` pass; coverage 348 commands, no gaps; live:
     Save As's picker (a sheet window, `audit` clean) with `Name` and `Cancel` clicked, a session's Delete… alert with
     `Cancel` clicked, idle, no log errors.
+- 5.11, fourth part: what is left goes; the snapshot tool goes; the docs.
+  - Deleted, as nothing used them once the editor (5.5's second part) and the parts above had landed: the `StudioUI`
+    module (`ZoomableImage` and its `ScrollProbeView`, `AudioResultView`, `ChatAudioPlayer`, `CostGateSheet`); ChatKit's
+    SwiftUI `MarkdownView`, `MarkdownBlockView`, `CodeBlockView` and `MarkdownSegments` (`MarkdownView.swift` keeps
+    `inlineMarkdown` and `ChatFilesContext`, without SwiftUI), `ChatMediaBlock` and `ChatVideoCard`
+    (`ChatMediaViewer.swift` keeps `ChatViewerItem`, `VideoPoster`, `ViewerPlayback`), `ChatModel3DCard` and
+    `Model3DThumb`, `DictationButton` (`ChatDictation` stays: the composer's microphone); Characters' SwiftUI
+    `CharacterAvatar` (MGStudios has its own); PromptStudio's SwiftUI `PromptEngineRunView` and `PromptEngineTryCard`
+    (`openEngineTry` moved to `PromptsModel+EngineTry.swift`); the app's `LibraryThumb`, `FamilyBadge`, `StateChip`,
+    `AudioThumb`; Render3D's `Render3DSceneView`; the Models, Prompt Builder and Settings windows' MGDesign presenters
+    (nothing presented with them). `HelperPanel`, `PromptDockPanel`, `PromptBuilderSheet`'s SwiftUI and the
+    `ServersPanel` SwiftUI wrapper had gone already (5.4, 5.9, 5.3).
+  - The snapshot tool (`--snapshot`, `Snapshot.swift`, `SnapshotWindow`, `ContentView`'s snapshot mode) goes, and with it
+    `AppModel.presenter`. Every surface it drew has a golden: 11 (Settings ▸ Coding Agent) `MGChatTests`'
+    `settings-agent` and `settings-tool-use`; 44–47 (the alert, the pickers) `MGSurfacesTests`' `window-alert`,
+    `file-picker-open`, `file-picker-save` (45, MGDesign's rename prompt, has no user left: the rename sheets are the
+    tree's, with goldens of their panels); 61c (a group chat) `MGChatTests`' `chat-group`, new; 78–79 (a prompt engine
+    run) `MGStudiosTests`' `prompt-engine-running` and `prompt-engine-finished`. 41–43 and 48 drew MGDesign's own menu,
+    searchable picker, tooltips and controls, which no window of the app draws any more (the menus, pickers and
+    tooltips are the library's, in each panel's goldens).
+  - Docs: `docs/Automation.md`'s and the app-control skill's "SwiftUI parts" go (the shell's menu bar through `native`,
+    each item mapped to a command); `Tools/coverage.json` ignores no menu item as "SwiftUI, not on MetalGraphics yet":
+    View ▸ Show/Hide Sidebar, Results Pane and Graph Helper, Appearance, Generate ▸ Cancel Current and Cancel All,
+    Window ▸ Welcome map to `window.sidebar`, `window.toggle`, `settings.set`, `queue.cancel`, `queue.cancelAll`,
+    `window.home`; View ▸ Switch to Last Used and Show Next/Previous Open Item to the new `window.showOpenItem`. Still
+    ignored, each with its reason: Edit ▸ Delete (AppKit's, to the focused control), Reply with Selection (the focused
+    selection, ⌘L), Generate ▸ Queue Workflow and Load Model Now (real work: no command, so no check starts one),
+    Unload Models (the toolbar's memory menu does it per model), Window ▸ AIStudio (AppKit windowing), and AppKit's own.
+  - Fixed: `--smoke-metalgraphics`' "Move to Trash… asks about the movie" failed now and then: the title typed just
+    before had not reached the movies' list when the question read it; the check waits for it. So did "chat.send
+    refuses an empty draft" (and then "chat.stop refuses…"): the emptied field had not reached the chat yet, so Send
+    sent the old draft; the check waits for the draft to empty.
+  - Fixed: the 3D object's chat composer prompt, cut at 340 points in the agent's column: an object chat's prompt is
+    "Ask about this object…" (`ChatFacts.placeholder`); `audit` of the workspace is clean.
+  - Checks: `MGSurfacesTests`, `MGChatTests`, `MGStudiosTests`, `AIStudioLibraryTests` pass (254 XCTest, 97
+    swift-testing); `--smoke-metalgraphics` (with `window.showOpenItem`), `--smoke-explorer`, `--smoke-chrome` pass;
+    coverage 349 commands, no gaps; live: a new 3D object's workspace `audit` clean, idle, no log errors. Not run: the
+    smokes that need the fake GPU server (stopped during this step): `chat`, `prompt-chat`, `graph-helper`,
+    `sessions`, `agent`, `flow`, `git`, `characters`, `code-graph`, `movie`, `object3d`, `object3d-agent`,
+    `object3d-reach`, `prompt-engine-fake`, `welcome`, `studio-agent`.
+- Phase 5's "Done when", item by item (2026-12-21, after 5.11):
+  - The main window's tree hosts no `NSHostingView`: done (5.11's second part). Its native views are AppKit only (web
+    pages, widgets, the terminal, `PDFView`, Quick Look, AVKit). The one `NSHostingView` left in the app is
+    `UIFixture`'s test window (`--ui-fixture`), not a window of the app.
+  - No file importing SwiftUI in `ChatKit`, `CharacterChats`, `Characters`, `MovieStudio`, `Objects3D`,
+    `Object3DChats`, `Viewer3D`, `PromptStudio`, `StudioAgent`, `StudioUI`: done; `StudioUI` is gone. SwiftUI is left in
+    the app's shell (`AIStudioApp`: the scenes and `AppCommands` in `AIStudioApp.swift`, `ContentView`, `SettingsView`'s
+    tab bar, `MetalGraphicsHost`, `MGMappings`' SwiftUI colours, the `environment(_:)` helper in
+    `AppModel+Objects3DHost`, `UIFixture`'s test window), `AIStudioSmoke`'s `SmokeChrome` (it checks the menus and
+    MGDesign's text menu) and MGDesign itself. `ModelManager`, `SidebarRail`, `NodeLayout`, `AppModel+ChatsHost` and
+    `AddToWorkflow` imported SwiftUI for nothing and no longer do.
+  - `MGDesign` imported only by the shell: not yet. Besides `AIStudioApp`'s shell files, it is imported by ChatKit
+    (`ChatSurfaceFacts`: `MGMenuItem`, the menus' data; `SyntaxTheme`: `MGSyntaxColor`; `TerminalSession` and
+    `WidgetView`: `MGColor` for the terminal's and the widgets' AppKit colours and CSS), `CharacterChats`
+    (`CharacterChatEntries`: `MGMenuItem`), `StudioAgent` (`StudioAutomation`, `StudioController`,
+    `StudioFallbackTools`: `MGTestAnchors`, the agent's map until phase 6), the app's bridges (`ChatMirror*`,
+    `SideMirror`, `EditorSupport`: `MGMenuItem`, `MGTestAnchors`, editor colours) and the smoke checks. All of it is
+    AppKit tokens, menu data and the anchors map, no view; phase 6 moves them (the theme's AppKit colours, a UI-free
+    menu entry, the tree's anchors) and deletes MGDesign.
+  - The coverage check ignores no menu item: every item of the app's own menus maps to a command, but six, ignored
+    with their reasons above; and every surface's commands have a smoke check or a test (coverage 349 commands, no
+    gaps).
+  - `--perf-chats` and `--perf-stream` no slower than the SwiftUI chat's numbers in 5.4: yes. Release, the same chats
+    (30 question/answer pairs, 143 KB each), two runs alike, the screen locked: switch between two kept chats 12 ms
+    (SwiftUI 77 ms), open a chat not used lately 49 ms (134 ms), switch between empty chats 19 ms (32 ms), the 20 Hz
+    stream 80/80 updates with the end in view, and the view stays put after scrolling up (0 pt). (A Debug build on a
+    busy machine took 73, 221 and 99 ms.) The scroll's step, the one number 5.4 found slower, was not measured again.
+  - The window and its panels go idle at rest: yes (live `perf duration:1` idle with a workflow, a chat, the Settings
+    tab, the pill, the file picker, a 3D object; the overlay and the Studio panel since 5.10).
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

@@ -530,6 +530,8 @@ package enum ChatFacts {
     @MainActor package static func placeholder(_ doc: ChatDocument) -> String {
         if doc.question != nil { return "Answer the question above, or type your own answer…" }
         if doc.isGraphHelper { return "Ask the helper to build, change or fix this workflow…" }
+        // The 3D object's chat is a narrow column beside the viewer: a prompt that fits it uncut.
+        if doc.agentKind == .object { return "Ask about this object…" }
         if doc.isCoding {
             let name = doc.transcript.worktree.map { ($0.repo as NSString).lastPathComponent } ?? doc.projectURL?.lastPathComponent ?? "the project"
             return "Ask the agent to change something in \(name)…  (/ for skills, @ for files)"
@@ -631,9 +633,9 @@ package enum ChatFacts {
             buttons.append(("Resume", false, { [weak model] in model?.resumeFlow(r, in: doc) }))
             buttons.append(("Save Flow…", false, { [weak model] in
                 guard let model else { return }
-                var actions: [MGAlertAction] = []
-                if doc.projectURL != nil { actions.append(MGAlertAction(label: "In the Project") { model.saveFlow(r, personal: false, chat: doc) }) }
-                actions.append(MGAlertAction(label: "Personal") { model.saveFlow(r, personal: true, chat: doc) })
+                var actions: [AlertAction] = []
+                if doc.projectURL != nil { actions.append(AlertAction(label: "In the Project") { model.saveFlow(r, personal: false, chat: doc) }) }
+                actions.append(AlertAction(label: "Personal") { model.saveFlow(r, personal: true, chat: doc) })
                 actions.append(.cancel())
                 model.host.alerts.alert("Save “\(r.meta.name)” as a flow?",
                                         message: "Project flows live in .aistudio/flows and go with the repository; personal ones are for all projects.",
