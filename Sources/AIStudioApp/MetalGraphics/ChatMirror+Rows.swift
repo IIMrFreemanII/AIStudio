@@ -449,6 +449,28 @@ extension ChatMirror {
         case "show_widget":
             d.kind = .widget
             d.title = arg("title") ?? "Widget"
+            let page = WidgetFacts.args(call)
+            // Its HTML still streaming in: "Building the widget…".
+            let building = page == nil || (result == nil && doc.isStreaming && call.arguments.last != "}")
+            d.failed = result?.toolStatus == "failed"
+            d.text = d.failed ? result?.text ?? "" : ""
+            d.status = building && !d.failed ? "running" : "done"
+            d.anchor = "widget:" + call.id
+            if let page, !building, !d.failed {
+                let callID = call.id
+                d.buttons = [
+                    ChatButtonSpec("Expand", action: self.act("widget:expand:" + callID) { [weak chats] in
+                        guard let chats else { return }
+                        WidgetHosts.shared.expand(doc, callID, title: page.title, html: page.html, chats: chats)
+                    }, symbol: "arrow.up.left.and.arrow.down.right", help: "Open in its own window", style: .icon),
+                    ChatButtonSpec("Reload", action: self.act("widget:reload:" + callID) { WidgetHosts.shared.reload(callID) },
+                                   symbol: "arrow.clockwise", help: "Reload", style: .icon),
+                    ChatButtonSpec("Copy HTML", action: self.act("widget:copy:" + callID) { WidgetFacts.copy(page.html) },
+                                   symbol: "doc.on.doc", help: "Copy the HTML", style: .icon),
+                    ChatButtonSpec("Save", action: self.act("widget:save:" + callID) { WidgetFacts.save(title: page.title, html: page.html) },
+                                   symbol: "square.and.arrow.down", help: "Save as a web page", style: .icon),
+                ]
+            }
             return
         case "propose_session", "flow":
             let card = call.name == "flow" ? ChatFacts.flowCard(chats, doc, call, result) : ChatFacts.proposalCard(chats, doc, call, result)

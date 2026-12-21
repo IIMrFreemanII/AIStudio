@@ -110,16 +110,3 @@ struct MainWindowHost: View {
             }
     }
 }
-
-
-/// A 3D model in a SwiftUI file preview (the coding chat's Files pane): MetalGraphics' viewer ("file") in a tree of
-/// its own, kept on the file by `Viewer3DBridge` while it is on screen.
-struct Model3DFileHostView: View {
-    let url: URL
-
-    var body: some View {
-        MetalGraphicsHost(sceneID: "model3d-file") { Model3DPane(id: Viewer3DBridge.file) }
-            .onAppear { Viewer3DBridge.current?.show(url, in: Viewer3DBridge.file) }
-            .onDisappear { Viewer3DBridge.current?.show(nil, in: Viewer3DBridge.file) }
-    }
-}

@@ -377,6 +377,42 @@ final class ChatSurfaceTests: XCTestCase {
     func testAQuestionAPlanAndToDosLookAsRecorded() { self.golden("chat-question-plan", self.cards(), size: float2(760, 900)) }
     func testAStreamingTurnLooksAsRecorded() { self.golden("chat-streaming", self.streaming(), streaming: true, size: float2(760, 520)) }
 
+    /// Widgets (`show_widget`): one built (its buttons), one still building, one failed.
+    private func widgets() -> [ChatRowItem] {
+        [
+            row("t:r9", .reply) { d in d.title = "agent"; d.text = "Here is a slider for the strength." },
+            row("t:r9#step:w1", .step, gap: 8) { d in
+                d.kind = .widget; d.turn = "w1"; d.name = "show_widget"; d.title = "LoRA Strength"; d.status = "done"
+                d.buttons = [ChatButtonSpec("Expand", action: "widget:expand:w1", symbol: "arrow.up.left.and.arrow.down.right", help: "Open in its own window", style: .icon),
+                             ChatButtonSpec("Reload", action: "widget:reload:w1", symbol: "arrow.clockwise", help: "Reload", style: .icon),
+                             ChatButtonSpec("Copy HTML", action: "widget:copy:w1", symbol: "doc.on.doc", help: "Copy the HTML", style: .icon),
+                             ChatButtonSpec("Save", action: "widget:save:w1", symbol: "square.and.arrow.down", help: "Save as a web page", style: .icon)]
+            },
+            row("t:r9#step:w2", .step, gap: 8) { d in d.kind = .widget; d.turn = "w2"; d.name = "show_widget"; d.title = "Chart"; d.status = "running" },
+            row("t:r9#step:w3", .step, gap: 8) { d in
+                d.kind = .widget; d.turn = "w3"; d.name = "show_widget"; d.title = "Broken"; d.status = "done"; d.failed = true
+                d.text = "The widget's HTML is empty."
+            },
+        ]
+    }
+
+    func testWidgetCardsShowTheirStateAndAskTheApp() {
+        let store = ChatSurfaceStore()
+        let (h, _) = self.surface(store, self.widgets(), size: float2(760, 900))
+        let shown = self.texts(h)
+        for text in ["LoRA Strength", "Interactive widget", "Chart", "Building the widget…", "Broken", "The widget's HTML is empty."] {
+            XCTAssertTrue(shown.contains(text), "shows \(text)")
+        }
+        let (done, actions) = self.asked(store, 4)
+        for label in ["Expand", "Reload", "Copy HTML", "Save"] {
+            h.all(Button.self).first { $0.mounted && $0.accessibilityLabel == label }?.action?()
+        }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(actions(), ["expand", "reload", "copy", "save"].map { .invoke(Self.id, "widget:\($0):w1") })
+    }
+
+    func testWidgetCardsLookAsRecorded() { self.golden("chat-widgets", self.widgets(), size: float2(760, 520)) }
+
     func testTheComposerWithSuggestionsLooksAsRecorded() {
         self.golden("chat-composer-suggestions", [], size: float2(760, 420)) { c in
             c.draft = "/c"
