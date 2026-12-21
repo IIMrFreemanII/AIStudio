@@ -60,8 +60,9 @@ package final class ChatSheetsBridge {
     package func mirror() {
         guard let app, let chats else { return }
         withObservationTracking {
-            // The chat in front first, then any other chat with a sheet up (the Graph Helper's /memory).
-            let docs = [app.activeChat].compactMap { $0 } + app.chats
+            // The chat in front first, then the Graph Helper's and the Studio agent's (its panel is a window of its
+            // own: its sheets are the main window's), then any other chat with a sheet up.
+            let docs = [app.activeChat, app.existingHelper(app.active), app.studio.chat].compactMap { $0 } + app.chats
             let doc = docs.first { $0.prSheet != nil || $0.memoryPaneOpen || $0.schedulePaneOpen }
             self.write { self.fill(chats, doc) }
         } onChange: { [weak self] in

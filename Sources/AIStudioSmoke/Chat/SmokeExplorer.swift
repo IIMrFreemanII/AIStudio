@@ -208,14 +208,9 @@ extension SmokeTest {
                   "a run's buttons go under its last reply")
             check(runs.bare == [a1.id, a2.id] && runs.latest == [b1.id],
                   "mid-run replies with nothing under them are bare (\(runs.bare.count)); the newest run is latest")
-            let rows = TranscriptRow.rows(shown, live: nil, bare: runs.bare)
-            check(!rows.contains { [a1.id, a2.id].contains($0.turn.id) && { if case .foot = $0.part { true } else { false } }($0) },
-                  "a bare reply has no foot row")
-            check(rows.contains { if case .step(let c) = $0.part { c.id == "r1" } else { false } },
-                  "a call is a step row of its own")
         }
-        // Steps inline, as in Claude Code: text at full size, each call a step row where it happened, back-to-back look
-        // calls one row (across replies with no text between), a failed look call its own row; nothing folds.
+        // A transcript with steps (its rows are the MetalGraphics chat's, checked by MGChatTests and --smoke-metalgraphics):
+        // the step clocks and a long message's preview.
         do {
             var t = ChatTranscript(title: "steps")
             func call(_ id: String, _ name: String) -> ToolCall { ToolCall(id: id, name: name, arguments: #"{"path":"README.md"}"#) }
@@ -245,33 +240,7 @@ extension SmokeTest {
             let shown = turns.filter { $0.role != .tool }
             let results = Dictionary(turns.compactMap { x in x.toolCallID.map { ($0, x) } }, uniquingKeysWith: { _, l in l })
             let runs = AgentRuns(shown, transcript: t)
-            let rows = TranscriptRow.rows(shown, live: nil, bare: runs.bare, steps: StepLayout(results: results))
-            let groups = rows.compactMap { if case .looks(let g) = $0.part { g } else { nil } }
-            let steps = rows.compactMap { if case .step(let c) = $0.part { c.id } else { nil } }
-            check(groups.count == 1 && groups[0].calls.map(\.id) == ["g1", "g2", "g3"] && groups[0].turns.count == 2,
-                  "back-to-back looks are one row, across a reply with no text (\(groups.map { $0.calls.map(\.id) }))")
-            check(StepSummary.lookGroup(names: groups.first?.calls.map(\.name) ?? []) == "Read 2 files, searched 1 pattern",
-                  "the group says what it did")
-            check(steps == ["g4", "g5", "g6", "g7"], "edits, failed looks, questions and lone looks are steps (\(steps))")
-            check(TranscriptRow.row(of: "g3", in: rows) == groups.first.flatMap { g in rows.first { r in
-                if case .looks(let h) = r.part { h.key == g.key } else { false } }?.id },
-                  "a grouped call's row is its group")
-            let order = rows.map { r -> String in
-                switch r.part {
-                case .head: "head"
-                case .segment: "text"
-                case .step(let c): c.id
-                case .looks: "looks"
-                case .foot: "foot"
-                case .message: "msg"
-                }
-            }
-            check(order == ["msg", "head", "text", "looks", "text", "g4", "g5", "g6", "g7", "text", "foot", "msg", "head", "text", "foot"],
-                  "text, steps and groups stay where they happened (\(order))")
-            check(Set(rows.map(\.id)).count == rows.count, "every row has its own ID")
-            let asking = TranscriptRow.rows(shown, live: nil, bare: runs.bare, steps: StepLayout(results: results, asking: "g2"))
-            check(asking.contains { if case .step(let c) = $0.part { c.id == "g2" } else { false } },
-                  "the call waiting for permission is a step of its own")
+            _ = (runs, results)
             check(StepClock.clock(83) == "1:23" && StepClock.duration(134) == "2 min 14 s", "the clocks read 1:23 and 2 min 14 s")
             let paste = "Count the words below. " + String(repeating: "alpha bravo charlie delta ", count: 10_000)
             let p = CollapsedText.message(paste)
@@ -281,11 +250,11 @@ extension SmokeTest {
         }
         var starting = LLMStatus(state: "starting", phase: nil, progress: nil)
         starting.coldStart = nil
-        let chip = EngineChip(status: starting, model: nil, since: Date().addingTimeInterval(-80))
+        let chip = EngineText(status: starting, model: nil, since: Date().addingTimeInterval(-80))
         check(chip.label("starting").hasPrefix("Waiting for a GPU · 1:2"), "the chip counts the wait (\(chip.label("starting")))")
         var ready = LLMStatus(state: "ready", phase: nil, progress: nil)
         ready.costUSD = 1.12
-        let header = EngineChip(status: ready, model: nil, plain: true, showsCost: false)
+        let header = EngineText(status: ready, model: nil, showsCost: false)
         check(!header.label("ready").contains("so far") && header.label("ready", cost: true).contains("$1.12 so far"),
               "the header chip leaves the GPU's total to the menu (\(header.label("ready")))")
         doc.draft = "look at @mai"
@@ -532,11 +501,11 @@ extension SmokeTest {
 
         // A long plan is shown collapsed in the chat; a short one whole.
         let long = "# Big plan\n\n" + (1...60).map { "\($0). Step \($0): do the thing" }.joined(separator: "\n")
-        let cut = PlanCard.collapsed(long)
+        let cut = PlanPreview.collapsed(long)
         check(cut != nil && cut!.text.split(separator: "\n").count <= 14 && cut!.hidden > 40,
               "a long plan is collapsed to its first lines (\(cut?.hidden ?? 0) hidden)")
-        check(PlanCard.collapsed("# Small\n\n1. One\n2. Two") == nil, "a short plan is shown whole")
-        let para = PlanCard.collapsed("# A\n\n" + String(repeating: "word ", count: 600))?.text ?? ""
+        check(PlanPreview.collapsed("# Small\n\n1. One\n2. Two") == nil, "a short plan is shown whole")
+        let para = PlanPreview.collapsed("# A\n\n" + String(repeating: "word ", count: 600))?.text ?? ""
         check(para.hasPrefix("# A\n\nword word") && para.hasSuffix("…") && para.count <= 1410,
               "a plan with one huge paragraph shows its start (\(para.count) characters)")
 

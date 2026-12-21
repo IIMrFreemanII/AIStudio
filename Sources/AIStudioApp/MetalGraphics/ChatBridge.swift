@@ -298,6 +298,11 @@ package final class ChatBridge {
         switch action {
         case .invoke(let chat, let name):
             if chat.isEmpty { return self.slotAction(name, app) }
+            // The chat's sheets: for whichever chat they show (the Studio agent's too, which no mirror here keeps).
+            if name.hasPrefix("sheet/") {
+                guard let sheets = ChatSheetsBridge.current, let doc = sheets.doc, doc.id.uuidString == chat else { return false }
+                return sheets.invoke(name, doc)
+            }
             if chat == "viewer" {
                 guard let run = self.viewerActions[name] else { return false }
                 run()

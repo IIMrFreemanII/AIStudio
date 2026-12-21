@@ -257,7 +257,6 @@ final class ChatMirror {
             return true
         }
         if name.hasPrefix("side/") { return self.side?.invoke(name) ?? false }
-        if name.hasPrefix("sheet/") { return ChatSheetsBridge.current?.invoke(name, doc) ?? false }
         switch name {
         case "attach":
             guard !ServerConnection.isAutomatedRun else { return false }
