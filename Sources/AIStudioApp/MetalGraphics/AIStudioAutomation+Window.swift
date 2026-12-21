@@ -60,12 +60,24 @@ extension AIStudioAutomation {
             "window.showOpenItem": { a in
                 let model = try ready()
                 _ = try mainWindow()
-                // View ▸ Show Next Open Item (⇧⌘]) and Previous (⇧⌘[), or Switch to Last Used (⌃⇥) with `last`.
-                if a["last"].bool == true {
+                // View ▸ Show Next Open Item (⇧⌘]) and Previous (⇧⌘[), or Switch to Last Used (⌃⇥) with `last`; or
+                // one of the Window menu's open items (⌘1–⌘9) by `index` (from 1) or `title`, as its item shows it.
+                let listed = model.windowMenuItems
+                if let index = a["index"].number.map({ Int($0) }) {
+                    guard index >= 1, index <= listed.count else {
+                        throw AutomationError("invalid_argument", "index is 1 to \(listed.count): the Window menu lists \(listed.count) open items.")
+                    }
+                    model.show(listed[index - 1])
+                } else if let title = a["title"].string {
+                    guard let item = listed.first(where: { model.title(of: $0) == title }) else {
+                        throw AutomationError("not_found", "The Window menu lists no open item titled \(title) (\(listed.map { model.title(of: $0) }.joined(separator: ", "))).")
+                    }
+                    model.show(item)
+                } else if a["last"].bool == true {
                     model.switchToPrevious()
                 } else {
                     guard let by = a["by"].number.map({ Int($0) }), by == 1 || by == -1 else {
-                        throw AutomationError("invalid_argument", "window.showOpenItem takes by (1 or -1), or last: true.")
+                        throw AutomationError("invalid_argument", "window.showOpenItem takes by (1 or -1), last: true, index or title.")
                     }
                     model.selectOpenItem(offset: by)
                 }
