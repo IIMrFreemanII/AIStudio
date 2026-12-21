@@ -95,6 +95,58 @@ extension SmokeTest {
             check(NSPasteboard.general.string(forType: .string) == reply.text && (copied["copied"].number ?? 0) > 0, "chat.copy copies the reply, as its Copy button does")
         }
 
+        // A live widget (`show_widget`): its card's buttons, its own window, Save to a file.
+        var widgetReply = ChatTurn(role: .assistant, text: "")
+        widgetReply.toolCalls = [ToolCall(id: "smoke-widget", name: "show_widget",
+                                          arguments: #"{"title": "Smoke Widget", "html": "<p id=\"w\">smoke widget</p>"}"#)]
+        doc.transcript.append(widgetReply)
+        var widgetResult = ChatTurn(role: .tool, text: "Done: Shown to the user")
+        widgetResult.toolCallID = "smoke-widget"
+        widgetResult.toolStatus = "done"
+        doc.transcript.append(widgetResult)
+        try? await Task.sleep(for: .milliseconds(200))
+        if let w = await run("widget.inspect", .object([:])) {
+            let row = w["widgets"].array?.first { $0["id"].string == "smoke-widget" }
+            check(row?["title"].string == "Smoke Widget" && row?["status"].string == "done", "widget.inspect lists the chat's widget")
+        }
+        await checkAnchors(["widget:smoke-widget"], "the widget's card is on screen, from the tree's frames") { check($0, $1) }
+        if let w = await run("widget.reload", ["id": "smoke-widget"]) {
+            check(w["widgets"].array?.first?["reloads"].number == 1, "widget.reload loads the page again, as its Reload does")
+        }
+        if let w = await run("widget.expand", ["id": "smoke-widget"]) {
+            let window = NSApp.windows.first { $0.isVisible && $0.title == "Smoke Widget" }
+            check(w["widgets"].array?.first?["window"].bool == true && window != nil, "widget.expand opens the widget in its own window")
+        }
+        if let w = await run("widget.close", ["id": "smoke-widget"]) {
+            check(w["widgets"].array?.first?["window"].bool == false, "widget.close closes its window")
+        }
+        _ = await run("widget.copy", ["id": "smoke-widget"])
+        check(NSPasteboard.general.string(forType: .string)?.contains("smoke widget") == true, "widget.copy copies the HTML")
+        let savedPage = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-widget-\(UUID().uuidString).html")
+        defer { try? FileManager.default.removeItem(at: savedPage) }
+        if await run("widget.save", ["id": "smoke-widget", "path": .string(savedPage.path)]) != nil {
+            let text = try? String(contentsOf: savedPage, encoding: .utf8)
+            check(text?.contains("smoke widget") == true && text?.contains("messageHandlers") == false, "widget.save writes the page, without the app's bridge")
+        }
+
+        // The UI-control pill: shown while the agent uses another app, Stop runs what it was given.
+        final class Stopped { var yes = false }
+        let stopped = Stopped()
+        UIControlPanel.shared.show(app: "Smoke App") { stopped.yes = true }
+        if let p = await run("uiControl.inspect", .object([:])) {
+            check(p["shown"].bool == true && p["line"].string == "AIStudio is controlling Smoke App", "the pill shows what the agent controls")
+        }
+        await checkAnchors(["ui-control-panel", "ui-control-stop"], "the pill and its Stop are anchored") { check($0, $1) }
+        _ = await run("uiControl.stop", .object([:]))
+        check(stopped.yes, "uiControl.stop runs the pill's Stop")
+        UIControlPanel.shared.hide()
+        if let p = await run("uiControl.inspect", .object([:])) { check(p["shown"].bool == false, "the pill hides") }
+        check(await refuses("uiControl.stop", .object([:]), "invalid_state"), "uiControl.stop refuses with no pill")
+        if let p = await run("uiControl.show", ["app": "Smoke Check", "verb": "recording"]) {
+            check(p["shown"].bool == true && p["line"].string == "AIStudio is recording Smoke Check", "uiControl.show shows the pill for a check")
+        }
+        if let p = await run("uiControl.stop", .object([:])) { check(p["shown"].bool == false, "and its Stop hides it") }
+
         // The media viewer: a picture opened over the window, then closed.
         let png = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-chat-viewer.png")
         if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 48, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,

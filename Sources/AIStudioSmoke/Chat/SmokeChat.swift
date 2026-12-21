@@ -4,7 +4,6 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
-import SwiftUI
 import ChatKit
 import NodesRemote
 
@@ -794,7 +793,7 @@ extension SmokeTest {
         return ok
     }
 
-    /// Loads a widget page in `WidgetWebView` in an offscreen window; returns its first height and state reports.
+    /// Loads a widget page in a `WidgetPageController`'s web view in an offscreen window; returns its first height and state reports.
     /// `errorsFirst` collects the page's script errors in `window.__errs` (for the live run to report).
     static func probeWidget(_ html: String, errorsFirst: Bool = false) async -> (height: CGFloat?, state: String?) {
         final class Box { var height: CGFloat?; var state: String? }
@@ -803,10 +802,15 @@ extension SmokeTest {
             <script>window.__errs = []; addEventListener("error", function (e) {
               window.__errs.push(String(e.message || (e.target && (e.target.src || e.target.href)) || e)); }, true);</script>
             """ + html : html
-        let view = WidgetWebView(html: page, title: "probe", onHeight: { box.height = $0 }, onState: { box.state = $0 })
+        let controller = WidgetPageController(maxHeight: 600)
+        controller.onHeight = { box.height = $0 }
+        controller.onState = { box.state = $0 }
+        controller.load(html: page, title: "probe")
+        defer { controller.close() }
         let window = NSWindow(contentRect: NSRect(x: -3000, y: -3000, width: 600, height: 300), styleMask: [.borderless],
                               backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: view.frame(width: 600, height: 300))
+        controller.view.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
+        window.contentView = controller.view
         window.orderFrontRegardless()
         for _ in 0..<(errorsFirst ? 400 : 200) where box.height == nil || box.state == nil || (errorsFirst && !(box.state ?? "").contains("canvases")) {
             try? await Task.sleep(for: .milliseconds(50))

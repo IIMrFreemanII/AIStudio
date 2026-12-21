@@ -212,7 +212,8 @@ on a right click: `Copy`, `Reply`, `Edit…`/`Regenerate`, `Rewind to Here…`, 
 permission's `Allow`, `Always Allow …`, `Deny` under it), back-to-back reads one line that opens, a question's
 `ChoiceCard`s and `Skip`, a plan's `Approve, Auto-accept Edits`, `Approve, Ask Each Time`, the note's prompt `Note for
 the agent (optional)` and `Keep Planning`, a run's foot (`Regenerate`, `Copy`, `Reply to This Message`, the stats, a
-failed reply's `Details`, `Try Again`, `Compact`), the follow-up chips by their text; the composer: the field `Message`
+failed reply's `Details`, `Try Again`, `Compact`), a live widget's card (`Expand`, `Reload`, `Copy HTML`, `Save`; its
+page a `NativeView` labelled `Widget`), the follow-up chips by their text; the composer: the field `Message`
 (↩ sends, ⇧↩ a new line, ↑ in an empty field the last message, ⇧⇥ the mode, Esc closes the suggestions or stops),
 `Send`, `Stop`, `Attach Files`, `Dictate`, the mode and effort menus, a prompt chat's bar (`Prompt Chat Record`, its
 tries' buttons) and cost card (`Run`, `Cancel`), a widget's page (a `NativeView` labelled `Widget`), a flow's and a
@@ -249,6 +250,15 @@ The Studio agent's and the smoke checks' anchors come from the tree's frames: `t
 | `chat.viewer.open` | `path`, or the newest message's pictures and `index` | a thumbnail's click: the media viewer over the window |
 | `chat.viewer.step` | `by` (default 1) | ← and → in the viewer |
 | `chat.viewer.close` | none | Close (Esc) |
+| `widget.inspect` | `id` (the chat; optional) | the chat's live widgets (`show_widget`): `id`, `title`, `status`, `loaded` (its web view made), `height` (as the page reported it), `reloads`, `window` (Expand's window open), `state` (what the page reported) |
+| `widget.expand` | `id` (the call; else the last), `chat` | the card's Expand: the widget in a window of its own (scene `widget`, its page in a `NativeView`), in front if open |
+| `widget.reload` | `id`, `chat` | the card's Reload (the card's page and its window's) |
+| `widget.copy` | `id`, `chat` | Copy the HTML, to the pasteboard |
+| `widget.save` | `id`, `chat`, `path` (an `.html` file) | what Save writes once its panel has a file: the page without the app's bridge (no save panel) |
+| `widget.close` | `id`, `chat` | closes the widget's own window; `invalid_state` when none is open |
+| `uiControl.inspect` | none | the UI-control pill (scene `ui-control`, over every Space while the agent uses or records another app): `shown`, `line`, `app`, `verb` |
+| `uiControl.show` | `app`, `verb` (`controlling`, `recording`) | shows the pill as a reply that uses another app does, for a check: its Stop only hides it; `invalid_state` while the agent's is up |
+| `uiControl.stop` | none | the pill's Stop: ends the reply (`invalid_state` while it isn't showing) |
 
 The library's `transcript.list`, `transcript.inspect` and `transcript.scroll {transcript: "Transcript <id>"}` reach the
 same transcripts.
@@ -607,7 +617,7 @@ server. Pictures and GLBs dropped on the window while an object is in front beco
 
 Export, Add, Choose Picture… and Import GLB… open AppKit panels: drive those with `native`, or not in checks.
 
-### 3D viewers (MetalGraphics, scene `main`; a file's preview in a tree of its own, scene `model3d-file`)
+### 3D viewers (MetalGraphics, scene `main`)
 
 A 3D model is Render3D's frames in a `RenderViewport` (a `Render3DViewportHost` per viewer): drag to orbit, Shift-drag
 or a two-finger scroll to pan, the wheel or a pinch to zoom, F to frame it. Under it the bar: the four views

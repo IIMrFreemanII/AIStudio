@@ -2,7 +2,6 @@ import Agent
 import AppKit
 import LLMClient
 import MGDesign
-import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
@@ -111,266 +110,158 @@ package final class WidgetWKWebView: WKWebView {
     }
 }
 
-/// One widget's page in a web view, reporting its height, prompts and state.
-package struct WidgetWebView: NSViewRepresentable {
-    let html: String
-    let title: String
-    /// Changing it loads the page again (Reload).
-    var reload = 0
-    var maxHeight: CGFloat = 600
-    var onHeight: (CGFloat) -> Void = { _ in }
-    var onPrompt: (String) -> Void = { _ in }
-    var onState: (String) -> Void = { _ in }
+/// One widget's page in a web view (AppKit; the chat's transcript and the widget's own window each host one in a
+/// MetalGraphics `NativeView`), reporting its height, prompts and state.
+@MainActor
+package final class WidgetPageController: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    package let view: WidgetWKWebView
+    /// Taller pages scroll inside.
+    package var maxHeight: CGFloat
+    package var onHeight: (CGFloat) -> Void = { _ in }
+    package var onPrompt: (String) -> Void = { _ in }
+    package var onState: (String) -> Void = { _ in }
+    private var loaded: (String, Int)?
+    private var interacted = false
+    private var lastPrompt = Date.distantPast
+    private var firstLoadDone = false
+    /// The last height the page reported (clamped).
+    package private(set) var height: CGFloat?
 
-    package init(html: String, title: String, reload: Int = 0, maxHeight: CGFloat = 600,
-                 onHeight: @escaping (CGFloat) -> Void = { _ in }, onPrompt: @escaping (String) -> Void = { _ in },
-                 onState: @escaping (String) -> Void = { _ in }) {
-        self.html = html; self.title = title; self.reload = reload; self.maxHeight = maxHeight
-        self.onHeight = onHeight; self.onPrompt = onPrompt; self.onState = onState
-    }
-
-    package func makeCoordinator() -> Coordinator { Coordinator() }
-
-    package func makeNSView(context: Context) -> WidgetWKWebView {
+    package init(maxHeight: CGFloat = 600) {
+        self.maxHeight = maxHeight
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        config.userContentController.add(WeakHandler(context.coordinator), name: "aistudio")
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        let view = WidgetWKWebView(frame: .zero, configuration: config)
-        view.setValue(false, forKey: "drawsBackground")
-        view.navigationDelegate = context.coordinator
-        view.uiDelegate = context.coordinator
-        context.coordinator.view = view
-        context.coordinator.parent = self
-        context.coordinator.load(html: html, title: title, reload: reload)
-        return view
+        self.view = WidgetWKWebView(frame: NSRect(x: 0, y: 0, width: 600, height: 160), configuration: config)
+        super.init()
+        config.userContentController.add(WeakHandler(self), name: "aistudio")
+        self.view.setValue(false, forKey: "drawsBackground")
+        self.view.navigationDelegate = self
+        self.view.uiDelegate = self
     }
 
-    package func updateNSView(_ view: WidgetWKWebView, context: Context) {
-        context.coordinator.parent = self
-        context.coordinator.load(html: html, title: title, reload: reload)
+    /// Loads the page, unless it is the one shown (`reload` changing loads it again).
+    package func load(html: String, title: String, reload: Int = 0) {
+        guard loaded?.0 != html || loaded?.1 != reload else { return }
+        loaded = (html, reload)
+        interacted = false
+        firstLoadDone = false
+        let page = WidgetTheme.page(html, title: title)
+        Task { @MainActor [weak self] in
+            guard let view = self?.view else { return }
+            let rules = await WidgetRules.get()
+            view.configuration.userContentController.removeAllContentRuleLists()
+            if let rules { view.configuration.userContentController.add(rules) }
+            guard rules != nil else {
+                // No rule list, no widget: the page's policy alone isn't trusted to keep it in.
+                let why = WidgetPage.escape(WidgetRules.failure ?? "unknown error")
+                view.loadHTMLString("<p style='font:12px -apple-system;color:gray'>The widget can't be shown: its sandbox didn't load (\(why)).</p>", baseURL: nil)
+                return
+            }
+            view.loadHTMLString(page, baseURL: nil)
+        }
     }
 
-    package static func dismantleNSView(_ view: WidgetWKWebView, coordinator: Coordinator) {
+    /// The page goes: its handler is removed and loading stops.
+    package func close() {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "aistudio")
         view.stopLoading()
     }
 
-    @MainActor
-    package final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
-        weak var view: WidgetWKWebView?
-        var parent: WidgetWebView?
-        private var loaded: (String, Int)?
-        private var interacted = false
-        private var lastPrompt = Date.distantPast
-        private var firstLoadDone = false
-
-        func load(html: String, title: String, reload: Int) {
-            guard loaded?.0 != html || loaded?.1 != reload else { return }
-            loaded = (html, reload)
-            interacted = false
-            firstLoadDone = false
-            let page = WidgetTheme.page(html, title: title)
-            Task { @MainActor [weak self] in
-                guard let view = self?.view else { return }
-                let rules = await WidgetRules.get()
-                view.configuration.userContentController.removeAllContentRuleLists()
-                if let rules { view.configuration.userContentController.add(rules) }
-                guard rules != nil else {
-                    // No rule list, no widget: the page's policy alone isn't trusted to keep it in.
-                    let why = WidgetPage.escape(WidgetRules.failure ?? "unknown error")
-                    view.loadHTMLString("<p style='font:12px -apple-system;color:gray'>The widget can't be shown: its sandbox didn't load (\(why)).</p>", baseURL: nil)
-                    return
-                }
-                view.loadHTMLString(page, baseURL: nil)
-            }
-        }
-
-        package func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard let body = message.body as? [String: Any], let type = body["type"] as? String, let parent else { return }
-            switch type {
-            case "height":
-                guard let h = (body["height"] as? NSNumber)?.doubleValue else { return }
-                let clamped = min(max(CGFloat(h), 40), parent.maxHeight)
-                view?.scrollsItself = CGFloat(h) > parent.maxHeight
-                parent.onHeight(clamped)
-            case "interacted":
-                interacted = true
-            case "sendPrompt":
-                // Only after the user clicked or typed in it, and not more than once every 2 s.
-                guard interacted, Date().timeIntervalSince(lastPrompt) > 2,
-                      let text = (body["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !text.isEmpty else { return }
-                lastPrompt = Date()
-                parent.onPrompt(String(text.prefix(4000)))
-            case "state":
-                guard let s = body["state"] as? String, s.utf8.count <= 4096 else { return }
-                parent.onState(s)
-            default:
-                break
-            }
-        }
-
-        package func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            // The page itself (loadHTMLString: about:blank), and in-page anchors.
-            if !firstLoadDone, action.navigationType == .other { return .allow }
-            if let url = action.request.url, url.scheme == "about" { return .allow }  // in-page anchors
-            if action.navigationType == .linkActivated, let url = action.request.url,
-               ["http", "https"].contains(url.scheme ?? "") {
-                openAfterAsking(url)
-            }
-            return .cancel
-        }
-
-        package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { firstLoadDone = true }
-
-        package func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                     for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let url = action.request.url, ["http", "https"].contains(url.scheme ?? ""), interacted { openAfterAsking(url) }
-            return nil
-        }
-
-        package func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-                     initiatedByFrame frame: WKFrameInfo) async {}
-
-        private func openAfterAsking(_ url: URL) {
-            let alert = NSAlert()
-            alert.messageText = "Open this link in your browser?"
-            alert.informativeText = url.absoluteString
-            alert.addButton(withTitle: "Open")
-            alert.addButton(withTitle: "Cancel")
-            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+    package func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        switch type {
+        case "height":
+            guard let h = (body["height"] as? NSNumber)?.doubleValue else { return }
+            let clamped = min(max(CGFloat(h), 40), maxHeight)
+            view.scrollsItself = CGFloat(h) > maxHeight
+            height = clamped
+            onHeight(clamped)
+        case "interacted":
+            interacted = true
+        case "sendPrompt":
+            // Only after the user clicked or typed in it, and not more than once every 2 s.
+            guard interacted, Date().timeIntervalSince(lastPrompt) > 2,
+                  let text = (body["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty else { return }
+            lastPrompt = Date()
+            onPrompt(String(text.prefix(4000)))
+        case "state":
+            guard let s = body["state"] as? String, s.utf8.count <= 4096 else { return }
+            onState(s)
+        default:
+            break
         }
     }
 
-    /// The content controller keeps its handlers strongly: this breaks the cycle with the coordinator.
+    package func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        // The page itself (loadHTMLString: about:blank), and in-page anchors.
+        if !firstLoadDone, action.navigationType == .other { return .allow }
+        if let url = action.request.url, url.scheme == "about" { return .allow }  // in-page anchors
+        if action.navigationType == .linkActivated, let url = action.request.url,
+           ["http", "https"].contains(url.scheme ?? "") {
+            openAfterAsking(url)
+        }
+        return .cancel
+    }
+
+    package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { firstLoadDone = true }
+
+    package func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                         for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url, ["http", "https"].contains(url.scheme ?? ""), interacted { openAfterAsking(url) }
+        return nil
+    }
+
+    package func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                         initiatedByFrame frame: WKFrameInfo) async {}
+
+    private func openAfterAsking(_ url: URL) {
+        let alert = NSAlert()
+        alert.messageText = "Open this link in your browser?"
+        alert.informativeText = url.absoluteString
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(url) }
+    }
+
+    /// The content controller keeps its handlers strongly: this breaks the cycle with the controller.
     @MainActor
     final class WeakHandler: NSObject, WKScriptMessageHandler {
         weak var target: (any WKScriptMessageHandler)?
-        package init(_ target: any WKScriptMessageHandler) { self.target = target }
+        init(_ target: any WKScriptMessageHandler) { self.target = target }
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
             target?.userContentController(c, didReceive: message)
         }
     }
 }
 
-/// A `show_widget` call in the transcript: its title and the live widget, with Expand, Reload, Copy HTML and Save.
-package struct WidgetCard: View {
-    @Environment(ChatsModel.self) private var model
-    let doc: ChatDocument
-    let call: ToolCall
-    let result: ChatTurn?
-    var live = false
-
-    package init(doc: ChatDocument, call: ToolCall, result: ChatTurn?, live: Bool = false) {
-        self.doc = doc
-        self.call = call
-        self.result = result
-        self.live = live
-    }
-    @State private var height: CGFloat = 120
-    @State private var reload = 0
-    @State private var hover = false
-
-    var args: (title: String, html: String)? {
+/// What a `show_widget` call's card and window do that isn't drawing: its title and HTML, Copy the HTML, Save as a web
+/// page.
+@MainActor
+package enum WidgetFacts {
+    /// The call's title ("Widget" when it has none) and HTML, once its arguments parse.
+    package static func args(_ call: ToolCall) -> (title: String, html: String)? {
         guard let a = try? ToolArgs(json: call.arguments), let html = a.string("html") else { return nil }
         return (a.string("title") ?? "Widget", html)
     }
 
-    package var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "square.on.square.dashed").foregroundStyle(MG.accent)
-                Text(args?.title ?? "Widget").font(.mgCallout).lineLimit(1)
-                Spacer(minLength: 4)
-                if let a = args, hover || WidgetCard.snapshotting {
-                    toolbar(a)
-                }
-            }
-            .padding(.horizontal, 10).frame(height: 32)
-            MGDivider()
-            content
-        }
-        .background(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(MG.controlBackground))
-        .clipShape(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous))
-        .mgHairline(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous), color: MG.border)
-        .onHover { hover = $0 }
+    package static func copy(_ html: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(html, forType: .string)
     }
 
-    @ViewBuilder
-    var content: some View {
-        if let a = args, !(live && result == nil && call.arguments.last != "}") {
-            if result?.toolStatus == "failed" {
-                Label(result?.text ?? "The widget couldn't be shown.", systemImage: "exclamationmark.triangle")
-                    .font(.mgFootnote).foregroundStyle(MG.destructive).padding(10)
-            } else if WidgetCard.snapshotting {
-                // Offscreen renders don't draw web views: a stand-in.
-                Text("Interactive widget").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
-                    .frame(maxWidth: .infinity, minHeight: 120)
-            } else {
-                WidgetWebView(html: a.html, title: a.title, reload: reload,
-                              onHeight: { h in height = h },
-                              onPrompt: { text in model.sendText(doc, text) },
-                              onState: { s in doc.widgetStates[call.id] = s })
-                    .frame(height: height)
-            }
-        } else {
-            HStack(spacing: 8) {
-                MGSpinner().controlSize(.mini)
-                Text("Building the widget…").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
-            }
-            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        }
+    /// The page as a file of its own (no bridge to the app).
+    package static func write(title: String, html: String, to url: URL) throws {
+        try WidgetTheme.page(html, title: title, bridge: false).write(to: url, atomically: true, encoding: .utf8)
     }
 
-    func toolbar(_ a: (title: String, html: String)) -> some View {
-        HStack(spacing: 2) {
-            Button { WidgetWindows.open(doc: doc, callID: call.id, title: a.title, html: a.html, model: model) } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-            }
-            .mgHelp("Open in its own window")
-            Button { reload += 1 } label: { Image(systemName: "arrow.clockwise") }.mgHelp("Reload")
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(a.html, forType: .string)
-            } label: { Image(systemName: "doc.on.doc") }
-            .mgHelp("Copy the HTML")
-            Button { save(a) } label: { Image(systemName: "square.and.arrow.down") }.mgHelp("Save as a web page")
-        }
-        .buttonStyle(.mg(.icon)).controlSize(.small)
-    }
-
-    func save(_ a: (title: String, html: String)) {
+    /// Save: a save panel, then the page.
+    package static func save(title: String, html: String) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = a.title.replacingOccurrences(of: "/", with: "-") + ".html"
+        panel.nameFieldStringValue = title.replacingOccurrences(of: "/", with: "-") + ".html"
         panel.allowedContentTypes = [.html]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? WidgetTheme.page(a.html, title: a.title, bridge: false).write(to: url, atomically: true, encoding: .utf8)
-    }
-
-    static var snapshotting: Bool { CommandLine.arguments.contains("--snapshot") }
-}
-
-/// Widgets opened in their own windows (Expand), kept until closed.
-@MainActor
-enum WidgetWindows {
-    private static var windows: [String: NSWindow] = [:]
-
-    static func open(doc: ChatDocument, callID: String, title: String, html: String, model: ChatsModel) {
-        if let w = windows[callID] { w.makeKeyAndOrderFront(nil); return }
-        let view = WidgetWebView(html: html, title: title, maxHeight: 10_000,
-                                 onPrompt: { [weak doc] text in if let doc { model.sendText(doc, text) } },
-                                 onState: { [weak doc] s in doc?.widgetStates[callID] = s })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
-                              styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = title
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view.background(MG.contentBackground))
-        window.center()
-        windows[callID] = window
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
-            MainActor.assumeIsolated { windows[callID] = nil }
-        }
-        window.makeKeyAndOrderFront(nil)
+        try? write(title: title, html: html, to: url)
     }
 }

@@ -1737,6 +1737,34 @@ the library's docs)
     shown by `settings.open {tab: agent}`); coverage 327 commands, no gaps; live: the tab by `settings.open`, a switch
     clicked by label, Show Tool Use… and Studio Memory… clicked (each a sheet window over the tab), `audit` clean,
     `perf duration:1` idle, no log errors.
+- 5.11, second part: the UI-control pill and the live widgets on MetalGraphics; the main window hosts no SwiftUI.
+  - The pill: ChatKit's `UIControlPanel` only says when (`presenter`, set at launch); `UIControlPillWindow` keeps the
+    borderless, non-activating panel over every Space with one MetalGraphics host (scene `ui-control`,
+    `WindowChrome.transparent`) drawing MGChat's `UIControlPillView`: a dot, "AIStudio is controlling <app>" (or
+    recording), Stop, on the library's glass in a capsule. Departure: the dot is still (the SwiftUI one pulsed), so the
+    pill's window draws nothing while it waits. Anchors `ui-control-panel`, `ui-control-stop`.
+  - A live widget (`show_widget`) is the chat's own card now (MGChat's `WidgetRowView`): its title and Expand, Reload,
+    Copy HTML and Save as icon buttons (shown always, not on hover), "Building the widget…" while its HTML streams in,
+    the error when it failed; its page is ChatKit's `WidgetPageController` (AppKit: the sandboxed `WKWebView`, its
+    content rules, the height, prompt and state reports) in the card's `NativeView`, one per call (`WidgetHosts`),
+    sized to the page. Expand opens `WidgetWindow`: an `NSWindow` whose content is one MetalGraphics host (scene
+    `widget`) with a second page in a `NativeView` filling it. Anchor `widget:<call>`.
+  - Commands `widget.inspect`, `widget.expand`, `widget.reload`, `widget.copy`, `widget.save {path}` (no save panel),
+    `widget.close`; `uiControl.inspect`, `uiControl.show` (for a check: its Stop only hides it), `uiControl.stop`.
+  - Deleted: `MainWindowSwiftUI` (`ChatWidgetCardHost`, `ChatSizedHostingView`, `MainWindowHosting`), ChatKit's
+    SwiftUI `WidgetCard`, `WidgetWebView` and `WidgetWindows`, `UIControlPill`'s SwiftUI, `ChatSurfaceHosting`
+    (`make3D`, unused since 5.5's second part) and `Model3DFileHostView` (scene `model3d-file`); `ChatParts.makeWidget`.
+    `WidgetView.swift` and `UIControlViews.swift` import no SwiftUI. With that the main window's tree hosts no
+    `NSHostingView` at all: every native view in it is AppKit (web pages, widgets, the terminal, PDF, Quick Look, AVKit).
+  - Checks: `MGChatTests` (`ChatSurfaceTests`' widget cards: what they show and ask, golden `chat-widgets`;
+    `UIControlPillTests`: the line, Stop, idle while shown, goldens `ui-control-pill`), `MGSurfacesTests`,
+    `MGStudiosTests`; `--smoke-metalgraphics` (a chat with a widget: inspect, its anchor, Reload, Expand's window and
+    close, Copy, Save to a temporary file without the bridge; the pill shown, anchored, Stop, hidden, refused when
+    hidden, `uiControl.show`), `--smoke-explorer`, `--smoke-chrome` pass; `--smoke-chat`'s widget probe now loads the
+    page in a `WidgetPageController` (not run: it needs the fake GPU server); coverage 336 commands, no gaps; live:
+    `uiControl.show`, the pill's window (328 × 38) `audit` clean and idle, a real click on Stop hides it, no log errors.
+  - `--smoke-metalgraphics` has checks that fail now and then under load, on this branch with or without these
+    changes: "Move to Trash… asks about the movie", "chat.send refuses an empty draft" (about one run in four).
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

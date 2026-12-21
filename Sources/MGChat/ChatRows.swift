@@ -483,16 +483,45 @@ final class TodoRowView: ChatRowView {
     override func configure(_ data: ChatRowData, _ context: UIContext) {}
 }
 
-/// A live widget (`show_widget`): its web view, one host per widget the chat keeps, sized to its page.
+/// A live widget (`show_widget`): a card with its title and buttons (Expand, Reload, Copy the HTML, Save), over its
+/// web view, one host per widget the chat keeps, sized to its page; "Building the widget…" while its HTML streams in,
+/// the error when it failed.
 final class WidgetRowView: ChatRowView {
     override func make(_ data: ChatRowData) -> UIElement {
-        guard let host = self.store.existing(self.chat)?.host("widget:" + data.turn) else {
-            return Text(data.title).font(ChatUI.footnote).foregroundColor(.secondaryLabel)
+        let shape = UIShape.rect(cornerRadius: Theme.current.radii.md)
+        let content: UIElement
+        if data.failed {
+            content = ChatUI.notice(ChatNotice(data.text.isEmpty ? "The widget couldn't be shown." : data.text, tone: .destructive))
+                .padding(10)
+        } else if data.status == "running" {
+            content = HStack(spacing: 8) {
+                AnimatedIcon(.spinner, trigger: .none, loop: true).foregroundColor(.accent).iconSize(12)
+                Text("Building the widget…").font(ChatUI.footnote).foregroundColor(.secondaryLabel)
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+        } else if let host = self.store.existing(self.chat)?.host("widget:" + data.turn) {
+            content = NativeView(host, sizing: .content).frame(maxWidth: .infinity)
+        } else {
+            content = Text("Interactive widget").font(ChatUI.footnote).foregroundColor(.secondaryLabel)
+                .frame(maxWidth: .infinity, minHeight: 120)
         }
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(data.title).font(ChatUI.medium(ChatUI.footnote)).foregroundColor(.secondaryLabel)
-            NativeView(host, sizing: .content).frame(maxWidth: .infinity)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                ChatUI.symbol("square.on.square.dashed", size: 12, color: .accent)
+                Text(data.title).font(ChatUI.callout).foregroundColor(.label).lineLimit(1)
+                Spacer(minLength: 4)
+                ChatUI.buttons(data.buttons, chat: self.chat, store: self.store, spacing: 2)
+            }
+            .padding(Inset(vertical: 0, horizontal: 10))
+            .frame(height: 32)
+            Divider()
+            content
         }
+        .frame(maxWidth: 640, alignment: .leading)
+        .background(.card, in: shape)
+        .clipShape(shape)
+        .border(.border, width: 0.5, in: shape)
     }
 }
 

@@ -15,7 +15,7 @@ import PromptStudio
 
 /// The app's parts of a chat surface (docs/metalgraphics-migration-plan.md, phase 5.4): a prompt chat's run bar
 /// (MGStudios' `PromptChatBar` over `PromptEngineRunView`, filled from the chat's record), its cost gate as a card
-/// (MGSurfaces' `CostGatePanel`), and the live widgets (`show_widget`, SwiftUI's `WidgetCard` in a native view each).
+/// (MGSurfaces' `CostGatePanel`), and the live widgets (`show_widget`, a `WidgetPageController`'s web view in a native view each).
 final class ChatParts: @unchecked Sendable {
     let engine = PromptEngineStore()
     let bar = PromptChatBarModel()
@@ -55,8 +55,6 @@ final class ChatParts: @unchecked Sendable {
         }
     }
 
-    /// Makes a widget's card: SwiftUI, in `MainWindowSwiftUI`; it reports its height to the host.
-    @MainActor static var makeWidget: ((AppModel, ChatDocument, String, NativeViewHost) -> NSView)?
 }
 
 extension ChatMirror {
@@ -155,7 +153,7 @@ extension ChatMirror {
 
     /// One host per widget (`show_widget`), kept with the chat as it switches.
     private func attachWidgets() {
-        guard let app = self.app, let make = ChatParts.makeWidget else { return }
+        guard let app = self.app else { return }
         let doc = self.doc
         for t in doc.transcript.turns where t.role == .assistant {
             for call in t.toolCalls where call.name == "show_widget" {
@@ -169,7 +167,7 @@ extension ChatMirror {
                 let host = NativeViewHost(label: "Widget", scrolling: .automatic, idealSize: CGSize(width: 600, height: 160)) {
                     MainActor.assumeIsolated {
                         guard let host = box.host else { return NSView() }
-                        return make(appRef, docRef, callID, host)
+                        return WidgetHosts.shared.view(docRef, callID, host: host, chats: appRef.chatsModel)
                     }
                 }
                 box.host = host

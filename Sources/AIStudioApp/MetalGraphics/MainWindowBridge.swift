@@ -38,7 +38,6 @@ package final class MainWindowBridge {
     package init(model: AppModel, modelStore: ModelStore, store: MainWindowStore = .shared) {
         self.model = model
         self.store = store
-        MainWindowHosting.install(model: model, store: modelStore)
         // The sidebar panels of the modules above MGSurfaces.
         store.setPanel(MainPanel.chats.rawValue) { SessionsPanel(store: .shared) }
         store.setPanel(MainPanel.movies.rawValue) { MoviesPanel(store: .shared) }
@@ -109,7 +108,7 @@ package final class MainWindowBridge {
             if let m = model.activeMovie { s.subtitle = m.stage.title }
             else if let o = model.activeObject { s.subtitle = o.job?.title ?? o.project.currentVersion.map { "v\($0.number)" } ?? "" }
             else { s.subtitle = model.workflowInFront && model.active.isDirty ? "Edited" : "" }
-            s.studio = model.studioAgentWorking
+            s.studio = model.studio.isWorking
             s.memory = model.activeMemory
             s.isRunning = model.isRunning
             let verb = model.isRunning ? "Queue" : "Generate"
@@ -307,7 +306,7 @@ package final class MainWindowBridge {
         case .toggleSidebar:
             let d = AppDefaults.shared
             d.set(!(d.object(forKey: "sidebarOpen") as? Bool ?? true), forKey: "sidebarOpen")
-        case .studio: model.toggleStudioAgentPanel()
+        case .studio: model.studio.toggle()
         case .cancelRun: model.cancelCurrent()
         case .plot: SheetsBridge.current?.openPlot()
         case .generate: model.enqueue(undoManager: model.activeUndoManager)

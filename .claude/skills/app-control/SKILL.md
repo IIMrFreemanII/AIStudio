@@ -78,11 +78,13 @@ here. Commands, labels and limits: `docs/Automation.md`.
   title}`, `sessions.pin`/`sessions.archive {id, on}`, `sessions.fork {id}`, `sessions.stop {id}`, `sessions.delete
   {id}` (asks first); its controls by label (`New session`, `More`, `Search sessions`, a session's title as a
   `ListRow`, `Pin`, `Archive`).
-- **Chat** (MetalGraphics, scene `main`; the Studio panel's chat is still SwiftUI):
+- **Chat** (MetalGraphics, scene `main`; the Studio panel's chat too, in its panel):
   `chat.inspect {id}`, `chat.new {kind, project}`, `chat.open {id}`, `chat.close {id}`, `chat.compose {text, append,
   attachments, mode, effort}`, `chat.send` (only on a fake backend), `chat.stop`, `chat.answer {permission | answers |
   skip | plan, note}`, `chat.steps {on}`, `chat.find {text}`, `chat.scroll {to | row | by}`, `chat.copy {turn}`,
-  `chat.viewer.open {path | index}`, `chat.viewer.step {by}`, `chat.viewer.close`; the library's `transcript.*` on
+  `chat.viewer.open {path | index}`, `chat.viewer.step {by}`, `chat.viewer.close`; a live widget's card: `widget.inspect`,
+  `widget.expand|reload|copy|close {id}`, `widget.save {id, path}` (its buttons `Expand`, `Reload`, `Copy HTML`, `Save`);
+  the UI-control pill (scene `ui-control`): `uiControl.inspect`, `uiControl.show {app}` (for a check: Stop only hides it), `uiControl.stop`; the library's `transcript.*` on
   `Transcript <id>`. Controls by label: the field `Message`, `Send`, `Stop`, `Attach Files`, a step's header, `Allow`,
   `Deny`, the plan's buttons, a reply's `Copy`, a prompt chat's `Prompt Chat Record` and its cost card's `Run`/`Cancel`,
   the viewer's `Make 3D`, `Open as 3D Object`, `Go to Source`, `Close`; `chat.inspect` says `bar`, `gate`, `card`. The

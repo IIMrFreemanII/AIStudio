@@ -174,6 +174,8 @@ package struct AIStudioApp: App {
         MGFonts.register()
         let model = AppModel()
         let store = ModelStore()
+        // The UI-control pill ChatKit shows while the agent uses another app: a MetalGraphics tree in a panel.
+        UIControlPillWindow.install()
         _model = State(initialValue: model)
         _store = State(initialValue: store)
         // Headless: no window will appear to hand the model over, so the launch hooks get it now.
