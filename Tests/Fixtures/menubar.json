@@ -1,0 +1,4961 @@
+{
+ "//": "AIStudio's menu bar per state, read through MCP's native menus (separators and refresh). Rewritten by python3 Tools/menubar.py --record; checked by --check. Items with `system` are the OS's own and never compared.",
+ "states": {
+  "empty": [
+   {
+    "path": "AIStudio",
+    "title": "AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "AIStudio > About AIStudio",
+    "title": "About AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "About AIStudio",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Settings…",
+    "title": "Settings…",
+    "key": ",",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Settings…",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Services",
+    "title": "Services",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Services",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Hide AIStudio",
+    "title": "Hide AIStudio",
+    "key": "h",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > Hide Others",
+    "title": "Hide Others",
+    "key": "h",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "AIStudio > Show All",
+    "title": "Show All",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Show All",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Quit AIStudio",
+    "title": "Quit AIStudio",
+    "key": "q",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File",
+    "title": "File",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "File > New Workflow from Preset…",
+    "title": "New Workflow from Preset…",
+    "key": "n",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Blank Workflow",
+    "title": "New Blank Workflow",
+    "key": "t",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Chat",
+    "title": "New Chat",
+    "key": "n",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Character Chat…",
+    "title": "New Character Chat…",
+    "key": "n",
+    "modifiers": [
+     "control",
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Coding Chat…",
+    "title": "New Coding Chat…",
+    "key": "n",
+    "modifiers": [
+     "option",
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Prompt Chat",
+    "title": "New Prompt Chat",
+    "key": "p",
+    "modifiers": [
+     "control",
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Movie",
+    "title": "New Movie",
+    "key": "n",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New 3D Object",
+    "title": "New 3D Object",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Open…",
+    "title": "Open…",
+    "key": "o",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > —",
+    "separator": true,
+    "after": "Open…",
+    "hidden": false
+   },
+   {
+    "path": "File > Close Workflow",
+    "title": "Close Workflow",
+    "key": "w",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > —",
+    "separator": true,
+    "after": "Close Workflow",
+    "hidden": false
+   },
+   {
+    "path": "File > Save",
+    "title": "Save",
+    "key": "s",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Save As…",
+    "title": "Save As…",
+    "key": "s",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Save as Preset…",
+    "title": "Save as Preset…",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit",
+    "title": "Edit",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Edit > Undo",
+    "title": "Undo",
+    "key": "z",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > Redo",
+    "title": "Redo",
+    "key": "z",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Redo",
+    "hidden": false
+   },
+   {
+    "path": "Edit > Cut",
+    "title": "Cut",
+    "key": "x",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Copy",
+    "title": "Copy",
+    "key": "c",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Paste",
+    "title": "Paste",
+    "key": "v",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Delete",
+    "title": "Delete",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Select All",
+    "title": "Select All",
+    "key": "a",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Select All",
+    "hidden": false
+   },
+   {
+    "path": "Edit > Reply with Selection",
+    "title": "Reply with Selection",
+    "key": "l",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Reply with Selection",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "Edit > Writing Tools",
+    "title": "Writing Tools",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Show Writing Tools",
+    "title": "Show Writing Tools",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Show Writing Tools",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Proofread",
+    "title": "Proofread",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Rewrite",
+    "title": "Rewrite",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Rewrite",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Friendly",
+    "title": "Make Friendly",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Professional",
+    "title": "Make Professional",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Concise",
+    "title": "Make Concise",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Make Concise",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Summarize",
+    "title": "Summarize",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Create Key Points",
+    "title": "Create Key Points",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make List",
+    "title": "Make List",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Table",
+    "title": "Make Table",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Make Table",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Compose…",
+    "title": "Compose…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Writing Tools",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "Edit > AutoFill",
+    "title": "AutoFill",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Contact…",
+    "title": "Contact…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Passwords…",
+    "title": "Passwords…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Credit Card…",
+    "title": "Credit Card…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Start Dictation",
+    "title": "Start Dictation",
+    "key": "🎤",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Start Dictation",
+    "title": "Start Dictation",
+    "key": "d",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "space",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "space",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "e",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "View",
+    "title": "View",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Hide Sidebar",
+    "title": "Hide Sidebar",
+    "key": "s",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Hide Results Pane",
+    "title": "Hide Results Pane",
+    "key": "r",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Graph Helper",
+    "title": "Show Graph Helper",
+    "key": "h",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Open Result in Viewer",
+    "title": "Open Result in Viewer",
+    "key": "y",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Side Panel",
+    "title": "Show Side Panel",
+    "key": "s",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Files",
+    "title": "Show Files",
+    "key": "e",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Changes",
+    "title": "Show Changes",
+    "key": "d",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Plans",
+    "title": "Show Plans",
+    "key": "p",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Browser",
+    "title": "Show Browser",
+    "key": "b",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Terminal",
+    "title": "Terminal",
+    "key": "`",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Every Step",
+    "title": "Show Every Step",
+    "key": "o",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Every Step",
+    "hidden": false
+   },
+   {
+    "path": "View > Appearance",
+    "title": "Appearance",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Appearance > System",
+    "title": "System",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Appearance > Light",
+    "title": "Light",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Appearance > Dark",
+    "title": "Dark",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style",
+    "title": "Wire Style",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Wire Style > Right-angle",
+    "title": "Right-angle",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style > Curved",
+    "title": "Curved",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style > Straight",
+    "title": "Straight",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Model Wires",
+    "title": "Show Model Wires",
+    "key": "m",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Minimap",
+    "title": "Show Minimap",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Minimap",
+    "hidden": false
+   },
+   {
+    "path": "View > Switch to Last Used",
+    "title": "Switch to Last Used",
+    "key": "tab",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Next Open Item",
+    "title": "Show Next Open Item",
+    "key": "]",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Previous Open Item",
+    "title": "Show Previous Open Item",
+    "key": "[",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Previous Open Item",
+    "hidden": false
+   },
+   {
+    "path": "Generate",
+    "title": "Generate",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Generate > Queue Workflow",
+    "title": "Queue Workflow",
+    "key": "return",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Cancel Current",
+    "title": "Cancel Current",
+    "key": ".",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Cancel All",
+    "title": "Cancel All",
+    "key": ".",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > —",
+    "separator": true,
+    "after": "Cancel All",
+    "hidden": false
+   },
+   {
+    "path": "Generate > Models…",
+    "title": "Models…",
+    "key": "m",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Prompt Builder…",
+    "title": "Prompt Builder…",
+    "key": "p",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Load Model Now",
+    "title": "Load Model Now",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Unload Models",
+    "title": "Unload Models",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph",
+    "title": "Graph",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Add Node…",
+    "title": "Add Node…",
+    "key": "k",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow",
+    "title": "Add to Workflow",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Add to Workflow > Reference Image…",
+    "title": "Reference Image…",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Inpaint Mask…",
+    "title": "Inpaint Mask…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Outpaint (Extend Canvas)",
+    "title": "Outpaint (Extend Canvas)",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Hi-res Fix",
+    "title": "Hi-res Fix",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > LoRA",
+    "title": "LoRA",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > First Frame…",
+    "title": "First Frame…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > —",
+    "separator": true,
+    "after": "Add to Workflow",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Arrange Graph",
+    "title": "Arrange Graph",
+    "key": "l",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align",
+    "title": "Align",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Align > Align Left Edges",
+    "title": "Align Left Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Horizontal Centers",
+    "title": "Align Horizontal Centers",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Right Edges",
+    "title": "Align Right Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > —",
+    "separator": true,
+    "after": "Align Right Edges",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Align > Align Top Edges",
+    "title": "Align Top Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Vertical Centers",
+    "title": "Align Vertical Centers",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Bottom Edges",
+    "title": "Align Bottom Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > —",
+    "separator": true,
+    "after": "Align Bottom Edges",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Align > Distribute Horizontally",
+    "title": "Distribute Horizontally",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Distribute Vertically",
+    "title": "Distribute Vertically",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Collapse Node",
+    "title": "Collapse Node",
+    "key": "c",
+    "modifiers": [
+     "option"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Snap to Grid",
+    "title": "Snap to Grid",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > —",
+    "separator": true,
+    "after": "Snap to Grid",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Copy Nodes",
+    "title": "Copy Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Cut Nodes",
+    "title": "Cut Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Paste Nodes",
+    "title": "Paste Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Paste Nodes with Connections",
+    "title": "Paste Nodes with Connections",
+    "key": "v",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Duplicate",
+    "title": "Duplicate",
+    "key": "d",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Group Selection",
+    "title": "Group Selection",
+    "key": "g",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Collapse to Subgraph",
+    "title": "Collapse to Subgraph",
+    "key": "g",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Expand Subgraph",
+    "title": "Expand Subgraph",
+    "key": "g",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Exit Subgraph",
+    "title": "Exit Subgraph",
+    "key": "up",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window",
+    "title": "Window",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Window > Minimize",
+    "title": "Minimize",
+    "key": "m",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Window > Zoom",
+    "title": "Zoom",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Zoom",
+    "hidden": false
+   },
+   {
+    "path": "Window > AIStudio",
+    "title": "AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Models",
+    "title": "Models",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Prompt Builder",
+    "title": "Prompt Builder",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Prompt Builder",
+    "hidden": false
+   },
+   {
+    "path": "Window > Studio Agent",
+    "title": "Studio Agent",
+    "key": "a",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Welcome",
+    "title": "Welcome",
+    "key": "0",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Welcome",
+    "hidden": false
+   },
+   {
+    "path": "Window > Untitled",
+    "title": "Untitled",
+    "key": "1",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Untitled",
+    "hidden": false
+   },
+   {
+    "path": "Window > Bring All to Front",
+    "title": "Bring All to Front",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Help",
+    "title": "Help",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Help > AIStudio Help",
+    "title": "AIStudio Help",
+    "key": "?",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Help > Toggle Sidebar",
+    "title": "Toggle Sidebar",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "SwiftUI's own, hidden"
+   }
+  ],
+  "workflow": [
+   {
+    "path": "AIStudio",
+    "title": "AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "AIStudio > About AIStudio",
+    "title": "About AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "About AIStudio",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Settings…",
+    "title": "Settings…",
+    "key": ",",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Settings…",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Services",
+    "title": "Services",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Services",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Hide AIStudio",
+    "title": "Hide AIStudio",
+    "key": "h",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > Hide Others",
+    "title": "Hide Others",
+    "key": "h",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "AIStudio > Show All",
+    "title": "Show All",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Show All",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Quit AIStudio",
+    "title": "Quit AIStudio",
+    "key": "q",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File",
+    "title": "File",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "File > New Workflow from Preset…",
+    "title": "New Workflow from Preset…",
+    "key": "n",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Blank Workflow",
+    "title": "New Blank Workflow",
+    "key": "t",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Chat",
+    "title": "New Chat",
+    "key": "n",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Character Chat…",
+    "title": "New Character Chat…",
+    "key": "n",
+    "modifiers": [
+     "control",
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Coding Chat…",
+    "title": "New Coding Chat…",
+    "key": "n",
+    "modifiers": [
+     "option",
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Prompt Chat",
+    "title": "New Prompt Chat",
+    "key": "p",
+    "modifiers": [
+     "control",
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Movie",
+    "title": "New Movie",
+    "key": "n",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New 3D Object",
+    "title": "New 3D Object",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Open…",
+    "title": "Open…",
+    "key": "o",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > —",
+    "separator": true,
+    "after": "Open…",
+    "hidden": false
+   },
+   {
+    "path": "File > Close Workflow",
+    "title": "Close Workflow",
+    "key": "w",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > —",
+    "separator": true,
+    "after": "Close Workflow",
+    "hidden": false
+   },
+   {
+    "path": "File > Save",
+    "title": "Save",
+    "key": "s",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Save As…",
+    "title": "Save As…",
+    "key": "s",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Save as Preset…",
+    "title": "Save as Preset…",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit",
+    "title": "Edit",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Edit > Undo Move",
+    "title": "Undo Move",
+    "key": "z",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > Redo",
+    "title": "Redo",
+    "key": "z",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Redo",
+    "hidden": false
+   },
+   {
+    "path": "Edit > Cut",
+    "title": "Cut",
+    "key": "x",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Copy",
+    "title": "Copy",
+    "key": "c",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Paste",
+    "title": "Paste",
+    "key": "v",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Delete",
+    "title": "Delete",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Select All",
+    "title": "Select All",
+    "key": "a",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Select All",
+    "hidden": false
+   },
+   {
+    "path": "Edit > Reply with Selection",
+    "title": "Reply with Selection",
+    "key": "l",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Reply with Selection",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "Edit > Writing Tools",
+    "title": "Writing Tools",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Show Writing Tools",
+    "title": "Show Writing Tools",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Show Writing Tools",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Proofread",
+    "title": "Proofread",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Rewrite",
+    "title": "Rewrite",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Rewrite",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Friendly",
+    "title": "Make Friendly",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Professional",
+    "title": "Make Professional",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Concise",
+    "title": "Make Concise",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Make Concise",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Summarize",
+    "title": "Summarize",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Create Key Points",
+    "title": "Create Key Points",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make List",
+    "title": "Make List",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Table",
+    "title": "Make Table",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Make Table",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Compose…",
+    "title": "Compose…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Writing Tools",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "Edit > AutoFill",
+    "title": "AutoFill",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Contact…",
+    "title": "Contact…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Passwords…",
+    "title": "Passwords…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Credit Card…",
+    "title": "Credit Card…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Start Dictation",
+    "title": "Start Dictation",
+    "key": "🎤",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Start Dictation",
+    "title": "Start Dictation",
+    "key": "d",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "space",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "space",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "e",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "View",
+    "title": "View",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Hide Sidebar",
+    "title": "Hide Sidebar",
+    "key": "s",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Hide Results Pane",
+    "title": "Hide Results Pane",
+    "key": "r",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Graph Helper",
+    "title": "Show Graph Helper",
+    "key": "h",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Open Result in Viewer",
+    "title": "Open Result in Viewer",
+    "key": "y",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Side Panel",
+    "title": "Show Side Panel",
+    "key": "s",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Files",
+    "title": "Show Files",
+    "key": "e",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Changes",
+    "title": "Show Changes",
+    "key": "d",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Plans",
+    "title": "Show Plans",
+    "key": "p",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Browser",
+    "title": "Show Browser",
+    "key": "b",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Terminal",
+    "title": "Terminal",
+    "key": "`",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Every Step",
+    "title": "Show Every Step",
+    "key": "o",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Every Step",
+    "hidden": false
+   },
+   {
+    "path": "View > Appearance",
+    "title": "Appearance",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Appearance > System",
+    "title": "System",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Appearance > Light",
+    "title": "Light",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Appearance > Dark",
+    "title": "Dark",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style",
+    "title": "Wire Style",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Wire Style > Right-angle",
+    "title": "Right-angle",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style > Curved",
+    "title": "Curved",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style > Straight",
+    "title": "Straight",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Model Wires",
+    "title": "Show Model Wires",
+    "key": "m",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Minimap",
+    "title": "Show Minimap",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Minimap",
+    "hidden": false
+   },
+   {
+    "path": "View > Switch to Last Used",
+    "title": "Switch to Last Used",
+    "key": "tab",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Next Open Item",
+    "title": "Show Next Open Item",
+    "key": "]",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Previous Open Item",
+    "title": "Show Previous Open Item",
+    "key": "[",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Previous Open Item",
+    "hidden": false
+   },
+   {
+    "path": "Generate",
+    "title": "Generate",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Generate > Queue Workflow",
+    "title": "Queue Workflow",
+    "key": "return",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Cancel Current",
+    "title": "Cancel Current",
+    "key": ".",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Cancel All",
+    "title": "Cancel All",
+    "key": ".",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > —",
+    "separator": true,
+    "after": "Cancel All",
+    "hidden": false
+   },
+   {
+    "path": "Generate > Models…",
+    "title": "Models…",
+    "key": "m",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Prompt Builder…",
+    "title": "Prompt Builder…",
+    "key": "p",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Load Model Now",
+    "title": "Load Model Now",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Unload Models",
+    "title": "Unload Models",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph",
+    "title": "Graph",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Add Node…",
+    "title": "Add Node…",
+    "key": "k",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow",
+    "title": "Add to Workflow",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Add to Workflow > Reference Image…",
+    "title": "Reference Image…",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Inpaint Mask…",
+    "title": "Inpaint Mask…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Outpaint (Extend Canvas)",
+    "title": "Outpaint (Extend Canvas)",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Hi-res Fix",
+    "title": "Hi-res Fix",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > LoRA",
+    "title": "LoRA",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > First Frame…",
+    "title": "First Frame…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > —",
+    "separator": true,
+    "after": "Add to Workflow",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Arrange Selection",
+    "title": "Arrange Selection",
+    "key": "l",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align",
+    "title": "Align",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Align > Align Left Edges",
+    "title": "Align Left Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Horizontal Centers",
+    "title": "Align Horizontal Centers",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Right Edges",
+    "title": "Align Right Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > —",
+    "separator": true,
+    "after": "Align Right Edges",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Align > Align Top Edges",
+    "title": "Align Top Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Vertical Centers",
+    "title": "Align Vertical Centers",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Bottom Edges",
+    "title": "Align Bottom Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > —",
+    "separator": true,
+    "after": "Align Bottom Edges",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Align > Distribute Horizontally",
+    "title": "Distribute Horizontally",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Distribute Vertically",
+    "title": "Distribute Vertically",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Collapse Node",
+    "title": "Collapse Node",
+    "key": "c",
+    "modifiers": [
+     "option"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Snap to Grid",
+    "title": "Snap to Grid",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > —",
+    "separator": true,
+    "after": "Snap to Grid",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Copy Nodes",
+    "title": "Copy Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Cut Nodes",
+    "title": "Cut Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Paste Nodes",
+    "title": "Paste Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Paste Nodes with Connections",
+    "title": "Paste Nodes with Connections",
+    "key": "v",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Duplicate",
+    "title": "Duplicate",
+    "key": "d",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Group Selection",
+    "title": "Group Selection",
+    "key": "g",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Collapse to Subgraph",
+    "title": "Collapse to Subgraph",
+    "key": "g",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Expand Subgraph",
+    "title": "Expand Subgraph",
+    "key": "g",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Exit Subgraph",
+    "title": "Exit Subgraph",
+    "key": "up",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window",
+    "title": "Window",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Window > Minimize",
+    "title": "Minimize",
+    "key": "m",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Window > Zoom",
+    "title": "Zoom",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Zoom",
+    "hidden": false
+   },
+   {
+    "path": "Window > AIStudio",
+    "title": "AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Models",
+    "title": "Models",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Prompt Builder",
+    "title": "Prompt Builder",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Prompt Builder",
+    "hidden": false
+   },
+   {
+    "path": "Window > Studio Agent",
+    "title": "Studio Agent",
+    "key": "a",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Welcome",
+    "title": "Welcome",
+    "key": "0",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Welcome",
+    "hidden": false
+   },
+   {
+    "path": "Window > Untitled",
+    "title": "Untitled",
+    "key": "1",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Untitled 2",
+    "title": "Untitled 2",
+    "key": "2",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Untitled 2",
+    "hidden": false
+   },
+   {
+    "path": "Window > Bring All to Front",
+    "title": "Bring All to Front",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Help",
+    "title": "Help",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Help > AIStudio Help",
+    "title": "AIStudio Help",
+    "key": "?",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Help > Toggle Sidebar",
+    "title": "Toggle Sidebar",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "SwiftUI's own, hidden"
+   }
+  ],
+  "chat": [
+   {
+    "path": "AIStudio",
+    "title": "AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "AIStudio > About AIStudio",
+    "title": "About AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "About AIStudio",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Settings…",
+    "title": "Settings…",
+    "key": ",",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Settings…",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Services",
+    "title": "Services",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Services",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Hide AIStudio",
+    "title": "Hide AIStudio",
+    "key": "h",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "AIStudio > Hide Others",
+    "title": "Hide Others",
+    "key": "h",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "AIStudio > Show All",
+    "title": "Show All",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "AIStudio > —",
+    "separator": true,
+    "after": "Show All",
+    "hidden": false
+   },
+   {
+    "path": "AIStudio > Quit AIStudio",
+    "title": "Quit AIStudio",
+    "key": "q",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File",
+    "title": "File",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "File > New Workflow from Preset…",
+    "title": "New Workflow from Preset…",
+    "key": "n",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Blank Workflow",
+    "title": "New Blank Workflow",
+    "key": "t",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Chat",
+    "title": "New Chat",
+    "key": "n",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Character Chat…",
+    "title": "New Character Chat…",
+    "key": "n",
+    "modifiers": [
+     "control",
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Coding Chat…",
+    "title": "New Coding Chat…",
+    "key": "n",
+    "modifiers": [
+     "option",
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Prompt Chat",
+    "title": "New Prompt Chat",
+    "key": "p",
+    "modifiers": [
+     "control",
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New Movie",
+    "title": "New Movie",
+    "key": "n",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > New 3D Object",
+    "title": "New 3D Object",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Open…",
+    "title": "Open…",
+    "key": "o",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > —",
+    "separator": true,
+    "after": "Open…",
+    "hidden": false
+   },
+   {
+    "path": "File > Close Chat",
+    "title": "Close Chat",
+    "key": "w",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > —",
+    "separator": true,
+    "after": "Close Chat",
+    "hidden": false
+   },
+   {
+    "path": "File > Save",
+    "title": "Save",
+    "key": "s",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Save As…",
+    "title": "Save As…",
+    "key": "s",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "File > Save as Preset…",
+    "title": "Save as Preset…",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit",
+    "title": "Edit",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Edit > Undo",
+    "title": "Undo",
+    "key": "z",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > Redo",
+    "title": "Redo",
+    "key": "z",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Redo",
+    "hidden": false
+   },
+   {
+    "path": "Edit > Cut",
+    "title": "Cut",
+    "key": "x",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Copy",
+    "title": "Copy",
+    "key": "c",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Paste",
+    "title": "Paste",
+    "key": "v",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Delete",
+    "title": "Delete",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > Select All",
+    "title": "Select All",
+    "key": "a",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Select All",
+    "hidden": false
+   },
+   {
+    "path": "Edit > Reply with Selection",
+    "title": "Reply with Selection",
+    "key": "l",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Reply with Selection",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "Edit > Writing Tools",
+    "title": "Writing Tools",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Show Writing Tools",
+    "title": "Show Writing Tools",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Show Writing Tools",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Proofread",
+    "title": "Proofread",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Rewrite",
+    "title": "Rewrite",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Rewrite",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Friendly",
+    "title": "Make Friendly",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Professional",
+    "title": "Make Professional",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Concise",
+    "title": "Make Concise",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Make Concise",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Summarize",
+    "title": "Summarize",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Create Key Points",
+    "title": "Create Key Points",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make List",
+    "title": "Make List",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Make Table",
+    "title": "Make Table",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > —",
+    "separator": true,
+    "after": "Make Table",
+    "hidden": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > Writing Tools > Compose…",
+    "title": "Compose…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own (Apple Intelligence)"
+   },
+   {
+    "path": "Edit > —",
+    "separator": true,
+    "after": "Writing Tools",
+    "hidden": false,
+    "system": "the separator of the system's items beside it"
+   },
+   {
+    "path": "Edit > AutoFill",
+    "title": "AutoFill",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Contact…",
+    "title": "Contact…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Passwords…",
+    "title": "Passwords…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > AutoFill > Credit Card…",
+    "title": "Credit Card…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Start Dictation",
+    "title": "Start Dictation",
+    "key": "🎤",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Start Dictation",
+    "title": "Start Dictation",
+    "key": "d",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "space",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "space",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "Edit > Emoji & Symbols",
+    "title": "Emoji & Symbols",
+    "key": "e",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "AppKit's own"
+   },
+   {
+    "path": "View",
+    "title": "View",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Hide Sidebar",
+    "title": "Hide Sidebar",
+    "key": "s",
+    "modifiers": [
+     "control",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Hide Results Pane",
+    "title": "Hide Results Pane",
+    "key": "r",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Graph Helper",
+    "title": "Show Graph Helper",
+    "key": "h",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Open Result in Viewer",
+    "title": "Open Result in Viewer",
+    "key": "y",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Side Panel",
+    "title": "Show Side Panel",
+    "key": "s",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Hide Files",
+    "title": "Hide Files",
+    "key": "e",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Changes",
+    "title": "Show Changes",
+    "key": "d",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Plans",
+    "title": "Show Plans",
+    "key": "p",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Browser",
+    "title": "Show Browser",
+    "key": "b",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Terminal",
+    "title": "Terminal",
+    "key": "`",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Every Step",
+    "title": "Show Every Step",
+    "key": "o",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Every Step",
+    "hidden": false
+   },
+   {
+    "path": "View > Appearance",
+    "title": "Appearance",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Appearance > System",
+    "title": "System",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Appearance > Light",
+    "title": "Light",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Appearance > Dark",
+    "title": "Dark",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style",
+    "title": "Wire Style",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "View > Wire Style > Right-angle",
+    "title": "Right-angle",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style > Curved",
+    "title": "Curved",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Wire Style > Straight",
+    "title": "Straight",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Model Wires",
+    "title": "Show Model Wires",
+    "key": "m",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Minimap",
+    "title": "Show Minimap",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Minimap",
+    "hidden": false
+   },
+   {
+    "path": "View > Switch to Last Used",
+    "title": "Switch to Last Used",
+    "key": "tab",
+    "modifiers": [
+     "control"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Next Open Item",
+    "title": "Show Next Open Item",
+    "key": "]",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > Show Previous Open Item",
+    "title": "Show Previous Open Item",
+    "key": "[",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "View > —",
+    "separator": true,
+    "after": "Show Previous Open Item",
+    "hidden": false
+   },
+   {
+    "path": "Generate",
+    "title": "Generate",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Generate > Queue Workflow",
+    "title": "Queue Workflow",
+    "key": "return",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Cancel Current",
+    "title": "Cancel Current",
+    "key": ".",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Cancel All",
+    "title": "Cancel All",
+    "key": ".",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > —",
+    "separator": true,
+    "after": "Cancel All",
+    "hidden": false
+   },
+   {
+    "path": "Generate > Models…",
+    "title": "Models…",
+    "key": "m",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Prompt Builder…",
+    "title": "Prompt Builder…",
+    "key": "p",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Load Model Now",
+    "title": "Load Model Now",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Generate > Unload Models",
+    "title": "Unload Models",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph",
+    "title": "Graph",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Add Node…",
+    "title": "Add Node…",
+    "key": "k",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow",
+    "title": "Add to Workflow",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Add to Workflow > Reference Image…",
+    "title": "Reference Image…",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Inpaint Mask…",
+    "title": "Inpaint Mask…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Outpaint (Extend Canvas)",
+    "title": "Outpaint (Extend Canvas)",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > Hi-res Fix",
+    "title": "Hi-res Fix",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > LoRA",
+    "title": "LoRA",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Add to Workflow > First Frame…",
+    "title": "First Frame…",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > —",
+    "separator": true,
+    "after": "Add to Workflow",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Arrange Selection",
+    "title": "Arrange Selection",
+    "key": "l",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align",
+    "title": "Align",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Graph > Align > Align Left Edges",
+    "title": "Align Left Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Horizontal Centers",
+    "title": "Align Horizontal Centers",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Right Edges",
+    "title": "Align Right Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > —",
+    "separator": true,
+    "after": "Align Right Edges",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Align > Align Top Edges",
+    "title": "Align Top Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Vertical Centers",
+    "title": "Align Vertical Centers",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Align Bottom Edges",
+    "title": "Align Bottom Edges",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > —",
+    "separator": true,
+    "after": "Align Bottom Edges",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Align > Distribute Horizontally",
+    "title": "Distribute Horizontally",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Align > Distribute Vertically",
+    "title": "Distribute Vertically",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Collapse Node",
+    "title": "Collapse Node",
+    "key": "c",
+    "modifiers": [
+     "option"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Snap to Grid",
+    "title": "Snap to Grid",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > —",
+    "separator": true,
+    "after": "Snap to Grid",
+    "hidden": false
+   },
+   {
+    "path": "Graph > Copy Nodes",
+    "title": "Copy Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Cut Nodes",
+    "title": "Cut Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Paste Nodes",
+    "title": "Paste Nodes",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Paste Nodes with Connections",
+    "title": "Paste Nodes with Connections",
+    "key": "v",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Duplicate",
+    "title": "Duplicate",
+    "key": "d",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Group Selection",
+    "title": "Group Selection",
+    "key": "g",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Collapse to Subgraph",
+    "title": "Collapse to Subgraph",
+    "key": "g",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Expand Subgraph",
+    "title": "Expand Subgraph",
+    "key": "g",
+    "modifiers": [
+     "shift",
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Graph > Exit Subgraph",
+    "title": "Exit Subgraph",
+    "key": "up",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": false,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window",
+    "title": "Window",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Window > Minimize",
+    "title": "Minimize",
+    "key": "m",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Window > Zoom",
+    "title": "Zoom",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false,
+    "volatile": [
+     "enabled"
+    ]
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Zoom",
+    "hidden": false
+   },
+   {
+    "path": "Window > AIStudio",
+    "title": "AIStudio",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Models",
+    "title": "Models",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Prompt Builder",
+    "title": "Prompt Builder",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Prompt Builder",
+    "hidden": false
+   },
+   {
+    "path": "Window > Studio Agent",
+    "title": "Studio Agent",
+    "key": "a",
+    "modifiers": [
+     "option",
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Welcome",
+    "title": "Welcome",
+    "key": "0",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "Welcome",
+    "hidden": false
+   },
+   {
+    "path": "Window > Untitled",
+    "title": "Untitled",
+    "key": "1",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > Untitled 2",
+    "title": "Untitled 2",
+    "key": "2",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > New Chat",
+    "title": "New Chat",
+    "key": "3",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": true,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Window > —",
+    "separator": true,
+    "after": "New Chat",
+    "hidden": false
+   },
+   {
+    "path": "Window > Bring All to Front",
+    "title": "Bring All to Front",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Help",
+    "title": "Help",
+    "key": "",
+    "modifiers": [],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": true
+   },
+   {
+    "path": "Help > AIStudio Help",
+    "title": "AIStudio Help",
+    "key": "?",
+    "modifiers": [
+     "command"
+    ],
+    "enabled": true,
+    "checked": false,
+    "hidden": false,
+    "submenu": false
+   },
+   {
+    "path": "Help > Toggle Sidebar",
+    "title": "Toggle Sidebar",
+    "key": "",
+    "modifiers": [],
+    "enabled": false,
+    "checked": false,
+    "hidden": true,
+    "submenu": false,
+    "system": "SwiftUI's own, hidden"
+   }
+  ]
+ }
+}

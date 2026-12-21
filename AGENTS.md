@@ -48,6 +48,7 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 | The bridge, the automation commands, the preview's rail panel (`Sources/AIStudioApp/MetalGraphics`) | `--smoke-metalgraphics`, `python3 Tools/coverage.py`, and a live check through MCP (docs/Automation.md) |
 | A new library checkout (a pull in `../MetalGraphics`) | the app builds, `python3 Tools/test.py MGSurfacesTests`, `--smoke-metalgraphics`, `python3 Tools/coverage.py` (the library's `test-consumers` does not check AIStudio) |
 | A menu item (`AppCommands`) | `python3 Tools/coverage.py` (map it to its command, or ignore it with a reason) |
+| The menu bar (`AppCommands`, or the AppKit menu bar replacing it in phase 6) | `python3 Tools/menubar.py --check` (the built app live, about 10 s): titles, shortcuts, order, enabled, checked and separators in three states against `Tests/Fixtures/menubar.json`; `--record` rewrites it, for a deliberate change only |
 | A target with MLX in its tests (Flux, LTX2, MLXDiffusionCore, ModelImport, NodesRemote, StableAudio, Wan) | the related-tests skill (`xcodebuild test`) |
 | `Render3D`'s frame loop (`Render3DFrameDriver`, `Render3DView`), `Render3DViewport` or the 3D viewers (`Viewer3DBridge`, MGSurfaces' `Model3DPane`) | `python3 Tools/test.py Render3DTests Render3DViewportTests`, then `--smoke-object3d-agent` and `--smoke-object3d-reach` |
 | Any other target | `python3 Tools/test.py <its test targets>` |
