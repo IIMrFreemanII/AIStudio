@@ -894,7 +894,8 @@ locked).
     the Demo), found by its pid in automation's discovery folder (`/tmp/metalgraphics-automation-<uid>`): the same
     driver over the session's socket, with no refusals.
   - **Any other app**: the accessibility API (`UIControl`'s `UIDriver`), as before; it needs Accessibility and Screen
-    Recording.
+    Recording. It brings the app to the front through accessibility too: macOS refuses `NSRunningApplication.activate()`
+    about every other time when AIStudio isn't the app in front.
   `ui_apps` marks AIStudio and such apps as driven through automation.
 - **The Studio agent's fallback** (`app_look`, `app_click`, `app_type`, `app_key`, `app_scroll`,
   `Sources/StudioAgent/StudioFallbackTools.swift`) acts on the main window's tree (scene `main`) at a named control's
@@ -906,7 +907,7 @@ locked).
 Checks: `--smoke-ui-self` (no server: `ui_apps`, `ui_elements`, `ui_screenshot`, a click on the canvas selecting a
 node's card, and refusals of a click on a chat's Attach button, typing into its focused composer and ⌘H),
 `--smoke-studio-agent <url>` (the fallback's `app_look` and `app_click`), `--smoke-ui` (another app through
-accessibility: the `--ui-fixture` window), and `AgentTests` (`UIToolsRoutingTests`, `AutomationUIDriverTests`).
+accessibility: the `--ui-fixture` window, then two of them brought to the front in turn), and `AgentTests` (`UIToolsRoutingTests`, `AutomationUIDriverTests`).
 
 ## Limits
 

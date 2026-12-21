@@ -168,7 +168,13 @@ public final class UIDriver: UIDriving, @unchecked Sendable {
     private func activate(_ app: UIApp) async throws {
         guard let run = NSRunningApplication(processIdentifier: app.pid), !run.isTerminated else { throw gone(app) }
         if frontmostPID() != app.pid {
-            run.activate()
+            // Through accessibility (which these tools have): macOS honours `activate()` only when the app in front
+            // gives way, so from the background it is refused about every other time.
+            let element = AXUIElementCreateApplication(app.pid)
+            AXUIElementSetMessagingTimeout(element, 1.0)
+            if AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue) != .success {
+                run.activate()
+            }
             for _ in 0..<30 {   // 50 ms steps, up to 1.5 s
                 if frontmostPID() == app.pid { break }
                 try await Task.sleep(nanoseconds: 50_000_000)

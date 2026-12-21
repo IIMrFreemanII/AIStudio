@@ -72,8 +72,10 @@ package actor Engine {
 
     package func unload(_ key: String) { executor.resources.remove(key) }
 
-    /// For the media smoke test: occupies `bytes` of budget under `key` (an empty object), evicting as needed.
-    package func debugReserve(_ key: String, bytes: Int) async throws {
+    /// For the media smoke test: occupies `share` of the memory budget under `key` (an empty object), evicting as
+    /// needed.
+    package func debugReserve(_ key: String, share: Double) async throws {
+        let bytes = Int(Double(executor.resources.budgetBytes ?? 0) * share)
         let _: NSObject = try await executor.resources.get(key, estimatedBytes: bytes) { NSObject() }
     }
 
