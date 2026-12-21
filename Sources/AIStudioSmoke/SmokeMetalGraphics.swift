@@ -36,6 +36,9 @@ extension SmokeTest {
             }
         }
 
+        // First, on the fresh launch's workflow: the tree's chrome through automation's input (moved from --smoke-chrome).
+        await checkTreeChrome(model, check: check)
+
         // The rail's panel: shown (and opened here) because the preview is on in this run.
         let defaults = AppDefaults.shared
         let savedPanel = defaults.object(forKey: "sidebarPanel"), savedOpen = defaults.object(forKey: "sidebarOpen")

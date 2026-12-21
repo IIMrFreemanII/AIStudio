@@ -5,9 +5,10 @@ import AIStudioLibrary
 import MGDesign
 import SwiftUI
 
-/// `--smoke-chrome` (no model needed; a throwaway library): the chrome driven with real events posted to the app's
-/// queue — the canvas's menus and their keyboard, the title bar, alerts, the save picker, tooltips, a pop-up menu in a
-/// popover — and that no system menu ever opens.
+/// `--smoke-chrome` (no model needed; a throwaway library): `MGDesign`'s own chrome driven with real events posted to
+/// the app's queue — tooltips, a pop-up menu in a popover — and that no system menu ever opens. The tree's chrome (the
+/// canvas's menus, the title bar, alerts, the save picker) moved to `--smoke-metalgraphics` (`SmokeTreeChrome`),
+/// driven through automation's input; these go with `MGDesign` (phase 6.5).
 @MainActor
 enum SmokeChrome {
     static func run(_ model: AppModel) async -> Bool {
@@ -28,8 +29,6 @@ enum SmokeChrome {
 
         AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
         AppDefaults.shared.set(true, forKey: "sidebarOpen")
-        _ = model.saveAs(model.active, name: "Chrome Test")
-        model.reloadWorkflows()
         await settle(1.5)
         guard let window = NSApp.windows.first(where: { !($0 is MGFloatingPanel) && $0.isVisible && $0.frame.width >= 900 }) else {
             say("no main window"); return false
@@ -52,7 +51,6 @@ enum SmokeChrome {
         func click(_ p: CGPoint, clicks: Int = 1) async {
             post(.leftMouseDown, p, clicks: clicks); post(.leftMouseUp, p, clicks: clicks); await settle()
         }
-        func rightClick(_ p: CGPoint) async { post(.rightMouseDown, p); post(.rightMouseUp, p); await settle() }
         func key(_ code: UInt16, _ chars: String) async {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
@@ -64,166 +62,10 @@ enum SmokeChrome {
             }
             await settle(0.25)
         }
-        func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
-        var menuTitles: [String] { MGFloating.shared.menu?.root.items.map(\.title) ?? [] }
 
-        // MARK: the canvas's menus and their keyboard (MetalGraphics; the sidebar's panels are too)
-
-        guard let canvasFrame = ScreenAnchors.frame("graph-canvas") else { say("no graph canvas"); return false }
-        let empty = CGPoint(x: canvasFrame.maxX - 30, y: canvasFrame.maxY - 90)
-        /// ↓ Return: the menu's first item. On the canvas that is Add Node…, which shows the node search.
-        func chooseFirst() async {
-            await key(125, "\u{F701}")
-            await key(36, "\r")
-            await settle()
-        }
-        func closePalette() async {
-            EditorBridge.current?.closePalette()
-            await settle()
-        }
-        await rightClick(empty)
-        await chooseFirst()
-        check(model.showPalette, "right-click on the canvas opens its menu; ↓ Return chooses Add Node…, the node search")
-        await closePalette()
-        await rightClick(empty)
-        await key(53, "\u{1B}")
-        await chooseFirst()
-        check(!model.showPalette, "Esc closes the menu")
-        await closePalette()
-        await rightClick(empty)
-        await click(CGPoint(x: window.frame.midX, y: window.frame.minY + 40))
-        await chooseFirst()
-        check(!model.showPalette, "a click outside closes the menu")
-        await closePalette()
-        // A blank workflow beside the saved one, the saved one in front: what the alerts below close.
-        let chrome = model.active
-        _ = model.newTab()
-        model.activate(chrome.id)
-        await settle()
-
-        // A SwiftUI overlay on top (the viewer) keeps right-clicks from reaching the canvas under it.
-        model.viewerResult = NodeResult(node: "save", kind: .image, image: nil, url: nil)
-        await settle(0.5)
-        await rightClick(empty)
-        await chooseFirst()
-        check(!model.showPalette, "the viewer covers the canvas: no menu opens through it")
-        await closePalette()
-        MGFloating.shared.closeAll()
-        model.viewerResult = nil
-        await settle(0.4)
-
-        // MARK: the title bar
-
-        if let results = ScreenAnchors.frame("results-button") {
-            let before = model.showResultsPane
-            await click(center(results))
-            await settle(0.4)
-            check(model.showResultsPane != before, "the title bar's Results button takes clicks")
-            if model.showResultsPane != before { await click(center(results)); await settle(0.4) }
-        } else {
-            check(false, "the Results button is in the title bar")
-        }
-
-        // MARK: the graph: a card's and a wire's menus, and F
-
-        if let canvas = ScreenAnchors.frame("graph-canvas"), let card = ScreenAnchors.frame("graph-node:sampler"),
-           let bridge = EditorBridge.current {
-            let before = model.editorGraph
-            // The card's header: its menu's first item is Collapse Node.
-            await rightClick(CGPoint(x: card.minX + 60, y: card.maxY - 10))
-            await key(125, "\u{F701}")
-            await key(36, "\r")
-            await settle()
-            check(model.editorGraph["sampler"]?.isCollapsed == true, "right-click on a card opens its menu (Collapse Node)")
-            model.activeUndoManager.undo()
-            await settle()
-            // The wire out of Empty Latent, just past its socket: Insert Reroute comes first.
-            if let p = bridge.screenPoint(wireFrom: "latent", output: 0, past: 12) {
-                await rightClick(p)
-                await key(125, "\u{F701}")
-                await key(36, "\r")
-                await settle()
-                check(model.editorGraph.nodes.contains { $0.type == Graph.rerouteType },
-                      "right-click on a wire opens its menu (Insert Reroute)")
-                model.activeUndoManager.undo()
-                await settle()
-            }
-            check(model.editorGraph == before, "undo takes both back")
-            // F frames the graph: a click on the empty canvas gives the canvas the keys.
-            bridge.scrollAway()
-            await settle()
-            check(!bridge.levelInView, "(the graph scrolled out of view)")
-            await click(CGPoint(x: canvas.maxX - 30, y: canvas.maxY - 90))
-            await key(3, "f")
-            await settle(0.5)
-            check(bridge.levelInView, "F on the canvas frames the whole graph")
-            // The canvas has the keyboard now: give it back to the window, as the checks below expect.
-            window.makeFirstResponder(nil)
-        } else {
-            check(false, "the graph canvas and its default nodes are there")
-        }
-
-        // (The inspector's pop-up picker and its name field's edit menu were SwiftUI chrome; the inspector is
-        // MetalGraphics now, checked by --smoke-metalgraphics through inspector.*.)
-        AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
-        await settle(0.5)
-
-        // MARK: alerts
-
-        guard let te = model.firstNode(ofType: "TextEncode") else { say("no TextEncode"); return false }
-        model.setLiteral(.string("dirty"), node: te.id, input: "prompt", undoManager: model.activeUndoManager)
-        let dirty = model.active
-        TabCommands.close(dirty, model: model)
-        await settle()
-        let alert = model.windowAlerts.pending
-        check(alert?.confirm == false && alert?.buttons.map(\.label) == ["Save", "Don't Save", "Cancel"],
-              "closing a dirty tab asks Save / Don't Save / Cancel, in the window's tree")
-        check(window.attachedSheet != nil, "the alert is a sheet on the window")
-        await rightClick(empty)
-        check(!MGFloating.shared.isMenuOpen, "context menus stay shut under an alert")
-        // Escape, to the alert's sheet: its Cancel.
-        if let sheet = window.attachedSheet {
-            for type in [NSEvent.EventType.keyDown, .keyUp] {
-                if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
-                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
-                                            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
-                                            isARepeat: false, keyCode: 53) {
-                    NSApp.postEvent(e, atStart: false)
-                }
-            }
-        }
-        await settle(0.5)
-        check(model.windowAlerts.pending == nil && model.tabs.contains { $0.id == dirty.id }, "Esc cancels the alert and keeps the tab")
-        await settle(0.5)
-        TabCommands.close(dirty, model: model)
-        await settle()
-        check(model.windowAlerts.press("Don't Save"), "the alert asks again, with Don't Save")
-        await settle()
-        check(!model.tabs.contains { $0.id == dirty.id }, "Don't Save closes the tab")
-        // That left only the blank workflow, so the welcome page is in front (since #165). The steps below click the
-        // window (one landed on a Recent Generations tile and opened the full-window viewer over everything) and
-        // need the inspector: bring the blank workflow forward, as the page's New Workflow › Blank does.
-        check(model.welcomeInFront, "closing the last real workflow shows the welcome page")
-        model.showBlankWorkflow()
-        await settle(0.5)
-        check(model.workflowInFront && !model.welcomeInFront, "New Workflow › Blank brings the blank workflow forward")
-
-        // MARK: the save picker
-
-        let sub = model.library.workflows.appendingPathComponent("Sub", isDirectory: true)
-        try? FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
-        var saved: URL?
-        model.chooseFile(title: "Save Workflow", roots: [FilePickerRoot(title: "Workflows", url: model.library.workflows)],
-                         mode: .save(name: "Picked Name", type: .json), startIn: sub, finder: { nil },
-                         onChoose: { saved = $0.first })
-        await settle(0.6)
-        check(FilePickerBridge.shared.isShown && window.attachedSheet != nil, "Save As shows the in-app picker, a sheet on the window")
-        // Return in its name field: Save.
-        FilePickerBridge.shared.pressCommit()
-        await settle()
-        check(saved?.standardizedFileURL.path == sub.appendingPathComponent("Picked Name.json").standardizedFileURL.path,
-              "Save saves into the folder it opened in (\(saved?.path ?? "nothing"))")
-        check(!FilePickerBridge.shared.isShown, "the picker closes")
+        // The tree's chrome (the canvas's menus and their keys, the title bar, a card's and a wire's menus, F, the
+        // window's alert, the save picker) is checked by --smoke-metalgraphics, through automation's input
+        // (SmokeTreeChrome): those checks pass with the screen locked. What is left here is MGDesign's own.
 
         // MARK: tooltips
 

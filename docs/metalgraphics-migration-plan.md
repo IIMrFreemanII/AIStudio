@@ -2139,6 +2139,22 @@ front (the tab's selection), and Help has SwiftUI's hidden Toggle Sidebar (`syst
   - No test covered `ChatQuoting` (there is no ChatKit test target): `code.reply`'s checks in `--smoke-metalgraphics`
     (a chat on screen, the editor's selected line quoted) cover it.
 
+**Status (2026-12-21), the tree's chrome checks:** they moved from `SmokeChrome` into `--smoke-metalgraphics`
+(`SmokeTreeChrome`, run first, on the fresh launch's workflow as `--smoke-chrome` did), driven through `act` on a
+`LiveAutomation` of the app's windows instead of posted `NSEvent`s: right-click on the canvas, ↓ Return (Add Node…),
+Esc and a click outside closing the menu, the viewer covering the canvas, the title bar's Results, a card's (Collapse
+Node) and a wire's (Insert Reroute) menus and undo, F framing the graph, the window's alert (Save / Don't Save /
+Cancel, a sheet on the window, Esc to Cancel, Don't Save, the welcome page after the last workflow, New Workflow ›
+Blank), the save picker, and no system menu opening. Every assertion kept; two changed form: "context menus stay shut
+under an alert" is now automation refusing the right click under the sheet (`window_blocked`) with no menu open, and
+the menu checks also count the menu items open in the tree. Two library fixes made it pass with the app in the
+background: MetalGraphics #221 (`act` makes the window it acts on key for its tree: a tree whose window is not key
+ignored a canvas's right click) and #220 (for 6.3's fixture). It uses a `LiveAutomation` of its own: once
+`AutomationHost.inProcess` has made one, every command's `settle` waits for the windows to go idle, which made the rest
+of `--smoke-metalgraphics` three times slower and failed `media.play plays it`. The tree's checks add about 22 s to
+`--smoke-metalgraphics` (97 s, against 75 s without them); `--smoke-chrome` is down to 9 s. `SmokeChrome` keeps
+`MGDesign`'s tooltips and the menu in a popover, which go with it.
+
 **6.6 The agent link** (the app; MetalGraphics' Agent app if needed)
 - **Serve it:** `AgentCommandApp.serve(app: "AIStudio", toolServer: …, about: …, commands:
   { AIStudioAutomation.commands }, sourceRoot: …)` in `setup`, as the template does. Debug builds serve it at launch;
