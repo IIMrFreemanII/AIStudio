@@ -1924,7 +1924,14 @@ the library's docs)
     (30 question/answer pairs, 143 KB each), two runs alike, the screen locked: switch between two kept chats 12 ms
     (SwiftUI 77 ms), open a chat not used lately 49 ms (134 ms), switch between empty chats 19 ms (32 ms), the 20 Hz
     stream 80/80 updates with the end in view, and the view stays put after scrolling up (0 pt). (A Debug build on a
-    busy machine took 73, 221 and 99 ms.) The scroll's step, the one number 5.4 found slower, was not measured again.
+    busy machine took 73, 221 and 99 ms.) The scroll's step, the one number 5.4 found slower: yes since MetalGraphics
+    #217. 283 steps of 120 pt, three runs alike: median 2 ms, p95 11 ms, max 14–15 ms, no step over 16 ms, the whole
+    scroll 0.77–0.79 s (SwiftUI: median 8 ms, p95 15 ms, 2.5 s). Before it the p95 was 21 ms, the max 40 ms, 36–37
+    steps over 16 ms and the scroll 1.1 s: a step that brought a row in laid out the chat's column again, and the column
+    measured its composer's nested rows of buttons again at every proposal, some 115,000 measurements (20 ms) a pass;
+    building and shaping the new reply took 1–4 ms of it. The library now keeps an unchanged element's measurements
+    from pass to pass and up to 32 proposals a pass. With it, in the same runs: switch between two kept chats 2 ms (12
+    before), open a chat not used lately 34–35 ms (47–51), switch between empty chats 1 ms (19).
   - The window and its panels go idle at rest: yes (live `perf duration:1` idle with a workflow, a chat, the Settings
     tab, the pill, the file picker, a 3D object; the overlay and the Studio panel since 5.10).
 
