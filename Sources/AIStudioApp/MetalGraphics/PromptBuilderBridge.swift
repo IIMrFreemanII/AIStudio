@@ -126,6 +126,15 @@ package final class PromptBuilderBridge {
         self.updateAnchors()
     }
 
+    /// Nothing waits to be mirrored, and the form shows what the draft writes and holds what its fields wrote: what a
+    /// check can read (`promptBuilder.*` wait for it rather than a fixed time).
+    package var settled: Bool {
+        guard self.isOpen else { return !self.mirrorPending }
+        let d = self.draft, f = self.form, written = d.written
+        return !self.mirrorPending && f.avoid == d.avoid && f.subject == d.subject
+            && f.prompt == (written?.prompt ?? "") && f.negative == (written?.negative ?? "")
+    }
+
     private func scheduleMirror() {
         guard !self.mirrorPending else { return }
         self.mirrorPending = true

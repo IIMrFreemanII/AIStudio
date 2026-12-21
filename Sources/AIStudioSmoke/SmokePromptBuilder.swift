@@ -59,7 +59,8 @@ extension SmokeTest {
                                             "action": "reading by the window", "avoid": "text, watermark"])
         check(r?["sheet"]["prompt"].string?.contains("41-year-old") == true && r?["sheet"]["prompt"].string?.contains("lighthouse keeper") == true,
               "the fields write the prompt")
-        check(r?["sheet"]["negative"].string?.contains("watermark") == true, "Keep out goes in the negative")
+        check(r?["sheet"]["negative"].string?.contains("watermark") == true,
+              "Keep out goes in the negative (avoid \(r?["sheet"]["avoid"] ?? .null), negative \(r?["sheet"]["negative"] ?? .null))")
         let group = r?["sheet"]["groups"].array?.first
         if let chip = group?["chips"].array?.first?.string {
             r = await run("promptBuilder.choose", ["chips": .array([.string(chip)])])

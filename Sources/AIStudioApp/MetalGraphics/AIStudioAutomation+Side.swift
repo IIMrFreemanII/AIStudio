@@ -223,6 +223,9 @@ extension AIStudioAutomation {
                 side.scheduleAll()
                 await AutomationHost.settle()
                 try await Task.sleep(for: .milliseconds(80))
+                // The window makes the editor and selects the line on its own thread: wait until its document shows
+                // the line selected (the reveal clamps a line past the end to the last), not a fixed time.
+                if let line { await waitForReveal(buffer, line: line) }
                 return try await codeInspect(m)
             },
             "code.inspect": { a in
@@ -319,6 +322,21 @@ extension AIStudioAutomation {
         while !done() {
             guard Date() < end else { throw AutomationError("timeout", "It did not happen in \(Int(seconds)) s.") }
             try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// Until the window's document of `buffer` has `line` (from 1) selected, or 3 s: the editor is made and the reveal
+    /// applied on the window's thread, later than main asks for it on a busy machine.
+    private static func waitForReveal(_ buffer: FileBuffer, line: Int) async {
+        let lines = TextLines(buffer.text)
+        let want = min(max(line, 1), max(lines.count, 1))
+        let end = Date().addingTimeInterval(3)
+        while Date() < end {
+            if let info = await SideCodeBridge.existing(buffer)?.read() {
+                let sel = NSRange(location: info.selection.lowerBound, length: info.selection.count)
+                if lines.lineSpan(of: sel).lowerBound == want { return }
+            }
+            try? await Task.sleep(for: .milliseconds(30))
         }
     }
 
