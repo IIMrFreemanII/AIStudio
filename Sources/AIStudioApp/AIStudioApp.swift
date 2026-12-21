@@ -44,6 +44,8 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { MGTextMenu.install() }
         // MetalGraphics' MCP automation, when its server launched the app (docs/Automation.md).
         MainActor.assumeIsolated { AIStudioAutomation.enableIfRequested() }
+        // The agent link, for MetalGraphics' Agent app: debug builds, not in automated runs (AIStudioAgentLink).
+        MainActor.assumeIsolated { AIStudioAgentLink.serveIfWanted() }
         // Preview files only live for one session.
         try? FileManager.default.removeItem(at: previewDirectory)
         // LoRA links: the saved keys (Models window), read only when a site asks for one.

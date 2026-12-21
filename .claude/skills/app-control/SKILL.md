@@ -218,6 +218,15 @@ The menu bar is the SwiftUI shell's (`AppCommands`): `native` with `action: "men
 `path: "View > Wire Style > Curved"` runs an item. Every item maps to its command in `Tools/coverage.json` (or is
 ignored there with its reason: AppKit's own, or real work like Queue Workflow); prefer the command.
 
+## The agent link
+
+Debug builds serve MetalGraphics' agent link at launch (`AIStudioAgentLink`; release builds with
+`METALGRAPHICS_AGENT_LINK=1`; never in smoke, perf, headless or MCP runs unless that variable is 1), so the Agent app
+(`swift run Agent` in `../MetalGraphics`) connects and its agent drives AIStudio through `app_command` and the `ui_*`
+tools. The Agent app builds AIStudio with `scripts/build-app.sh Debug`. To check it in isolation, start the MCP client
+with `METALGRAPHICS_AGENT_LINK=1` and `METALGRAPHICS_CHAT_DIRECTORY=<temp>`, `launch` AIStudio live, then the Agent
+app headless and `agent.connect {app: "AIStudio"}` (docs/Automation.md ▸ The agent link).
+
 ## Check
 
 `python3 Tools/coverage.py` after a change to a command or a menu item (the built app, live, about 10 s): a new
