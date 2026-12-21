@@ -488,6 +488,29 @@ extension SmokeTest {
         check(cleared?["empty"].bool == true, "queue.clearFinished clears the finished jobs")
         await refuses("queue.clearFinished", .object([:]), "invalid_state", "queue.clearFinished refuses with none")
 
+        // Generate ▸ Queue Workflow (`queue.add`) starts a generation, and Load Model Now (`models.load`) reads gigabytes
+        // into memory: both are checked only where they refuse. Unload Models (`models.unload`) frees what is loaded.
+        let front = model.activeTabID
+        let blank = model.newTab()
+        blank.graph = Graph()
+        await refuses("queue.add", .object([:]), "invalid_state", "queue.add refuses an empty workflow: nothing to queue")
+        blank.graph = Graph(nodes: [GraphNode(id: "smoke", type: "NoSuchNodeType")])
+        await refuses("queue.add", .object([:]), "invalid_state", "queue.add refuses a workflow that doesn't validate")
+        check(model.queue.isEmpty && model.lastError != nil, "and queues nothing, saying why (\(model.lastError ?? "-"))")
+        model.closeTab(blank.id)
+        model.activate(front)
+        let modelPath = model.modelPath
+        model.modelPath = ""
+        await refuses("models.load", .object([:]), "invalid_state", "models.load refuses with no image model chosen")
+        model.modelPath = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-no-model-\(UUID().uuidString)").path
+        await refuses("models.load", .object([:]), "invalid_state", "models.load refuses a model that isn't on disk")
+        model.modelPath = modelPath
+        model.lastError = nil
+        if let r = await run("models.unload", .object([:])) {
+            check(r["status"].string == "Model not loaded" && r["loaded"].array?.isEmpty == true && r["loading"].bool == false,
+                  "models.unload frees the loaded image models, and nothing was loading (\(r))")
+        }
+
         // An XY plot: one row for its cells; Stop cancels what is left, then Remove takes it away.
         let plot = UUID()
         var cells = [QueueItem(title: "Cell 1", status: .done(seconds: 3)), QueueItem(title: "Cell 2", status: .pending)]

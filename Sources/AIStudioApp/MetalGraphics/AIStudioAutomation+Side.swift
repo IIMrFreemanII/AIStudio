@@ -274,6 +274,28 @@ extension AIStudioAutomation {
                 await AutomationHost.settle()
                 return try await codeInspect(m)
             },
+            "code.reply": { _ in
+                let model = try ready()
+                // Edit ▸ Reply with Selection (⌘L), the file header's Reply: on the chat in front, as the menu acts.
+                guard let doc = model.activeChat, doc.isCoding else {
+                    throw AutomationError("invalid_state", "No coding chat is in front (chat.open one).")
+                }
+                let m = try chatMirror(["id": .string(doc.id.uuidString)])
+                try did(model.selectedCodeLines() != nil,
+                        "No lines are selected in the code editor (code.open with a line selects it; the Files pane shows the editor).")
+                let before = doc.composerFocusRequest
+                try did(model.replyWithSelection() && doc.composerFocusRequest != before, "The selected lines are blank: nothing to quote.")
+                m.scheduleMirror()
+                try? await waitFor(2) { m.chat.model.composer.quoteText == doc.replyTo?.text }
+                await AutomationHost.settle()
+                var r = try chatInspect(m)
+                if case .object(var o) = r, let q = doc.replyTo {
+                    o["replyTo"] = ["path": .string(q.path ?? ""), "startLine": .number(Double(q.startLine ?? 0)),
+                                    "endLine": .number(Double(q.endLine ?? 0)), "text": .string(q.text)]
+                    r = .object(o)
+                }
+                return r
+            },
         ]
     }
 

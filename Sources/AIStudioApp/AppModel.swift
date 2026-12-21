@@ -644,14 +644,16 @@ package final class AppModel {
     var isRunning: Bool { queue.contains { if case .running = $0.status { return true } else { return false } } }
     var pendingCount: Int { queue.filter { $0.status == .pending }.count }
 
-    package func enqueue(undoManager: UndoManager?) { enqueue(doc: active) }
+    /// Generate ▸ Queue Workflow (⌘↩), the toolbar's Generate and `queue.add`: the workflow in front, queued.
+    @discardableResult
+    package func enqueue(undoManager: UndoManager?) -> [UUID] { enqueue(doc: active) }
 
     /// Queues a tab's workflow `count` times (default: the batch count), with the toolbar's seed rule; the seeds used
     /// are written back to the tab's samplers. Returns the queued items (none when the graph doesn't validate: then
     /// `lastError` says why, unless `quiet`).
     @discardableResult
     package func enqueue(doc: WorkflowDocument, count: Int? = nil, quiet: Bool = false) -> [UUID] {
-        if let err = validationError(of: doc.graph) {
+        if let err = doc.graph.nodes.isEmpty ? "Nothing to queue: the workflow has no nodes." : validationError(of: doc.graph) {
             if !quiet { lastError = err; NSSound.beep() }
             return []
         }
@@ -832,11 +834,16 @@ package final class AppModel {
 
     // MARK: model
 
-    /// Loads the image model at `modelPath`. At launch a model that isn't on disk (never downloaded, or deleted) is
-    /// skipped quietly; asked for by hand, it says so.
+    /// Loads the image model at `modelPath` (Generate ▸ Load Model Now, `models.load`). At launch a model that isn't
+    /// chosen or on disk (never downloaded, or deleted) is skipped quietly; asked for by hand, it says so.
     package func preloadModel(atLaunch: Bool = false) {
         guard !modelLoading else { return }
-        let missing = !modelPath.isEmpty && !FileManager.default.fileExists(atPath: (modelPath as NSString).expandingTildeInPath)
+        if modelPath.isEmpty {
+            modelStatus = "No model chosen"
+            if !atLaunch { lastError = "No image model is chosen: pick one in the Models window" }
+            return
+        }
+        let missing = !FileManager.default.fileExists(atPath: (modelPath as NSString).expandingTildeInPath)
         if missing {
             modelStatus = "Model not downloaded"
             if !atLaunch {
@@ -867,10 +874,13 @@ package final class AppModel {
         }
     }
 
-    func unloadModels() {
+    /// Generate ▸ Unload Models and `models.unload`: every loaded image model freed; the task doing it.
+    @discardableResult
+    func unloadModels() -> Task<Void, Never> {
         Task {
             await engine.unloadModels()
             modelStatus = "Model not loaded"
+            loadedModels = engine.loadedModelsSnapshot()
         }
     }
 

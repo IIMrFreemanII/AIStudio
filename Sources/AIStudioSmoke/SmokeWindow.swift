@@ -1,5 +1,6 @@
 import AIStudioAppCore
 import AIStudioLibrary
+import AppKit
 import Foundation
 import MetalGraphicsAutomation
 import MGSurfaces
@@ -70,6 +71,16 @@ extension SmokeTest {
             check(true, "window.resize refuses an unknown column (\(error.code))")
         } catch {
             check(false, "window.resize: \(error)")
+        }
+        // Window ▸ AIStudio (`window.show`): the main window, put away, comes forward again.
+        if let w = AIStudioAutomation.mainNSWindow() {
+            w.orderOut(nil)
+            if let r = await run("window.show", .object([:])) {
+                check(r["window"]["visible"].bool == true && w.isVisible, "window.show brings the main window forward (\(r["window"]))")
+            }
+            if !w.isVisible { w.makeKeyAndOrderFront(nil) }
+        } else {
+            check(false, "the main window has its AppKit window")
         }
         if let r = await run("window.home", .object([:])) {
             check(r["front"].string == "welcome" && r["inspector"]["shown"].bool == false,

@@ -1839,6 +1839,38 @@ the library's docs)
     smokes that need the fake GPU server (stopped during this step): `chat`, `prompt-chat`, `graph-helper`,
     `sessions`, `agent`, `flow`, `git`, `characters`, `code-graph`, `movie`, `object3d`, `object3d-agent`,
     `object3d-reach`, `prompt-engine-fake`, `welcome`, `studio-agent`.
+- 5.11, fifth part: the six menu items left ignored get commands, on the items' own paths.
+  - Edit ▸ Delete went past the tree (a SwiftUI hosting view took `delete:` and did nothing): MetalGraphics #216 has
+    the retained view take it, as it takes Cut, Copy and Paste: focused text deletes its selection, anything else
+    focused gets the Delete key, so the canvas deletes its selection. It maps to the library's `graph.delete`, which
+    presses the same `deleteSelection()`.
+  - Edit ▸ Reply with Selection only reached an AppKit text view, so in the tree it did nothing (it has ⌘L, before the
+    window: the code editor's own ⌘L never came). `AppModel.replyWithSelection()`, which the item and `code.reply`
+    call: an AppKit text's passage when one has the keys, else the code editor's selected lines in the chat in front
+    (the header's Reply), else the key goes on to the tree's focused element (the editor quotes the caret's line). The
+    tree's transcript selects no passage, so a chat's passage is replied to with each message's Reply.
+  - Generate ▸ Queue Workflow: `queue.add` (`enqueue(undoManager:)`, which now returns the jobs); an empty workflow
+    is refused ("Nothing to queue"), as one that doesn't validate is. Load Model Now: `models.load`
+    (`preloadModel()`, which now refuses a model folder not chosen, as it refused one not on disk). Both start real
+    work, so checks reach them only where they refuse, as `gate.run` and `plot.queue`. Unload Models:
+    `models.unload` (`unloadModels()`, which now returns its task and refreshes the loaded list).
+  - Window ▸ AIStudio: `window.show` runs SwiftUI's item, as `models.open` and `settings.open` run theirs.
+  - Still ignored: Help ▸ AIStudio Help (AppKit's), and Window ▸ Untitled*, which is not AppKit's window list but the
+    app's own list of open workflows and chats (⌘1–⌘9, each titled after its item: Untitled in a fresh session). It
+    has no command yet: `window.showOpenItem` steps by one, and an item by its index or title would map it.
+  - Checks: `MGSurfacesTests`, `MGChatTests`, `MGStudiosTests`, `AIStudioLibraryTests` pass (254 XCTest, 97
+    swift-testing); MetalGraphics' `EditMenuDeleteTests` and its whole suite (but a `ProfilerServerTests` timing test under load,
+    which passes alone); `--smoke-metalgraphics` (`queue.add`
+    and `models.load` refusing, `models.unload`, `window.show`, `code.reply` and its refusal), `--smoke-chrome`,
+    `--smoke-explorer` pass; coverage 354 commands, 109 menu items, no gaps; live: Edit ▸ Delete through the menu
+    deletes the canvas's selected card (and `graph.delete`), `window.show` and Window ▸ AIStudio, `models.unload` and
+    Unload Models, `models.load` refusing a folder not there, `queue.add` refusing an empty workflow, `code.reply`
+    quoting a line and refusing with the editor off screen; `perf` idle, no log errors. `audit` reports two issues
+    that origin/main has too: the file tab's `Sources/main.swift` cut at 108 pt and the quote's `Don't Reply to It`
+    hit area 8×8. Not checked live: Reply with Selection through the menu. `native` found it disabled with a coding
+    chat in front, and Graph ▸ Copy Nodes disabled with a card selected: the SwiftUI menu's state looks stale in the
+    background app with the screen locked (not confirmed on an unlocked screen). Its path was checked through
+    `code.reply`, which calls the same function.
 - Phase 5's "Done when", item by item (2026-12-21, after 5.11):
   - The main window's tree hosts no `NSHostingView`: done (5.11's second part). Its native views are AppKit only (web
     pages, widgets, the terminal, `PDFView`, Quick Look, AVKit). The one `NSHostingView` left in the app is
@@ -1879,9 +1911,9 @@ the library's docs)
       `SideMirror`; `MGMappings`' SwiftUI hue colours, which nothing calls any more; and `SmokeChrome`, which checks
       MGDesign's floating menus, tooltips and popovers (`MGFloating`). Phase 6 moves `ChatQuoting` and deletes the
       rest with MGDesign.
-  - The coverage check ignores no menu item: every item of the app's own menus maps to a command, but six, ignored
-    with their reasons above; and every surface's commands have a smoke check or a test (coverage 349 commands, no
-    gaps).
+  - The coverage check ignores no menu item: all but one (5.11's fifth part). Every item of the app's own menus maps
+    to a command but Window ▸ Untitled* (the open items, ⌘1–⌘9, above); besides it only AppKit's own items are
+    ignored. Every surface's commands have a smoke check or a test (coverage 354 commands, no gaps).
   - `--perf-chats` and `--perf-stream` no slower than the SwiftUI chat's numbers in 5.4: yes. Release, the same chats
     (30 question/answer pairs, 143 KB each), two runs alike, the screen locked: switch between two kept chats 12 ms
     (SwiftUI 77 ms), open a chat not used lately 49 ms (134 ms), switch between empty chats 19 ms (32 ms), the 20 Hz

@@ -45,6 +45,8 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `settings.agent.set` | `key`, `value`; `id` for `skill`, `mcpServer`, `schedule` | as the tab's control writes it, applied by the bridge: `autoModeRules`, `branchPrefix` (strings), `gitCoAuthor`, `sandboxCommands`, `codeGraph`, `notifySessions`, `memoryOn`, `mcpEnabled`, `hooksEnabled` (booleans), `flowConcurrency` (0 for Auto, 2, 3, 4, 6, 8, 12, 16), `flowMaxAgents` (5 to 100 by 5), and a row's switch (`skill`, `mcpServer`, `schedule` by `id`; `refused` for an untrusted server or a schedule whose chat is gone). `searchKey` is `refused`: no command saves a key |
 | `settings.agent.press` | `action`, and `tool`, `value` or `id` | the tab's buttons: `toolUse`, `toolUseClose`, `toolUseSelect` (`tool`), `toolUseAgent`/`toolUseModel` (`value`, `""` for all), `toolUseClear` (asks), `toolUseClearCancel`, `studioMemory` (MGChat's memory sheet on the Studio memory), `studioMemoryDone`, `deleteSchedule` (`id`). `refused`: `toolUseClearConfirm` (this Mac's log), `installGraphify`, `reconnectMCP`, `trustMCPProject`, `trustHooksProject` (they run programs), `saveSearchKey`, `removeSearchKey`, `openMCPFile`, `openHooksFile`, `showSkillsFolder`, `newSkill`, `toolUseReveal` (outside the session) |
 | `models.open` | none | opens the Models window (Generate ▸ Models…, ⇧⌘M); returns `models.inspect` |
+| `models.load` | none | Generate ▸ Load Model Now: the workflow's image model read into memory (gigabytes): only when the user asks; checks reach it only where it refuses, `invalid_state` with no model chosen, one not on disk, or one loading already. Returns the memory: `status`, `loading`, `modelPath`, `loaded` (`key`, `bytes`, `pinned`) |
+| `models.unload` | none | Generate ▸ Unload Models: every loaded image model freed (the toolbar's memory menu frees one); returns the memory as `models.load` |
 | `models.inspect` | none | the window as the bridge keeps it: `modelsDirectory`, `catalog` (`id`, `name`, `state`: `notInstalled`/`checking`/`downloading`/`installed`/`failed`, `progress`, `supported`, `gated`, `resumable`, `failure`), `linkModels` and `loras` (`id`, `title`, `family`, `places`, `triggerWords`, `menu`: each command's `title`, `action`, `enabled`, `checked`), `folders` (`path`, `name`, `detail`, `usable`), `tokens` (`huggingFace`, `civitai`: saved or not), the sheets `download` (`shown`, `id`, `state`, `size`, `free`, `fits`, `licenses`, `accepted`), `trash`, `rename` (`shown`, `id`), and `add` (the Add sheet's request: `source` `link` with `input`, or `file` with `path`; null when closed; `libraryAdd.inspect` has the sheet) |
 | `models.download` | `id` | Download… or Resume…: the sheet, which fetches the file list first (network); `invalid_state` for an entry installed or coming later |
 | `models.startDownload` | `accept` (optional) | the sheet's license toggle, then Download: starts the download; `invalid_state` unless the sheet shows its file list, the license is accepted and it fits on disk |
@@ -75,6 +77,7 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `servers.remove` | `id` | Remove: the tabs it ran come back to This Mac; a GPU server's language models are forgotten |
 | `servers.dismiss` | none | closes the editor |
 | `queue.open` | none | opens the rail on the Queue panel; returns `queue.inspect` |
+| `queue.add` | none | Generate ▸ Queue Workflow (⌘↩), the toolbar's Generate: the workflow in front queued (the batch count, the seed rule); `added` lists the jobs. It starts a generation (a paid server's run shows its cost sheet first): only on a run the user means; checks reach it only where it refuses, `invalid_state` for a workflow with no nodes or one that doesn't validate (the window's error says why) |
 | `queue.inspect` | none | the panel as the bridge keeps it: `empty`, `hasFinished` (Clear Finished shows), `hasPending` (Cancel All shows), and `rows` in order (`id`: a job's, or `plot-` and an XY plot's; `plot`, `title`, `subtitle`: workflow and server, `state`: `pending`/`running`/`done`/`failed`/`cancelled`, `detail`, `progress`) |
 | `queue.clearFinished` | none | Clear Finished; `invalid_state` when nothing has finished |
 | `queue.cancelAll` | none | Cancel All: what waits is cancelled, and the running job stops; `invalid_state` when nothing waits |
@@ -145,6 +148,7 @@ Files dropped on the window open, as before.
 | `window.sidebar` | `open` | the title bar's sidebar button, ⌃⌘S |
 | `window.panel` | `panel` (a raw value or title) | a rail button: opens the sidebar on it |
 | `window.home` | none | the rail's Home: the welcome page in front |
+| `window.show` | none | Window ▸ AIStudio (SwiftUI's item for the main window's scene, run as the user runs it): the main window brought forward, opened again once closed; `window` (`visible`, `key`, `miniaturized`) |
 | `window.showOpenItem` | `by` (1 or -1), or `last: true` | View ▸ Show Next / Previous Open Item (⇧⌘] / ⇧⌘[), or Switch to Last Used (⌃⇥); `item` names the one in front |
 | `window.toggle` | `what` (`results`, `helper`, `inspector`), `on` | the title bar's Results, Graph Helper and Inspector buttons |
 | `window.resize` | `column` (`sidebar`, `helper`, `inspector`, `results`), `to` (points) | a handle's drag, clamped the same (240–420, 320–600, 280–460, 150–900); saved in the settings |
@@ -313,6 +317,7 @@ Anchors: `side-panel`, `side-rail`, `side-tab:<pane>`, `side-panel-toggle`, `fil
 | `code.inspect` | `text` (all of it) | the file in front: `path`, `loaded`, `editable`, `state` (clean, dirty, conflict, deleted), `mode`, `language`, `note`, `selection` (the editor's, with its lines), `lines`, `text` (2,000 characters unless `text`), `canUndo`, `revision` (the buffer's), and `document`: what the window's editor holds, read on its thread (`shown`, `length`, `lines`, `revision`, `pending`, `inSync`: the buffer's text with nothing of its own on the way, `styledLines` coloured by the parse, `folds`, `canUndo`) |
 | `code.edit` | `text` (all of it), or `find` and `replace`, or `insert` (at `line` and `column`, from 1, else the selection) | typing: main's edit, which reaches the editor's document as one step it undoes; the tab kept, saved a second later |
 | `code.save` | none | the file written now |
+| `code.reply` | none | Edit ▸ Reply with Selection (⌘L), the file header's Reply, on the chat in front: the code editor's selected lines (`code.open` with `line` selects one) into the quote bar with their path and numbers; returns `chat.inspect` and `replyTo` (`path`, `startLine`, `endLine`, `text`). `invalid_state` with no coding chat in front, the editor off screen or no lines selected. The menu item also replies with an AppKit text's selected passage when one has the keys, and with only a caret hands ⌘L to the focused element (the editor quotes the caret's line) |
 
 ### Characters (MetalGraphics, sheets over scene `main`)
 
@@ -512,7 +517,9 @@ take, so each edit reaches the tab as one undo step: `graph.list`, `graph.inspec
 `graph.resizeGroup`, `graph.collapse`, `graph.reroute`, `graph.activate` (a double click: a subgraph opens, a result
 opens in the viewer, the canvas opens the node search), `graph.setValue` (a widget typed or picked on its card; a value
 that does not read as the input's type is refused), `graph.edit` (opens a widget's field over the card for `type`),
-`graph.menu` (a right click's menu, as below).
+`graph.menu` (a right click's menu, as below). Edit ▸ Delete with the canvas focused sends it the Delete key, which
+`graph.delete` presses: the selected wire, else the selected group, else the selected nodes (`nothing_selected` with
+none); with a text field focused it deletes the field's selection.
 
 | Command | Arguments | Does |
 | --- | --- | --- |

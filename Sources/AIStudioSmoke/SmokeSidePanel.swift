@@ -96,7 +96,7 @@ extension SmokeTest {
         // The code editor.
         let code = await run("code.open", ["id": id, "path": "Sources/App/main.swift", "line": 2])
         check(code?["path"].string == "Sources/App/main.swift" && code?["selection"]["firstLine"].number == 2 && code?["editable"].bool == true,
-              "code.open opens the file at its line, editable")
+              "code.open opens the file at its line, editable (\(code?["path"] ?? .null), \(code?["selection"] ?? .null), \(code?["editable"] ?? .null))")
         check(await waitAnchors(["file-tab:Sources/App/main.swift", "files-expand", "files-widen"]), "the tab strip shows the tab, Widen and Expand")
         let edited = await run("code.edit", ["id": id, "insert": "// smoke\n", "line": 1, "column": 1])
         // (The editor isn't the first responder here, so AppKit ends editing at once, which saves.)
@@ -106,6 +106,18 @@ extension SmokeTest {
         let disk = (try? String(contentsOf: repo.appendingPathComponent("Sources/App/main.swift"), encoding: .utf8)) ?? ""
         check(saved?["state"].string == "clean" && disk.hasPrefix("// smoke\n"), "code.save writes it (\(saved?["state"].string ?? "-"), \(disk.prefix(20)))")
         check(await refuses("code.edit", ["id": id, "find": "nowhere", "replace": "x"], "not_found"), "code.edit refuses text that isn't there")
+        // Edit ▸ Reply with Selection (⌘L), the header's Reply: the selected line into the quote bar.
+        _ = await run("code.open", ["id": id, "path": "Sources/App/main.swift", "line": 3])
+        if let r = await run("code.reply", .object([:])) {
+            check(r["replyTo"]["path"].string == "Sources/App/main.swift" && r["replyTo"]["startLine"].number == 3
+                  && r["replyTo"]["text"].string == "let b = 2",
+                  "code.reply quotes the code editor's selected line (\(r["replyTo"]))")
+            check(r["composer"]["quote"].string == "let b = 2", "the composer shows the quote (\(r["composer"]["quote"]))")
+        }
+        doc.replyTo = nil
+        _ = await run("side.show", ["id": id, "pane": "plans"])
+        check(await refuses("code.reply", .object([:]), "invalid_state"), "code.reply refuses with the editor off screen")
+        _ = await run("side.show", ["id": id, "pane": "files"])
         let whole = await run("code.inspect", ["id": id, "text": true])
         check(whole?["text"].string == disk && whole?["language"].string == "swift", "code.inspect reads the file whole, highlighted as Swift")
 

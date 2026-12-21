@@ -125,16 +125,16 @@
         "View > Hide Graph Helper": "window.toggle",
         "View > Appearance > System": "settings.set",
         "View > Appearance > Light": "settings.set",
-        "View > Appearance > Dark": "settings.set"
+        "View > Appearance > Dark": "settings.set",
+        "Edit > Delete": "graph.delete",
+        "Edit > Reply with Selection": "code.reply",
+        "Generate > Queue Workflow": "queue.add",
+        "Generate > Load Model Now": "models.load",
+        "Generate > Unload Models": "models.unload",
+        "Window > AIStudio": "window.show"
       },
       "ignoreMenus": {
-        "Edit > Delete": "AppKit's Delete: reaches the focused text control or the canvas's selection (act key delete)",
-        "Edit > Reply with Selection": "acts on the focused selection (a file's lines in the code editor, a passage of the chat): act key l with command; the editor's Reply button does it in the tree",
-        "Generate > Queue Workflow": "starts a generation (real work on a loaded model): the toolbar's Generate does it in the tree; no command, so a check never starts one",
-        "Generate > Load Model Now": "loads the image model into memory (gigabytes): real work, no command",
-        "Generate > Unload Models": "frees the loaded image models: the toolbar's memory menu unloads them one by one in the tree; no command",
-        "Window > AIStudio": "AppKit windowing: the main window's entry in the Window menu (the window tool)",
-        "Window > Untitled*": "the window list's entry for the main window, titled after its active workflow: the window tools",
+        "Window > Untitled*": "the app's list of open workflows and chats (⌘1–⌘9, each titled after its item: Untitled in a fresh session); no command maps one by index yet (window.showOpenItem steps by one)",
         "Help > AIStudio Help": "opens the help book: AppKit's own"
       }
     }
