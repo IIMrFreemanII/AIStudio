@@ -5,8 +5,6 @@ import AppKit
 import MGDesign
 import MovieCore
 import MovieStudio
-import StudioUI
-import SwiftUI
 import ChatKit
 
 /// A place in the app the Studio agent works on, and goes back to when you click its step.
@@ -297,7 +295,7 @@ package final class StudioController {
         if let callID { revisits[callID] = (here, step.target) }
         if offscreen {
             c.caption = step.doing + " (off screen)"
-            withAnimation(.easeOut(duration: 0.2)) { c.ringShown = false }
+            c.ringShown = false
             if c.position == nil { await fly(c, to: edgeSpot(for: c)) }
             let value = try await work()
             return value
@@ -473,21 +471,20 @@ package final class StudioController {
         let c = current
         c.offscreen = false
         let rect = screen.map { local($0) }
-        withAnimation(.easeInOut(duration: 0.2)) {
-            c.caption = text
-            if let rect {
-                c.ring = rect.insetBy(dx: -4, dy: -4)
-                c.ringShown = true
-            } else {
-                c.ringShown = false
-            }
+        // The overlay fades the ring in and out itself.
+        c.caption = text
+        if let rect {
+            c.ring = rect.insetBy(dx: -4, dy: -4)
+            c.ringShown = true
+        } else {
+            c.ringShown = false
         }
         if let rect {
             // The tip just inside the control's lower half, so the caption doesn't cover it.
             let tip = CGPoint(x: rect.minX + min(rect.width / 2, 40), y: rect.midY + min(rect.height / 4, 12))
             await fly(c, to: tip)
             // Landed: it looks at what it works on.
-            withAnimation(.spring(duration: 0.3)) { c.gaze = StudioFace.gaze(from: tip, to: CGPoint(x: rect.midX, y: rect.midY)) }
+            c.gaze = StudioFace.gaze(from: tip, to: CGPoint(x: rect.midX, y: rect.midY))
         } else if c.position == nil {
             await fly(c, to: CGPoint(x: local(main.frame).midX, y: local(main.frame).maxY - 80))
         }
@@ -500,7 +497,7 @@ package final class StudioController {
         let motions = motions(c)
         let from = c.displayed(at: now, drift: motions.contains(.drift)) ?? homeSpot(c) ?? to
         guard motions.contains(.glide) else {
-            withAnimation(.easeInOut(duration: 0.2)) { c.position = to }
+            c.position = to
             c.flight = nil
             c.trail = []
             return
@@ -533,10 +530,10 @@ package final class StudioController {
 
     /// Flies `c` home and docks it there: it shrinks onto the row's icon and goes.
     func dock(_ c: StudioCursor) async {
-        withAnimation(.easeOut(duration: 0.25)) { c.ringShown = false }
+        c.ringShown = false
         c.caption = nil
         if let home = homeSpot(c) { await fly(c, to: home) }
-        withAnimation(.easeIn(duration: 0.2)) { c.position = nil }
+        c.position = nil
         c.state = .idle
     }
 
@@ -567,7 +564,7 @@ package final class StudioController {
             try? await Task.sleep(for: .seconds(0.5))
         }
         c.popIn += 1
-        withAnimation(.spring(duration: 0.35)) { c.position = start }
+        c.position = start
     }
 
     /// The sparkle flying from the architect to a new worker (the overlay draws it).
@@ -618,7 +615,7 @@ package final class StudioController {
     func hold() async {
         let c = current
         try? await Task.sleep(for: .seconds(gate.pace.holdSeconds))
-        withAnimation(.easeOut(duration: 0.3)) { c.ringShown = false }
+        c.ringShown = false
     }
 
     /// Types `text` into a field through `set`: all at once in Fast pace, else a few characters at a time.

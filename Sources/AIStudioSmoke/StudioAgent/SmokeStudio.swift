@@ -5,10 +5,9 @@ import AppKit
 import CharacterCore
 import Foundation
 import MGDesign
+import MGStudios
 import PromptStudio
 import StudioAgent
-import StudioUI
-import SwiftUI
 import GraphRuntime
 import LLMClient
 import MovieCore
@@ -553,103 +552,16 @@ extension SmokeTest {
         check(out.isError && out.text.contains("waits for"), "a task waiting on others can't start yet")
 
         // Two workers at once: two pointers, the second waits for the movie, cost sheets one at a time with the worker's name.
-        final class Watch { var pointers = 0; var captions: [String] = []; var waited = false; var sheets = 0 }
+        final class Watch { var pointers = 0; var drawn = 0; var captions: [String] = []; var waited = false; var sheets = 0 }
         let watch = Watch()
-        // The faces: every actor in every mood at three sizes, on dark and on light (to look at, with snapshots on).
-        if let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"] {
-            for (name, scheme, bg) in [("dark", ColorScheme.dark, Color(white: 0.06)), ("light", ColorScheme.light, Color(white: 0.97))] {
-                let grid = VStack(alignment: .leading, spacing: 18) {
-                    ForEach([20.0, 32.0, 44.0], id: \.self) { size in
-                        HStack(spacing: size * 0.9) {
-                            ForEach(0..<4, id: \.self) { n in
-                                ForEach(StudioActorState.allCases, id: \.self) { st in
-                                    StudioOrb(actor: StudioActor(n), state: st, size: size, pace: .watchable, still: true)
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(40)
-                .background(bg)
-                .environment(\.colorScheme, scheme)
-                let r = ImageRenderer(content: grid)
-                r.scale = 2
-                if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-                   let png = rep.representation(using: .png, properties: [:]) {
-                    try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("orbs-\(name).png"))
-                }
-                // The 3D turn: the architect and Mint at 64 pt looking left, up, ahead, right and down. Then in depth:
-                // flying left and right (tilted), and working with the ring and sparkles around them.
-                let gazes = [CGVector(dx: -1, dy: 0), CGVector(dx: 0, dy: -1), .zero, CGVector(dx: 1, dy: 0), CGVector(dx: 0.7, dy: 0.7)]
-                let turns = VStack(alignment: .leading, spacing: 56) {
-                    ForEach([0, 1], id: \.self) { n in
-                        HStack(spacing: 64) {
-                            ForEach(Array(gazes.enumerated()), id: \.offset) { _, g in
-                                StudioOrb(actor: StudioActor(n), size: 64, pace: .watchable, gaze: g, still: true)
-                            }
-                        }
-                    }
-                    HStack(spacing: 64) {
-                        ForEach([0, 2], id: \.self) { n in
-                            StudioOrb(actor: StudioActor(n), size: 64, pace: .watchable, gaze: CGVector(dx: -0.85, dy: 0), still: true,
-                                      velocity: CGVector(dx: -900, dy: 0))
-                            StudioOrb(actor: StudioActor(n), size: 64, pace: .watchable, gaze: CGVector(dx: 0.85, dy: 0), still: true,
-                                      velocity: CGVector(dx: 900, dy: 0))
-                        }
-                        StudioOrb(actor: .architect, state: .working, size: 64, pace: .watchable)
-                        StudioOrb(actor: StudioActor(3), state: .working, size: 64, pace: .watchable)
-                    }
-                }
-                .padding(60)
-                .background(bg)
-                .environment(\.colorScheme, scheme)
-                let gr = ImageRenderer(content: turns)
-                gr.scale = 2
-                if let img = gr.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-                   let png = rep.representation(using: .png, properties: [:]) {
-                    try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("orbs-turn-\(name).png"))
-                }
-                // The ghost echoes: the architect and Mint mid-flight, Plum just landed (pulling in), the handoff
-                // sparkle on its way; the orbs drawn where they are.
-                let flights: [(StudioActor, StudioFlight, Double)] = [
-                    (.architect, StudioFlight(from: CGPoint(x: 60, y: 60), to: CGPoint(x: 620, y: 180), pace: .watchable), 0.6),
-                    (StudioActor(1), StudioFlight(from: CGPoint(x: 60, y: 300), to: CGPoint(x: 620, y: 240), pace: .watchable), 0.75),
-                    (StudioActor(3), StudioFlight(from: CGPoint(x: 80, y: 420), to: CGPoint(x: 520, y: 400), pace: .watchable), 1.0),
-                ]
-                let groups = flights.map { a, f, at in
-                    StudioEchoGroup(actor: a, echoes: StudioTrail.echoes([StudioTrailLeg(flight: f, start: 0)], now: f.duration * at + (at >= 1 ? 0.08 : 0)))
-                }
-                let spark = StudioFlight(from: CGPoint(x: 420, y: 60), to: CGPoint(x: 680, y: 360), bend: 0.25, duration: 0.5)
-                let sparkEchoes = StudioEchoGroup(actor: .architect, echoes: StudioTrail.echoes([StudioTrailLeg(flight: spark, start: 0)], now: 0.32),
-                                                  sparkle: true)
-                let frame = ZStack(alignment: .topLeading) {
-                    StudioEchoesView(groups: groups + [sparkEchoes])
-                    ForEach(Array(flights.enumerated()), id: \.offset) { _, item in
-                        let (a, f, at) = item
-                        let p = f.point(at: f.duration * at)
-                        let size: CGFloat = a.isArchitect ? 36 : 32
-                        StudioOrb(actor: a, state: .working, size: size, pace: .watchable, still: true)
-                            .offset(x: p.x - size / 2, y: p.y - size / 2)
-                    }
-                    let sp = spark.point(at: 0.32)
-                    SparkleShape().fill(MG.accent).frame(width: 12, height: 12).offset(x: sp.x - 6, y: sp.y - 6)
-                }
-                .frame(width: 740, height: 480, alignment: .topLeading)
-                .background(bg)
-                .environment(\.colorScheme, scheme)
-                let tr = ImageRenderer(content: frame)
-                tr.scale = 2
-                if let img = tr.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-                   let png = rep.representation(using: .png, properties: [:]) {
-                    try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("trail-\(name).png"))
-                }
-            }
-        }
+        // The orbs, echoes and rings: MGStudiosTests' `StudioOverlayTests` goldens.
         var snapped = false
         let watcher = Task { @MainActor in
             while !Task.isCancelled {
                 let on = studio.cursors.filter { !$0.actor.isArchitect && $0.position != nil }.count
                 watch.pointers = max(watch.pointers, on)
+                // What the overlay's tree is given to draw (its bridge's mirror of the actors).
+                watch.drawn = max(watch.drawn, StudioOverlayStore.shared.model.actors.filter { $0.actor != 0 && $0.position != nil }.count)
                 if on >= 2, !snapped, studio.cursors.contains(where: { !$0.actor.isArchitect && $0.caption != nil }) {
                     snapped = true
                     try? await Task.sleep(for: .milliseconds(250))
@@ -680,6 +592,7 @@ extension SmokeTest {
         check(studio.plan?.task("k1")?.status == .done && studio.plan?.task("k2")?.status == .done, "their tasks are ticked off")
         check(zip(doc.movie.shots.prefix(2).map(\.keyframes.count), keysBefore).allSatisfy { $0 > $1 }, "each made its shot's keyframe")
         check(watch.pointers >= 2, "two worker pointers were on screen at once (\(watch.pointers))")
+        check(watch.drawn >= 2, "the overlay's tree drew both (\(watch.drawn))")
         check(watch.waited, "the second worker waited for the movie to be free")
         check(watch.sheets == 2 && watch.captions.contains { $0.hasPrefix("Mint · ") } && watch.captions.contains { $0.hasPrefix("Ember · ") },
               "two cost sheets, one at a time, each labelled with its worker (\(watch.captions))")
