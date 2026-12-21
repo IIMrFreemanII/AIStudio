@@ -357,6 +357,18 @@ public struct ChatRowData: Equatable, Sendable {
     public var notice: String = ""
     /// A coding chat: shell code blocks get Run.
     public var runsCode: Bool = false
+    /// How many of the text's code blocks are closed (a fence still being written gets no Run).
+    public var closedCodeBlocks: Int = 0
+
+    /// The fenced blocks of `markdown` that have their closing fence.
+    public static func closedCodeBlocks(in markdown: String) -> Int {
+        var fences = 0
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+            let t = line.drop { $0 == " " }
+            if line.count - t.count <= 3, t.hasPrefix("```") || t.hasPrefix("~~~") { fences += 1 }
+        }
+        return fences / 2
+    }
     // A tool step
     public var name: String = ""
     /// "running", "waiting", "done", "failed", "denied".
@@ -415,6 +427,8 @@ public struct ChatRowData: Equatable, Sendable {
         b.text = ""
         a.thinking = ""
         b.thinking = ""
+        a.closedCodeBlocks = 0
+        b.closedCodeBlocks = 0
         return a == b
     }
 }

@@ -80,7 +80,9 @@ here. Commands, labels and limits: `docs/Automation.md`.
   skip | plan, note}`, `chat.steps {on}`, `chat.find {text}`, `chat.scroll {to | row | by}`, `chat.copy {turn}`,
   `chat.viewer.open {path | index}`, `chat.viewer.step {by}`, `chat.viewer.close`; the library's `transcript.*` on
   `Transcript <id>`. Controls by label: the field `Message`, `Send`, `Stop`, `Attach Files`, a step's header, `Allow`,
-  `Deny`, the plan's buttons, a reply's `Copy` (docs/Automation.md ▸ Chat).
+  `Deny`, the plan's buttons, a reply's `Copy`, a prompt chat's `Prompt Chat Record` and its cost card's `Run`/`Cancel`,
+  the viewer's `Make 3D`, `Open as 3D Object`, `Go to Source`, `Close`; `chat.inspect` says `bar`, `gate`, `card`. The
+  3D object's chat is a surface of its own (scene `chat-<id>`) (docs/Automation.md ▸ Chat).
 - **Characters** (MetalGraphics sheets: the gallery over scene `main`, the editor, creator and memory sheet over it, each
   a `presentation` window): `characters.inspect`, `characters.gallery {open}` (File ▸ New Character Chat…),
   `characters.new {template}`, `characters.open {id}`, `characters.chat {id}`, `characters.group {pick, start,

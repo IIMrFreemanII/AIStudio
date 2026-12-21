@@ -297,6 +297,9 @@ extension AIStudioAutomation {
                 "notices": .array(c.notices.map { .string($0.text) }), "quote": .string(c.quoteText), "queued": .string(c.queued),
             ],
             "waiting": waiting,
+            "card": .string(c.card?.title ?? ""),
+            "bar": .string(ChatParts.existing(m.chat.id).map { $0.bar.shown ? $0.bar.title : "" } ?? ""),
+            "gate": .bool(model.hasGate),
             "rows": .array(rows),
         ]
     }

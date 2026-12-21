@@ -177,7 +177,7 @@ public final class ChatViewerView: SingleChildElement {
     let store: ChatSurfaceStore
     private let slot = ChatSlot()
     private weak var context: UIContext?
-    private var shown: (Bool, [ChatMediaItem], Int)?
+    private var shown: (Bool, [ChatMediaItem], Int, [ChatButtonSpec], String)?
 
     public init(store: ChatSurfaceStore = .shared) {
         self.viewer = store.viewer
@@ -204,8 +204,8 @@ public final class ChatViewerView: SingleChildElement {
     }
 
     private func refresh(_ context: UIContext) {
-        let now = (self.viewer.shown, self.viewer.items, self.viewer.index)
-        if let s = self.shown, s.0 == now.0, s.1 == now.1, s.2 == now.2 { return }
+        let now = (self.viewer.shown, self.viewer.items, self.viewer.index, self.viewer.buttons, self.viewer.status)
+        if let s = self.shown, s.0 == now.0, s.1 == now.1, s.2 == now.2, s.3 == now.3, s.4 == now.4 { return }
         self.shown = now
         guard now.0, now.2 >= 0, now.2 < now.1.count else {
             self.slot.set([], context)
@@ -215,18 +215,31 @@ public final class ChatViewerView: SingleChildElement {
         let store = self.store
         let media: UIElement
         switch item.kind {
-        case .image, .file:
+        case .image:
             let texture = NSImage(contentsOfFile: item.path)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 .flatMap { ImageManager.shared.texture(for: $0) }
             media = ImageViewer("Chat Viewer", image: texture).padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
-        case .video, .model3D:
+        case .video:
             media = MediaPlayer("Chat Viewer", url: URL(fileURLWithPath: item.path), autoplay: true).padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
+        case .file, .model3D:
+            // A 3D model, a text file, a PDF: the app's preview, in a native view (on top: nothing is over the viewer).
+            if let host = store.chat("viewer").host("preview") {
+                media = NativeView(host).padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
+            } else {
+                media = Text(item.title).foregroundColor(.secondaryLabel)
+            }
         }
         let count = now.1.count
         let bar = HStack(spacing: 10) {
             Text(item.title).font(Theme.current.typography.headline).lineLimit(1)
             if count > 1 { Text("\(now.2 + 1) of \(count)").foregroundColor(.secondaryLabel) }
             Spacer()
+            if !now.4.isEmpty {
+                AnimatedIcon(.spinner, trigger: .none, loop: true).foregroundColor(.secondaryLabel).iconSize(10)
+                ChatUI.anchored("viewer-upscale-progress", chat: "viewer", store: store,
+                                Text(now.4).font(ChatUI.footnote).foregroundColor(.secondaryLabel).lineLimit(1))
+            }
+            ChatUI.buttons(now.3, chat: "viewer", store: store)
             if count > 1 {
                 Button(action: { [weak store] in store?.request(.viewerStep(-1)) }) { Image(icon: .chevronLeft).frame(width: 22, height: 22) }
                     .buttonStyle(.borderless)

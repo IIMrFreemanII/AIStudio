@@ -32,6 +32,14 @@ package final class ChatBridge {
     /// A streaming reply's clocks (the status line, a running step) move on once a second.
     private var ticker: Timer?
     private var flag = false
+    private var viewerActions: [String: @MainActor () -> Void] = [:]
+    private var previewURL: URL?
+    /// Makes the viewer's preview of a file (SwiftUI's `FilePreview`).
+    package static var makePreview: (@MainActor (AppModel, URL, String) -> NSView)?
+    /// Chats on a surface of their own in a SwiftUI view (the 3D object's workspace), and the views their trees draw in.
+    private var extras: [UUID: ChatDocument] = [:]
+    private var extraViews: [String: WeakView] = [:]
+    final class WeakView { weak var view: NSView?; init(_ v: NSView) { self.view = v } }
     /// Makes a coding chat's side panel and expanded editor: SwiftUI, in `MainWindowSwiftUI`.
     package static var makeSide: (@MainActor (AppModel, ChatDocument) -> NSView)?
     package static var makeEditor: (@MainActor (AppModel, ChatDocument) -> NSView)?
@@ -51,6 +59,7 @@ package final class ChatBridge {
         windowStore.setPanel("chat-helper") { ChatHelperColumn(store: store) }
         windowStore.setPanel("chat-viewer") { ChatViewerView(store: store) }
         store.setActions(perform: { [weak self] action in self?.perform(action) })
+        ChatParts.register(store)
         store.setAnchorObserver { [weak self] name in
             DispatchQueue.main.async { self?.register(name) }
         }
@@ -117,6 +126,7 @@ package final class ChatBridge {
         var wanted: [UUID: ChatDocument] = [:]
         for id in keptIDs { if let doc = app.chats.first(where: { $0.id == id }) { wanted[id] = doc } }
         if let helper = p.helper { wanted[helper.id] = helper }
+        if on { for (id, doc) in self.extras { wanted[id] = doc } }
         // Mirrors for the chats on a surface; the others go.
         for (id, mirror) in self.mirrors where wanted[id] == nil || wanted[id] !== mirror.doc {
             mirror.detach()
@@ -157,6 +167,24 @@ package final class ChatBridge {
         self.updateTicker()
     }
 
+    // MARK: Chats in SwiftUI views
+
+    /// A chat's surface came on screen in a SwiftUI view: it is mirrored while there.
+    package func attach(_ doc: ChatDocument) {
+        self.extras[doc.id] = doc
+        self.places()
+    }
+
+    package func detach(_ doc: ChatDocument) {
+        self.extras[doc.id] = nil
+        self.extraViews[doc.id.uuidString] = nil
+        self.places()
+    }
+
+    package func attachView(_ view: NSView, chat doc: ChatDocument) {
+        self.extraViews[doc.id.uuidString] = WeakView(view)
+    }
+
     // MARK: The viewer
 
     private func mirrorViewer(_ item: ChatViewerItem?) {
@@ -164,6 +192,7 @@ package final class ChatBridge {
         guard let item else {
             put(viewer, \.shown, false)
             put(self.window, \.chatViewerShown, false)
+            self.previewURL = nil
             return
         }
         let items = item.urls.enumerated().map { i, url -> ChatMediaItem in
@@ -172,6 +201,27 @@ package final class ChatBridge {
                 : ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "bmp"].contains(ext) ? .image
                 : ["glb", "usdz"].contains(ext) ? .model3D : .file
             return ChatMediaItem(path: url.path, title: item.titles?.chatElement(i) ?? url.lastPathComponent, kind: kind)
+        }
+        if let chats = self.chats {
+            let (status, buttons) = ChatFacts.viewerActions(chats, item)
+            self.viewerActions = [:]
+            put(viewer, \.buttons, buttons.enumerated().map { i, b in
+                let name = "viewer:\(i):\(b.title)"
+                self.viewerActions[name] = b.action
+                return ChatButtonSpec(b.title, action: name, symbol: b.symbol, help: b.help, style: .borderless, anchor: b.anchor)
+            })
+            put(viewer, \.status, status)
+        }
+        // A 3D model, a text file or a PDF shows in the app's own preview.
+        let current = item.urls.indices.contains(item.index) ? item.urls[item.index] : nil
+        let kind = items.indices.contains(item.index) ? items[item.index].kind : .image
+        if let current, kind == .file || kind == .model3D, let make = Self.makePreview, current != self.previewURL {
+            self.previewURL = current
+            let title = items[item.index].title
+            nonisolated(unsafe) let app = self.app
+            self.store.chat("viewer").setHost("preview", NativeViewHost(label: "Preview", scrolling: .view) {
+                MainActor.assumeIsolated { app.map { make($0, current, title) } ?? NSView() }
+            })
         }
         put(viewer, \.items, items)
         put(viewer, \.index, min(max(item.index, 0), max(items.count - 1, 0)))
@@ -211,15 +261,25 @@ package final class ChatBridge {
         guard !self.anchorNames.contains(name) else { return }
         self.anchorNames.insert(name)
         let store = self.store
-        EditorAnchors.set(name, frame: {
+        EditorAnchors.set(name, frame: { [weak self] in
             MainActor.assumeIsolated {
                 guard Self.isOn else { return nil }
-                let shown = [store.centre.front, store.helper.front].filter { !$0.isEmpty }
-                guard let f = store.anchorFrame(name, in: shown), let view = EditorBridge.canvasView, let window = view.window else { return nil }
+                let extras = self.map { Array($0.extraViews.keys) } ?? []
+                let shown = ["viewer", store.centre.front, store.helper.front].filter { !$0.isEmpty } + extras
+                guard let (chat, f) = store.anchor(name, in: shown) else { return nil }
+                let view = self?.extraViews[chat]?.view ?? EditorBridge.canvasView
+                guard let view, let window = view.window else { return nil }
                 let y = view.isFlipped ? CGFloat(f.y) : view.bounds.height - CGFloat(f.y + f.w)
                 return window.convertToScreen(view.convert(CGRect(x: CGFloat(f.x), y: y, width: CGFloat(f.z), height: CGFloat(f.w)), to: nil))
             }
-        }, window: { MainActor.assumeIsolated { EditorBridge.canvasView?.window } })
+        }, window: { [weak self] in
+            MainActor.assumeIsolated {
+                let extras = self.map { Array($0.extraViews.keys) } ?? []
+                let shown = [store.centre.front, store.helper.front].filter { !$0.isEmpty } + extras
+                if let (chat, _) = store.anchor(name, in: shown), let view = self?.extraViews[chat]?.view { return view.window }
+                return EditorBridge.canvasView?.window
+            }
+        })
     }
 
     // MARK: What the surfaces ask
@@ -234,6 +294,11 @@ package final class ChatBridge {
         switch action {
         case .invoke(let chat, let name):
             if chat.isEmpty { return self.slotAction(name, app) }
+            if chat == "viewer" {
+                guard let run = self.viewerActions[name] else { return false }
+                run()
+                return true
+            }
             return self.mirror(chat)?.invoke(name) ?? false
         case .draft(let chat, let text):
             return self.mirror(chat)?.typed(text) ?? false

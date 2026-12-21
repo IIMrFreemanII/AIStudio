@@ -206,8 +206,10 @@ final class ReplyRowView: ChatRowView {
         let store = self.store
         markdown.onLinkTap = { [weak store] url in store?.request(.invoke(chat, "link:" + url.absoluteString)) }
         if data.runsCode {
-            markdown.codeActions = { [weak store] block in
-                guard ["bash", "sh", "zsh", "shell", "console", ""].contains(block.language.lowercased()) else { return [] }
+            // Reads the row's data as it is now: a streamed reply changes only its text and this count.
+            markdown.codeActions = { [weak store, weak self] block in
+                guard ["bash", "sh", "zsh", "shell", "console", ""].contains(block.language.lowercased()),
+                      (self?.shown.closedCodeBlocks ?? 0) > block.index else { return [] }
                 let code = block.code
                 let button = Button("Run") { store?.request(.invoke(chat, "run:" + code)) }
                     .buttonStyle(.borderless)
@@ -252,6 +254,11 @@ final class ReplyRowView: ChatRowView {
     override func update(from old: ChatRowData, to new: ChatRowData, _ context: UIContext) -> Bool {
         guard old.sameExceptText(new), old.thinking.isEmpty == new.thinking.isEmpty else { return false }
         if new.text != old.text { self.markdown?.setMarkdown(new.text, context) }
+        // A fence that just closed parses as the same block, which is kept: its bar is asked for Run again.
+        if new.closedCodeBlocks != old.closedCodeBlocks, let markdown = self.markdown {
+            let actions = markdown.codeActions
+            markdown.codeActions = actions
+        }
         if new.thinking != old.thinking { self.thinking?.setText(new.thinking, context) }
         return true
     }
@@ -349,7 +356,7 @@ final class StepRowView: ChatRowView {
             parts.append(Button(data.moreTitle) { [weak self] in self?.ask(toggle) }.buttonStyle(.borderless))
         }
         if !data.attachments.isEmpty {
-            parts.append(ChatUI.attachments(data.attachments, chat: self.chat, store: self.store, height: ChatSurfaceMetrics.toolImageHeight))
+            parts.append(ChatUI.attachments(data.attachments, chat: self.chat, store: self.store, height: ChatSurfaceMetrics.toolImageHeight, tool: true))
         }
         guard !parts.isEmpty else { return nil }
         return VStack(alignment: .leading, spacing: 4) { () -> [UIElement] in parts }.frame(maxWidth: .infinity, alignment: .leading)

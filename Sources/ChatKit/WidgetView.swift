@@ -255,12 +255,19 @@ package struct WidgetWebView: NSViewRepresentable {
 }
 
 /// A `show_widget` call in the transcript: its title and the live widget, with Expand, Reload, Copy HTML and Save.
-struct WidgetCard: View {
+package struct WidgetCard: View {
     @Environment(ChatsModel.self) private var model
     let doc: ChatDocument
     let call: ToolCall
     let result: ChatTurn?
     var live = false
+
+    package init(doc: ChatDocument, call: ToolCall, result: ChatTurn?, live: Bool = false) {
+        self.doc = doc
+        self.call = call
+        self.result = result
+        self.live = live
+    }
     @State private var height: CGFloat = 120
     @State private var reload = 0
     @State private var hover = false
@@ -270,7 +277,7 @@ struct WidgetCard: View {
         return (a.string("title") ?? "Widget", html)
     }
 
-    var body: some View {
+    package var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "square.on.square.dashed").foregroundStyle(MG.accent)

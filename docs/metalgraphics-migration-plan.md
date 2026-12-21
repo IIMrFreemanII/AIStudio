@@ -1387,6 +1387,29 @@ the library's docs)
     headings, code blocks and tables brought "open a chat not used lately" to 50 ms but made every step dear (49 ms
     median): any `replaceChildren` lays the window out again (the library's layout epoch), and smaller rows come in
     more often. So the scroll is the one number the tree is slower at; it does not block main (SwiftUI's steps do).
+- 5.4, second part: the rest of the table, still behind the flag.
+  - A prompt chat's run bar: MGStudios' `PromptChatBar` (folded: the tries, the status, the drafts' spend; open: the
+    `PromptEngineRunView` of 5.9, filled by the bridge from the chat's `PromptChatState` and record: the checklist, every
+    try newest first with its picture, verdict, issues and Use in Node, Copy Prompt, Open as Workflow, Animate).
+  - A prompt chat's cost card above the composer: MGSurfaces' `CostGatePanel` on a `SheetsStore` of the chat's
+    (`SheetsBridge.fill`/`readLines`), Run and Cancel.
+  - Widgets (`show_widget`): SwiftUI's `WidgetCard` in a `NativeView` per call (one host per widget, kept with the
+    chat), `sizing: .content`, its height told by the hosting view as the page reports it.
+  - The flow run card and the session proposal card (Open, Stop, Resume, Save Flow…, Remove Worktrees; Start Session,
+    Dismiss, Open), and the macOS access card (`ui-access-*`) as cards of plain data (`ChatSurfaceFacts`).
+  - The media viewer's buttons: Make 3D, Open as 3D Object, Upscale to 4K (Fast, Quality), Go to Source and the
+    upscale's status (`viewer-*` anchors); a 3D model, a text file or a PDF shows in SwiftUI's `FilePreview` in a
+    native view (nothing is over the viewer).
+  - The 3D object's workspace hosts its chat as a `ChatSurface` in a `MetalGraphicsHost` (`ChatSurfaceHosting.make`,
+    `ChatBridge.attach`), its anchors read from that host's view.
+  - `ChatQuoting`: a mirrored chat counts itself on screen and takes posted quotes, as SwiftUI's did (a file's Reply
+    to Lines, Reply with Selection). A streamed reply's code block gets Run once its fence closes.
+  - Chips: the chat's own (attachments, header items, follow-ups) are `WrapStack`s; MGStudios' `ChipRows` (the run
+    card's checklist, the traits' width-rows) is left as it is: its rows are list items its tests read by id, so
+    moving it to `WrapStack` is its own change (noted for 5.9's follow-up).
+  - Stays SwiftUI until 5.10: the Studio panel's pieces of the chat (`ChatHeader(compact:)`, `ChatTranscriptView`,
+    `ChatComposer`, `PermissionCard`, `AttachmentStrip`) and `StudioAgentPort.stepRow`: the panel is a floating
+    window of its own, rebuilt in 5.10 with its overlay.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

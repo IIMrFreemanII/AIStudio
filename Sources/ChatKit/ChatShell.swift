@@ -6,6 +6,13 @@ import MGDesign
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The MetalGraphics chat inside a SwiftUI view (the 3D object's workspace): set by the app; nil while the chat flag is
+/// off, or the chat has no surface.
+@MainActor
+package enum ChatSurfaceHosting {
+    package static var make: ((ChatDocument) -> AnyView?)?
+}
+
 /// A chat tab: the model and its GPU at the top, the conversation, and the message field.
 package struct ChatView: View {
     @Environment(ChatsModel.self) private var model

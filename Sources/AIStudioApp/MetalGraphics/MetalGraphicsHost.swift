@@ -1,5 +1,7 @@
 import AppKit
+import ChatKit
 import MetalGraphicsLib
+import MGChat
 import MGStudios
 import MGSurfaces
 import SwiftUI
@@ -96,3 +98,18 @@ struct MainWindowHost: View {
     }
 }
 
+
+/// A chat drawn by MetalGraphics inside a SwiftUI view (the 3D object's workspace): its own tree, mirrored by
+/// `ChatBridge` while it is on screen.
+struct ChatSurfaceHostView: View {
+    let doc: ChatDocument
+
+    var body: some View {
+        let id = self.doc.id.uuidString
+        MetalGraphicsHost(sceneID: "chat-" + id, onView: { view in ChatBridge.current?.attachView(view, chat: doc) }) {
+            ChatSurface(chat: ChatSurfaceStore.shared.chat(id), compact: true)
+        }
+        .onAppear { ChatBridge.current?.attach(doc) }
+        .onDisappear { ChatBridge.current?.detach(doc) }
+    }
+}

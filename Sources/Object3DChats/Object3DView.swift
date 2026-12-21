@@ -30,7 +30,11 @@ package struct Object3DView: View {
                     .padding(.horizontal, 12)
                     .frame(height: 34)
                     MGDivider()
-                    ChatView(doc: chat, compact: true).id(chat.id)
+                    if let surface = ChatSurfaceHosting.make?(chat) {
+                        surface.id(chat.id)
+                    } else {
+                        ChatView(doc: chat, compact: true).id(chat.id)
+                    }
                 }
                 .frame(width: 340)
                 .mgTestAnchor("object3d-chat")
