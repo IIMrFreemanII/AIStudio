@@ -7,7 +7,8 @@ import NodesRemote
 /// The agent link (docs/metalgraphics-migration-plan.md, 6.6): MetalGraphics' Agent app (`swift run Agent` in
 /// `../MetalGraphics`) connects to a running AIStudio and drives it, through the app's automation commands
 /// (`app_commands`, `app_command`) and the `ui_*` tools on its MetalGraphics windows. A developer tool: users never
-/// see it. Its chats are the Agent app's, kept apart from AIStudio's own (`AIStudioAgentChats`).
+/// see it. Its chats are the Agent app's, kept apart from AIStudio's own (`AIStudioAgentChats`). Its host has the app
+/// graph (`AIStudioGraph`'s providers, then the link's chats and the windows), for the Agent app's `graph_*` tools.
 @MainActor
 package enum AIStudioAgentLink {
     package static let app = "AIStudio"
@@ -17,9 +18,11 @@ package enum AIStudioAgentLink {
     package static let about = "AIStudio, a macOS studio of node-graph workflows that generate images, video, sound and "
         + "3D objects on Apple silicon (MLX), with chats, coding agents and studios for characters and movies. Its windows "
         + "are MetalGraphics trees; every user action is an automation command (docs/Automation.md lists them, with "
-        + "their arguments; `aistudio.inspect` is the open tabs). Never queue generations, load models or send a chat "
-        + "to a paid model unless asked. To rebuild, use app_relaunch (it runs scripts/build-app.sh Debug): SwiftPM's "
-        + "`swift build`, which the build and run_tests tools run, can't compile MLX's Metal shaders."
+        + "their arguments; `aistudio.inspect` is the open tabs). graph_query finds what it holds by name: the open "
+        + "workflows and their nodes, the results, the chats, characters, movies and 3D objects (mg://workflow/…, "
+        + "mg://conversation/…). Never queue generations, load models or send a chat to a paid model unless asked. To "
+        + "rebuild, use app_relaunch (it runs scripts/build-app.sh Debug): SwiftPM's `swift build`, which the build and "
+        + "run_tests tools run, can't compile MLX's Metal shaders."
 
     /// The link being served, kept alive (nil: not serving).
     package private(set) static var served: AgentCommandApp?
@@ -51,7 +54,8 @@ package enum AIStudioAgentLink {
         guard shouldServe(environment: environment, automated: automated, debug: debug, testing: testing) else { return }
         AgentCommandApp.prepare(chatsFolder: chatsFolder)
         served = AgentCommandApp.serve(app: app, toolServer: toolServer, about: about,
-                                       commands: { AIStudioAutomation.commands }, sourceRoot: AgentCommandApp.sourceRoot())
+                                       commands: { AIStudioAutomation.commands }, sourceRoot: AgentCommandApp.sourceRoot(),
+                                       graph: AIStudioGraph.providers())
     }
 
     /// Whether the link's socket is up (the Agent app can find it).
@@ -65,6 +69,7 @@ package enum AIStudioAgentLink {
                                         about: about, projectRoot: AgentCommandApp.sourceRoot())
             let session = AgentSession(store: AgentChatStore(directory: nil), host: host, builtInRules: host.builtInRules)
             host.session = session
+            host.installGraph(AIStudioGraph.providers(), session: session)
             inProcess = (host, session, InProcessAgentLink(session.link))
         }
         return try await inProcess!.link.sendAsync(request)

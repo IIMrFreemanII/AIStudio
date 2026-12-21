@@ -234,7 +234,17 @@ Debug builds serve MetalGraphics' agent link at launch (`AIStudioAgentLink`; rel
 (`swift run Agent` in `../MetalGraphics`) connects and its agent drives AIStudio through `app_command` and the `ui_*`
 tools. The Agent app builds AIStudio with `scripts/build-app.sh Debug`. To check it in isolation, start the MCP client
 with `METALGRAPHICS_AGENT_LINK=1` and `METALGRAPHICS_CHAT_DIRECTORY=<temp>`, `launch` AIStudio live, then the Agent
-app headless and `agent.connect {app: "AIStudio"}` (docs/Automation.md ▸ The agent link).
+app headless and `agent.connect {app: "AIStudio"}` (docs/Automation.md ▸ The agent link). The link's host has the
+app graph, so the Agent app's `graph_*` tools answer for AIStudio.
+
+## The app graph
+
+`appgraph.query {query: "Portrait"}` (words or `mg://` ids, optional `kinds`), `appgraph.explain {id}`,
+`appgraph.path {from, to}`, `appgraph.report` and `appgraph.inspect` read the app as nodes and links: the open
+workflows (`mg://workflow/<tab>`) and their nodes (`…/node/<id>`, `feeds` along the wires), the history's results,
+AIStudio's own chats (`mg://conversation/<id>`), characters, open movies and their scenes, open 3D objects, and the
+windows' labelled controls (`mg://element/…`, the ids `act` takes). Cheaper than dumping the model: use it to find
+things, then the feature's `*.inspect` for the details. `graph.*` are the canvas's commands, not these.
 
 ## Check
 

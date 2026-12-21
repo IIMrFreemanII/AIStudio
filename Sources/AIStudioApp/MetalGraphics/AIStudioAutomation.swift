@@ -771,6 +771,7 @@ package enum AIStudioAutomation {
             },
         ].merging(Self.editorCommands) { first, _ in first }
             .merging(Self.extraCommands) { first, _ in first }
+            .merging(AIStudioGraph.commands) { first, _ in first }
     }
 
     /// Commands of the modules above the app (the Studio agent's `studio.*`), handed over by `main.swift`.

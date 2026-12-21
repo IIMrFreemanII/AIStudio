@@ -832,8 +832,38 @@ MetalGraphics windows (`ui_inspect`, `ui_act`, `ui_wait`, `ui_capture`, `ui_audi
   to the app) and `launch` AIStudio live; then the Agent app (`launch` its executable headless) answers
   `agent.connect {app: "AIStudio"}`, or speak the link's protocol to the socket in the discovery folder
   (`/tmp/metalgraphics-automation-<uid>/*.json`, mode `agent-link`): `agent.host.describe`, then `agent.host.call`
-  with `tool`, `arguments` and a `turn` (`turnID`, `chatID`). The app graph comes in 6.8: until then the agent's
-  prompt says the app has none.
+  with `tool`, `arguments` and a `turn` (`turnID`, `chatID`); `agent.host.graphTool` with `tool` (`graph_query`…),
+  `arguments` and a `chatID` reads the app graph below.
+- **The app graph.** The link's host has one (MetalGraphics' `AgentCommandHost.installGraph`): AIStudio's providers
+  (`AIStudioGraph`), the link's own chats and app events, and the windows' labelled controls. So the Agent app's
+  `graph_query`, `graph_explain`, `graph_path` and `graph_report`, and each turn's `<graph>` block, answer for AIStudio.
+
+## The app graph
+
+What the app holds as nodes and links, for an agent to query instead of dumping the model (MetalGraphics'
+docs/AppGraph.md). Built on demand from the models (`AIStudioGraph`'s three providers; their nodes and links are
+`AIStudioGraphContent`'s), each provider read again only when its snapshot changed; nothing runs per frame.
+
+| Kind | Id | Attributes and links |
+|---|---|---|
+| workflows, workflow | `mg://workflows`, `mg://workflow/<tab id>` | `nodes`, `file`, `active`, `edited`, `status` (running); `contains` its nodes |
+| node, output | `mg://workflow/<tab>/node/<node id>`, `…/output/<n>` | `type`, `node`, `status` (`running 4/20`, `done`, `failed: …`), `collapsed`; `feeds` the node its wire goes to; `produced` the run's outputs on screen |
+| results, result | `mg://results`, `mg://result/<workflow>/<file>` | the history's newest 200: `kind`, `file`, `workflow`, `favorite`, `date`, the prompt as its label; `made` by the open workflow of its folder's name |
+| chats, conversation | `mg://chats`, `mg://conversation/<chat id>` | AIStudio's own chats: `type` (chat, coding, studio, object, prompt, character), `model`, `turns`, `status` (streaming), `project`; `talks_as` its characters, `shapes` its 3D object |
+| characters, character | `mg://characters`, `mg://character/<id>` | `age`, `gender`, `portraits`, `voice` |
+| movies, movie, scene | `mg://movies`, `mg://movie/<id>`, `…/scene/<scene id>` | the open movies: `stage`, `approved`, `cast`, `scenes`, `shots`, `status` (its job); `contains` its scenes (`shots`) |
+| objects, object3d | `mg://objects`, `mg://object3d/<id>` | the open 3D objects: `versions`, `current`, `concepts`, `status`; `has_chat` its chat |
+| window, element | `mg://window/<id>`, `mg://element/<window>:e<n>` | the library's windows provider: the ids `inspect` and `act` take |
+
+The commands are the library's app-graph commands under a name of their own (`graph.*` are the canvas's):
+
+| Command | Arguments | Result |
+|---|---|---|
+| `appgraph.query` | `query` (words or `mg://` ids), `kinds`, `depth` (1–3, 2), `budget` (tokens, 1500) | `text` (the best matches and their neighbours), `version`, `nodes` (`id`, `kind`, `label`) |
+| `appgraph.explain` | `id` (an id or words) | one node with every attribute and its links |
+| `appgraph.path` | `from`, `to` | the shortest chain of links between two nodes |
+| `appgraph.report` | `budget` | the summary lines (workflows, chats, studios, windows), the busiest nodes, the groups |
+| `appgraph.inspect` | none | `nodes`, `edges`, `kinds` (count per kind), `providers`, `contributions` (reads per provider) |
 
 ## The agents' UI tools
 
@@ -882,9 +912,11 @@ accessibility: the `--ui-fixture` window), and `AgentTests` (`UIToolsRoutingTest
 
 - `build/AIStudio.app/Contents/MacOS/AIStudio --smoke-metalgraphics` (no model needed): the preview panel in the rail,
   the store mirroring the tabs, the panel's requests, and every command above; the agent link (`checkAgentLink`:
-  when it serves, and its host answered in process: describe, `app_commands` listing every command, `app_command`).
-  First, the window's chrome through automation's input (`SmokeTreeChrome`: `act` on a `LiveAutomation` of the app's
-  windows, the backend of a live session, so it passes with the app in the background and the screen locked): right-click on the canvas,
+  when it serves, and its host answered in process: describe, `app_commands` listing every command, `app_command`);
+  the app graph (`checkAppGraph`: every `appgraph.*` command on the open workflow, a rename seen, a new chat, movie and
+  3D object read, and the link's `graph_query` and per-turn block).
+  First, the window's chrome through automation's input (`SmokeTreeChrome`: `act` through `AutomationHost.inProcess`,
+  a `LiveAutomation` of the app's windows, so it passes with the app in the background and the screen locked): right-click on the canvas,
   ↓ Return (Add Node…), Esc and a click outside closing the menu, the viewer covering the canvas, the title bar's
   `Results`, a card's (Collapse Node) and a wire's (Insert Reroute) menus, F framing the graph, the window's alert
   (refusing a right click under its sheet with `window_blocked`, Esc to Cancel, Don't Save) and the save picker.

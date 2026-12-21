@@ -189,6 +189,7 @@ extension SmokeTest {
         await checkChatSurface(model, check: check, run: run)
         await checkSidePanel(model, check: check, run: run)
         await checkAgentLink(check: check)
+        await checkAppGraph(model, check: check, run: run)
         say(ok ? "PASS" : "FAILED")
         return ok
     }

@@ -320,6 +320,12 @@ let package = Package(
             dependencies: ["GraphRuntime", "Retopo"],
             resources: [.copy("Presets")]
         ),
+        // AIStudio's part of the app graph (MetalGraphics' AppGraph): the nodes and links of the workflows, results,
+        // chats and studios' documents, made from plain snapshots the app's providers read (Foundation only).
+        .target(
+            name: "AIStudioGraph",
+            dependencies: [mg("AppGraph")]
+        ),
         .target(
             name: "NodesStandard",
             dependencies: [
@@ -570,6 +576,8 @@ let package = Package(
                 "MGChat",
                 "Render3DViewport",
                 "MGStudios",
+                "AIStudioGraph",
+                mg("AppGraph"),
                 mg("MetalGraphicsLib"),
                 mg("MetalGraphicsAutomation"),
                 mg("MetalGraphicsAgent"),
@@ -597,7 +605,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "AIStudioGraph", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", "MGSurfaces", "MGChat", "MGStudios", mg("MetalGraphicsAutomation"),
                 .product(name: "MLX", package: "mlx-swift"),
@@ -612,6 +620,10 @@ let package = Package(
         .testTarget(
             name: "CodeEditingTests",
             dependencies: ["CodeEditing"]
+        ),
+        .testTarget(
+            name: "AIStudioGraphTests",
+            dependencies: ["AIStudioGraph", mg("AppGraph")]
         ),
         .testTarget(
             name: "MLXDiffusionCoreTests",
