@@ -7,7 +7,7 @@ import UIControl
 
 extension SmokeTest {
     /// `--smoke-ui`: starts the fixture (`AIStudioApp --ui-fixture`) as a child process and drives it with the real
-    /// `UIDriver`: elements, typing, clicks, keys, a screenshot, a recording and a click by pixel. Needs Accessibility
+    /// `UIDriver`: elements, typing, clicks, keys, a screenshot, a recording, a click by pixel, and two fixtures brought to the front in turn. Needs Accessibility
     /// and Screen Recording for this process (the app that launched it); when they're missing it asks macOS to show its prompts and stops.
     @MainActor static func runUI() async -> Bool {
         func say(_ s: String) { print("[smoke-ui] \(s)"); fflush(stdout) }
@@ -192,6 +192,30 @@ extension SmokeTest {
                 } else { say("FAIL: no visible list rows after scrolling up"); ok = false }
             } else { say("FAIL: no visible list rows after scrolling down"); ok = false }
         } else { say("FAIL: no scroll area with visible rows in the fixture"); ok = false }
+
+        // 12. Coming to the front from behind another app: a second fixture and this one take turns, asked by this
+        // process, which is in front of neither (macOS refuses a plain `activate()` then, about every other time).
+        let other = Process()
+        other.executableURL = child.executableURL
+        other.arguments = ["--ui-fixture"]
+        do { try other.run() } catch { say("FAIL: couldn't start the second fixture: \(error.localizedDescription)"); ok = false; return finish() }
+        defer { if other.isRunning { other.terminate() } }
+        var second: UIApp?
+        for _ in 0..<100 where second == nil {
+            second = driver.runningApps().first { $0.pid == other.processIdentifier && !$0.windows.isEmpty }
+            if second == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+        }
+        guard let second else { say("FAIL: the second fixture didn't show a window within 10 s"); ok = false; return finish() }
+        var refused: [String] = []
+        for round in 1...4 {
+            for (name, target) in [("second", second), ("first", app)] {
+                do { try await driver.key(target, keys: "escape", repeat: 1) } catch {
+                    refused.append("round \(round), the \(name) fixture: \(error.localizedDescription)")
+                }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+        }
+        expect(refused.isEmpty, "two apps came to the front in turn, 8 times", refused.joined(separator: "; "))
 
         return finish()
     }

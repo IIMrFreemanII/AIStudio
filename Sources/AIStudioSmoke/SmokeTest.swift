@@ -248,17 +248,27 @@ extension SmokeTest {
             + "tabs \(tabsBefore) → \(model.tabs.count)")
         guard model.graph["attach"] != nil, model.tabs.count == tabsBefore + 2 else { return false }
 
-        // Eviction: the image model's estimate plus 30 GB exceeds the budget, so it must be unloaded.
+        // Eviction: something that needs the whole budget must unload the image model, which then loads again. With no
+        // image model installed, a stand-in (an empty object under a model's key) goes through the same cache.
         model.newTab()
         let path = model.modelPath
-        _ = try? await model.engine.preload(modelPath: path)
+        let installed = !path.isEmpty && FileManager.default.fileExists(atPath: path)
+        func load() async {
+            if installed {
+                _ = try? await model.engine.preload(modelPath: path)
+            } else {
+                try? await model.engine.debugReserve("model:/stand-in", share: 0.4)
+            }
+        }
+        await load()
         let before = model.engine.loadedModelsSnapshot().map(\.name)
-        try? await model.engine.debugReserve("fake:30GB", bytes: 30_000_000_000)
+        try? await model.engine.debugReserve("fake:whole-budget", share: 1)
         let during = model.engine.loadedModelsSnapshot().map(\.name)
-        await model.engine.unload("fake:30GB")
-        _ = try? await model.engine.preload(modelPath: path)
+        await model.engine.unload("fake:whole-budget")
+        await load()
         let after = model.engine.loadedModelsSnapshot().map(\.name)
-        say("loaded before: \(before), after reserving 30 GB: \(during), after reloading: \(after)")
+        say("\(installed ? "the image model" : "no image model installed, a stand-in"): loaded before: \(before), "
+            + "with the whole budget reserved: \(during), after reloading: \(after)")
         return !before.isEmpty && during.isEmpty && after == before
     }
 

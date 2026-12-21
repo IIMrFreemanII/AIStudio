@@ -2186,7 +2186,7 @@ front (the tab's selection), and Help has SwiftUI's hidden Toggle Sidebar (`syst
   - Build times (Release, the machine shared with other sessions, load average 4–9): clean 372 s wall / 1,568 s CPU
     (`.build/xcode` emptied but `SourcePackages`; 358 s / 1,453 s before 6.1); incremental 56 s after touching
     `AIStudioShell.swift` (57 s after `ContentView.swift` before), 29 s after one MGSurfaces file (29 s).
-  - Not run: a first launch over a session an origin/main build saved. A launch that restores tabs isn't an
+  - Not run then (it was later: Risks ▸ Restored windows): a first launch over a session an origin/main build saved. A launch that restores tabs isn't an
     automated run, so it reads the user's GPU servers and checks them; nothing isolates that. The session code is
     unchanged (`AppModel.init` restores it, now from `setup`); `--smoke-workflows`' restored-session checks pass.
 
@@ -2511,7 +2511,9 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
     AppKit's own and Help ▸ AIStudio Help: the app menu's Settings… maps to `settings.open` (this PR), so the
     `{app} > *` ignore now covers only About, Services, Hide and Quit.
   - The Agent app connects and drives: done (6.6, #357; MetalGraphics #218). Checked over the link's protocol and with
-    `agent.connect` from a headless Agent app; no Claude turn was run (a paid model).
+    `agent.connect` from a headless Agent app. A real Claude turn since (2026-12-21, Haiku, on an isolated app): five
+    tool calls (`aistudio.inspect`, `window.panel`, `nodes.add`, `aistudio.inspect`, `ui_inspect`), all succeeded, and
+    the node it added made the tab dirty in the app.
   - The chat's agent drives AIStudio's own windows and refuses inside its chat: done (6.7, #360); `--smoke-ui-self`
     passes. Refusals are by element type, so every chat's surface is refused, not only the asking chat's.
   - `--smoke-studio-agent` and the tree's chrome checks with the screen locked: done as far as checked. Both act
@@ -2532,7 +2534,10 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
   - The whole suite once: `python3 Tools/test.py` passes, 284 XCTest and 1,522 swift-testing tests (174 s). Every
     smoke check once on 6.5's final build (#367): 21 pass; `media` stops at its model-eviction check with no model
     installed, as on origin/main; `ui` fails "AIStudio didn't come to the front" about one run in two (the
-    accessibility path, unchanged). `python3 Tools/test-consumers.py` in MetalGraphics passes with AIStudio (627 s).
+    accessibility path, unchanged). Both fixed since: macOS refuses `NSRunningApplication.activate()` from an app that
+    isn't in front about every other time (3 of 6 measured), so `UIDriver` sets the app's accessibility "frontmost"
+    attribute (6 of 6), and `--smoke-ui` ends with two fixtures brought to the front in turn (5 runs of 5 pass);
+    `--smoke-media` puts a stand-in through the model cache when no image model is installed, and passes. `python3 Tools/test-consumers.py` in MetalGraphics passes with AIStudio (627 s).
 
 **Risks:**
 - **The menu bar is the app's most-used surface after the canvas.** A missed shortcut or a wrong enabled state is
@@ -2542,6 +2547,11 @@ back to back under the same load: `--smoke-metalgraphics` 139 s through `inProce
   Smoke every launch-argument hook (`--open`, `--install-links`, `--export-presets`) after 6.4.
 - **Restored windows.** `MetalApplication` restores windows by scene id. AIStudio's own session (tabs, chats) is
   separate. A first launch after the switch must not lose the user's open tabs: test with a saved session from today.
+  Tested 2026-12-21: #363's build (the last on SwiftUI's shell) saved a session (four tabs, one saved with unsaved
+  changes and one never saved, a chat with a message, a movie, the panels' state), quit and, in a second run, killed; `main`
+  opened it with the same tabs, drafts, front tab, chat, movie and panels, and left the files unchanged. The main
+  window's own size and place aren't carried over (SwiftUI kept them under a key the library doesn't read): it opens
+  once at its default size, then remembers.
 - **Driving its own windows.** An agent acting on the app it runs in can press its own Send or Stop. The refusals and
   the per-chat permission are the guard; `--smoke-ui-self` checks both.
 - **Headless launch cost.** `AppModel`'s init touches the library, stores and servers. If a headless session can't be
