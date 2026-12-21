@@ -1501,6 +1501,32 @@ the library's docs)
     commands (the pace, New refused, Fold and Unfold, Close and Window ▸ Studio Agent, a step's Put Back, Resume,
     Next, the plan's Change… and Approve) and reads its anchors (waiting for the tree's frames, skipped with a note
     while the panel is covered).
+- 5.10, second part: the overlay on MetalGraphics.
+  - `StudioOverlayWindow` stays a borderless, click-through `NSPanel` over the main window's display, above the panel;
+    its content is one MetalGraphics host (scene `studio-overlay`) with the library's new `WindowChrome.transparent`
+    (MetalGraphics #210: a see-through window, no blur, no title bar), drawing MGStudios' `StudioOverlayView`.
+  - Each actor is a layer of elements under effects: its ring (rounded, in its colour, with a glow), its orb (the
+    library's glass in a disc, rimmed and dotted in its colour, an arc around it that turns while it flies or talks),
+    its caption chip on glass (its label in its colour, then what it does), five glass echoes along its last flights,
+    and the architect's handoff sparkle. What changes on events (a ring's size, a caption, fading in and out) is set
+    once; a frame observer places the orbs, captions and echoes from the flight (`StudioFlight`, `StudioTrail`, the
+    same curve and echoes as before) and asks for the next frame only while an actor flies, its echoes pull in, it
+    drifts with nothing to point at, or it talks. At rest the window draws nothing; the SwiftUI overlay's
+    `TimelineView` ran at 30 fps whenever anything moved.
+  - `StudioOverlayBridge` (StudioAgent) mirrors the controller's cursors into `StudioOverlayStore` on main, its times
+    moved from `Date` to the tree's clock. The controller has no `withAnimation` left (the overlay fades and moves
+    itself) and StudioAgent imports no SwiftUI.
+  - Departure, as in 4.7: the orb is the library's glass and an animated arc, not `StudioOrb.metal`'s shaded sphere with
+    eyes (the design canvas has no board for it, and the library has no custom-shader element); paused is dimmed,
+    waiting and the done/failed moments show in the panel's rows, not on the orb.
+  - Deleted: the SwiftUI `StudioOverlayView` and `StudioPointer`, `StudioUI`'s `StudioOrb` (with `StudioOrb.metal`,
+    `SparkleShape`, `StudioColors`) and `StudioTrail`; `--smoke-studio-agent`'s orb pictures (the goldens replace them).
+  - Measured: a frame with three actors flying and their echoes, update, layout and draw offscreen at 1440×900, 1.6 ms
+    (Debug, headless, `StudioOverlayTests`); the overlay and the panel idle at rest (live `perf duration:1`: 0 frames
+    drawn, 0.2 % CPU for the process).
+  - Checks: `StudioOverlayTests` (6: captions, idle at rest, frames only while flying or talking, the frame's cost,
+    goldens light and dark); `--smoke-studio-agent` reads that the overlay's tree drew both workers at once, and its
+    covers-the-display, above-the-panel and click-through checks pass.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

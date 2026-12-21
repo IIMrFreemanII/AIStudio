@@ -475,7 +475,7 @@ let package = Package(
         // and no feature module; the app's bridges keep it in step with the feature models.
         .target(
             name: "MGStudios",
-            dependencies: ["MGChat", "MGSurfaces", mg("MetalGraphicsLib"), mg("ReactiveUI")],
+            dependencies: ["MGChat", "MGSurfaces", "Agent", mg("MetalGraphicsLib"), mg("ReactiveUI")],
             swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
                             .enableUpcomingFeature("InferIsolatedConformances")]
         ),
@@ -490,7 +490,7 @@ let package = Package(
             dependencies: ["Viewer3D", "MGDesign", "MovieCore", "AIStudioLibrary", "GraphRuntime", "MLXDiffusionCore",
                            "NodesRemote", "Render3D", "Retopo", "RetopoIO"]
         ),
-        // App-wide views the feature libraries share: the cost sheet, the audio player, the Studio agent's orb.
+        // App-wide views the feature libraries share: the cost sheet, the audio player.
         .target(
             name: "StudioUI",
             dependencies: ["MGDesign", "MovieCore", "MLXDiffusionCore", "Agent"]
@@ -682,7 +682,7 @@ let package = Package(
         // MGStudios headless (UIHarness), as MGChatTests.
         .testTarget(
             name: "MGStudiosTests",
-            dependencies: ["MGStudios", "MGChat", "MGSurfaces", mg("MetalGraphicsLib"), mg("MetalGraphicsTesting")]
+            dependencies: ["MGStudios", "MGChat", "MGSurfaces", "Agent", mg("MetalGraphicsLib"), mg("MetalGraphicsTesting")]
         ),
         .testTarget(
             name: "UIControlTests",

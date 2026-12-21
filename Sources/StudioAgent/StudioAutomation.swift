@@ -155,6 +155,8 @@ package enum StudioAutomation {
         let overlay = studio.overlay
         out["overlay"] = [
             "visible": .bool(overlay.isVisible),
+            // What its tree is given to draw: the actors shown.
+            "drawn": .number(Double(StudioOverlayStore.shared.model.actors.filter { $0.position != nil }.count)),
             "actors": .array(studio.cursors.map { c in
                 var a: [String: AutomationValue] = ["actor": .string(c.actor.label), "state": .string(c.state.rawValue),
                                                     "caption": .string(c.caption ?? ""), "offscreen": .bool(c.offscreen)]
