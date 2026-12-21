@@ -848,3 +848,13 @@ MetalGraphics windows (`ui_inspect`, `ui_act`, `ui_wait`, `ui_capture`, `ui_audi
 - `python3 Tools/coverage.py` (about 10 s, the built app, live): every command in this page or the app-control skill
   and in a smoke check or test, every menu item mapped to its command or ignored with its reason in
   `Tools/coverage.json`, and the app idle when left alone.
+- `python3 Tools/menubar.py --check` (about 10 s, the built app, live): the menu bar against
+  `Tests/Fixtures/menubar.json`, read through `native` with `action: "menus"`, `separators: true` and `refresh: true`
+  (each menu as it would open: SwiftUI's commands rebuild their items only then). One isolated session, three states
+  set up with commands: `empty` (the fresh launch's blank workflow), `workflow` (`tabs.new`, one `graph.move`, two nodes
+  selected with `graph.select`) and `chat` (`chat.new`). Per item: path, title, key and modifiers, enabled, checked,
+  hidden, submenu, and the separators, in order. It reports each missing or extra item or separator, a title (an item in
+  the same place under another name), a shortcut, enabled, checked and an item moved, per state, and exits 1 on any.
+  AppKit's own items (Writing Tools, AutoFill, Start Dictation, Emoji & Symbols, the services, the window list) are
+  recorded with `system` and not compared; Show All, Hide Others, Minimize, Zoom and the text items' `enabled` (another
+  app's, the main window's, the first responder's) with `volatile`. `--record` rewrites the fixture (`--state` for one); `--json` for a report to read.

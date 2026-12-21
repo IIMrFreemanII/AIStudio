@@ -2084,6 +2084,18 @@ Renderer. AIStudio's shell needs more:
   `Tests/Fixtures/menubar.json`: titles, shortcuts, order, enabled and checked in two states, empty and with a
   workflow and a selection. A test then compares the new menu bar against it. Coverage maps every item as before.
 
+**Status (2026-12-21), the fixture:** `Tests/Fixtures/menubar.json` holds today's SwiftUI menu bar in three states,
+`empty` (the blank workflow of a fresh launch), `workflow` (a text-to-image tab, one move to undo, two nodes selected:
+Undo Move, Arrange Selection, Copy, Duplicate and Align on) and `chat` (a new chat in front: Close Chat, Reply with
+Selection, its ⌘3), 154–156 items each, separators included. `python3 Tools/menubar.py --check` reads the running app's
+through `native menus` (MetalGraphics #220 added `separators` and `refresh`: without `refresh`, SwiftUI's items read as
+first built, Close Workflow with a chat in front) and reports every difference per state; it passes on today's build
+in 6 to 10 s, launch included. AppKit's own items are recorded as `system` and not compared; the enabled state of Show
+All, Hide Others, Minimize, Zoom, Cut, Copy, Paste, Delete and Select All (another app's, the main window's, the first
+responder's) as `volatile`. Today's
+quirks are in it as they are, for 6.3 to keep or change on purpose (then `--record`): Align stays on with a chat in
+front (the tab's selection), and Help has SwiftUI's hidden Toggle Sidebar (`system`).
+
 **6.4 The app on `RetainedApplication.run`**
 - **`@main enum AIStudioMain`,** with four scenes:
   - `main`: translucent chrome, 1440×900, at least 1000×640;
