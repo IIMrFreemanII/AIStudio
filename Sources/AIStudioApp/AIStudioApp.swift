@@ -183,6 +183,7 @@ package struct AIStudioApp: App {
             AppDelegate.model = model
             if MetalGraphicsPreview.isEnabled { TabsBridge.current = TabsBridge(model: model) }
             SettingsBridge.current = SettingsBridge(model: model)
+            AgentSettingsBridge.ensure(model: model)
             ModelsBridge.current = ModelsBridge(model: model, modelStore: store)
             ServersBridge.current = ServersBridge(model: model)
             QueueBridge.current = QueueBridge(model: model)
@@ -221,6 +222,7 @@ package struct AIStudioApp: App {
                     store.adopt(model.modelPath)
                     if MetalGraphicsPreview.isEnabled, TabsBridge.current == nil { TabsBridge.current = TabsBridge(model: model) }
                     if SettingsBridge.current == nil { SettingsBridge.current = SettingsBridge(model: model) }
+                    AgentSettingsBridge.ensure(model: model)
                     if ModelsBridge.current == nil { ModelsBridge.current = ModelsBridge(model: model, modelStore: store) }
                     if ServersBridge.current == nil { ServersBridge.current = ServersBridge(model: model) }
                     if QueueBridge.current == nil { QueueBridge.current = QueueBridge(model: model) }

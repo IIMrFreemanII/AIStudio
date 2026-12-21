@@ -1701,6 +1701,42 @@ the library's docs)
     (`ContentView`'s `ChatPaneSheets`); since 5.4 only the SwiftUI composer presented them.
   - Checks: `--smoke-studio-agent` (its `/schedule` and `/memory` open a sheet and send nothing), `--smoke-explorer`,
     `--smoke-flow`, `--smoke-chat`, `--smoke-agent`, `--smoke-prompt-chat`, `MGChatTests`, `MGStudiosTests` pass.
+- 5.11, first part: Settings ▸ Coding Agent on MetalGraphics (MGChat).
+  - The tab is one MetalGraphics host in the Settings window's SwiftUI `TabView` (scene `settings-agent`), as General
+    is; the tab shown is `AppDefaults` `settingsTab` (`settings.open {tab}`). `AgentSettingsPanel` is the library's
+    `Form`: Web Search (whether a key is saved, the secure field, Save Key, Remove Key), the coding agent's fields and
+    switches (auto mode rules on a `TextEditor`, the worktree branch prefix, co-author, sandbox, notifications), the
+    project map (graphify's path or Install graphify, which asks first), Flows (agents at a time, agents per flow),
+    Memory and Tool Use, MCP (the switch, the app's and the front coding chat's project's servers with their status,
+    switches and Reconnect, the files' errors, Open mcp.json, Trust Project's MCP Servers), the scheduled prompts (a
+    switch and Delete each), Hooks (the switch, the app's and the project's hooks, the files' errors, Open
+    settings.json, Trust Project's Hooks, the last 20 runs) and Skills (a switch each, Show Skills Folder, New
+    Skill…). Its lists are `AgentSettingsList`s (made again when what they show changes); Tool Use and the Studio
+    memory are sheets of the Settings window (`.presentationWindow(.attached)`): Tool Use's table by agent and model,
+    a tool's errors, Reveal Log, Clear… (asks in the sheet); the Studio memory is MGChat's `ChatMemorySheet` on a store
+    of the tab's own.
+  - `AgentSettingsBridge` mirrors `AppDefaults` (what the SwiftUI tab kept in `@AppStorage`) and `ChatsModel` (memory,
+    MCP, hooks, skills, the schedules, the front chat's project) into `AgentSettingsModel` and applies the tab's edits
+    back; while the tab is on screen it reads the MCP servers' status and the hooks' runs once a second (the SwiftUI
+    tab did too), and nothing otherwise.
+  - Commands `settings.agent.inspect`, `settings.agent.set` (the fields and switches; a skill's, a server's or a
+    schedule's switch by id), `settings.agent.press` (Tool Use and its filters, Clear… and its Cancel, the Studio
+    memory, a schedule's Delete). No command saves a key; Install graphify, Reconnect, the two Trusts (they run
+    programs), opening files in Finder or an editor, New Skill and clearing the log refuse, and in an automated run the
+    buttons do nothing for them, nor the Studio memory's Save and Delete (the memory and the tool-call log are this
+    Mac's, not a session's).
+  - Deleted: ChatKit's `AgentSettingsSection`, `MCPSettingsSection`, `HooksSettingsSection`, `ToolUseSheet`,
+    `MemoryPane` and `ScheduleSheet` (with `ScheduleSettingsList`), and `SettingsView`'s SwiftUI `CodingAgentSettingsTab`.
+    The snapshot tool's shot 11 (the tab) goes: `AgentSettingsPanelTests`' `settings-agent` and `settings-tool-use`
+    goldens replace it.
+  - Departure: Tool Use's table is rows of fixed columns in a `ListRow` (not a sortable `Table`), its errors cut at 36
+    characters in the row (all of them under the table when the tool is selected).
+  - Checks: `AgentSettingsPanelTests` (5: the settings and lists, lists following the model, what the buttons and
+    switches ask, Tool Use, goldens light and dark of the tab and the sheet); `--smoke-metalgraphics` (the bridge, every
+    field it sets reaching `AppDefaults` and back, the refusals, a schedule whose chat is gone, both sheets, the tab
+    shown by `settings.open {tab: agent}`); coverage 327 commands, no gaps; live: the tab by `settings.open`, a switch
+    clicked by label, Show Tool Use… and Studio Memory… clicked (each a sheet window over the tab), `audit` clean,
+    `perf duration:1` idle, no log errors.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

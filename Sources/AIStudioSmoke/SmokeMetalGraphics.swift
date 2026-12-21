@@ -158,6 +158,7 @@ extension SmokeTest {
         } catch {
             check(false, "settings.set: \(error)")
         }
+        await checkAgentSettings(model, check: check, run: run, commands: commands)
         await checkModelsWindow(model, check: check, run: run, commands: commands)
         await checkServersPanel(model, check: check, run: run, commands: commands)
         await checkQueuePanel(model, check: check, run: run, commands: commands)
