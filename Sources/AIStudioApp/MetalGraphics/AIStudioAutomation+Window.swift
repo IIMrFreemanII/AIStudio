@@ -85,7 +85,7 @@ extension AIStudioAutomation {
         let rail = MainWindowStore.shared.railRows.compactMap { MainWindowStore.shared.railItem($0.id) }
         return [
             "front": .string(front),
-            "sidebar": ["open": .bool(m.sidebarOpen), "panel": .string(m.panel), "swiftUI": .bool(m.swiftUIPanel),
+            "sidebar": ["open": .bool(m.sidebarOpen), "panel": .string(m.panel),
                         "width": .number(Double(m.sidebarWidth))],
             "helper": ["shown": .bool(m.helperShown), "width": .number(Double(m.helperWidth))],
             "inspector": ["shown": .bool(m.inspectorShown), "width": .number(Double(m.inspectorWidth))],

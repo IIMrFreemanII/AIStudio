@@ -314,27 +314,13 @@ enum Snapshot {
     }
 }
 
-/// The main window as the snapshot can draw it: the SwiftUI its tree hosts, side by side as the tree places it (the
-/// sidebar's SwiftUI panel, a 3D object in front instead of the workflow). The tree's
-/// own surfaces are left blank: their goldens are MGSurfacesTests'.
+/// The main window as the snapshot can draw it: every surface of it is the tree's now (their goldens are
+/// MGSurfacesTests', MGChatTests' and MGStudiosTests'), so only its backdrop.
 struct SnapshotWindow: View {
-    @Environment(AppModel.self) private var model
-    @AppStorage("sidebarPanel", store: AppDefaults.shared) private var panelRaw = SidebarPanel.workflows.rawValue
-    @AppStorage("sidebarOpen", store: AppDefaults.shared) private var sidebarOpen = true
-
     var body: some View {
-        let swiftUIPanel = [SidebarPanel.objects, .chats, .servers].contains(SidebarPanel(rawValue: panelRaw))
-        HStack(spacing: 0) {
-            Color.clear.frame(width: 44)
-            if sidebarOpen {
-                Group { if swiftUIPanel { MainSidebarPanel() } else { Color.clear } }.frame(width: 270)
-                Divider()
-            }
-            // A 3D object in front; the chats and the Graph Helper are the tree's (MGChatTests' chat-* goldens).
-            Group { if model.workflowInFront || model.welcomeInFront { Color.clear } else { MainCentre() } }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .padding(.top, 52)
-        .background(MG.windowBackground)
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 52)
+            .background(MG.windowBackground)
     }
 }

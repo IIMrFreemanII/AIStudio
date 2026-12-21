@@ -1,9 +1,7 @@
 import AIStudioLibrary
 import AppKit
-import MGDesign
 import Render3D
 import Retopo
-import SwiftUI
 import simd
 import Viewer3D
 
@@ -22,14 +20,14 @@ package struct RetopoState {
     /// The version the cage came from; nil when started empty. A saved version becomes the new base.
     var base: Int?
     package var surface: SurfaceIndex?
-    var xray = false
+    package var xray = false
     /// The sculpt's bounding sphere: marker normals point away from `center`.
     package var center = SIMD3<Float>.zero
     package var radius: Float = 1
     // The cached overlay.
     package var lines = Lines3D()
     package var markers: [Marker3D] = []
-    var stats = CageStats()
+    package var stats = CageStats()
     // Drag scratch, reused across events.
     var grabbed: Int32?
     var grabIndex = 0
@@ -42,8 +40,8 @@ package struct RetopoState {
     var pendingDeselect: Int32?
     // Tools.
     package var tool: RetopoTool = .select
-    var brushRadius: Float = 60
-    var brushStrength: Float = 0.5
+    package var brushRadius: Float = 60
+    package var brushStrength: Float = 0.5
     /// A relax stroke is under way, and whether any dab moved something.
     var brushing = false
     var relaxMoved = false
@@ -51,8 +49,8 @@ package struct RetopoState {
     var relaxWeights: [Float] = []
     /// Average cage edge length (faces-mode visibility tolerance), and mirror partner counts (symmetry on).
     var avgEdge: Float = 0
-    var mirrorPaired = 0
-    var mirrorTotal = 0
+    package var mirrorPaired = 0
+    package var mirrorTotal = 0
     // Draw tool scratch: a vertex pressed (a click picks it, a drag moves it, a drop on another welds), a strip being
     // grown from a border edge (its two source and two new vertices, the press hit and the sources' start positions).
     var drawPressVertex: Int32?
@@ -62,12 +60,12 @@ package struct RetopoState {
     var extrudePoints: [Float] = []
     var extrudeMoved = false
     /// A short notice in the status (a rejected face).
-    var drawMessage: String?
+    package var drawMessage: String?
     // Strokes tool.
-    var stroke: RetopoStroke = .strip
-    var stripWidth: Float = 30
-    var contourCount = 8
-    var bridgeSegments = 1
+    package var stroke: RetopoStroke = .strip
+    package var stripWidth: Float = 30
+    package var contourCount = 8
+    package var bridgeSegments = 1
     /// The sculpt's positions and welded triangles, for contour sections.
     package var sculptPositions: [Float] = []
     package var sculptTriangles: [Int32] = []
@@ -252,7 +250,7 @@ package struct RetopoState {
     }
 
     /// Selected count in the current mode.
-    var selectedCount: Int {
+    package var selectedCount: Int {
         session.mode == .vertices ? session.selectedVertices.reduce(0) { $0 + ($1 ? 1 : 0) }
                                   : session.selectedFaces.reduce(0) { $0 + ($1 ? 1 : 0) }
     }
@@ -779,302 +777,19 @@ extension Object3DDocument {
     }
 }
 
-// MARK: bar
-
-/// The bar over the bottom of the viewer in retopology mode.
-package struct Object3DRetopoBar: View {
-    @Environment(Objects3DModel.self) private var model
-    @Bindable package var doc: Object3DDocument
-    @Binding package var confirmDiscard: Bool
-    @State private var slideValue: Float = 0
-    @State private var sliding = false
-
-    package var body: some View {
-        // One row when it fits, else status and modes over the actions (a narrow viewer, e.g. Compare): buttons keep
-        // their natural width instead of shrinking to empty boxes.
-        Group {
-            if let r = doc.retopo {
-                VStack(alignment: .leading, spacing: 6) {
-                    // The tool's extra row (brush sliders, loop controls) goes on top: the bar grows upward from the
-                    // bottom of the viewer, so the main rows below stay where they are when it comes and goes.
-                    if r.tool == .relax || r.tool == .draw || r.tool == .strokes || r.session.loop != nil {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { extras(r) }
-                            VStack(alignment: .leading, spacing: 6) { extras(r, stacked: true) }
-                        }
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { info(r); modes(r); actions(r) }
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 8) { info(r); modes(r) }
-                            HStack(spacing: 8) { Spacer(minLength: 0); actions(r) }
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 8) { info(r); modes(r, options: false) }
-                            HStack(spacing: 8) { viewOptions(r); Spacer(minLength: 0); actions(r) }
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            info(r)
-                            HStack(spacing: 8) { modes(r, options: false); Spacer(minLength: 0) }
-                            HStack(spacing: 8) { viewOptions(r); actions(r, compact: true) }
-                        }
-                    }
-                }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { starting }
-                    VStack(alignment: .leading, spacing: 6) { startingButtons }
-                }
-            }
-        }
-        .buttonStyle(.mg(.bordered))
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(MG.barOverContent))
-        .mgTestAnchor("object3d-retopo-bar")
-    }
-
-    private func start(_ how: RetopoStart) {
-        Task { @MainActor in
-            do { try await model.enterRetopoStarting(doc, how) }
-            catch is CancellationError {}
-            catch { doc.error = error.localizedDescription }
-        }
-    }
-
-    @ViewBuilder private var starting: some View {
-        if doc.retopoLoading {
-            ProgressView().controlSize(.small)
-            Text("Loading…").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
-            Spacer(minLength: 8)
-        } else {
-            Text("Start retopology:").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
-            Spacer(minLength: 8)
-            startChoices
-        }
-        Button("Done") { doc.retopoMode = false }.keyboardShortcut(.cancelAction).fixedSize()
-    }
-
-    /// The narrow form: the label over the choices.
-    @ViewBuilder private var startingButtons: some View {
-        if doc.retopoLoading {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Loading…").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
-                Spacer(minLength: 0)
-                Button("Done") { doc.retopoMode = false }.keyboardShortcut(.cancelAction).fixedSize()
-            }
-        } else {
-            Text("Start retopology:").font(.mgFootnote).foregroundStyle(MG.secondaryLabel)
-            HStack(spacing: 8) {
-                startChoices
-                Button("Done") { doc.retopoMode = false }.keyboardShortcut(.cancelAction).fixedSize()
-            }
-        }
-    }
-
-    @ViewBuilder private var startChoices: some View {
-        if (doc.project.currentVersion?.quads ?? 0) > 0 {
-            Button("Edit These Quads") { start(.current) }.fixedSize()
-        }
-        Button("Auto Remesh First") { start(.autoRemesh) }.disabled(doc.isBusy).fixedSize()
-        Button("Start Empty") { start(.empty) }.fixedSize()
-    }
-
-    private func status(_ r: RetopoState) -> String {
-        if let m = r.drawMessage { return m }
-        var parts = ["\(r.stats.quads) quads"]
-        if r.stats.triangles > 0 { parts.append("\(r.stats.triangles) triangles") }
-        if r.stats.ngons > 0 { parts.append("\(r.stats.ngons) n-gons") }
-        parts.append("\(r.stats.poles) poles")
-        parts.append("\(r.selectedCount) selected")
-        if r.session.symmetry != nil {
-            parts.append("mirror \(r.mirrorPaired.formatted())/\(r.mirrorTotal.formatted())")
+extension RetopoState {
+    /// The bar's status: a rejected face's notice, else the cage's counts, the selection and the mirror's pairing.
+    package var statusText: String {
+        if let m = drawMessage { return m }
+        var parts = ["\(stats.quads) quads"]
+        if stats.triangles > 0 { parts.append("\(stats.triangles) triangles") }
+        if stats.ngons > 0 { parts.append("\(stats.ngons) n-gons") }
+        parts.append("\(stats.poles) poles")
+        parts.append("\(selectedCount) selected")
+        if session.symmetry != nil {
+            parts.append("mirror \(mirrorPaired.formatted())/\(mirrorTotal.formatted())")
         }
         return parts.joined(separator: " · ")
-    }
-
-    private func info(_ r: RetopoState) -> some View {
-        Text(status(r)).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1).fixedSize()
-    }
-
-    /// The mode and tool pickers, then (unless `options` is false) the Symmetry menu and X-ray.
-    @ViewBuilder private func modes(_ r: RetopoState, options: Bool = true) -> some View {
-        Spacer(minLength: 8)
-        MGSegmentedPicker(selection: Binding(get: { doc.retopo?.session.mode ?? .vertices },
-                                             set: { doc.retopoSetMode($0) }),
-                          options: [(CageSelectMode.vertices, "Vertices"), (CageSelectMode.faces, "Faces")])
-            .frame(width: 150)
-        MGSegmentedPicker(selection: Binding(get: { doc.retopo?.tool ?? .select },
-                                             set: { doc.retopoSetTool($0) }),
-                          options: [(RetopoTool.draw, "Draw"), (RetopoTool.strokes, "Strokes"), (RetopoTool.select, "Select"), (RetopoTool.relax, "Relax"), (RetopoTool.loopCut, "Loop Cut")])
-            .frame(width: 400)
-            .mgHelp("Draw quads on the model (click points, grow strips from border edges), lay strips, rings, fills and bridges with Strokes, select and move, brush to relax the cage, or click an edge to cut a loop up to the next poles (Shift: the whole ring). Option-click picks a loop (a ring in faces mode)")
-            .mgTestAnchor("object3d-retopo-tool")
-        if options { viewOptions(r) }
-    }
-
-    @ViewBuilder private func viewOptions(_ r: RetopoState) -> some View {
-        MGMenuButton(kind: .bordered) {
-            MGMenuItem.button("Off") { doc.retopoSetSymmetry(nil) }
-            MGMenuItem.button("X") { doc.retopoSetSymmetry(.x) }
-            MGMenuItem.button("Y") { doc.retopoSetSymmetry(.y) }
-            MGMenuItem.button("Z") { doc.retopoSetSymmetry(.z) }
-        } label: {
-            HStack(spacing: 6) {
-                Text("Symmetry: \(r.session.symmetry.map { $0.axis.rawValue.uppercased() } ?? "Off")")
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(MG.secondaryLabel)
-            }
-        }
-        .fixedSize()
-        .mgHelp("Mirror moves, selection, merges, loop cuts and relax across a plane through the model's centre")
-        .mgTestAnchor("object3d-retopo-symmetry")
-        Button { doc.retopoToggleXray() } label: { Label("X-ray", systemImage: "eye") }
-            .buttonStyle(.mg(r.xray ? .prominent : .bordered))
-            .fixedSize()
-            .mgHelp("Show the whole cage through the model, and pick hidden vertices")
-    }
-
-    /// The brush sliders (Relax tool) and the loop controls (a selected loop).
-    @ViewBuilder private func extras(_ r: RetopoState, stacked: Bool = false) -> some View {
-        if r.tool == .draw {
-            let hint = "Click the model to place points · 4 make a quad · click a vertex to use it · drag a border edge to grow a strip · drop a vertex on another to weld"
-            if stacked {
-                Text(hint).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(hint).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1).fixedSize()
-            }
-            if !r.session.drawPicks.isEmpty {
-                Button("Make Face") { doc.retopoMakeFace() }
-                    .keyboardShortcut(.return, modifiers: [])
-                    .disabled(r.session.drawPicks.count < 3 || r.session.drawPicks.count > 4)
-                    .fixedSize()
-                    .mgHelp("Make a triangle or quad from the picked points (Return)")
-                Button("Cancel Points") { doc.retopoDrawCancel() }
-                    .keyboardShortcut(.cancelAction)
-                    .fixedSize()
-                    .mgHelp("Drop the picked points (Escape)")
-            }
-        }
-        if r.tool == .strokes {
-            MGSegmentedPicker(selection: Binding(get: { doc.retopo?.stroke ?? .strip },
-                                                 set: { doc.retopoSetStroke($0) }),
-                              options: [(RetopoStroke.strip, "Strip"), (RetopoStroke.contour, "Contour"),
-                                        (RetopoStroke.fill, "Fill"), (RetopoStroke.bridge, "Bridge")])
-                .frame(width: 300)
-                .mgTestAnchor("object3d-retopo-stroke")
-            switch r.stroke {
-            case .strip:
-                Text("Width").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
-                MGSlider(value: Binding(get: { doc.retopo?.stripWidth ?? 30 },
-                                        set: { v in doc.retopo?.stripWidth = v }), in: 10...120)
-                    .frame(width: 120)
-                strokeHint("Drag on the model to lay a strip · start on a border edge to continue it", stacked)
-            case .contour:
-                Text("Segments").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
-                Stepper(value: Binding(get: { doc.retopo?.contourCount ?? 8 }, set: { v in doc.retopo?.contourCount = v }),
-                        in: 4...32) { Text("\(r.contourCount)").font(.mgFootnote) }
-                    .fixedSize()
-                strokeHint("Draw across a limb for a ring · each next ring joins into a tube", stacked)
-                if !r.session.contourRing.isEmpty {
-                    Button("End Tube") { doc.retopoEndContours() }
-                        .keyboardShortcut(.cancelAction)
-                        .fixedSize()
-                        .mgHelp("Stop joining rings (Escape)")
-                }
-            case .fill:
-                strokeHint("Click the border of a hole to fill it with quads", stacked)
-            case .bridge:
-                strokeHint("Click two border loops (or select border vertices), then Bridge", stacked)
-                Text("Segments").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
-                Stepper(value: Binding(get: { doc.retopo?.bridgeSegments ?? 1 }, set: { v in doc.retopo?.bridgeSegments = v }),
-                        in: 1...8) { Text("\(r.bridgeSegments)").font(.mgFootnote) }
-                    .fixedSize()
-                Button("Bridge") { doc.retopoBridge() }
-                    .keyboardShortcut(.return, modifiers: [])
-                    .disabled(r.selectedCount == 0)
-                    .fixedSize()
-                    .mgHelp("Bridge the two selected border loops with quads (Return)")
-            }
-        }
-        if r.tool == .relax {
-            Text("Size").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
-            MGSlider(value: Binding(get: { doc.retopo?.brushRadius ?? 60 },
-                                    set: { v in doc.retopo?.brushRadius = v }), in: 20...200)
-                .frame(width: 120)
-            Text("Strength").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
-            MGSlider(value: Binding(get: { doc.retopo?.brushStrength ?? 0.5 },
-                                    set: { v in doc.retopo?.brushStrength = v }), in: 0.1...1)
-                .frame(width: 120)
-        }
-        if r.session.loop != nil {
-            Text("Slide").font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize()
-            Slider(value: $slideValue, in: -1...1) { editing in
-                if editing { sliding = true; doc.retopoBeginSlide() }
-                else { sliding = false; doc.retopoEndSlide(); slideValue = 0 }
-            }
-            .frame(width: 140)
-            .onChange(of: slideValue) { _, v in if sliding { doc.retopoSlide(v) } }
-            .mgHelp("Slide the selected loop along its neighbours")
-            .mgTestAnchor("object3d-retopo-slide")
-            Button("Dissolve Loop") { doc.retopoDissolveLoop() }
-                .fixedSize()
-                .mgHelp("Remove the selected loop, joining the faces on both sides")
-        }
-    }
-
-    @ViewBuilder private func strokeHint(_ hint: String, _ stacked: Bool) -> some View {
-        if stacked {
-            Text(hint).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).fixedSize(horizontal: false, vertical: true)
-        } else {
-            Text(hint).font(.mgFootnote).foregroundStyle(MG.secondaryLabel).lineLimit(1).fixedSize()
-        }
-    }
-
-    /// `compact`: icons only (the narrowest viewer), with the names in the help.
-    @ViewBuilder private func actions(_ r: RetopoState, compact: Bool = false) -> some View {
-        Group {
-            Button { doc.retopoMerge() } label: { Label("Merge", systemImage: "arrow.triangle.merge") }
-                .keyboardShortcut("m", modifiers: [])
-                .disabled(!doc.retopoCanMerge)
-                .mgHelp("Merge the selected vertices into one (M)")
-            Button { doc.retopoDelete() } label: { Label("Delete", systemImage: "trash") }
-                .keyboardShortcut(.delete, modifiers: [])
-                .disabled(r.selectedCount == 0)
-                .mgHelp("Delete the selected vertices or faces (Delete)")
-            Button { doc.retopoUndo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                .keyboardShortcut("z", modifiers: .command)
-                .disabled(r.session.undoStack.isEmpty)
-                .mgHelp("Undo (⌘Z)")
-            Button { doc.retopoRedo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(r.session.redoStack.isEmpty)
-                .mgHelp("Redo (⇧⌘Z)")
-        }
-        .labelStyle(.iconOnly)
-        .fixedSize()
-        Button(compact ? "Save" : "Save Version") {
-            Task { @MainActor in
-                do { try await model.saveRetopo(doc) }
-                catch is CancellationError {}
-                catch { doc.error = error.localizedDescription }
-            }
-        }
-        .buttonStyle(.mg(.prominent))
-        .fixedSize()
-        .disabled(r.session.edits == 0 || r.session.cage.faceCount == 0 || doc.isBusy)
-        .mgHelp("Bake the cage onto the model as a new textured version")
-        .mgTestAnchor("object3d-retopo-save")
-        Group {
-            let done = { if (doc.retopo?.session.edits ?? 0) > 0 { confirmDiscard = true } else { doc.retopoMode = false } }
-            // While points are picked (or a contour tube is open), Escape cancels them instead of closing.
-            if (r.tool == .draw && !r.session.drawPicks.isEmpty)
-                || (r.tool == .strokes && r.stroke == .contour && !r.session.contourRing.isEmpty) {
-                Button("Done", action: done)
-            } else {
-                Button("Done", action: done).keyboardShortcut(.cancelAction)
-            }
-        }
-        .fixedSize()
     }
 }
 

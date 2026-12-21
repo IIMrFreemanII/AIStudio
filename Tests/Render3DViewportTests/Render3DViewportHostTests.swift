@@ -3,12 +3,46 @@ import Foundation
 import Metal
 import MetalGraphicsLib
 import MetalGraphicsRendering
-import Render3D
+@testable import Render3D
 import Render3DViewport
 import Testing
 import simd
 
 private let gpu = RenderDevice.shared != nil
+
+/// A UV sphere of `segments` × `rings` quads (two triangles each), radius 1: 512 × 256 is 262,144 triangles.
+private func sphereAsset(segments: Int, rings: Int) -> Model3DAsset {
+    var positions: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], uvs: [SIMD2<Float>] = [], indices: [UInt32] = []
+    for r in 0...rings {
+        let phi = Float(r) / Float(rings) * .pi
+        for s in 0...segments {
+            let theta = Float(s) / Float(segments) * 2 * .pi
+            let n = SIMD3<Float>(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta))
+            positions.append(n)
+            normals.append(n)
+            uvs.append(SIMD2(Float(s) / Float(segments), Float(r) / Float(rings)))
+        }
+    }
+    let row = UInt32(segments + 1)
+    for r in 0..<UInt32(rings) {
+        for s in 0..<UInt32(segments) {
+            let a = r * row + s, b = a + 1, c = a + row, d = c + 1
+            indices += [a, c, b, b, c, d]
+        }
+    }
+    var m = PBRMaterial()
+    m.baseColorFactor = SIMD4(0.8, 0.5, 0.3, 1)
+    var asset = Model3DAsset(materials: [m])
+    asset.appendPrimitive(positions: positions, normals: normals, uv0: uvs, indices: indices, material: 0)
+    return asset
+}
+
+/// The process's user + system CPU seconds so far.
+private func cpuSeconds() -> Double {
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
+}
 
 private func quadAsset(color: SIMD4<Float>, h: Float = 1) -> Model3DAsset {
     var m = PBRMaterial()
@@ -32,11 +66,11 @@ private final class Harness {
     var center: SIMD2<Float> { viewport.hitPosition + viewport.hitSize / 2 }
 
     init(settings: (inout RenderSettings) -> Void = { _ in }, asset: Model3DAsset = quadAsset(color: SIMD4(1, 0, 0, 1)),
-         rayTracing: Bool = false) throws {
+         rayTracing: Bool = false, size: CGSize = CGSize(width: 160, height: 120)) throws {
         let device = try #require(RenderDevice.shared)
         final class Box: @unchecked Sendable { var host: Render3DViewportHost? }
         let box = Box()
-        let scene = RetainedScene("Viewer", id: "viewer", defaultSize: CGSize(width: 160, height: 120)) { _ in
+        let scene = RetainedScene("Viewer", id: "viewer", defaultSize: size) { _ in
             box.host!.makeViewport()
         }
         app = HeadlessApp(scenes: [scene], pixelsPerPoint: 2)
@@ -184,6 +218,77 @@ private final class Harness {
         h.app.step()
         #expect(events.isEmpty && h.host.camera.yaw != orbited.yaw)
         #expect(h.app.settle(maxFrames: 120) != nil)
+    }
+
+    /// Orbiting a heavy model (262,144 triangles, 800 × 500 points at 2×): the viewport's frame (the window's thread:
+    /// input, the draw closure's encode, the compositor) against the same driver drawing into a view's drawable-like
+    /// texture as `Render3DView` does, raster and, where the GPU traces, ray traced while moving (denoised). Prints the
+    /// timings; then a still model's window goes idle.
+    @Test(.enabled(if: gpu)) func orbitingAHeavyModelTiming() throws {
+        let asset = sphereAsset(segments: 512, rings: 256)
+        let device = try #require(RenderDevice.shared)
+        let traces = device.supportsRayTracing
+        for tracing in traces ? [false, true] : [false] {
+            let configure: (inout RenderSettings) -> Void = {
+                $0.rayTracing.enabled = tracing
+                $0.rayTracing.whileMoving = true
+                $0.rayTracing.samples = 64
+            }
+            // The viewport: a drag across it, a window step per move.
+            let h = try Harness(settings: configure, asset: asset, size: CGSize(width: 800, height: 500))
+            h.app.settle(maxFrames: 120)
+            let steps = 120
+            var times: [Double] = []
+            let cpu0 = cpuSeconds(), wall0 = DispatchTime.now().uptimeNanoseconds
+            h.window.mouseDown(at: h.center)
+            for i in 0..<steps {
+                let p = h.center + SIMD2(Float(i % 60) * 4 - 120, Float(i / 60) * 6)
+                let t0 = DispatchTime.now().uptimeNanoseconds
+                h.window.mouseDrag(to: p)
+                h.app.step()
+                times.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
+            }
+            h.window.mouseUp(at: h.center)
+            let wall = Double(DispatchTime.now().uptimeNanoseconds - wall0) / 1e9, cpu = cpuSeconds() - cpu0
+            let frames = h.host.framesDrawn
+            times.sort()
+            let mean = times.reduce(0, +) / Double(times.count), p95 = times[Int(Double(times.count) * 0.95)]
+            // The driver as Render3DView runs it: the same moves, each frame encoded into the view's target and waited
+            // for (the GPU's time included), against renderFrame's.
+            let driver = try Render3DFrameDriver(device: device)
+            driver.environmentOverride = h.host.current.environmentOverride
+            driver.model = h.host.model
+            driver.settings = h.host.settings
+            driver.viewSize = SIMD2(800, 500)
+            driver.interacting = true
+            let w = 1600, ht = 1000
+            try driver.encodeForTesting(width: w, height: ht)
+            try driver.waitIdle()
+            func measure(_ body: () throws -> Void) throws -> (frame: Double, cpu: Double) {
+                let c0 = cpuSeconds(), t0 = DispatchTime.now().uptimeNanoseconds
+                for _ in 0..<steps {
+                    driver.orbit(by: SIMD2(4, 0))
+                    try body()
+                    try driver.waitIdle()
+                }
+                return (Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6 / Double(steps), (cpuSeconds() - c0) * 1000 / Double(steps))
+            }
+            let view = try measure { try driver.encodeForTesting(width: w, height: ht) }
+            let ring = try measure { _ = try driver.renderFrame(width: w, height: ht) }
+            print(String(format: "[perf] orbit, 262,144 triangles, 1600x1000 px, %@: viewport step mean %.2f ms, p95 %.2f ms, "
+                         + "%d frames for %d moves, CPU %.0f%% of a core over %.2f s; frame with the GPU: view path %.2f ms "
+                         + "(CPU %.2f ms), renderFrame %.2f ms (CPU %.2f ms)",
+                         tracing ? "ray traced while moving" : "raster", mean, p95, frames, steps, cpu / wall * 100, wall,
+                         view.frame, view.cpu, ring.frame, ring.cpu))
+            #expect(frames > steps / 2, "a frame for most moves")
+            if !tracing {
+                // Still again: the window goes idle.
+                #expect(h.app.settle(maxFrames: 240) != nil)
+                let drawn = h.host.framesDrawn
+                h.app.step(frames: 10)
+                #expect(h.host.framesDrawn == drawn, "idle once still")
+            }
+        }
     }
 
     @Test(.enabled(if: gpu && RenderDevice.shared!.supportsRayTracing))

@@ -34,7 +34,7 @@ extension SmokeTest {
 
         guard let opened = await run("sessions.open", .object([:])) else { return }
         let window = await run("window.inspect", .object([:]))
-        check(d.string(forKey: "sidebarPanel") == "chats" && window?["sidebar"]["swiftUI"].bool == false,
+        check(d.string(forKey: "sidebarPanel") == "chats",
               "Sessions opens in the window's tree, not a native view")
         check(opened["newProject"].string != nil, "the panel says where New session starts")
 

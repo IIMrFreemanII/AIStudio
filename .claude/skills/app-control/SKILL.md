@@ -134,6 +134,13 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `viewer.close`. `assets.show` puts a file in the pane, the way to try it without running a model. The library's
   `image.*` (`list`, `inspect`, `zoom`, `pan`, `split`) and `media.*` (`list`, `inspect`, `play`, `pause`, `toggle`,
   `seek`) reach the pane's and the viewer's pictures and players by label: `Result`, `Viewer`.
+- **3D Objects** (MetalGraphics, scene `main`: the panel in the rail, the object's workspace in the centre):
+  `object3d.inspect`, `object3d.new` (File ▸ New 3D Object), `object3d.open {id, close}`, `object3d.trash {id;
+  confirm|cancel}`, `object3d.version {number}`, `object3d.compare {with}`, `object3d.pin {mode, add, normal | id, note,
+  resolved, delete}`, `object3d.retopo {mode, do}`, `object3d.press {button}`, `object3d.set {fields}`; the viewer is
+  `viewer3d.* {viewer: "object"}`. Make 3D, Redo Texture, Make Views, Apply and Pivot are GPU work through the cost
+  sheet (`gate.*`): check them where they refuse or on the fake GPU server; Remesh runs free on this Mac. Controls by
+  label: the rows' names, `New 3D Object`, the tools' titles, the bars' buttons, `What needs fixing here?`.
 - **3D viewers** (MetalGraphics; Render3D's frames in a `RenderViewport`): `viewer3d.inspect`, `viewer3d.orbit
   {viewer, azimuth, elevation, zoom | dx, dy}`, `viewer3d.frame {viewer}` (F), `viewer3d.lighting {viewer, entry,
   view}` (the Lighting menu, the segmented views, Inspect), `viewer3d.capture {viewer, size}` (a still into a temporary

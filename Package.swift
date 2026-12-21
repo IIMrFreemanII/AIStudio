@@ -479,15 +479,17 @@ let package = Package(
             swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
                             .enableUpcomingFeature("InferIsolatedConformances")]
         ),
-        // The 3D viewer the app shows models with (live Metal view, stills, turntables, thumbnails).
+        // What the app's 3D viewers show models with, no UI: the live model cache, the camera handle, view modes and
+        // lighting, markers, stills, turntables and posters (the viewers are MetalGraphics viewports, Viewer3DBridge).
         .target(
             name: "Viewer3D",
-            dependencies: ["MGDesign", "AIStudioLibrary", "Render3D", "Retopo"]
+            dependencies: ["AIStudioLibrary", "Render3D", "Retopo"]
         ),
-        // The 3D objects feature (workspace, panels, retopology, cloud jobs) behind Objects3DHost, which the app implements.
+        // The 3D objects feature (documents, retopology, cloud jobs) behind Objects3DHost, which the app implements; its
+        // panel and workspace are MGStudios'.
         .target(
             name: "Objects3D",
-            dependencies: ["Viewer3D", "MGDesign", "MovieCore", "AIStudioLibrary", "GraphRuntime", "MLXDiffusionCore",
+            dependencies: ["Viewer3D", "MovieCore", "AIStudioLibrary", "GraphRuntime", "MLXDiffusionCore",
                            "NodesRemote", "Render3D", "Retopo", "RetopoIO"]
         ),
         // App-wide views the feature libraries share: the cost sheet, the audio player, the Studio agent's orb.
@@ -536,12 +538,12 @@ let package = Package(
             name: "CharacterChats",
             dependencies: ["ChatKit", "Characters", "CharacterCore", "MGDesign", "MovieCore", "Agent", "LLMClient", "NodesRemote"]
         ),
-        // A 3D object's agent chat: its tools, its reply, and the object workspace (chat | 3D view | panel). Above
+        // A 3D object's agent chat: its tools and its reply (the workspace is MGStudios'). Above
         // Objects3D and ChatKit, so Objects3D doesn't rebuild when ChatKit's interface changes.
         .target(
             name: "Object3DChats",
             dependencies: ["Objects3D", "ChatKit", "Viewer3D", "Render3D", "Retopo", "RetopoIO", "PromptStudio", "Agent",
-                           "LLMClient", "MLXDiffusionCore", "MovieCore", "AIStudioLibrary", "MGDesign", "StudioUI"]
+                           "LLMClient", "MLXDiffusionCore", "MovieCore", "AIStudioLibrary"]
         ),
         // The app itself, as a library so the smoke tests can sit beside it (the folder keeps its name).
         .target(

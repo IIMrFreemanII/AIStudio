@@ -37,6 +37,11 @@ extension AIStudioAutomation {
                     try did(movies.runGate(), "No cost sheet is open.")
                     return try gateInspect()
                 }
+                if !SheetsStore.shared.gate.shown, let objects = Objects3DBridge.current, objects.gateOpen {
+                    // The 3D object's cost sheet, over its workspace (a paid run: only on one the user means).
+                    try did(objects.runGate(), "No cost sheet is open.")
+                    return try gateInspect()
+                }
                 try did(SheetsStore.shared.gate.shown && bridge.runGate(), "No cost sheet is open.")
                 return try gateInspect()
             },
@@ -44,6 +49,8 @@ extension AIStudioAutomation {
                 let bridge = try sheets()
                 if !SheetsStore.shared.gate.shown, let movies = MoviesBridge.current, movies.gateOpen {
                     try did(movies.cancelGate(), "No cost sheet is open.")
+                } else if !SheetsStore.shared.gate.shown, let objects = Objects3DBridge.current, objects.gateOpen {
+                    try did(objects.cancelGate(), "No cost sheet is open.")
                 } else {
                     try did(SheetsStore.shared.gate.shown, "No cost sheet is open.")
                     bridge.cancelGate()
@@ -158,9 +165,10 @@ extension AIStudioAutomation {
         ]
     }
 
-    /// The cost sheet up: the window's, else the movie's (`MoviesBridge`).
+    /// The cost sheet up: the window's, else the movie's (`MoviesBridge`) or the 3D object's (`Objects3DBridge`).
     static func gateModel() -> CostGateModel {
         if !SheetsStore.shared.gate.shown, MoviesBridge.current?.gateOpen == true { return MoviesStore.shared.gate.gate }
+        if !SheetsStore.shared.gate.shown, Objects3DBridge.current?.gateOpen == true { return Objects3DStore.shared.gate.gate }
         return SheetsStore.shared.gate
     }
 

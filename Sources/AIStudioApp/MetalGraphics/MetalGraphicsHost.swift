@@ -99,21 +99,6 @@ struct MainWindowHost: View {
 }
 
 
-/// A chat drawn by MetalGraphics inside a SwiftUI view (the 3D object's workspace): its own tree, mirrored by
-/// `ChatBridge` while it is on screen.
-struct ChatSurfaceHostView: View {
-    let doc: ChatDocument
-
-    var body: some View {
-        let id = self.doc.id.uuidString
-        MetalGraphicsHost(sceneID: "chat-" + id, onView: { view in ChatBridge.current?.attachView(view, chat: doc) }) {
-            ChatSurface(chat: ChatSurfaceStore.shared.chat(id), compact: true)
-        }
-        .onAppear { ChatBridge.current?.attach(doc) }
-        .onDisappear { ChatBridge.current?.detach(doc) }
-    }
-}
-
 /// A 3D model in a SwiftUI file preview (the coding chat's Files pane): MetalGraphics' viewer ("file") in a tree of
 /// its own, kept on the file by `Viewer3DBridge` while it is on screen.
 struct Model3DFileHostView: View {

@@ -3,6 +3,7 @@ import AIStudioLibrary
 import AppKit
 import Foundation
 import MGDesign
+import ChatKit
 import MLXDiffusionCore
 import NodesRemote
 import Render3D
@@ -11,146 +12,83 @@ import RetopoIO
 import AVFoundation
 import ImageIO
 import ModelIO
-import SwiftUI
 import simd
 import Objects3D
 import Viewer3D
 
 extension SmokeTest {
-    /// With AISTUDIO_SMOKE_SNAPSHOTS=<folder>: the main window in dark and light as `<name>-dark.png` / `-light.png`
-    /// (Metal views are left out of cacheDisplay: each Render3DView's own snapshot is painted over it).
+    /// With AISTUDIO_SMOKE_SNAPSHOTS=<folder>: each 3D viewer's still as `<name>-<viewer>.png` (the window is a
+    /// MetalGraphics tree drawn by Metal, which `cacheDisplay` can't read; its goldens are MGStudiosTests').
     static func object3DSnapshots(name: String) async {
-        guard let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"],
-              let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }) else { return }
+        guard let dir = ProcessInfo.processInfo.environment["AISTUDIO_SMOKE_SNAPSHOTS"], let bridge = Viewer3DBridge.current else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let old = w.appearance
-        for (scheme, look) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-            w.appearance = NSAppearance(named: look)
-            try? await Task.sleep(for: .milliseconds(1000))
-            guard let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
-            v.cacheDisplay(in: v.bounds, to: rep)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-            func lives(_ view: NSView) -> [Render3DView] { (view as? Render3DView).map { [$0] } ?? view.subviews.flatMap(lives) }
-            for l in lives(v) where !l.isHiddenOrHasHiddenAncestor {
-                var r = l.convert(l.bounds, to: v)
-                if v.isFlipped { r.origin.y = v.bounds.height - r.maxY }
-                if let image = try? l.snapshot() { NSImage(cgImage: image, size: r.size).draw(in: r) }
-            }
-            NSGraphicsContext.restoreGraphicsState()
-            try? rep.representation(using: .png, properties: [:])?
-                .write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(scheme).png"))
+        for (id, slot) in bridge.slots where slot.liveModel != nil {
+            _ = try? await slot.capture(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(id).png"), long: 1024)
         }
-        w.appearance = old
     }
 
-    static func liveViews(_ view: NSView) -> [Render3DView] {
-        (view as? Render3DView).map { [$0] } ?? view.subviews.flatMap(liveViews)
+    /// The 3D object's viewers that show a model (the workspace's and Compare's viewports).
+    static func liveViewers() -> [Viewer3DSlot] {
+        guard let bridge = Viewer3DBridge.current else { return [] }
+        return [Viewer3DBridge.object, Viewer3DBridge.objectCompare].compactMap { bridge.slots[$0] }.filter { $0.liveModel != nil }
     }
 
-    /// The live 3D viewer's camera controls, on the first visible viewer in the main window.
+    /// The live 3D viewer's camera: it opens framed, a drag orbits it, a zoom stays within its limits, and F frames the
+    /// model again (the viewport's input itself is `Render3DViewportHostTests`').
     static func checkViewerCamera(_ check: (Bool, String) -> Void) async {
-        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }),
-              let v = liveViews(w.contentView!).first(where: { !$0.isHiddenOrHasHiddenAncestor && $0.model != nil }),
-              let bounds = v.model?.bounds else {
+        guard let slot = liveViewers().first, let host = slot.host, let bounds = slot.liveModel?.bounds else {
             check(false, "a live 3D viewer with a model is on screen")
             return
         }
         func near(_ a: Float, _ b: Float) -> Bool { abs(a - b) <= max(abs(b), 1e-6) * 1e-3 }
-        func nearV(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Bool { simd_length(a - b) <= bounds.radius * 1e-3 }
-        func scroll(_ dx: Int32, _ dy: Int32, precise: Bool, command: Bool = false) -> NSEvent? {
-            let e = CGEvent(scrollWheelEvent2Source: nil, units: precise ? .pixel : .line, wheelCount: 2,
-                            wheel1: dy, wheel2: dx, wheel3: 0)
-            e?.setIntegerValueField(.scrollWheelEventIsContinuous, value: precise ? 1 : 0)
-            if command { e?.flags = .maskCommand }
-            return e.flatMap { NSEvent(cgEvent: $0) }
+        // The window's next frame takes the camera (a covered window's frames are throttled): wait for one.
+        func settle() async {
+            let drawn = host.framesDrawn
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(50))
+                if host.framesDrawn > drawn, host.camera == host.cameraGoal { break }
+            }
         }
-        let radius = bounds.radius
-        let framed = Camera3D.framingDistance(radius: radius)
-        let c0 = v.camera
-        check(near(c0.distance, framed) && nearV(c0.target, bounds.center),
-              "the viewer opens framed (distance \(c0.distance) vs \(framed))")
-
-        if let e = scroll(40, 0, precise: true) { v.scrollWheel(with: e) }
-        let moved = simd_length(v.camera.target - c0.target)
-        check(moved > radius * 0.01 && near(v.camera.distance, c0.distance),
-              "a two-finger scroll pans without zooming (moved \(moved), distance \(v.camera.distance) vs \(c0.distance))")
-        // The camera's right axis: from yaw (the view's own basis is private).
-        let yaw = v.camera.yaw
-        let right = SIMD3<Float>(cos(yaw), 0, -sin(yaw))
-        check(simd_dot(right, v.camera.target - c0.target) < 0, "fingers to the right move the model right (the target moves along −right)")
-
-        let d0 = v.camera.distance
-        if let e = scroll(0, 3, precise: false) { v.scrollWheel(with: e) }
-        check(v.camera.distance < d0 * 0.9, "the mouse wheel zooms in")
-        let beforeCmd = v.camera.distance
-        if let e = scroll(0, -40, precise: true, command: true) { v.scrollWheel(with: e) }
-        check(v.camera.distance > beforeCmd * 1.1, "⌘-scroll zooms out")
-        v.camera = v.camera.zoomed(by: 1000)
-        check(near(v.camera.distance, radius * 0.2), "zooming in stops at a fifth of the radius")
-        v.camera = v.camera.zoomed(by: 0.0001)
-        check(near(v.camera.distance, radius * 25), "zooming out stops at 25 radii")
-
-        let centre = v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil)
-        func key(_ chars: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent? {
-            NSEvent.keyEvent(with: .keyDown, location: centre, modifierFlags: flags, timestamp: 0,
-                             windowNumber: w.windowNumber, context: nil, characters: chars,
-                             charactersIgnoringModifiers: chars, isARepeat: false, keyCode: 3)
-        }
-        check(key("f", .command).map { !FocusKey.shared.handle($0, pointer: centre) } == true, "⌘F isn't taken")
-        let outside = NSPoint(x: -50, y: -50)
-        check(key("f").map { !FocusKey.shared.handle($0, pointer: outside) } == true, "F outside the viewer isn't taken")
-        // The chat's field has the keyboard when the workspace opens; a click in the viewer takes it.
-        check(v.acceptsFirstResponder && w.makeFirstResponder(v), "the viewer takes the keyboard (as a click does)")
-        let taken = key("f").map { FocusKey.shared.handle($0, pointer: centre) } == true
-        // F animates (0.25 s).
-        try? await Task.sleep(for: .milliseconds(700))
-        check(taken && nearV(v.camera.target, bounds.center) && near(v.camera.distance, framed),
-              "F frames the model again (distance \(v.camera.distance) vs \(framed))")
-
-        func texts(_ view: NSView) -> [NSView] {
-            let editable = (view as? NSTextView)?.isEditable ?? (view as? NSTextField)?.isEditable ?? false
-            return editable && !view.isHiddenOrHasHiddenAncestor ? [view] : view.subviews.flatMap(texts)
-        }
-        if let field = texts(w.contentView!).first {
-            let old = w.firstResponder
-            w.makeFirstResponder(field)
-            v.camera = v.camera.zoomed(by: 2)
-            let typed = key("f").map { FocusKey.shared.handle($0, pointer: centre) } == true
-            check(!typed && !near(v.camera.distance, framed), "F while typing in a text field is left to the field")
-            w.makeFirstResponder(old)
-            v.frameModel(animated: false)
-        } else {
-            check(false, "a text field to type in is on screen")
-        }
+        let framed = Camera3D.framingDistance(radius: bounds.radius)
+        host.frameModel(animated: false)
+        await settle()
+        let c0 = host.camera
+        check(near(c0.distance, framed) && simd_length(c0.target - bounds.center) <= bounds.radius * 1e-3,
+              "the viewer frames the model (distance \(c0.distance) vs \(framed))")
+        host.orbit(by: SIMD2(40, 0))
+        await settle()
+        check(host.camera.yaw != c0.yaw && near(host.camera.distance, c0.distance), "a drag orbits it")
+        host.move(to: host.camera.zoomed(by: 1000), animated: false)
+        await settle()
+        check(near(host.camera.distance, bounds.radius * 0.2), "zooming in stops at a fifth of the radius")
+        host.move(to: host.camera.zoomed(by: 0.0001), animated: false)
+        await settle()
+        check(near(host.camera.distance, bounds.radius * 25), "zooming out stops at 25 radii")
+        host.frameModel(animated: false)
+        await settle()
+        check(near(host.camera.distance, framed), "F frames the model again (distance \(host.camera.distance) vs \(framed))")
     }
 
-    /// A `Model3DView` hosted offscreen shows a live viewer once loaded, and its snapshot has pixels.
-    static func checkOffscreenModelView(glb: URL, _ check: (Bool, String) -> Void) async {
-        let host = NSHostingView(rootView: Model3DView(url: glb, controls: false))
-        let win = NSWindow(contentRect: NSRect(x: -3000, y: -3000, width: 400, height: 400), styleMask: .borderless,
-                           backing: .buffered, defer: false)
-        win.contentView = host
-        win.orderBack(nil)
-        host.layoutSubtreeIfNeeded()
-        var found: Render3DView?
+    /// A GLB in the chat's viewer shows in a live viewport, and a still of it has non-transparent pixels.
+    static func checkOffscreenModelView(_ model: AppModel, glb: URL, _ check: (Bool, String) -> Void) async {
+        model.chatViewer = ChatViewerItem(urls: [glb], index: 0, titles: ["Model"])
+        defer { model.chatViewer = nil }
+        var slot: Viewer3DSlot?
         for _ in 0..<50 {
             try? await Task.sleep(for: .milliseconds(100))
-            host.layoutSubtreeIfNeeded()
-            if let v = liveViews(host).first, v.model != nil { found = v; break }
+            if let s = Viewer3DBridge.current?.slots[Viewer3DBridge.chatViewer], s.liveModel != nil, (s.host?.framesDrawn ?? 0) > 0 { slot = s; break }
         }
-        check(found != nil, "a Model3DView on a GLB shows a Render3DView once loaded")
-        if let v = found {
-            try? await Task.sleep(for: .milliseconds(300))
-            var opaque = 0
-            if let image = try? v.snapshot(), let data = image.dataProvider?.data, let p = CFDataGetBytePtr(data) {
-                let n = image.width * image.height
-                for i in 0..<n where p[i * 4 + 3] > 0 { opaque += 1 }
-            }
-            check(opaque > 100, "its snapshot has non-transparent pixels (\(opaque))")
+        check(slot != nil, "a GLB in the chat's viewer shows in a viewport once loaded")
+        guard let slot else { return }
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("smoke-still-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: dest) }
+        var opaque = 0
+        if (try? await slot.capture(to: dest, long: 256)) != nil, let src = CGImageSourceCreateWithURL(dest as CFURL, nil),
+           let image = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+            let px = pixels(image)
+            for i in 0..<(px.width * px.height) where px.bytes[i * 4 + 3] > 0 { opaque += 1 }
         }
-        win.orderOut(nil)
-        win.contentView = nil
+        check(opaque > 100, "a still from its camera has non-transparent pixels (\(opaque))")
     }
 
     /// Vertices of every mesh in a model file, read with ModelIO.
@@ -449,15 +387,15 @@ extension SmokeTest {
         check(onScreen("object3d-pin:0"), "the pin is listed in the panel")
 
         // 7b. The workspace viewer is the live one, with the pin as a marker, picking on, and agreeing with the USDZ.
-        if let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }) {
-            let lives = liveViews(w.contentView!).filter { !$0.isHiddenOrHasHiddenAncestor }
-            check(lives.count == 1, "the workspace viewer is a single Render3DView (\(lives.count) live)")
-            if let l = lives.first {
-                check(l.markers.count == 1, "the pin is a marker (\(l.markers.count))")
-                check(l.picking != nil, "picking is set")
-                let c = NSPoint(x: l.bounds.midX, y: l.bounds.midY)
-                let r = l.ray(through: c)
-                check(l.picking?.intersect(origin: r.origin, direction: r.direction) != nil,
+        do {
+            for _ in 0..<50 where liveViewers().isEmpty { await settle(100) }
+            let lives = liveViewers()
+            check(lives.count == 1 && lives.first?.id == Viewer3DBridge.object, "the workspace viewer is a single live viewport (\(lives.count) live)")
+            if let slot = lives.first, let l = slot.host {
+                check(l.current.markers.count == 1, "the pin is a marker (\(l.current.markers.count))")
+                check(l.current.picking != nil && doc.viewHandle.picking != nil, "picking is set")
+                let size = doc.viewHandle.viewportSize ?? SIMD2(1, 1)
+                check(doc.viewHandle.surfaceHit(CGPoint(x: CGFloat(size.x / 2), y: CGFloat(size.y / 2))) != nil,
                       "a ray through the view centre hits the model")
                 let d = l.settings
                 check(d.lightRig == .studio && d.ground.enabled && d.environment == .studio,
@@ -470,7 +408,7 @@ extension SmokeTest {
                 check(l.settings.lightRig == .studio, "choosing Studio again reaches the viewer")
             }
             let rtSupported = RenderDevice.shared?.supportsRayTracing ?? false
-            if let l = lives.first {
+            if let l = lives.first?.host {
                 check(l.settings.rayTracing.enabled == rtSupported && l.settings.rayTracing.samples == 64,
                       "the workspace viewer ray traces by default when supported (\(l.settings.rayTracing.enabled), \(l.settings.rayTracing.samples) samples)")
                 doc.lighting.rayTracing = false
@@ -487,7 +425,8 @@ extension SmokeTest {
                     await settle(100)
                     let t = ContinuousClock.now
                     var reached = false
-                    for _ in 0..<150 {
+                    // Up to 40 s: a covered window's frames are throttled.
+                    for _ in 0..<400 {
                         if let a = Model3DLive.lastAccumulation, a.target == 64, a.done >= a.target { reached = true; break }
                         await settle(100)
                     }
@@ -582,12 +521,11 @@ extension SmokeTest {
         // 9. Compare.
         doc.compareWith = 2
         await settle(1200)
+        for _ in 0..<50 where !onScreen("object3d-viewer-compare") { await settle(100) }
         check(onScreen("object3d-viewer") && onScreen("object3d-viewer-compare"), "compare shows two viewers")
-        if let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }) {
-            let n = liveViews(w.contentView!).filter { !$0.isHiddenOrHasHiddenAncestor }.count
-            check(n == 2, "compare shows two Render3DViews (\(n))")
-        }
-        if let v2 { await checkOffscreenModelView(glb: doc.glbURL(v2), check) }
+        for _ in 0..<50 where liveViewers().count < 2 { await settle(100) }
+        check(liveViewers().count == 2, "compare shows two live viewports (\(liveViewers().count))")
+        if let v2 { await checkOffscreenModelView(model, glb: doc.glbURL(v2), check) }
         await snapshots()
 
         // 9b. Quad remesh (after the history checks above, so their version numbers stay put).

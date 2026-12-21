@@ -38,12 +38,15 @@ package final class MainWindowBridge {
     package init(model: AppModel, modelStore: ModelStore, store: MainWindowStore = .shared) {
         self.model = model
         self.store = store
-        let views = MainWindowHosting.views(model: model, store: modelStore)
+        MainWindowHosting.install(model: model, store: modelStore)
         // The sidebar panels of the modules above MGSurfaces.
         store.setPanel(MainPanel.chats.rawValue) { SessionsPanel(store: .shared) }
         store.setPanel(MainPanel.movies.rawValue) { MoviesPanel(store: .shared) }
-        // What is in front instead of the workflow, drawn by the tree: the movie's workspace (MGStudios).
+        store.setPanel(MainPanel.objects.rawValue) { Objects3DPanel(store: .shared) }
+        // What is in front instead of the workflow, drawn by the tree: the movie's and the 3D object's workspaces
+        // (MGStudios).
         store.setCentre("movie") { MovieWorkspace(store: .shared) }
+        store.setCentre("object3d") { Object3DWorkspace(store: .shared) }
         store.setPanel(MainPanel.servers.rawValue) { ServersTabsPanel(servers: .shared, store: .shared) }
         // The language models' sheets, which the window's tree presents (`LanguageModelsBridge` asks for them).
         store.setSheet(LanguageModelsBridge.addSheet) { LLMAddPanel(store: .shared) }
@@ -51,8 +54,6 @@ package final class MainWindowBridge {
         // Sheets the window's tree presents itself, nested ones too: the character sheets (MGStudios).
         store.addSheetHost("characters") { CharacterSheets(store: .shared) }
         store.addSheetHost("promptBuilder") { PromptBuilderSheetHost(store: .sheet) }
-        store.setHosts(centre: NativeViewHost(views.centre, label: "Centre"),
-                       sidebar: NativeViewHost(views.sidebar, label: "Sidebar panel"))
         // The 3D viewers' viewports (the results pane's, the viewer's, the chats', a file's and the 3D objects').
         Viewer3DBridge.ensure(model: model)
         store.setActions(perform: { [weak self] action in self?.perform(action) })
@@ -81,7 +82,7 @@ package final class MainWindowBridge {
         guard let model else { return }
         let d = AppDefaults.shared
         struct State {
-            var workflow = true, welcome = false, movie = false, results = true, expanded = false, helper = false
+            var workflow = true, welcome = false, movie = false, object = false, results = true, expanded = false, helper = false
             var running = "", error = "", queued = 0, servers = false
             var title = "", subtitle = "", studio = false, memory = 0, isRunning = false, generate = "Generate"
             var loaded: [MainLoadedModel] = [], budget = "", target = "", targets: [MainRunTarget] = []
@@ -91,6 +92,7 @@ package final class MainWindowBridge {
             s.welcome = model.welcomeInFront
             s.workflow = model.workflowInFront
             s.movie = model.activeMovie != nil
+            s.object = model.activeObject != nil
             s.results = model.showResultsPane
             s.expanded = model.resultsHaveContent(model.active)
             s.helper = s.workflow && ((model.promptDock.map { $0.workflowID == model.activeTabID } ?? false) || model.showHelper)
@@ -133,14 +135,13 @@ package final class MainWindowBridge {
         defer { self.mirroring = false }
         put(self.window, \.workflowInFront, state.workflow)
         put(self.window, \.welcomeInFront, state.welcome)
-        put(self.window, \.centre, state.movie ? "movie" : "")
+        put(self.window, \.centre, state.movie ? "movie" : state.object ? "object3d" : "")
         put(self.window, \.resultsShown, state.results)
         put(self.window, \.resultsExpanded, state.expanded)
         put(self.window, \.helperShown, state.helper)
         put(self.window, \.inspectorShown, state.workflow && (d.object(forKey: "showInspector") as? Bool ?? true))
         put(self.window, \.sidebarOpen, open)
         put(self.window, \.panel, panel.rawValue)
-        put(self.window, \.swiftUIPanel, panel.isSwiftUI)
         put(self.window, \.sidebarWidth, Float(d.object(forKey: "sidebarWidth") as? Double ?? 270))
         put(self.window, \.inspectorWidth, Float(d.object(forKey: "inspectorWidth") as? Double ?? 330))
         put(self.window, \.helperWidth, Float(d.object(forKey: "helperWidth") as? Double ?? 380))
@@ -169,6 +170,7 @@ package final class MainWindowBridge {
             if panel == .workflows { WorkflowsBridge.current?.appeared() }
             if panel == .chats { SessionsBridge.current?.appeared() }
             if panel == .movies { MoviesBridge.current?.appeared() }
+            if panel == .objects { Objects3DBridge.current?.appeared() }
             if panel == .servers {
                 ServersBridge.current?.appeared()
                 if ServersStore.shared.model.tab == ServersTab.languageModels.rawValue { LanguageModelsBridge.current?.appeared() }
@@ -296,6 +298,8 @@ package final class MainWindowBridge {
             if let doc = model.document(id: model.runningDocID) { model.activate(doc.id) }
         case .dismissError: model.lastError = nil
         case .open(let urls):
+            // A 3D object in front takes pictures and GLBs; the rest open as workflows.
+            if Objects3DBridge.current?.drop(urls) == true { return }
             for url in urls { _ = model.open(url) }
         case .toggleSidebar:
             let d = AppDefaults.shared

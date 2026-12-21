@@ -40,6 +40,7 @@
       },
       "menus": {
         "File > New Blank Workflow": "tabs.new",
+        "File > New 3D Object": "object3d.new",
         "File > New Workflow from Preset…": "presets.gallery",
         "File > Save as Preset…": "presets.saveSheet",
         "Generate > Models…": "models.open",
@@ -98,7 +99,6 @@
         "File > New Movie": "movie.new"
       },
       "ignoreMenus": {
-        "File > New 3D Object": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "File > Open…": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "File > Close Workflow": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",
         "File > Save": "SwiftUI, not on MetalGraphics yet: `native` with action menu runs it; it gets a command when its surface moves (docs/metalgraphics-migration-plan.md, phases 3-5)",

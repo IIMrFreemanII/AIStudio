@@ -204,6 +204,8 @@ package final class Viewer3DSlot: Model3DViewSource {
     /// Ray-traced refinement (done, target) while it runs; nil when done.
     package private(set) var refine: (done: Int, target: Int)?
     package var onRefine: (((done: Int, target: Int)?) -> Void)?
+    /// A model finished loading (or failed to).
+    package var onLoad: (() -> Void)?
     /// A still or turntable being rendered: its status line.
     package private(set) var job: String?
     private var markers: [Marker3D] = []
@@ -291,6 +293,7 @@ package final class Viewer3DSlot: Model3DViewSource {
                 $0.lines = self.lines
             }
             self.mirrorPane()
+            self.onLoad?()
         }
     }
 
