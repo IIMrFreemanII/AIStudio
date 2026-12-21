@@ -7,6 +7,7 @@ import Foundation
 import LLMClient
 import MGDesign
 import MGChat
+import MetalGraphicsAutomation
 import ChatKit
 
 extension SmokeTest {
@@ -26,6 +27,26 @@ extension SmokeTest {
             let end = Date().addingTimeInterval(timeout)
             while names.contains(where: { MGTestAnchors.frame($0) == nil }), Date() < end { await settle(0.1) }
             return !names.contains { MGTestAnchors.frame($0) == nil }
+        }
+        /// The buffer's editor sync, once the side panel's editor has made its document.
+        func waitSync(_ buffer: FileBuffer?) async -> SideCodeSync? {
+            guard let buffer else { return nil }
+            let end = Date().addingTimeInterval(3)
+            while Date() < end {
+                if let sync = SideCodeBridge.existing(buffer), sync.isShown { return sync }
+                await settle(0.1)
+            }
+            return nil
+        }
+        /// The editor's document once it holds the buffer's text, with nothing of its own on the way, and `done`.
+        func waitInfo(_ sync: SideCodeSync, _ buffer: FileBuffer, _ done: (SideCodeDocumentInfo) -> Bool) async -> SideCodeDocumentInfo? {
+            let end = Date().addingTimeInterval(3)
+            while Date() < end {
+                if let info = await sync.read(text: true), info.pending == 0, info.revision == buffer.revision,
+                   info.text == buffer.text, done(info) { return info }
+                await settle(0.05)
+            }
+            return nil
         }
         func wait(_ seconds: Double, until done: @MainActor () -> Bool) async -> Bool {
             let start = Date()
@@ -272,19 +293,30 @@ extension SmokeTest {
               "the link opens the file as a transient tab in the Files pane (\(tabs.list.tabs), active \(tabs.list.active ?? "-"))")
         let mainBuffer = tabs.buffers[mainRel]
         await mainBuffer?.load()
-        check(mainBuffer != nil && mainBuffer?.loaded == true
-              && TextLines(mainBuffer!.text).lineSpan(of: mainBuffer!.textView.selectedRange()) == 3...3,
-              "the tab's buffer has line 3 selected")
+        // The editor is the window's: its document follows the buffer, and its selection comes back to main.
+        let mainSync = await waitSync(mainBuffer)
+        let revealed = await wait(3) {
+            mainBuffer.map { TextLines($0.text).lineSpan(of: $0.selection) == 3...3 } ?? false
+        }
+        check(mainBuffer?.loaded == true && mainSync != nil && revealed,
+              "the tab's editor has line 3 selected (\(mainBuffer.map { "\($0.selection)" } ?? "no buffer"))")
+        if let mainSync, let b = mainBuffer {
+            let info = await waitInfo(mainSync, b) { $0.styledLines > 0 }
+            check(info?.styledLines ?? 0 > 0 && info?.text == b.text,
+                  "the window's document holds the file, coloured by the parse (\(info?.styledLines ?? 0) lines)")
+        }
         // Reply from a file: the selected lines go in the quote bar with their path and numbers.
-        if let b = mainBuffer {
-            b.textView.mgReplyWithSelection(nil)
+        if let b = mainBuffer, let mainSync {
+            b.reply()
             check(doc.replyTo?.path == mainRel && doc.replyTo?.startLine == 3 && doc.replyTo?.endLine == 3,
                   "Reply quotes the caret's line (\(doc.replyTo?.title ?? "no quote"))")
-            b.textView.setSelectedRange(TextLines(b.text).range(ofLines: 2...3))
-            let items = b.textView.mgExtraItems.map(\.title)
+            let two = TextLines(b.text).range(ofLines: 2...3)
+            await mainSync.selectForCheck(two.location ..< NSMaxRange(two))
+            _ = await wait(2) { b.selection == two }
+            let items = await mainSync.read()?.menu ?? []
             check(items.contains("Reply to Lines 2–3") && items.contains("Copy Path and Lines 2–3"),
                   "the editor's menu offers Reply to Lines and Copy Path (\(items))")
-            b.textView.mgReplyWithSelection(nil)
+            b.reply()
             let lines = TextLines(b.text)
             let quoted = (b.text as NSString).substring(with: lines.range(ofLines: 2...3))
             var turn = ChatTurn(role: .user, text: "why?")
@@ -303,14 +335,12 @@ extension SmokeTest {
               "opening another file replaces the transient tab (\(tabs.list.tabs))")
         let readme = model.chatsModel.fileBuffer(doc, readmeRel)
         await readme?.load()
-        let tabWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled],
-                                 backing: .buffered, defer: true)
-        if let readme {
-            tabWindow.contentView = readme.scrollView
-            tabWindow.makeFirstResponder(readme.textView)
-            readme.textView.insertText("x", replacementRange: NSRange(location: 0, length: 0))
-        }
-        check(readme?.isDirty == true && !tabs.list.isTransient(readmeRel), "typing pins the tab")
+        // Markdown shows rendered: its source in the editor.
+        _ = try? await AIStudioAutomation.commands["files.preview"]?(["id": .string(doc.id.uuidString), "markdown": "source"])
+        let readmeSync = await waitSync(readme)
+        let typedReadme = await readmeSync?.typeForCheck("x", over: 0 ..< 0) ?? false
+        _ = await wait(2) { readme?.isDirty == true }
+        check(typedReadme && readme?.isDirty == true && !tabs.list.isTransient(readmeRel), "typing in the editor pins the tab")
         model.chatsModel.flushOpenFiles(doc)
         let readmeDisk = (try? String(contentsOf: repo.appendingPathComponent(readmeRel), encoding: .utf8)) ?? ""
         check(readme != nil && readmeDisk == readme!.text && readmeDisk.hasPrefix("x# Smoke") && readme?.isDirty == false,
@@ -336,24 +366,23 @@ extension SmokeTest {
         model.chatsModel.closeFile(doc, readmeRel)
         check(tabs.list.tabs.isEmpty && tabs.list.active == nil && !doc.editorExpanded && doc.transcript.openFiles == nil
               && doc.transcript.activeFile == nil, "closing the last tab collapses the expanded editor")
-        tabWindow.contentView = nil
         try? "# Smoke\n\nA **project**.\n".write(to: repo.appendingPathComponent(readmeRel), atomically: true, encoding: .utf8)
         // The code editor: a read-only buffer, then an editable watched one against edits made on disk.
         let mainURL = repo.appendingPathComponent("Sources/App/main.swift")
+        // Buffers of their own, each with its editor made here (no window: main is its thread).
         let ro = FileBuffer(url: mainURL, relPath: "Sources/App/main.swift", editable: false, watch: false)
-        ro.scrollView.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         await ro.load()
+        let roSync = SideCodeBridge.sync(for: ro)
+        SideCodeBridge.update(ro, path: "Sources/App/main.swift", replies: false)
+        roSync.openEditorHere()
         ro.reveal(lines: 3...3)
-        check(ro.loaded && !ro.textView.isEditable && !ro.editable
-              && TextLines(ro.text).lineSpan(of: ro.textView.selectedRange()) == 3...3,
-              "a read-only buffer loads and reveal selects line 3 (\(ro.textView.selectedRange()))")
-        let keyword = (ro.text as NSString).range(of: "let").location
-        let colored = await wait(2) {
-            var r = NSRange()
-            let c = ro.textView.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: keyword, effectiveRange: &r) as? NSColor
-            return c == MGSyntaxColor.keyword
-        }
-        check(colored, "the styler colours a keyword")
+        _ = await wait(2) { TextLines(ro.text).lineSpan(of: ro.selection) == 3...3 }
+        _ = await roSync.typeForCheck("x", over: 0 ..< 0)
+        await settle(0.2)
+        check(ro.loaded && !ro.editable && TextLines(ro.text).lineSpan(of: ro.selection) == 3...3 && !ro.text.hasPrefix("x"),
+              "a read-only buffer loads, refuses typing, and reveal selects line 3 (\(ro.selection))")
+        let colored = await waitInfo(roSync, ro) { $0.styledLines > 0 && $0.folds >= 0 }
+        check((colored?.styledLines ?? 0) > 0, "the parse's tokens reach the editor's document (\(colored?.styledLines ?? 0) lines)")
         ro.close()
 
         try? fm.createDirectory(at: repo.appendingPathComponent("Notes"), withIntermediateDirectories: true)
@@ -361,17 +390,20 @@ extension SmokeTest {
         try? "let a = 1\nlet b = 2\nlet c = 3\n".write(to: editURL, atomically: true, encoding: .utf8)
         func disk() -> String { (try? String(contentsOf: editURL, encoding: .utf8)) ?? "" }
         let eb = FileBuffer(url: editURL, relPath: "Notes/edit.swift", editable: true, watch: true)
-        eb.scrollView.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         await eb.load()
         let inode = FileStamp.of(editURL)?.inode
-        // In a window with the text view first responder, as when the user types (a change in a view that isn't
-        // makes AppKit end editing, which saves).
-        let editWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled],
-                                  backing: .buffered, defer: true)
-        editWindow.contentView = eb.scrollView
-        editWindow.makeFirstResponder(eb.textView)
-        eb.textView.insertText("// hi\n", replacementRange: NSRange(location: 0, length: 0))
-        let typed = eb.isDirty
+        let ebSync = SideCodeBridge.sync(for: eb)
+        SideCodeBridge.update(eb, path: "Notes/edit.swift", replies: false)
+        ebSync.openEditorHere()
+        /// Types in the editor, as keys do, and waits for main to take it.
+        func type(_ text: String, at offset: Int) async -> Bool {
+            let before = eb.revision
+            guard await ebSync.typeForCheck(text, over: offset ..< offset) else { return false }
+            return await wait(2) { eb.revision > before }
+        }
+        /// The editor's document holds the buffer's text, nothing of its own on the way.
+        func inSync() async -> Bool { await waitInfo(ebSync, eb) { _ in true } != nil }
+        let typed = await type("// hi\n", at: 0) && eb.isDirty
         eb.save()
         check(eb.editable && typed && disk() == "// hi\nlet a = 1\nlet b = 2\nlet c = 3\n" && eb.state == .clean
               && FileStamp.of(editURL)?.inode == inode,
@@ -379,27 +411,52 @@ extension SmokeTest {
 
         // Clean: an atomic external write is taken, the caret stays on its line.
         let lines = TextLines(eb.text)
-        eb.textView.setSelectedRange(NSRange(location: lines.offset(line: 3, column: 2), length: 0))
+        let caret = lines.offset(line: 3, column: 2)
+        await ebSync.selectForCheck(caret ..< caret)
         try? "// hi\nlet a = 1\nlet b = 2\nlet c = 3\nlet d = 4\n".write(to: editURL, atomically: true, encoding: .utf8)
         let reloaded = await wait(2) { eb.text == disk() && eb.text.hasSuffix("let d = 4\n") }
-        check(reloaded && eb.state == .clean && TextLines(eb.text).line(at: eb.textView.selectedRange().location) == 3,
-              "a clean buffer reloads an external write and keeps the caret's line")
+        let afterReload = await waitInfo(ebSync, eb) { _ in true }
+        check(reloaded && eb.state == .clean && afterReload.map { TextLines(eb.text).line(at: $0.selection.lowerBound) } == 3,
+              "a clean buffer reloads an external write; the editor follows and keeps the caret's line (\(afterReload?.selection ?? 0 ..< 0))")
 
         // Dirty, a different line changed on disk: merged and saved.
-        eb.textView.insertText("!", replacementRange: NSRange(location: 5, length: 0))
+        let typedBang = await type("!", at: 5)
         try? "// hi\nlet a = 1\nlet b = 2\nlet c = 3\nlet d = 40\n".write(to: editURL, atomically: true, encoding: .utf8)
         let merged = await wait(2) { eb.text.contains("// hi!") && eb.text.contains("let d = 40") }
         eb.save()
-        check(merged && disk().contains("// hi!") && disk().contains("let d = 40"),
-              "disjoint edits merge and the result is saved (state \(eb.state))")
+        let mergedInEditor = await inSync()
+        check(typedBang && merged && mergedInEditor && disk().contains("// hi!") && disk().contains("let d = 40"),
+              "disjoint edits merge, the editor shows the merge, and it is saved (state \(eb.state))")
+
+        // A reload while typing: an edit made on the text the disk's write replaced is refused, and the editor is set
+        // to main's text.
+        let racedTyping = await ebSync.typeForCheck("~", over: 0 ..< 0) {
+            // Typed, and before main has heard of it, the disk changes and main reloads.
+            try? "// raced\nlet a = 1\nlet b = 2\nlet c = 3\nlet d = 40\n".write(to: editURL, atomically: true, encoding: .utf8)
+            MainActor.assumeIsolated { eb.checkDisk() }
+        }
+        let raced = await wait(2) { eb.text.hasPrefix("// raced") }
+        let racedInSync = await inSync()
+        check(racedTyping && raced && racedInSync && eb.text == disk(),
+              "a reload while typing: the edit made on the old text is refused, the editor shows main's (\(eb.text.prefix(12)))")
+        eb.save()
 
         // Dirty, the same line changed on disk: a conflict; Use Disk Version takes the disk.
-        eb.textView.insertText("?", replacementRange: NSRange(location: 6, length: 0))
+        _ = await type("?", at: 6)
         try? "// theirs\nlet a = 1\nlet b = 2\nlet c = 3\nlet d = 40\n".write(to: editURL, atomically: true, encoding: .utf8)
         let conflicted = await wait(2) { if case .conflict = eb.state { true } else { false } }
         check(conflicted, "overlapping edits are a conflict (state \(eb.state))")
         eb.useDisk()
-        check(eb.text == disk() && eb.state == .clean && eb.text.hasPrefix("// theirs"), "Use Disk Version takes the disk text")
+        let tookDisk = await inSync()
+        check(eb.text == disk() && eb.state == .clean && eb.text.hasPrefix("// theirs") && tookDisk,
+              "Use Disk Version takes the disk text, in the editor too")
+        // code.edit's path: main's edit, one step the editor undoes, and the undo comes back like typing.
+        let editedFromCode = eb.edit(replacing: NSRange(location: 0, length: 0), with: "/// doc\n")
+        let editorHasIt = await inSync()
+        let undid = await ebSync.undoForCheck()
+        let undone = await wait(2) { !eb.text.hasPrefix("/// doc") }
+        check(editedFromCode && editorHasIt && undid && undone && eb.text.hasPrefix("// theirs"),
+              "an edit from code reaches the editor as a step it undoes (\(eb.text.prefix(12)))")
 
         // Deleted, then written again.
         try? fm.removeItem(at: editURL)
@@ -408,54 +465,23 @@ extension SmokeTest {
         eb.saveAgain()
         check(disk() == eb.text && eb.state == .clean, "Save Again recreates the file")
         eb.close()
-        editWindow.contentView = nil
 
-        // A wrapped file (Markdown) in a narrow pane: its first column shows beside the gutter, not under it.
+        // A wrapped file (Markdown): the editor wraps it, and a selection's lines can be replied with.
         let mdURL = repo.appendingPathComponent("Notes/wrap.md")
         try? "# Heading\n\nSome text that is long enough to wrap in a narrow pane, several times over.\n"
             .write(to: mdURL, atomically: true, encoding: .utf8)
         let wb = FileBuffer(url: mdURL, relPath: "Notes/wrap.md", editable: true, watch: false)
         await wb.load()
-        let wrapWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.titled],
-                                  backing: .buffered, defer: true)
-        let wrapBox = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 300))
-        wrapWindow.contentView = wrapBox
-        wb.scrollView.translatesAutoresizingMaskIntoConstraints = false
-        wrapBox.addSubview(wb.scrollView)
-        NSLayoutConstraint.activate([
-            wb.scrollView.leadingAnchor.constraint(equalTo: wrapBox.leadingAnchor),
-            wb.scrollView.trailingAnchor.constraint(equalTo: wrapBox.trailingAnchor),
-            wb.scrollView.topAnchor.constraint(equalTo: wrapBox.topAnchor),
-            wb.scrollView.bottomAnchor.constraint(equalTo: wrapBox.bottomAnchor),
-        ])
-        wrapBox.layoutSubtreeIfNeeded()
-        _ = await wait(1) { false }
-        if let lm = wb.textView.layoutManager, let tc = wb.textView.textContainer, lm.numberOfGlyphs > 0 {
-            let first = lm.boundingRect(forGlyphRange: NSRange(location: 0, length: 1), in: tc)
-                .offsetBy(dx: wb.textView.textContainerOrigin.x, dy: wb.textView.textContainerOrigin.y)
-            let inWindow = wb.textView.convert(first, to: nil)
-            let clip = wb.scrollView.contentView
-            let gutterEnd = wb.scrollView.verticalRulerView.map { $0.convert($0.bounds, to: nil).maxX } ?? 0
-            let shown = clip.bounds.width - clip.contentInsets.left - clip.contentInsets.right
-            check(wb.textView.wraps && gutterEnd > 0 && inWindow.minX >= gutterEnd - 0.5
-                  && wb.textView.frame.width <= shown + 0.5,
-                  "a wrapped file's first column shows beside the gutter (glyph x \(inWindow.minX), gutter ends \(gutterEnd), "
-                  + "clip bounds \(clip.bounds), insets \(clip.contentInsets.left), text frame \(wb.textView.frame))")
-        } else {
-            check(false, "a wrapped file's first column shows beside the gutter (no layout)")
-        }
-        // The reply chip's anchor sits under the selection's last line, inside the host.
-        wb.onReply = { _ in }
-        wrapWindow.makeFirstResponder(wb.textView)
+        let wbSync = SideCodeBridge.sync(for: wb)
+        SideCodeBridge.update(wb, path: "Notes/wrap.md", replies: true)
+        wbSync.openEditorHere()
         let third = TextLines(wb.text).range(ofLines: 3...3)
-        wb.textView.setSelectedRange(NSRange(location: third.location, length: 4))
-        wb.updateReplyAnchor()
-        let anchor = wb.replyAnchor ?? .zero
-        check(anchor.y > 40 && anchor.y < 120 && anchor.x > 52 && anchor.x < 248,
-              "the reply chip sits under the selection (anchor \(anchor), host \(wrapBox.bounds), flipped \(wrapBox.isFlipped))")
-        wb.onReply = nil
+        await wbSync.selectForCheck(third.location ..< third.location + 4)
+        _ = await wait(2) { wb.selection.length == 4 }
+        let wrapMenu = await wbSync.read()?.menu ?? []
+        check(wb.wraps && wb.selection == NSRange(location: third.location, length: 4) && wrapMenu.contains("Reply to Line 3"),
+              "a Markdown file wraps, and its selection comes back to main for Reply (\(wb.selection), \(wrapMenu))")
         wb.close()
-        wrapWindow.contentView = nil
 
         // Big and binary files.
         let bigURL = repo.appendingPathComponent("Notes/big.txt")
@@ -464,7 +490,7 @@ extension SmokeTest {
         await big.load()
         var bigReadOnly = false
         if case .readOnly = big.mode { bigReadOnly = true }
-        check(bigReadOnly && !big.editable && !big.textView.isEditable, "a file over 2 MB opens read-only")
+        check(bigReadOnly && !big.editable, "a file over 2 MB opens read-only")
         big.close()
         try? fm.removeItem(at: bigURL)  // (keeps the Changes pane's later checks about the small files)
 

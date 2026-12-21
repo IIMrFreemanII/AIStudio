@@ -89,10 +89,11 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `changes.inspect`, `changes.diff {path, scope}`, `plans.inspect {select}`, `web.open {url}` (local files and
   about:blank in checks), `web.back`, `web.forward`, `web.reload`, `terminal.inspect {lines}` (read only),
   `code.open {path, line}`, `code.inspect {text}`, `code.edit {text | find, replace | insert, line, column}`,
-  `code.save`. Commit, push and Create Pull Request only where they refuse, on a repository the check makes. Controls
+  `code.save` (`code.inspect`'s `document` is the window's editor: `inSync`, `styledLines`, `folds`). Commit, push and Create Pull Request only where they refuse, on a repository the check makes. Controls
   by label: the rail's buttons (`Changes, 3`, `Hide the Side Panel`), `Filter files`, the tree's rows, `Widen`,
   `Expand`, `Reply`, `Commit message`, `Draft`, `Commit`, `Create Pull Request…`, `Approve`, `Keep Planning`,
-  `Enter a web address`, `Back`, `New Terminal`, `Add to Chat`; the native views `Editor`, `Web page`, `Terminal`,
+  `Enter a web address`, `Back`, `New Terminal`, `Add to Chat`; the code editor `Editor` (a `TextEditor`; ⌘F, ⌘L, its
+  menu's `Reply to Lines …`, `Copy Path and Lines …`); the native views `Web page`, `Terminal`,
   `PDF`, `Quick Look`; the chat's sheets `Create Pull Request`, `Memory`, `Scheduled Prompts` (docs/Automation.md ▸
   Side panel).
 - **Characters** (MetalGraphics sheets: the gallery over scene `main`, the editor, creator and memory sheet over it, each

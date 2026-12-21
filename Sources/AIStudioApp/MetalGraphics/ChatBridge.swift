@@ -2,11 +2,14 @@ import AIStudioLibrary
 import Agent
 import AppKit
 import ChatKit
+import CodeEditing
 import Foundation
 import MetalGraphicsLib
 import MGChat
 import MGSurfaces
 import Observation
+import PDFKit
+import QuickLookUI
 
 // This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
 
@@ -30,8 +33,8 @@ package final class ChatBridge {
     private var shownFront: UUID?
     private var activeObserver: NSObjectProtocol?
     private var previewURL: URL?
-    /// Makes the viewer's preview of a file (SwiftUI's `FilePreview`).
-    package static var makePreview: (@MainActor (AppModel, URL, String) -> NSView)?
+    /// The viewer's text file, read-only, shown in the tree's code editor.
+    private var previewBuffer: FileBuffer?
     /// Chats on a surface of their own (the 3D object's workspace, the Studio agent's panel), and the views of those
     /// drawn in a host of their own.
     private var extras: [UUID: ChatDocument] = [:]
@@ -197,7 +200,7 @@ package final class ChatBridge {
             Viewer3DBridge.current?.show(nil, in: Viewer3DBridge.chatViewer)
             put(viewer, \.shown, false)
             put(self.window, \.chatViewerShown, false)
-            self.previewURL = nil
+            self.showPreview(nil)
             return
         }
         let items = item.urls.enumerated().map { i, url -> ChatMediaItem in
@@ -221,18 +224,65 @@ package final class ChatBridge {
         let current = item.urls.indices.contains(item.index) ? item.urls[item.index] : nil
         let kind = items.indices.contains(item.index) ? items[item.index].kind : .image
         Viewer3DBridge.current?.show(kind == .model3D ? current : nil, in: Viewer3DBridge.chatViewer)
-        if let current, kind == .file, let make = Self.makePreview, current != self.previewURL {
-            self.previewURL = current
-            let title = items[item.index].title
-            nonisolated(unsafe) let app = self.app
-            self.store.chat("viewer").setHost("preview", NativeViewHost(label: "Preview", scrolling: .view) {
-                MainActor.assumeIsolated { app.map { make($0, current, title) } ?? NSView() }
-            })
-        }
+        self.showPreview(kind == .file ? current : nil)
         put(viewer, \.items, items)
         put(viewer, \.index, min(max(item.index, 0), max(items.count - 1, 0)))
         put(viewer, \.shown, true)
         put(self.window, \.chatViewerShown, true)
+    }
+
+    /// A file that isn't media, in the viewer: text or code read-only in the tree's code editor, Markdown rendered, a PDF
+    /// in `PDFView`, anything else through Quick Look.
+    private func showPreview(_ url: URL?) {
+        guard url != self.previewURL else { return }
+        self.previewURL = url
+        let chat = self.store.chat("viewer")
+        chat.setHost("preview", nil)
+        chat.setCode("preview", nil)
+        self.previewBuffer?.close()
+        self.previewBuffer = nil
+        var preview = ChatViewerPreview()
+        preview.revision = self.store.viewer.preview.revision + 1
+        guard let url else {
+            put(self.store.viewer, \.preview, preview)
+            return
+        }
+        switch PreviewKind.of(url) {
+        case .text, .markdown:
+            let markdown = PreviewKind.of(url) == .markdown
+            let buffer = FileBuffer(url: url, relPath: nil, editable: false, watch: false)
+            self.previewBuffer = buffer
+            Task { @MainActor [weak self] in
+                await buffer.load()
+                guard let self, self.previewBuffer === buffer else { return }
+                var shown = preview
+                if markdown {
+                    shown.kind = "markdown"
+                    shown.markdown = buffer.text
+                } else if buffer.loadError == nil {
+                    let sync = SideCodeBridge.sync(for: buffer)
+                    SideCodeBridge.update(buffer, path: "", replies: false)
+                    chat.setCode("preview", sync)
+                    shown.kind = "code"
+                }
+                put(self.store.viewer, \.preview, shown)
+            }
+        case .pdf:
+            let view = PDFView()
+            view.autoScales = true
+            view.displayMode = .singlePageContinuous
+            view.backgroundColor = .clear
+            view.document = PDFDocument(url: url)
+            chat.setHost("preview", NativeViewHost(view, label: "PDF", scrolling: .view))
+            preview.kind = "native"
+        default:
+            let view = QLPreviewView(frame: .zero, style: .normal) ?? QLPreviewView()
+            view.autostarts = true
+            view.previewItem = url as NSURL
+            chat.setHost("preview", NativeViewHost(view, label: "Quick Look", scrolling: .view))
+            preview.kind = "native"
+        }
+        put(self.store.viewer, \.preview, preview)
     }
 
     /// Opens attachments or media in the viewer (`ChatsModel.chatViewer`, which the SwiftUI viewer shows too).

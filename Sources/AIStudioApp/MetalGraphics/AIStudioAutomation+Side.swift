@@ -223,13 +223,13 @@ extension AIStudioAutomation {
                 side.scheduleAll()
                 await AutomationHost.settle()
                 try await Task.sleep(for: .milliseconds(80))
-                return try codeInspect(m)
+                return try await codeInspect(m)
             },
             "code.inspect": { a in
                 let (m, side) = try sideMirror(a)
                 side.scheduleAll()
                 await AutomationHost.settle()
-                return try codeInspect(m, full: a["text"].bool == true)
+                return try await codeInspect(m, full: a["text"].bool == true)
             },
             "code.edit": { a in
                 let (m, side) = try sideMirror(a)
@@ -253,7 +253,7 @@ extension AIStudioAutomation {
                         // line and column count from 1, as an editor shows them.
                         range = NSRange(location: line > lines.count ? ns.length : lines.offset(line: line, column: max(0, Int(a["column"].number ?? 1) - 1)), length: 0)
                     } else {
-                        range = buffer.textView.selectedRange()
+                        range = buffer.selection
                     }
                     text = insert
                 } else {
@@ -263,7 +263,7 @@ extension AIStudioAutomation {
                 try did(buffer.edit(replacing: range, with: text), "The edit was not taken.")
                 side.scheduleAll()
                 await AutomationHost.settle()
-                return try codeInspect(m)
+                return try await codeInspect(m)
             },
             "code.save": { a in
                 let (m, side) = try sideMirror(a)
@@ -272,7 +272,7 @@ extension AIStudioAutomation {
                 buffer.save()
                 side.scheduleAll()
                 await AutomationHost.settle()
-                return try codeInspect(m)
+                return try await codeInspect(m)
             },
         ]
     }
@@ -395,7 +395,7 @@ extension AIStudioAutomation {
         ]
     }
 
-    static func codeInspect(_ m: ChatMirror, full: Bool = false) throws -> AutomationValue {
+    static func codeInspect(_ m: ChatMirror, full: Bool = false) async throws -> AutomationValue {
         guard let rel = m.doc.openFiles.list.active else { return ["open": .bool(false), "tabs": .array(m.doc.openFiles.list.tabs.map { .string($0) })] }
         guard let buffer = m.doc.openFiles.buffers[rel] else {
             return ["open": .bool(true), "path": .string(rel), "text": .bool(false)]
@@ -413,9 +413,21 @@ extension AIStudioAutomation {
         case .partial: "partial"
         case .binary: "binary"
         }
+        // The window's document, read on its thread: what the editor shows, and whether it is the buffer's text.
+        let info = await SideCodeBridge.existing(buffer)?.read(text: true)
         let text = buffer.text
-        let sel = buffer.textView.selectedRange()
+        let sel = info.map { NSRange(location: $0.selection.lowerBound, length: $0.selection.count) } ?? buffer.selection
         let span = buffer.loaded && !text.isEmpty ? TextLines(text).lineSpan(of: sel) : 1...1
+        var document: AutomationValue = ["shown": .bool(false)]
+        if let info {
+            document = [
+                "shown": .bool(true), "length": .number(Double(info.length)), "lines": .number(Double(info.lines)),
+                "revision": .number(Double(info.revision)), "pending": .number(Double(info.pending)),
+                "inSync": .bool(info.pending == 0 && info.revision == buffer.revision && info.text == text),
+                "styledLines": .number(Double(info.styledLines)), "folds": .number(Double(info.folds)),
+                "canUndo": .bool(info.canUndo),
+            ]
+        }
         return [
             "open": .bool(true), "path": .string(rel), "loaded": .bool(buffer.loaded), "editable": .bool(buffer.editable),
             "state": .string(state), "mode": .string(mode), "dirty": .bool(buffer.isDirty),
@@ -426,7 +438,9 @@ extension AIStudioAutomation {
             "length": .number(Double((text as NSString).length)),
             "lines": .number(Double(TextLines(text).count)),
             "text": .string(full ? text : String(text.prefix(2000))),
-            "canUndo": .bool(buffer.undo.canUndo),
+            "canUndo": .bool(info?.canUndo ?? buffer.canUndo),
+            "revision": .number(Double(buffer.revision)),
+            "document": document,
         ]
     }
 }
