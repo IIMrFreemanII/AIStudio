@@ -2272,6 +2272,15 @@ of `--smoke-metalgraphics` three times slower and failed `media.play plays it`. 
   Agent app's agent can query AIStudio as it does the Storybook. `AgentCommandHost` says "This app has no app graph"
   until then.
 
+**Status (2026-12-21), settle after `inProcess`:** real, and fixed in the library (MetalGraphics #224). Once
+`AutomationHost.inProcess` had made its `LiveAutomation` (a `ui_*` tool on AIStudio, the Studio agent's fallback, a
+smoke check), it was the process's live backend for good, so every later `AutomationHost.settle()` of AIStudio's
+commands (29 call sites) waited for every window to go idle, up to 2 s each: a playing video never is. The backend
+`inProcess` makes now serves only while one of its requests runs; `settle()` outside them is what it was before.
+`SmokeTreeChrome` acts through `AutomationHost.inProcess` again instead of a `LiveAutomation` of its own. Measured
+back to back under the same load: `--smoke-metalgraphics` 139 s through `inProcess`, 139 s with its own backend, and
+`media.play plays it` passes.
+
 **6.9 What is left**
 - **Docs:**
   - README, CLAUDE.md, AGENTS.md, `docs/Automation.md` and the app-control skill: no SwiftUI shell; the menu bar
