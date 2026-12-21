@@ -2130,6 +2130,35 @@ Renderer. AIStudio's shell needs more:
   - `AgentLinkTests`-style: the link's `describe` lists AIStudio's commands;
   - live, the Agent app connects to a running AIStudio and runs `aistudio.inspect` and one `act`.
 
+**Status (2026-12-21): 6.6 done.**
+- Library (MetalGraphics #218): `AgentAppModel.KnownApp` has an optional `build` command and `executable` (relative
+  to the app's folder); entries saved before decode as `swift build --product` and `.build/debug/<App>`.
+  `Environment.siblingApps` lists AIStudio (`../AIStudio`: `scripts/build-app.sh Debug`, then
+  `build/AIStudio.app/Contents/MacOS/AIStudio`) when its folder is there; a remembered entry from a worktree takes its
+  command. `launch` and `app_relaunch` build with it; `agent.launchable` reports `build` and `executable`.
+- The app: `AIStudioAgentLink.serveIfWanted()` (`Sources/AIStudioApp/MetalGraphics/AIStudioAgentLink.swift`), one
+  call at did-finish-launching beside `AIStudioAutomation.enableIfRequested()`, for 6.4 to move into its hook.
+  - `AgentCommandApp.serve(app: "AIStudio", toolServer: "aistudio", about:, commands: { AIStudioAutomation.commands },
+    sourceRoot: AgentCommandApp.sourceRoot())`, after `prepare(chatsFolder: "AIStudioAgentChats")`.
+  - Served by debug builds at launch; release builds with `METALGRAPHICS_AGENT_LINK=1`; off with `=0`. Never under
+    XCTest, nor in an automated run (`ServerConnection.isAutomatedRun`, `--headless`) unless it sets `=1`.
+  - `about:` names AIStudio, points at docs/Automation.md, says not to start paid or real work unasked, and to rebuild
+    with `app_relaunch`: the host's `build` and `run_tests` tools run `swift build`, which can't compile MLX.
+  - `AIStudioAppCore` depends on `MetalGraphicsAgent` and `MetalGraphicsAgentUI`.
+- Checks:
+  - `--smoke-metalgraphics` gains `checkAgentLink` (no AIStudio test target links the app module): a smoke run
+    serves none; the serve rule's eight cases; the host answered in process (`AIStudioAgentLink.request`): describe
+    (AIStudio, tool server `aistudio`, 22 tools), `app_commands` lists all 354 commands, `app_command
+    aistudio.inspect` answers.
+  - Live: an MCP live session with `METALGRAPHICS_AGENT_LINK=1` and a temporary `METALGRAPHICS_CHAT_DIRECTORY`
+    served the link. Over its socket: `agent.host.describe`; `app_commands` (354); `app_command aistudio.inspect`
+    (1 ms); `ui_act` click "New Tab" (1 tab, then 2). The Agent app, launched headless, answered `agent.connect
+    {app: "AIStudio"}` and `agent.status` connected (22 tools), then disconnected. `audit` clean, `perf` idle (0.3 %
+    CPU), `logs` no errors.
+  - Coverage: 354 commands, 0 gaps. Incremental build of the change: about 1 min.
+  - Not run: a Claude turn in the Agent app driving AIStudio (it would be a paid model call), and the Agent app
+    building and launching AIStudio itself (that launch uses the user's real library).
+
 **6.7 The `ui_*` tools and the Studio agent on in-process automation**
 - **AIStudio's own windows.** Today the `ui_*` tools refuse AIStudio itself, and the accessibility API sees nothing
   in a copy of it. Instead:

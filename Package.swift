@@ -572,6 +572,8 @@ let package = Package(
                 "MGStudios",
                 mg("MetalGraphicsLib"),
                 mg("MetalGraphicsAutomation"),
+                mg("MetalGraphicsAgent"),
+                mg("MetalGraphicsAgentUI"),
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],

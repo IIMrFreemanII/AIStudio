@@ -67,3 +67,5 @@ docs, a test, a check in `--smoke-metalgraphics` (or a smoke run of its own), an
 live (`scripts/build-app.sh Debug` first) and fails on a command missing from the docs or from every smoke check and
 test, a menu item that neither maps to a command nor is ignored with a reason in `Tools/coverage.json`, or an app that
 doesn't go idle. A new menu item fails it until it maps to its command (or is ignored with its reason).
+Debug builds serve MetalGraphics' agent link (`AIStudioAgentLink`, `METALGRAPHICS_AGENT_LINK`), so the library's
+Agent app can drive AIStudio; never in an automated run unless asked (docs/Automation.md ▸ The agent link).

@@ -808,6 +808,32 @@ library already). Escape closes it.
 | `libraryAdd.add` | none | Add: into the library, installing on the targets on (a download); a LoRA row's request points the row at it |
 | `libraryAdd.cancel` | none | Cancel: closes the sheet and clears the request |
 
+## The agent link
+
+MetalGraphics' Agent app (`swift run Agent` in `../MetalGraphics`, a developer tool) connects to a running AIStudio
+and drives it: its agent works through `app_commands` and `app_command` (every command above), the `ui_*` tools on the
+MetalGraphics windows (`ui_inspect`, `ui_act`, `ui_wait`, `ui_capture`, `ui_audit`), `perf` and `app_logs`
+(`AIStudioAgentLink`, served at did-finish-launching through `AgentCommandApp.serve`, tool server `aistudio`).
+
+- **When.** Debug builds serve it at launch; release builds only with `METALGRAPHICS_AGENT_LINK=1`, and
+  `METALGRAPHICS_AGENT_LINK=0` turns it off. Never under XCTest, and not in an automated run (`--smoke-…`, `--perf-…`,
+  `--headless`, a session MCP launched) unless that run sets `METALGRAPHICS_AGENT_LINK=1`.
+- **Chats.** The Agent app keeps them (`AgentChats/AIStudio`); the link's own store is
+  `Application Support/MetalGraphics/AIStudioAgentChats` (`METALGRAPHICS_CHAT_DIRECTORY` moves it), apart from
+  AIStudio's chats.
+- **Launch.** The Agent app lists AIStudio under "Not running" when `../AIStudio` is beside the library, and builds it
+  with `scripts/build-app.sh Debug`, then starts `build/AIStudio.app/Contents/MacOS/AIStudio` (`agent.launch {app:
+  "AIStudio"}`; minutes, and against your real library: it is the app as you run it). Its `app_relaunch` rebuilds the
+  same way. The `build` and `run_tests` tools run `swift build`, which can't compile MLX's shaders: rebuild with
+  `app_relaunch`.
+- **Check without a window or a Claude turn.** An isolated session that serves the link: run the MCP client with
+  `METALGRAPHICS_AGENT_LINK=1` and `METALGRAPHICS_CHAT_DIRECTORY=<temp>` in its environment (the server passes them
+  to the app) and `launch` AIStudio live; then the Agent app (`launch` its executable headless) answers
+  `agent.connect {app: "AIStudio"}`, or speak the link's protocol to the socket in the discovery folder
+  (`/tmp/metalgraphics-automation-<uid>/*.json`, mode `agent-link`): `agent.host.describe`, then `agent.host.call`
+  with `tool`, `arguments` and a `turn` (`turnID`, `chatID`). The app graph comes in 6.8: until then the agent's
+  prompt says the app has none.
+
 ## Limits
 
 - The panel's buttons and rows ask the main thread to change the model, and the panel updates from it a moment
@@ -816,7 +842,8 @@ library already). Escape closes it.
 ## Checks
 
 - `build/AIStudio.app/Contents/MacOS/AIStudio --smoke-metalgraphics` (no model needed): the preview panel in the rail,
-  the store mirroring the tabs, the panel's requests, and every command above.
+  the store mirroring the tabs, the panel's requests, and every command above; the agent link (`checkAgentLink`:
+  when it serves, and its host answered in process: describe, `app_commands` listing every command, `app_command`).
 - `python3 Tools/test.py MGSurfacesTests`: the panel and its store headless (`UIHarness`).
 - `python3 Tools/coverage.py` (about 10 s, the built app, live): every command in this page or the app-control skill
   and in a smoke check or test, every menu item mapped to its command or ignored with its reason in

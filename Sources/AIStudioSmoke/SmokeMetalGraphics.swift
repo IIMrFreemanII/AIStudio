@@ -185,6 +185,7 @@ extension SmokeTest {
         await checkObjects3DSurface(model, check: check, run: run, commands: commands)
         await checkChatSurface(model, check: check, run: run)
         await checkSidePanel(model, check: check, run: run)
+        await checkAgentLink(check: check)
         say(ok ? "PASS" : "FAILED")
         return ok
     }
