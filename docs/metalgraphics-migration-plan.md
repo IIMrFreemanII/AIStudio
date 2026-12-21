@@ -1855,9 +1855,15 @@ the library's docs)
     work, so checks reach them only where they refuse, as `gate.run` and `plot.queue`. Unload Models:
     `models.unload` (`unloadModels()`, which now returns its task and refreshes the loaded list).
   - Window ▸ AIStudio: `window.show` runs SwiftUI's item, as `models.open` and `settings.open` run theirs.
-  - Still ignored: Help ▸ AIStudio Help (AppKit's), and Window ▸ Untitled*, which is not AppKit's window list but the
-    app's own list of open workflows and chats (⌘1–⌘9, each titled after its item: Untitled in a fresh session). It
-    has no command yet: `window.showOpenItem` steps by one, and an item by its index or title would map it.
+  - Window ▸ Untitled is not AppKit's window list but the app's own list of open workflows, movies, 3D objects and
+    recent chats (⌘1–⌘9, each titled after its item: Untitled in a fresh session). `window.showOpenItem` takes
+    `index` (1–9, as the shortcuts) or `title` and shows the item through `AppModel.show(_:)`, as the menu's items
+    do, from the same list (`windowMenuItems`, the first nine open items); with neither it steps as before. Only
+    Help ▸ AIStudio Help (AppKit's) is still ignored.
+    Checks: the same tests pass; `--smoke-metalgraphics` (an item by index and by title, refusing 0, 10 and an unknown
+    title), `--smoke-chrome`, `--smoke-explorer` pass; coverage 354 commands, only Help ▸ AIStudio Help ignored, no
+    gaps; live: `index` 1 and 2, the refusals, `by` still stepping, Window ▸ Untitled through the menu bringing the
+    first workflow back from the second; `audit` clean, idle, no log errors.
   - Checks: `MGSurfacesTests`, `MGChatTests`, `MGStudiosTests`, `AIStudioLibraryTests` pass (254 XCTest, 97
     swift-testing); MetalGraphics' `EditMenuDeleteTests` and its whole suite (but a `ProfilerServerTests` timing test under load,
     which passes alone); `--smoke-metalgraphics` (`queue.add`
@@ -1911,8 +1917,8 @@ the library's docs)
       `SideMirror`; `MGMappings`' SwiftUI hue colours, which nothing calls any more; and `SmokeChrome`, which checks
       MGDesign's floating menus, tooltips and popovers (`MGFloating`). Phase 6 moves `ChatQuoting` and deletes the
       rest with MGDesign.
-  - The coverage check ignores no menu item: all but one (5.11's fifth part). Every item of the app's own menus maps
-    to a command but Window ▸ Untitled* (the open items, ⌘1–⌘9, above); besides it only AppKit's own items are
+  - The coverage check ignores no menu item: done (5.11's fifth part). Every item of the app's own menus maps to a
+    command, the open items (⌘1–⌘9) to `window.showOpenItem`'s `index` and `title`; only AppKit's own items are
     ignored. Every surface's commands have a smoke check or a test (coverage 354 commands, no gaps).
   - `--perf-chats` and `--perf-stream` no slower than the SwiftUI chat's numbers in 5.4: yes. Release, the same chats
     (30 question/answer pairs, 143 KB each), two runs alike, the screen locked: switch between two kept chats 12 ms

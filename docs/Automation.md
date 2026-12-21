@@ -149,7 +149,7 @@ Files dropped on the window open, as before.
 | `window.panel` | `panel` (a raw value or title) | a rail button: opens the sidebar on it |
 | `window.home` | none | the rail's Home: the welcome page in front |
 | `window.show` | none | Window ▸ AIStudio (SwiftUI's item for the main window's scene, run as the user runs it): the main window brought forward, opened again once closed; `window` (`visible`, `key`, `miniaturized`) |
-| `window.showOpenItem` | `by` (1 or -1), or `last: true` | View ▸ Show Next / Previous Open Item (⇧⌘] / ⇧⌘[), or Switch to Last Used (⌃⇥); `item` names the one in front |
+| `window.showOpenItem` | `by` (1 or -1), `last: true`, `index` (1–9) or `title` | View ▸ Show Next / Previous Open Item (⇧⌘] / ⇧⌘[), Switch to Last Used (⌃⇥), or one of the Window menu's open workflows, movies, 3D objects and recent chats (⌘1–⌘9) by its place in that list (from 1) or its title; `item` names the one in front. `invalid_argument` for an index the list doesn't reach, `not_found` for a title it doesn't show |
 | `window.toggle` | `what` (`results`, `helper`, `inspector`), `on` | the title bar's Results, Graph Helper and Inspector buttons |
 | `window.resize` | `column` (`sidebar`, `helper`, `inspector`, `results`), `to` (points) | a handle's drag, clamped the same (240–420, 320–600, 280–460, 150–900); saved in the settings |
 

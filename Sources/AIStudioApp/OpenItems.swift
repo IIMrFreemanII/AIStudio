@@ -40,6 +40,9 @@ extension AppModel {
         tabs.map { .workflow($0.id) } + movies.map { .movie($0.id) } + objects.map { .object3d($0.id) } + chats.filter(\.isRecent).map { .chat($0.id) }
     }
 
+    /// The items the Window menu lists, ⌘1–⌘9: the first nine open items.
+    package var windowMenuItems: [FrontItem] { Array(openItems.prefix(9)) }
+
     func isOpen(_ item: FrontItem) -> Bool {
         switch item {
         case .workflow(let id): return tabs.contains { $0.id == id }

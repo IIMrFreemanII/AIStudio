@@ -495,8 +495,8 @@ struct AppCommands: Commands {
             Toggle("Welcome", isOn: Binding(get: { model.welcomeInFront }, set: { _ in model.showWelcome() }))
                 .keyboardShortcut("0", modifiers: .command)
             Divider()
-            let items = model.openItems
-            ForEach(Array(items.prefix(9).enumerated()), id: \.offset) { i, item in
+            let items = model.windowMenuItems
+            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                 Toggle(model.title(of: item), isOn: Binding(get: { item == model.frontItem }, set: { _ in model.show(item) }))
                     .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
             }

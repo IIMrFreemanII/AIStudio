@@ -32,6 +32,30 @@ extension SmokeTest {
         if await run("window.showOpenItem", ["last": true]) != nil {
             check(model.activeTabID == tab, "and with last, back to the last used")
         }
+        // Window ▸ <an open item> (⌘1–⌘9): by its place in the menu's list, and by its title.
+        second.name = "Smoke Second"
+        if let place = model.windowMenuItems.firstIndex(of: .workflow(second.id)),
+           let r = await run("window.showOpenItem", ["index": .number(Double(place + 1))]) {
+            check(model.activeTabID == second.id && r["item"].string == "Smoke Second", "window.showOpenItem with index shows the menu's item \(place + 1)")
+        } else {
+            check(false, "the Window menu lists the second workflow")
+        }
+        if let first = model.tabs.first(where: { $0.id == tab }).map(\.name),
+           await run("window.showOpenItem", ["title": .string(first)]) != nil {
+            check(model.activeTabID == tab, "window.showOpenItem with title shows the item of that title (\(first))")
+        }
+        for (arguments, code) in [(["index": 0] as AutomationValue, "invalid_argument"), (["index": 10], "invalid_argument"),
+                                  (["title": "No Such Item"], "not_found")] {
+            do {
+                _ = try await commands["window.showOpenItem"]!(arguments)
+                check(false, "window.showOpenItem refuses \(arguments)")
+            } catch let error as AutomationError {
+                check(error.code == code, "window.showOpenItem refuses \(arguments) (\(error.code))")
+            } catch {
+                check(false, "window.showOpenItem: \(error)")
+            }
+        }
+        check(model.activeTabID == tab, "and a refusal shows nothing else")
         model.closeTab(second.id)
         model.activate(tab)
         if let r = await run("window.inspect", .object([:])) {

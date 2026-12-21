@@ -70,7 +70,7 @@ phase 6 (the menu bar, the scenes, the Settings window's tab bar). The library's
 - **The main window** (MetalGraphics, scene `main`): one tree, the title bar row included (its toolbar's buttons by
   label: `Sidebar`, `Studio Agent`, `Cancel`, `XY Plot`, `Generate`, `Results`, `Graph Helper`, `Inspector`; the run
   target and the memory gauge are menus titled with their values); `window.inspect`,
-  `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.showOpenItem {by | last}`, `window.show` (Window ▸ AIStudio: the main window forward), `window.toggle {what, on}`, `window.resize {column, to}`.
+  `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.showOpenItem {by | last | index | title}` (with `index` or `title`, Window ▸ an open item, ⌘1–⌘9), `window.show` (Window ▸ AIStudio: the main window forward), `window.toggle {what, on}`, `window.resize {column, to}`.
   AppKit content owned by a model (web pages, widgets, the terminal, PDF, Quick Look, video) is a `NativeView`:
   automation sees the element, not its content.
 - **The welcome page** (MetalGraphics, scene `main`, in front with nothing open): `welcome.inspect`,

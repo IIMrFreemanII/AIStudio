@@ -131,10 +131,10 @@
         "Generate > Queue Workflow": "queue.add",
         "Generate > Load Model Now": "models.load",
         "Generate > Unload Models": "models.unload",
-        "Window > AIStudio": "window.show"
+        "Window > AIStudio": "window.show",
+        "Window > Untitled": "window.showOpenItem"
       },
       "ignoreMenus": {
-        "Window > Untitled*": "the app's list of open workflows and chats (⌘1–⌘9, each titled after its item: Untitled in a fresh session); no command maps one by index yet (window.showOpenItem steps by one)",
         "Help > AIStudio Help": "opens the help book: AppKit's own"
       }
     }
