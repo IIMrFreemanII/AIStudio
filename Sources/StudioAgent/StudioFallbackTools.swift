@@ -2,12 +2,18 @@ import AIStudioAppCore
 import Agent
 import AppKit
 import Foundation
+import ImageIO
 import LLMClient
 import AIStudioLibrary
+import MetalGraphicsAutomation
+import MetalGraphicsLib
+
+// This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
 
 /// The Studio agent's fallback: clicking and typing in AIStudio's main window like a person, for steps no other tool
-/// covers. It works inside the app (its own accessibility tree, a picture of its own window, events posted to itself),
-/// so it needs no macOS permission, and it never reaches the agent's panel.
+/// covers. It acts through the app's own automation (`AutomationHost.inProcess`: the input goes into the window's tree,
+/// nothing is posted to the event queue), so it needs no macOS permission, works with the app in the background and
+/// the screen locked, and never reaches the agent's panel. The overlay's pointer still flies to the target first.
 @MainActor
 package enum StudioFallback {
     /// The elements of the last `app_look`, by id, with their frames on screen.
@@ -17,7 +23,7 @@ package enum StudioFallback {
 
     package static func tools(_ s: StudioSession) -> [any AgentTool] {
         let target: [String: (String, String)] = [
-            "element": ("string", "A control's name from app_look (sidebar-tab:assets)"),
+            "element": ("string", "A control's name from app_look (sidebar-tab:assets), or its label (its text, a field's prompt, an icon's tooltip)"),
             "x": ("number", "Or a point in app_look's picture: pixels from the left"),
             "y": ("number", "… and from the top"),
         ]
@@ -60,12 +66,54 @@ package enum StudioFallback {
         return w
     }
 
+    /// Runs one automation request in the main window's tree (tests may replace it).
+    package static var execute: @MainActor (AutomationValue) async -> AutomationValue = { await AutomationHost.inProcess($0) }
+    /// The main window's tree, as automation names it: its scene.
+    static let scene = "main"
+    /// Menu items a key may not choose: they close or hide AIStudio or its window.
+    static let refuse: AutomationValue = ["menus": ["Quit", "Close", "Hide", "Minimize"]]
+
+    /// Lays out and draws the main window once, as automation does before it reads a tree: a covered window or a locked
+    /// screen draws nothing by itself.
+    package static func drawFrame() async {
+        _ = await execute(["op": "inspect", "window": .string(scene), "limit": 1])
+    }
+
+    package static func run(_ request: AutomationValue) async throws -> AutomationValue {
+        let result = await execute(request)
+        if result["error"] != .null { throw ToolError(result["error"]["message"].string ?? "the window refused the request") }
+        return result
+    }
+
+    /// The window's MetalGraphics view: what automation's points are in (top left origin, points).
+    package static func treeView(_ w: NSWindow) -> NSView? {
+        func find(_ v: NSView) -> NSView? {
+            if v is MetalWindowView { return v }
+            for sub in v.subviews { if let hit = find(sub) { return hit } }
+            return nil
+        }
+        return w.contentView.flatMap(find)
+    }
+
+    /// A point on screen as a point of the window's tree.
+    package static func treePoint(_ screen: CGPoint, in w: NSWindow) throws -> CGPoint {
+        guard let view = treeView(w) else { throw ToolError("AIStudio's main window has no tree to act on") }
+        let local = view.convert(w.convertPoint(fromScreen: screen), from: nil)
+        return CGPoint(x: local.x, y: view.isFlipped ? local.y : view.bounds.height - local.y)
+    }
+
+    /// A rectangle of the window's tree on screen.
+    package static func screenRect(_ tree: CGRect, in w: NSWindow) -> CGRect? {
+        guard let view = treeView(w) else { return nil }
+        let y = view.isFlipped ? tree.minY : view.bounds.height - tree.maxY
+        return w.convertToScreen(view.convert(CGRect(x: tree.minX, y: y, width: tree.width, height: tree.height), to: nil))
+    }
+
     // MARK: looking
 
     package static func look(_ s: StudioSession, query: String?) async throws -> ToolOutput {
         let w = try window(s)
-        // The window's named controls (the ones the pointer goes to), top to bottom. (Walking the accessibility tree
-        // from inside the app stalled on SwiftUI's elements.)
+        // The window's named controls (the ones the pointer goes to), top to bottom.
         let q = query?.lowercased()
         var found: [String: CGRect] = [:]
         var rows: [(CGRect, String)] = []
@@ -79,19 +127,20 @@ package enum StudioFallback {
         rows.sort { ($0.0.maxY, -$0.0.minX) > ($1.0.maxY, -$1.0.minX) }
         let lines = rows.prefix(300).map(\.1)
         elements = found
+        // The picture: the tree's own pixels, which a covered or locked screen doesn't stop.
         var images: [String] = []
-        if let view = w.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-            view.cacheDisplay(in: view.bounds, to: rep)
-            if let img = rep.cgImage, let url = GraphHelper.dataURL(img, maxSide: 1280) {
-                images.append(url)
-                // Image pixels per window point, after the picture was cut down to 1280 px on its long side.
-                let px = CGFloat(max(img.width, img.height))
-                let scale = CGFloat(img.width) / max(view.bounds.width, 1) * min(1, 1280 / px)
-                shot = (scale: scale, height: view.bounds.height)
-            }
+        if let view = treeView(w), let r = try? await run(["op": "capture", "window": .string(scene)]),
+           let base64 = r["image"].string, let png = Data(base64Encoded: base64),
+           let source = CGImageSourceCreateWithData(png as CFData, nil),
+           let img = CGImageSourceCreateImageAtIndex(source, 0, nil), let url = GraphHelper.dataURL(img, maxSide: 1280) {
+            images.append(url)
+            // Image pixels per window point, after the picture was cut down to 1280 px on its long side.
+            let px = CGFloat(max(img.width, img.height))
+            let scale = CGFloat(img.width) / max(view.bounds.width, 1) * min(1, 1280 / px)
+            shot = (scale: scale, height: view.bounds.height)
         }
         let head = "The main window (\(Int(w.frame.width))×\(Int(w.frame.height)) points\(images.isEmpty ? "" : "; picture attached")). "
-            + "Named controls (pass the name as element; x,y top-left in points, size):\n"
+            + "Named controls (pass the name as element; x,y top-left in points, size). A control's label works as element too:\n"
         return ToolOutput(head + (lines.isEmpty ? "(none matched)" : lines.joined(separator: "\n")), images: s.vision ? images : [])
     }
 
@@ -99,56 +148,50 @@ package enum StudioFallback {
         (a.raw[key] as? Double) ?? (a.raw[key] as? Int).map(Double.init) ?? (a.raw[key] as? String).flatMap(Double.init)
     }
 
-    /// A target's frame on screen: an element from the last look, or a point of its picture.
-    package static func target(_ s: StudioSession, _ a: ToolArgs) throws -> CGRect {
+    /// A target's frame on screen: an element from the last look (or any named control), a control by its label, or a
+    /// point of the last picture.
+    package static func target(_ s: StudioSession, _ a: ToolArgs) async throws -> CGRect {
         let w = try window(s)
         if let id = a.string("element"), !id.isEmpty {
-            guard let f = elements[id] ?? ScreenAnchors.frame(id) else { throw ToolError("no control named \(id) on screen: app_look lists them") }
+            if let f = elements[id] ?? ScreenAnchors.frame(id) { return f }
+            // Not a name: a label in the window's tree.
+            let r = try await run(["op": "inspect", "window": .string(scene), "label": .string(id), "visible": true, "limit": 2])
+            let b = r["elements"].array?.first?["bounds"] ?? .null
+            guard let x = b["x"].number, let y = b["y"].number, let width = b["width"].number, let height = b["height"].number,
+                  let f = screenRect(CGRect(x: x, y: y, width: width, height: height), in: w) else {
+                throw ToolError("no control named or labelled \(id) on screen: app_look lists the names")
+            }
             return f
         }
         guard let x = num(a, "x"), let y = num(a, "y") else { throw ToolError("say where: element, or x and y") }
         let scale = shot?.scale ?? 1
-        let height = shot?.height ?? (w.contentView?.bounds.height ?? w.frame.height)
-        let p = CGPoint(x: x / scale, y: height - y / scale)  // window points, bottom-left origin
-        let screen = w.convertPoint(toScreen: p)
-        return CGRect(x: screen.x - 2, y: screen.y - 2, width: 4, height: 4)
+        let p = CGPoint(x: x / scale, y: y / scale)  // tree points, top-left origin
+        guard let f = screenRect(CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4), in: w) else {
+            throw ToolError("AIStudio's main window has no tree to act on")
+        }
+        return f
+    }
+
+    /// The fields of an act at the middle of `rect` (on screen).
+    static func at(_ rect: CGRect, in w: NSWindow) throws -> [String: AutomationValue] {
+        let p = try treePoint(CGPoint(x: rect.midX, y: rect.midY), in: w)
+        return ["op": "act", "window": .string(scene), "point": [.number(Double(p.x)), .number(Double(p.y))]]
     }
 
     // MARK: input
 
-    package static func post(_ type: NSEvent.EventType, _ screen: CGPoint, in w: NSWindow, clicks: Int = 1) {
-        let p = w.convertPoint(fromScreen: screen)
-        if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                      windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1) {
-            NSApp.postEvent(e, atStart: false)
-        }
-    }
-
-    package static func keyEvent(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags, in w: NSWindow) {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                                        windowNumber: w.windowNumber, context: nil, characters: chars,
-                                        charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
-                NSApp.postEvent(e, atStart: false)
-            }
-        }
-    }
-
     package static func click(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
         let w = try window(s)
-        let rect = try target(s, a)
+        let rect = try await target(s, a)
         let count = max(1, min(a.int("count") ?? 1, 2))
         let right = a.bool("right")
         try await s.studio.act(rect: rect, StudioStep(doing: right ? "Right-clicking" : count == 2 ? "Double-clicking" : "Clicking",
                                                       done: right ? "Right-clicked" : count == 2 ? "Double-clicked" : "Clicked"), callID: id) {
-            s.studio.syntheticUntil = Date().addingTimeInterval(0.6)
-            w.makeKeyAndOrderFront(nil)
-            let p = CGPoint(x: rect.midX, y: rect.midY)
-            for k in 1...count {
-                post(right ? .rightMouseDown : .leftMouseDown, p, in: w, clicks: k)
-                post(right ? .rightMouseUp : .leftMouseUp, p, in: w, clicks: k)
-            }
-            try? await Task.sleep(for: .milliseconds(300))
+            var request = try at(rect, in: w)
+            request["action"] = "click"
+            if right { request["button"] = "right" }
+            if count > 1 { request["count"] = .number(Double(count)) }
+            _ = try await run(.object(request))
         }
         return "Clicked. app_look shows what changed."
     }
@@ -156,59 +199,63 @@ package enum StudioFallback {
     package static func type(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
         let w = try window(s)
         let text = try a.required("text")
-        let rect = a.string("element") != nil || num(a, "x") != nil ? try target(s, a) : nil
+        let rect = a.string("element") != nil || num(a, "x") != nil ? try await target(s, a) : nil
         try await s.studio.act(rect: rect, StudioStep(doing: "Typing “\(text.prefix(40))”", done: "Typed “\(text.prefix(40))”"), callID: id) {
-            w.makeKeyAndOrderFront(nil)
             if let rect {
-                s.studio.syntheticUntil = Date().addingTimeInterval(0.6)
-                post(.leftMouseDown, CGPoint(x: rect.midX, y: rect.midY), in: w)
-                post(.leftMouseUp, CGPoint(x: rect.midX, y: rect.midY), in: w)
-                try? await Task.sleep(for: .milliseconds(200))
+                var request = try at(rect, in: w)
+                request["action"] = "click"
+                _ = try await run(.object(request))
             }
-            let delay = s.studio.pace.typingRate.map { 1 / $0 } ?? 0
-            for ch in text {
-                s.studio.syntheticUntil = Date().addingTimeInterval(0.6)
-                let str = String(ch)
-                if ch == "\n" { keyEvent(36, "\r", [], in: w) } else { keyEvent(0, str, [], in: w) }
-                if delay > 0 { try? await Task.sleep(for: .seconds(delay)) } else { await Task.yield() }
+            // At the pace's typing rate, a character at a time (a line break is Return); at once when it has none.
+            let base: [String: AutomationValue] = ["op": "act", "window": .string(scene), "refuse": refuse]
+            func send(_ chunk: Substring) async throws {
+                for (i, line) in chunk.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                    if i > 0 { _ = try await run(.object(base.merging(["action": "key", "key": "return"]) { _, b in b })) }
+                    if !line.isEmpty { _ = try await run(.object(base.merging(["action": "type", "text": .string(String(line))]) { _, b in b })) }
+                }
             }
-            try? await Task.sleep(for: .milliseconds(150))
+            if let rate = s.studio.pace.typingRate {
+                for ch in text {
+                    try await send(Substring(String(ch)))
+                    try? await Task.sleep(for: .seconds(1 / rate))
+                }
+            } else {
+                try await send(Substring(text))
+            }
         }
         return "Typed \(text.count) characters."
     }
 
-    package static let keyCodes: [String: (UInt16, String)] = [
-        "return": (36, "\r"), "enter": (36, "\r"), "tab": (48, "\t"), "escape": (53, "\u{1b}"), "esc": (53, "\u{1b}"),
-        "delete": (51, "\u{7f}"), "backspace": (51, "\u{7f}"), "space": (49, " "),
-        "up": (126, "\u{F700}"), "down": (125, "\u{F701}"), "left": (123, "\u{F702}"), "right": (124, "\u{F703}"),
+    package static let keyNames: [String: String] = [
+        "return": "return", "enter": "return", "tab": "tab", "escape": "escape", "esc": "escape",
+        "delete": "delete", "backspace": "delete", "space": "space",
+        "up": "up", "down": "down", "left": "left", "right": "right",
     ]
 
     package static func key(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
-        let w = try window(s)
+        _ = try window(s)
         let keys = try a.required("keys").lowercased()
         let times = max(1, min(a.int("repeat") ?? 1, 20))
         var parts = keys.split(separator: "+").map(String.init)
         guard let last = parts.popLast() else { throw ToolError("keys is empty") }
-        var flags: NSEvent.ModifierFlags = []
+        var modifiers: [AutomationValue] = []
         for m in parts {
             switch m {
-            case "cmd", "command": flags.insert(.command)
-            case "shift": flags.insert(.shift)
-            case "option", "alt", "opt": flags.insert(.option)
-            case "ctrl", "control": flags.insert(.control)
+            case "cmd", "command": modifiers.append("command")
+            case "shift": modifiers.append("shift")
+            case "option", "alt", "opt": modifiers.append("option")
+            case "ctrl", "control": modifiers.append("control")
             default: throw ToolError("unknown modifier \(m)")
             }
         }
-        let (code, chars): (UInt16, String)
-        if let k = keyCodes[last] { (code, chars) = k } else if last.count == 1 { (code, chars) = (0, last) }
-        else { throw ToolError("unknown key \(last)") }
-        if flags.contains(.command), ["q", "w"].contains(chars) { throw ToolError("⌘\(chars.uppercased()) would close AIStudio or its window: not allowed") }
+        let key: String
+        if let k = keyNames[last] { key = k } else if last.count == 1 { key = last } else { throw ToolError("unknown key \(last)") }
+        if modifiers.contains("command"), ["q", "w"].contains(key) { throw ToolError("⌘\(key.uppercased()) would close AIStudio or its window: not allowed") }
         try await s.studio.act(rect: nil, StudioStep(doing: "Pressing \(keys)", done: "Pressed \(keys)"), callID: id) {
-            w.makeKeyAndOrderFront(nil)
+            var request: [String: AutomationValue] = ["op": "act", "window": .string(scene), "action": "key", "key": .string(key), "refuse": refuse]
+            if !modifiers.isEmpty { request["modifiers"] = .array(modifiers) }
             for _ in 0..<times {
-                s.studio.syntheticUntil = Date().addingTimeInterval(0.6)
-                keyEvent(code, chars, flags, in: w)
-                try? await Task.sleep(for: .milliseconds(60))
+                _ = try await run(.object(request))
             }
         }
         return "Pressed \(keys)\(times > 1 ? " \(times) times" : "")."
@@ -217,16 +264,17 @@ package enum StudioFallback {
     package static func scroll(_ s: StudioSession, _ a: ToolArgs, _ id: String) async throws -> String {
         let w = try window(s)
         let dy = a.int("dy") ?? 3
-        let rect = a.string("element") != nil || num(a, "x") != nil ? try target(s, a) : nil
-        let p = rect.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: w.frame.midX, y: w.frame.midY)
+        let rect = a.string("element") != nil || num(a, "x") != nil ? try await target(s, a) : nil
         try await s.studio.act(rect: rect, StudioStep(doing: "Scrolling", done: "Scrolled"), callID: id) {
-            s.studio.syntheticUntil = Date().addingTimeInterval(0.6)
-            let loc = CGPoint(x: p.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - p.y)  // CG coordinates: top-left
-            if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(-dy), wheel2: 0, wheel3: 0) {
-                cg.location = loc
-                if let e = NSEvent(cgEvent: cg) { NSApp.postEvent(e, atStart: false) }
+            var request: [String: AutomationValue]
+            if let rect { request = try at(rect, in: w) } else {
+                guard let view = treeView(w) else { throw ToolError("AIStudio's main window has no tree to act on") }
+                request = ["op": "act", "window": .string(scene), "point": [.number(Double(view.bounds.midX)), .number(Double(view.bounds.midY))]]
             }
-            try? await Task.sleep(for: .milliseconds(200))
+            request["action"] = "scroll"
+            // 12 points a line, as a wheel's line; positive dy shows what is further down.
+            request["delta"] = [0, .number(Double(dy) * 12)]
+            _ = try await run(.object(request))
         }
         return "Scrolled \(dy) lines."
     }

@@ -1,8 +1,10 @@
 import Foundation
 import LLMClient
 
-// The `ui_*` tools: the in-chat coding agent looks at and drives other macOS apps to test them. All platform work
-// goes through `ctx.ui` (a `UIDriving`); these tools parse arguments, check permissions and shape the answers.
+// The `ui_*` tools: the in-chat coding agent looks at and drives macOS apps to test them. All platform work goes
+// through a `UIDriving`: `ctx.ui` (accessibility) for most apps, and the one `ctx.automation` gives for a MetalGraphics
+// app (AIStudio itself, or another serving an automation session); these tools parse arguments, check permissions
+// and shape the answers.
 
 public enum UITools {
     public static let all: [any AgentTool] = [
@@ -24,10 +26,14 @@ public enum UITools {
         return ui
     }
 
-    /// The driver and the resolved app (preview and run both).
+    /// The driver and the resolved app (preview and run both): the app's automation when the router has it, else
+    /// accessibility. This app itself only through its automation.
     static func resolve(_ args: ToolArgs, _ ctx: ToolContext) throws -> (ui: any UIDriving, app: UIApp) {
         let ui = try driver(ctx)
-        let app = try UIPolicy.resolve(try args.required("app"), driver: ui, ownPID: ctx.ownPID)
+        let app = try UIPolicy.resolve(try args.required("app"), driver: ui, ownPID: ctx.ownPID, selfDriven: ctx.automation != nil)
+        let isSelf = app.pid == ctx.ownPID
+        if let automated = ctx.automation?.driver(for: app, isSelf: isSelf, accessibility: ctx.ui) { return (automated, app) }
+        if isSelf, let why = UIPolicy.refusal(app, ownPID: ctx.ownPID) { throw ToolError(why) }
         return (ui, app)
     }
 
@@ -86,9 +92,11 @@ public enum UITools {
 
     /// The common ending of a control action: wait, name the front window, attach a screenshot for vision models.
     static func finish(_ done: String, app: UIApp, args: ToolArgs, ctx: ToolContext, ui: any UIDriving) async throws -> ToolOutput {
-        try await Task.sleep(nanoseconds: 300_000_000)
+        let settle = ui.settleNanoseconds
+        if settle > 0 { try await Task.sleep(nanoseconds: settle) }
         var text = "\(done) in \(app.name)."
         if let title = await ui.frontWindowTitle(of: app), !title.isEmpty { text += " Front window: “\(title)”." }
+        if let changes = await ui.takeChanges() { text += " " + changes }
         var images: [String] = []
         if ctx.vision, ToolArgs.flag(args.raw["screenshot"]) != false, ui.access().screenRecording,
            let shot = try? await ui.screenshot(of: app, window: nil) {
@@ -121,7 +129,13 @@ public struct UIAppsTool: AgentTool {
             if !own, UIPolicy.refusal(app, ownPID: ctx.ownPID) != nil { continue }
             var l = "\(app.name) (\(app.bundleID ?? "no bundle id"), pid \(app.pid))"
             if app.isFrontmost { l += ", frontmost" }
-            if own { l += " — this is AIStudio, where this chat runs; can't be driven" }
+            let automated = ctx.automation?.driver(for: app, isSelf: own, accessibility: ctx.ui) != nil
+            if own {
+                l += automated ? " — this is AIStudio, where this chat runs: driven through its own automation, except its chats"
+                    : " — this is AIStudio, where this chat runs; can't be driven"
+            } else if automated {
+                l += " — a MetalGraphics app: driven through its automation"
+            }
             lines.append(l)
             for w in app.windows {
                 lines.append("  “\(w.title.isEmpty ? "(untitled)" : w.title)” \(Int(w.frame.width.rounded()))×\(Int(w.frame.height.rounded()))")
@@ -136,7 +150,7 @@ public struct UIAppsTool: AgentTool {
 public struct UIElementsTool: AgentTool {
     public init() {}
     public let name = "ui_elements"
-    public let description = "List the buttons, fields, menus and text in an app's window (its accessibility tree), each with an id like e12 that ui_click and ui_type accept. Cheaper and more exact than a screenshot. Ids last until the next ui_elements call."
+    public let description = "List the buttons, fields, menus and text in an app's window (its accessibility tree; for AIStudio itself and other MetalGraphics apps, their automation's), each with an id like e12 that ui_click and ui_type accept. Cheaper and more exact than a screenshot. Ids last until the next ui_elements call."
     public var parameters: JSONValue {
         schema(["app": ("string", UITools.appDescription),
                 "window": ("string", "Only the window whose title contains this"),

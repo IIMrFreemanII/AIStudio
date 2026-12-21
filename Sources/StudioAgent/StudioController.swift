@@ -441,9 +441,19 @@ package final class StudioController {
         try? await Task.sleep(for: .milliseconds(60))
         guard let target else { return }
         if !onScreen(target) {
-            // Below the fold (or not laid out yet, in a lazy list): its page scrolls to it.
+            // Below the fold (or not laid out yet, in a lazy list): its page scrolls to it. A covered window or a locked
+            // screen draws no frames of its own, so the scroll is laid out by frames asked for until the card is in view.
+            // It is done once the card is in view and has stopped moving.
             scrollRequest = (target, UUID())
-            try? await Task.sleep(for: .milliseconds(350))
+            let end = Date().addingTimeInterval(1.5)
+            var last: CGRect?
+            repeat {
+                await StudioFallback.drawFrame()
+                try? await Task.sleep(for: .milliseconds(50))
+                let now = frame(target)
+                if onScreen(target), let now, now == last { break }
+                last = now
+            } while Date() < end
         }
         while frame(target) == nil, Date() < deadline {
             try? await Task.sleep(for: .milliseconds(50))

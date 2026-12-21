@@ -212,6 +212,15 @@ phase 6 (the menu bar, the scenes). The library's own `app-control` skill (from 
 - Then `perf` with `duration: 1` (should be idle), `audit`, `logs` with `errors: true`, and `capture` only for a visual
   question.
 
+## The agents' UI tools
+
+AIStudio's own agents drive its windows through automation, not events: a coding chat's `ui_*` tools (the same names
+and arguments as for any app) reach AIStudio itself through `AutomationHost.inProcess`, refusing every chat's surface,
+the UI-control pill and the Quit, Close, Hide and Minimize keys, and reach another MetalGraphics app serving an
+automation session through its socket; any other app goes through accessibility. The Studio agent's `app_*` act on the
+main window's tree by anchor, label or picture point. Checks: `--smoke-ui-self`, `--smoke-studio-agent <url>`,
+`--smoke-ui`. Details: `docs/Automation.md` ▸ The agents' UI tools.
+
 ## The menu bar
 
 The menu bar is the SwiftUI shell's (`AppCommands`): `native` with `action: "menus"` lists it and `action: "menu"`,

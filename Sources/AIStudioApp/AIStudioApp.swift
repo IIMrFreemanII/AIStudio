@@ -25,10 +25,11 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
         for key in ["NSAutomaticDashSubstitutionEnabled", "NSAutomaticQuoteSubstitutionEnabled"] where own[key] == nil {
             d.set(false, forKey: key)
         }
-        // Smoke and check runs ignore saved window state (registration domain only, so the user's own setting is
-        // untouched): after a crash, restoring "no windows" left the window, and so the model, never created, and
-        // the run waited forever.
-        if SmokeTest.isLaunchHookRun { d.register(defaults: ["ApplePersistenceIgnoreState": true]) }
+        // Smoke and check runs and automation sessions ignore saved window state (registration domain only, so the
+        // user's own setting is untouched): after a crash, or a run that quit with no window, restoring "no windows"
+        // left the window, and so the model, never created, and the run waited forever (MCP's `launch` gave up).
+        let automated = ProcessInfo.processInfo.environment["METALGRAPHICS_AUTOMATION_MODE"] != nil
+        if SmokeTest.isLaunchHookRun || automated { d.register(defaults: ["ApplePersistenceIgnoreState": true]) }
     }
 
     package func applicationDidFinishLaunching(_ notification: Notification) {

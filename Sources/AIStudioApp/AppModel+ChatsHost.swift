@@ -15,6 +15,8 @@ import NodesRemote
 extension AppModel: ChatsHost {
     /// Registers the replies of the chats the features answer (all but plain chats, which ChatKit answers itself).
     func registerChatReplies() {
+        // Coding chats' `ui_*` tools reach AIStudio's own windows, and other MetalGraphics apps, through automation.
+        chatsModel.uiAutomation = UIAutomationRouter()
         chatsModel.replyHandlers = [
             .character: { [unowned self] doc, key, client, add, sibling in
                 // A retry is the same character's reply again; a new message goes to whoever answers it.
