@@ -1,5 +1,5 @@
 import GraphRuntime
-import SwiftUI
+import Foundation
 
 /// Geometry of a node card in graph coordinates. Node views, wires and socket hit-testing all use this, so they
 /// always agree on where a socket is.

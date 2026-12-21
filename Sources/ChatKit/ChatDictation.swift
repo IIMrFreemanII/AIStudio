@@ -1,7 +1,7 @@
 import AVFoundation
-import MGDesign
 import Speech
-import SwiftUI
+import Foundation
+import Observation
 
 /// The composer's microphone: what you say is typed into the draft as you speak (Apple's speech recognition, on this
 /// Mac when the language supports it, so nothing goes to a server). Click again to stop; the words stay to edit or send.
@@ -98,23 +98,5 @@ final class ChatDictation {
         case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
         default: return false
         }
-    }
-}
-
-/// The composer's microphone button.
-struct DictationButton: View {
-    @Bindable var doc: ChatDocument
-    private var dictation: ChatDictation { .shared }
-
-    var body: some View {
-        let on = dictation.isOn(doc)
-        Button { dictation.toggle(doc) } label: {
-            Image(systemName: on ? "mic.fill" : "mic").foregroundStyle(on ? MG.destructive : MG.label)
-        }
-        .accessibilityLabel(on ? "Stop Dictation" : "Dictate")
-        .buttonStyle(.mg(.icon))
-        .controlSize(.large)
-        .mgHelp(on ? "Stop listening (the words stay in the message)" : "Say your message: it's typed in as you speak")
-        .onDisappear { if dictation.isOn(doc) { dictation.stop() } }
     }
 }

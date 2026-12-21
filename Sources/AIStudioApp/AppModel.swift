@@ -385,9 +385,6 @@ package final class AppModel {
 
     /// Where workflows, presets and assets live.
     package let library: LibraryPaths
-    /// MGDesign's SwiftUI presenter: only the snapshot tool's renders still put it in their environment; it goes with
-    /// the snapshot tool (phase 5.11).
-    package let presenter = MGPresenter()
     /// The main window's alerts, drawn by its tree (`WindowAlerts`, phase 5.11).
     package let windowAlerts = WindowAlerts()
     /// Where model code asks (chats, characters, sessions, the side panel): the window's alerts, no SwiftUI.

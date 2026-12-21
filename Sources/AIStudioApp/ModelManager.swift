@@ -5,7 +5,6 @@ import MGDesign
 import MLXDiffusionCore
 import Observation
 import Security
-import SwiftUI
 import NodesRemote
 
 /// Installed models: catalog downloads in the models folder, plus folders the user added.

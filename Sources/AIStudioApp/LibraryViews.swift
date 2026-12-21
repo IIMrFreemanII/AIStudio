@@ -1,10 +1,8 @@
 import AppKit
 import GraphRuntime
-import MGDesign
 import MLXDiffusionCore
 import NodesRemote
 import NodesStandard
-import SwiftUI
 import UniformTypeIdentifiers
 
 /// What the Add sheet adds: a link, or a file from disk. `node`: a LoRA node to point at the new item.
@@ -28,79 +26,6 @@ func chooseLoRAFile() -> URL? {
 @MainActor func copy(_ s: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(s, forType: .string)
-}
-
-struct LibraryThumb: View {
-    let url: URL?
-    let kind: LoRARemote.Kind
-    var size: CGFloat = 48
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous).fill(MG.fill)
-            if let url, let image = NSImage(contentsOf: url) {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: kind == .lora ? "slider.horizontal.3" : "cube").foregroundStyle(MG.tertiaryLabel)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: MGRadius.md, style: .continuous))
-    }
-}
-
-struct FamilyBadge: View {
-    let family: String?
-    var body: some View {
-        Text(LoRASources.familyName(family))
-            .font(.mg(size: 10, weight: .medium))
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(Capsule().fill(MG.fill))
-            .foregroundStyle(MG.secondaryLabel)
-    }
-}
-
-/// "Mac ✓", "GPU ↓ 41 % …", "Mac —": where an item is installed.
-struct StateChip: View {
-    let title: String
-    let state: LinkLibrary.State
-
-    var body: some View {
-        HStack(spacing: 4) {
-            switch state {
-            case .installed: Image(systemName: "checkmark.circle.fill").foregroundStyle(MG.success)
-            case .working: MGSpinner().controlSize(.mini)
-            case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MG.warning)
-            case .checking: MGSpinner().controlSize(.mini)
-            case .absent, .unknown: Image(systemName: "minus.circle").foregroundStyle(MG.tertiaryLabel)
-            }
-            Text(text).lineLimit(1).truncationMode(.middle)
-        }
-        .font(.mg(size: 10).monospacedDigit())
-        .padding(.horizontal, 7).padding(.vertical, 2)
-        .background(Capsule().fill(MG.fill))
-        .foregroundStyle(MG.secondaryLabel)
-        .mgHelp(help)
-    }
-
-    var text: String {
-        switch state {
-        case .working(let line): return "\(title) · \(line)"
-        case .failed: return "\(title) · failed"
-        default: return title
-        }
-    }
-
-    var help: String {
-        switch state {
-        case .installed: return "Installed on \(title)"
-        case .absent: return "Not on \(title)"
-        case .unknown: return "\(title): not checked"
-        case .checking: return "Checking \(title)…"
-        case .working(let line): return line
-        case .failed(let why): return why
-        }
-    }
 }
 
 // MARK: - the LoRA nodes: picker and inspector card

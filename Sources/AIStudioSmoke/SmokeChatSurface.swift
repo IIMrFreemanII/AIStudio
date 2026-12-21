@@ -70,6 +70,8 @@ extension SmokeTest {
         }
         check(doc.draft == "a draft from the smoke", "the draft reaches the chat")
         _ = await run("chat.compose", ["text": ""])
+        // The field's text reaches the chat on main's next turns: wait for it, or Send would send the old draft.
+        for _ in 0 ..< 40 where !doc.draft.isEmpty { try? await Task.sleep(for: .milliseconds(25)) }
         check(await refuses("chat.send", .object([:]), "invalid_state") || doc.transcript.turns.count == 3, "chat.send refuses an empty draft")
         check(await refuses("chat.compose", ["mode": "plan"], "invalid_argument"), "chat.compose refuses a mode outside an agent chat")
         check(await refuses("chat.stop", .object([:]), "invalid_state"), "chat.stop refuses with no reply streaming")

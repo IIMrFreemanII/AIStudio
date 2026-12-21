@@ -2,7 +2,7 @@ import AppKit
 import GraphRuntime
 import AIStudioLibrary
 import MGDesign
-import SwiftUI
+import Foundation
 import UniformTypeIdentifiers
 
 /// Ready-made chains the Graph menu, the canvas and the inspector can splice into the current workflow

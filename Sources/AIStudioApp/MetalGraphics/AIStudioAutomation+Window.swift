@@ -37,6 +37,25 @@ extension AIStudioAutomation {
                 bridge.rail("home")
                 return try await settled()
             },
+            "window.showOpenItem": { a in
+                let model = try ready()
+                _ = try mainWindow()
+                // View ▸ Show Next Open Item (⇧⌘]) and Previous (⇧⌘[), or Switch to Last Used (⌃⇥) with `last`.
+                if a["last"].bool == true {
+                    model.switchToPrevious()
+                } else {
+                    guard let by = a["by"].number.map({ Int($0) }), by == 1 || by == -1 else {
+                        throw AutomationError("invalid_argument", "window.showOpenItem takes by (1 or -1), or last: true.")
+                    }
+                    model.selectOpenItem(offset: by)
+                }
+                var r = try await settled()
+                if case .object(var o) = r {
+                    o["item"] = .string(model.title(of: model.frontItem))
+                    r = .object(o)
+                }
+                return r
+            },
             "window.toggle": { a in
                 let model = try ready()
                 _ = try mainWindow()

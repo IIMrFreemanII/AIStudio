@@ -1,8 +1,6 @@
 import AIStudioLibrary
 import Agent
 import AppKit
-import MGDesign
-import SwiftUI
 import WebKit
 
 /// The web page of a coding chat's Browser tab. One web view per chat, kept while the chat is open, so switching tabs

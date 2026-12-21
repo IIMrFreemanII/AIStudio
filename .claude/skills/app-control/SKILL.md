@@ -1,13 +1,14 @@
 ---
 name: app-control
-description: Drive and check AIStudio through MCP. Use to launch the app live through MetalGraphics automation, call its commands (aistudio.inspect, tabs.*), act on and inspect its MetalGraphics surfaces (the MetalGraphics Preview panel, Settings ▸ General), take captures, or check it goes idle; and to know which surfaces still need the --smoke runs or the UIControl ui_* tools instead.
+description: Drive and check AIStudio through MCP. Use to launch the app live through MetalGraphics automation, call its commands (aistudio.inspect, tabs.*, chat.*, settings.*, …), act on and inspect its MetalGraphics windows (the main window, Settings, the Models and Prompt Builder windows, the Studio agent's panel), take captures, or check it goes idle.
 ---
 
 # Driving AIStudio
 
-AIStudio is half SwiftUI, half MetalGraphics while its UI moves (`docs/metalgraphics-migration-plan.md`). The
-library's own `app-control` skill (from the `metalgraphics` plugin) covers the MCP tools; this page is what differs
-here. Commands, labels and limits: `docs/Automation.md`.
+AIStudio's windows are MetalGraphics trees (`docs/metalgraphics-migration-plan.md`); only the shell is SwiftUI until
+phase 6 (the menu bar, the scenes, the Settings window's tab bar). The library's own `app-control` skill (from the
+`metalgraphics` plugin) covers the MCP tools; this page is what differs here. Commands, labels and limits:
+`docs/Automation.md`.
 
 ## Launch
 
@@ -59,16 +60,16 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - **Queue panel** (MetalGraphics, scene `main`, in the rail): `queue.open`, `queue.inspect`, `queue.clearFinished`,
   `queue.cancelAll`, `queue.cancel {id}` (a running job, or an XY plot's cells left), `queue.remove {id}`,
   `queue.move {from, to}` (a drag's arguments; refused with an XY plot queued). Queuing a job is the main window's
-  ⌘↩, still SwiftUI. Never `queue.cancelAll` or cancel a job the user started unasked.
+  ⌘↩ (or the toolbar's Generate). Never `queue.cancelAll` or cancel a job the user started unasked.
 - **Node Library** (MetalGraphics, scene `main`, in the rail): `nodes.open`, `nodes.inspect`, `nodes.search {query}`,
   `nodes.add {type}` (a click: at the centre of the graph). Dropping a node where it should go is a drag onto the
-  SwiftUI graph editor: real input only.
+  graph editor (`editor.drop`, or real input).
 - **The main window** (MetalGraphics, scene `main`): one tree, the title bar row included (its toolbar's buttons by
   label: `Sidebar`, `Studio Agent`, `Cancel`, `XY Plot`, `Generate`, `Results`, `Graph Helper`, `Inspector`; the run
   target and the memory gauge are menus titled with their values); `window.inspect`,
-  `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.toggle {what, on}`, `window.resize {column, to}`.
-  The SwiftUI not moved yet shows in `NativeView`s (`Centre`, `Graph Helper`, `Sidebar panel`): automation sees the
-  element, not its content.
+  `window.sidebar {open}`, `window.panel {panel}`, `window.home`, `window.showOpenItem {by | last}`, `window.toggle {what, on}`, `window.resize {column, to}`.
+  AppKit content owned by a model (web pages, widgets, the terminal, PDF, Quick Look, video) is a `NativeView`:
+  automation sees the element, not its content.
 - **The welcome page** (MetalGraphics, scene `main`, in front with nothing open): `welcome.inspect`,
   `welcome.ask {text}` (the Studio Agent: needs a language model), `welcome.start {kind}`, `welcome.showAll {panel}`,
   `welcome.open {id}`, `welcome.made {index|file}`, `welcome.reload`; its controls by label (the idea box's prompt,
@@ -189,7 +190,7 @@ here. Commands, labels and limits: `docs/Automation.md`.
   `assets.refresh`, `assets.show {id, viewer, compare}`, `assets.addToWorkflow {id}`, `assets.useAsReference {id}`,
   `assets.useAsFirstFrame {id}`, `assets.rename {id, name}`, `assets.trash {id}`, `assets.restore {id}`,
   `assets.copyToInput {id}`, `assets.favorite {id}`, `assets.dismiss`. A file's id is its path. A file drags onto
-  the SwiftUI graph editor as an AppKit drag (it leaves the panel's view): drive that with real input. Output lists
+  the graph editor as an AppKit drag (it leaves the panel's view): drive that with real input. Output lists
   the user's real output folder even in an isolated session: never `assets.trash` or `assets.favorite` a result
   unasked. Import, Reveal and the Finder buttons open nothing in an automated run.
 - **Presets** (MetalGraphics; the panel is scene `main`, in the rail; the gallery and Save as Preset are sheets on
@@ -204,11 +205,11 @@ here. Commands, labels and limits: `docs/Automation.md`.
 - Then `perf` with `duration: 1` (should be idle), `audit`, `logs` with `errors: true`, and `capture` only for a visual
   question.
 
-## The SwiftUI parts
+## The menu bar
 
-Not reachable through `inspect`/`act`. Their menu items are: `native` with `action: "menus"` lists the menu bar and
-`action: "menu"`, `path: "View > Wire Style > Curved"` runs one. Otherwise use the `--smoke-…` runs (README ▸ App;
-`--smoke-metalgraphics` for the preview), or computer use on the running app. A surface gets commands and labels here when it moves to MetalGraphics.
+The menu bar is the SwiftUI shell's (`AppCommands`): `native` with `action: "menus"` lists it and `action: "menu"`,
+`path: "View > Wire Style > Curved"` runs an item. Every item maps to its command in `Tools/coverage.json` (or is
+ignored there with its reason: AppKit's own, or real work like Queue Workflow); prefer the command.
 
 ## Check
 

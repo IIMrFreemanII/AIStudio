@@ -134,11 +134,13 @@ extension SmokeTest {
         await refuses("movie.export", ["folder": .string(folder.path)], "invalid_state")
         await refuses("movie.timeline", ["move": .string(first), "before": ""], "invalid_state")
 
-        // Move to Trash asks first; Cancel keeps it, Move to Trash deletes it.
+        // Move to Trash asks first; Cancel keeps it, Move to Trash deletes it. The question names the movie as the
+        // movies' list has it: wait for the title typed above to get there.
+        for _ in 0 ..< 40 where movies.movieSummaries.first(where: { $0.id == doc.id })?.title != "Smoke Harbour" {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         r = await run("movie.trash", ["id": .string(id)])
-        // Titled as the movies' list has it now (the title typed above may still be on its way there).
-        let listed = movies.movieSummaries.first { $0.id == doc.id }?.title
-        check(r?["trash"].string != nil && r?["trash"].string == listed, "Move to Trash… asks about the movie (\(r?["trash"].string ?? "nothing"))")
+        check(r?["trash"].string == "Smoke Harbour", "Move to Trash… asks about the movie (\(r?["trash"].string ?? "nothing"))")
         _ = await run("movie.trash", ["cancel": true])
         check(movies.movieSummaries.contains { $0.id == doc.id }, "Cancel keeps it")
         _ = await run("movie.trash", ["id": .string(id)])
