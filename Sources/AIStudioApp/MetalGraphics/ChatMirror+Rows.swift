@@ -556,7 +556,9 @@ extension ChatMirror {
             let url = folder.appendingPathComponent(name)
             let model3D = ext == "glb" || ext == "usdz"
             let title = model3D ? "3D model" : name.localizedCaseInsensitiveContains("turntable") ? "Turntable" : isDraft ? label : "Recording"
-            d.attachments.append(ChatAttachmentSpec(name: name, path: url.path, thumbnail: model3D ? "" : ChatsModel.posterURL(url).path,
+            // A 3D model's card shows its poster (rendered once, off main, beside the file).
+            let thumbnail = model3D ? Viewer3DBridge.posterPath(url) { [weak self] in self?.scheduleMirror() } : ChatsModel.posterURL(url).path
+            d.attachments.append(ChatAttachmentSpec(name: name, path: url.path, thumbnail: thumbnail,
                                                     kind: model3D ? .model3D : .video, help: "\(title) (click to play)",
                                                     action: self.act("toolFile:\(id):\(name)") { [weak self] in self?.bridge?.openViewer([url], index: 0, titles: [title]) }))
         }

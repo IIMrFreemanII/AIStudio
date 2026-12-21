@@ -1243,6 +1243,39 @@ the library's docs)
     `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach` and `--smoke-metalgraphics` pass.
   - Left for the UI step: the retopology edit gestures (`onEditPress`/`Drag`/`Release`) on the viewport's
     manipulation callbacks, markers' and lines' upload without a GPU wait, and moving `Model3DLive`'s users.
+- Done: 5.8, first part: the 3D viewers on `RenderViewport` (MGSurfaces' `Model3DPane`), the 3D object's workspace still
+  SwiftUI.
+  - `Viewer3DStore` (MGSurfaces) holds a model per viewer (`result`, `viewer`, `chat-viewer`, `file`, `object`,
+    `object-compare`) and asks the app for each viewer's viewport; `Model3DViewportSlot` shows it, a spinner while the
+    GLB loads, or why there is nothing (no GLB, no Metal 4, can't read it); `Model3DPane` puts the bar under it: the
+    four views (a segmented control), Inspect, the status, Lighting, Render, Export (GLB, USDZ, Open USDZ, Show in
+    Finder). The Lighting and Inspect menus are tree menus of `Model3DMenuLine`s (Viewer3D, no UI).
+  - `Viewer3DBridge` (AIStudioApp) makes one `Render3DViewportHost` per viewer the first time it shows a model, loads
+    the GLB off main (`Model3DLiveCache`), hands the host the model, the settings for the view and lighting, markers
+    and lines, and turns its clicks into picks and its edit gestures into `Model3DEditHooks`. Render's stills and
+    turntables and Export's save panels stay in the app (`Model3DStill`, `Model3DTurntable`).
+  - The results pane's and the full-window viewer's 3D results are the tree's: their `NativeView`s and
+    `MainResult3D`/`MainViewer3D` are gone; so are the chat viewer's 3D preview (`FilePreview` in a native view: the
+    tree's `chat-viewer` now) and `MediaCanvas`. A coding chat's Files pane shows a 3D file in a MetalGraphics host
+    of its own (`ChatSurfaceHosting.make3D`, scene `model3d-file`) until 5.5 moves the pane.
+  - The transcript's 3D model card shows the model's poster (`<file>.poster.png` beside it, rendered once off main).
+  - `Render3DViewportHost` takes the retopology's gestures: with `editing` on, a press, its drags and its release go
+    to main (`onEdit`, points y up as `Render3DView`'s); main decides whether the press is an edit, and one it refuses
+    orbits (`orbit(by:)`) or, if it never moved, is a click. Shift-, Option- and Command-clicks come through the
+    viewport's selection callback (box selection is on while editing); Option-drag orbits.
+  - `Model3DViewHandle` reads a `Model3DViewSource` (a viewer slot, or the SwiftUI `Render3DView` until the workspace
+    moves): the camera, the size, the model's bounds and picking, rays and the view-projection from Render3D's
+    statics. Viewer3D's non-UI parts moved out of its SwiftUI files (`Model3DScene`, `Model3DExport`).
+  - Found and fixed in the library (MetalGraphics #212): `MediaPlayer.setURL` swapped its content without unmounting
+    the old file's view, so the results pane going from a sound to a 3D model crashed on the next frames
+    (`MediaAudioView.frameDidUpdate`, `NativeClipView.hitTest`).
+  - Commands `viewer3d.*` (`inspect`, `orbit`, `frame`, `lighting`, `capture` into a temporary PNG).
+  - Checks: `Model3DPaneTests` (3, goldens light and dark; the viewport is a flat placeholder in goldens, no GPU
+    picture), `Render3DViewportHostTests` (+1: the edit gestures), `MGSurfacesTests`, `MGChatTests`;
+    `--smoke-metalgraphics` shows a GLB in the results pane, the viewer and the chat's viewer, drives `viewer3d.*`,
+    and waits for a still model to refine and stop drawing (64 samples; about 25 s with the window covered, its frames
+    throttled); `--smoke-object3d`, `--smoke-object3d-agent`, `--smoke-object3d-reach`, `--smoke-chat` pass;
+    coverage 285 commands, no gaps; live: a GLB in the results pane, audit clean, no log errors.
 - Done: 5.6, Characters, the first piece of the new `MGStudios` module (with `MGStudiosTests`).
   - In the window's tree, as MetalGraphics sheets: the gallery (cards, the group cast's pick cards), the editor on the
     library's `Form` (persona, look, photos and LoRAs, the character LoRA with its cost sheet, voice samples played

@@ -493,8 +493,7 @@ Typing in a field is kept on Return, or after a pause.
 ### Results and the viewer (MetalGraphics, scene `main`, the viewer over the window in it)
 
 The pane under the canvas shows the front tab's live preview or its shown result (a picture in the library's
-`ImageViewer`, two compared, a video or a sound in `MediaPlayer`; a 3D model is still the SwiftUI viewer, laid over
-the pane), with a strip of the tab's results. The viewer covers the window: the result zoomed and panned, ← → through
+`ImageViewer`, two compared, a video or a sound in `MediaPlayer`, a 3D model in the 3D viewer below), with a strip of the tab's results. The viewer covers the window: the result zoomed and panned, ← → through
 the tab's results, Escape to close.
 
 | Command | Arguments | Does |
@@ -515,6 +514,28 @@ size), `image.zoom {viewer, to | step, anchor}` (a zoom, `fit` or `actual`; or a
 `duration`, `position` in seconds, `playing`, `muted`), `media.play`, `media.pause`, `media.toggle {player}`,
 `media.seek {player, to | fraction}`. Each is the pointer's or the control's own path (docs/MediaViews.md in the
 library).
+
+### 3D viewers (MetalGraphics, scene `main`; a file's preview in a tree of its own, scene `model3d-file`)
+
+A 3D model is Render3D's frames in a `RenderViewport` (a `Render3DViewportHost` per viewer): drag to orbit, Shift-drag
+or a two-finger scroll to pan, the wheel or a pinch to zoom, F to frame it. Under it the bar: the four views
+(`Textured`, `Clay`, `Wireframe`, `Normals`, a segmented control), `Inspect` (the material views), the status (faces
+and vertices, `Ray tracing n/64` while it refines, a render's progress), `Lighting` (anchor `model3d-lighting`),
+`Render` (stills and turntables, through a save panel), `Export GLB…`, `Export USDZ…`, `Open USDZ`, `Show in Finder`.
+The viewers: `result` (the results pane), `viewer` (the full-window viewer), `chat-viewer` (a chat's media viewer),
+`file` (a coding chat's file preview), `object` and `object-compare` (the 3D object's workspace). A still model
+refines to 64 samples and then draws nothing.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `viewer3d.inspect` | none | `viewers`: `id`, `file`, `live`, `loading`, `empty` (why nothing shows), `view`, `status`, `busy`, `lighting` (`entry`, `title`, `checked`, `enabled`), `editing`, `picks`, `faces`, `vertices`, `camera` (`azimuth`, `elevation`, `zoom`, `distance`, `target`), `samples` (`done`, `target`), `size`, `framesDrawn` |
+| `viewer3d.orbit` | `viewer`; `azimuth`, `elevation`, `zoom` (a shot around the model, `animated`), or `dx`, `dy` (a drag in points) | the camera, as the agent's `set_camera` and a drag move it; the viewer's state |
+| `viewer3d.frame` | `viewer`, `animated` | F: the model framed again |
+| `viewer3d.lighting` | `viewer`; `entry` (a Lighting entry: `environment:<name>`, `rig:<name>`, `ground`, `rayTracing`, `whileMoving`, `smooth`, `depthOfField`, `bloom`, `vignette`), `view` (`textured`, `clay`, `wireframe`, `normals`, or an Inspect view: `base_color`, `roughness`, `metallic`, `ao`, `uv_checker`) | the Lighting menu's entry, the segmented control or Inspect |
+| `viewer3d.capture` | `viewer`, `size` (the long side, 64…4096, 1024) | a still from the viewer's camera, as Render ▸ Still, into a temporary PNG: `path`, `width`, `height` |
+
+Without `viewer`, a command takes the first viewer that shows a model (the object's first). Render's save panels and
+Export's are not driven by commands: `viewer3d.capture` is the still to check.
 
 ### The editor's sheets (MetalGraphics, on scene `main`)
 

@@ -44,39 +44,6 @@ struct MainSidebarPanel: View {
     }
 }
 
-/// A 3D result in the results pane: the SwiftUI viewer over the front tab's shown model.
-struct MainResult3D: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let doc = model.active
-        Group {
-            if doc.previewImage == nil, let url = doc.displayedMediaURL, doc.displayedMediaKind == .model3d {
-                MediaCanvas(url: url, kind: .model3d).id(url)
-            } else {
-                Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// A 3D result in the viewer: the SwiftUI viewer over it.
-struct MainViewer3D: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Group {
-            if let r = model.viewerResult, r.kind == .model3d, let url = r.url {
-                MediaCanvas(url: url, kind: .model3d).id(url)
-            } else {
-                Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 /// A coding chat's side panel and its rail, beside the MetalGraphics chat (as `ChatView` drew them).
 struct ChatSideColumn: View {
     @Environment(AppModel.self) private var model
@@ -148,7 +115,7 @@ final class ChatSizedHostingView<Content: View>: NSHostingView<Content> {
 enum MainWindowHosting {
     /// The three hosting views, with the app's environment. Their sheets and alerts go to the window's presenter,
     /// which ContentView draws over the whole window.
-    static func views(model: AppModel, store: ModelStore) -> (centre: NSView, sidebar: NSView, result3D: NSView, viewer3D: NSView) {
+    static func views(model: AppModel, store: ModelStore) -> (centre: NSView, sidebar: NSView) {
         func host<V: View>(_ view: V) -> NSView {
             NSHostingView(rootView: view
                 .environment(model).environment(store).environment(model.presenter)
@@ -159,6 +126,7 @@ enum MainWindowHosting {
         ChatBridge.makeSide = { model, doc in host(ChatSideColumn(doc: doc)) }
         ChatBridge.makeEditor = { model, doc in host(FileEditorArea(doc: doc, expanded: true).environment(model.chatsModel)) }
         ChatSurfaceHosting.make = { doc in AnyView(ChatSurfaceHostView(doc: doc).environment(model)) }
+        ChatSurfaceHosting.make3D = { url in AnyView(Model3DFileHostView(url: url).id(url)) }
         ChatBridge.makePreview = { model, url, title in
             host(FilePreview(url: url, title: title, onClose: { model.chatViewer = nil }, dark: true).environment(model.chatsModel))
         }
@@ -169,7 +137,7 @@ enum MainWindowHosting {
             view.onHeight = { [weak nativeHost] h in nativeHost?.setContentSize(CGSize(width: 600, height: h)) }
             return view
         }
-        return (host(MainCentre()), host(MainSidebarPanel()), host(MainResult3D()), host(MainViewer3D()))
+        return (host(MainCentre()), host(MainSidebarPanel()))
     }
 }
 

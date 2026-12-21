@@ -221,8 +221,11 @@ public final class ChatViewerView: SingleChildElement {
             media = ImageViewer("Chat Viewer", image: texture).padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
         case .video:
             media = MediaPlayer("Chat Viewer", url: URL(fileURLWithPath: item.path), autoplay: true).padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
-        case .file, .model3D:
-            // A 3D model, a text file, a PDF: the app's preview, in a native view (on top: nothing is over the viewer).
+        case .model3D:
+            // The app's 3D viewport (MGSurfaces' viewer "chat-viewer", which the app's bridge keeps on this file).
+            media = Model3DPane(id: "chat-viewer").padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
+        case .file:
+            // A text file, a PDF: the app's preview, in a native view (on top: nothing is over the viewer).
             if let host = store.chat("viewer").host("preview") {
                 media = NativeView(host).padding(Inset(left: 40, top: 56, right: 40, bottom: 40))
             } else {

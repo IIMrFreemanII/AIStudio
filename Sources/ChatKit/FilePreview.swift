@@ -88,7 +88,8 @@ package struct FilePreview: View {
                     case .image: ImagePreview(url: url, revision: revision)
                     case .video: ChatVideoPlayer(url: url, autoplay: autoplay, start: videoStart).padding(8)
                     case .audio: AudioResultView(url: url)
-                    case .model3d: Model3DView(url: url)
+                    case .model3d:
+                        if let make = ChatSurfaceHosting.make3D { make(url) } else { Color.clear }
                     case .pdf: PDFPreview(url: url, revision: revision)
                     case .markdown:
                         if source { TextFilePreview(url: url, line: line, revision: revision, external: buffer) } else if let buffer {

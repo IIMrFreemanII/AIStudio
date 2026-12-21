@@ -16,7 +16,7 @@ public enum ResultsShows: String, Sendable {
     case compare
     case video
     case audio
-    /// A 3D model: drawn by the SwiftUI viewer laid over the pane, until the window moves (4.7).
+    /// A 3D model: the app's viewport (`Model3DPane`, a `Render3DViewportHost`'s frames).
     case model3d
 }
 
@@ -37,7 +37,7 @@ public final class ResultsModel {
     public var canOpenViewer: Bool = false
     public var showsStrip: Bool = false
 
-    /// The viewer covers the pane: its native view (a 3D model), which would draw above the viewer, hides.
+    /// The viewer covers the pane: its 3D model stops drawing.
     public var underViewer: Bool = false
 
     public init() {}
@@ -104,18 +104,6 @@ public final class ResultsStore: @unchecked Sendable {
 
     public let model = ResultsModel()
     public let viewer = ViewerModel()
-    /// A 3D model shown: the SwiftUI viewer, until it moves. Set on main by the window's bridge.
-    public var model3D: NativeViewHost? {
-        get { self.lock.withLock { self.model3DHost } }
-        set { self.lock.withLock { self.model3DHost = newValue } }
-    }
-    private var model3DHost: NativeViewHost?
-    /// The viewer's 3D model: the SwiftUI viewer, as `model3D`.
-    public var viewer3D: NativeViewHost? {
-        get { self.lock.withLock { self.viewer3DHost } }
-        set { self.lock.withLock { self.viewer3DHost = newValue } }
-    }
-    private var viewer3DHost: NativeViewHost?
     private let lock = NSLock()
     private var ids: [String] = []
     private var items: [String: ResultThumbItem] = [:]
@@ -155,12 +143,12 @@ public final class ResultsPanel: SingleChildElement {
     @Bindable let model: ResultsModel
     let store: ResultsStore
     @State var strip: [ModelsRowID] = [ModelsRowID("strip")]
-    let model3D: NativeViewHost
+    /// The 3D viewer's slot (`Viewer3DStore`'s "result").
+    @State var model3D: [ModelsRowID] = [ModelsRowID("result")]
 
     public init(store: ResultsStore = .shared) {
         self.model = store.model
         self.store = store
-        self.model3D = store.model3D ?? NativeViewHost(label: "3D model") { NSView() }
         super.init()
     }
 
@@ -224,7 +212,8 @@ public final class ResultsPanel: SingleChildElement {
                         MediaPlayer("Result", url: self.model.media, kind: .audio)
                     }
                     if self.model.shows == .model3d && !self.model.underViewer {
-                        NativeView(self.model3D).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        VList(spacing: 0, items: self.model3D) { row in Model3DPane(id: row.id) }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
         
                     if self.model.showsStrip {
@@ -322,12 +311,12 @@ public final class ResultThumb: SingleChildElement {
 public final class ViewerPanel: SingleChildElement {
     @Bindable let model: ViewerModel
     let store: ResultsStore
-    let model3D: NativeViewHost
+    /// The 3D viewer's slot (`Viewer3DStore`'s "viewer").
+    @State var model3D: [ModelsRowID] = [ModelsRowID("viewer")]
 
     public init(store: ResultsStore = .shared) {
         self.model = store.viewer
         self.store = store
-        self.model3D = store.viewer3D ?? NativeViewHost(label: "3D model") { NSView() }
         super.init()
     }
 
@@ -354,7 +343,9 @@ public final class ViewerPanel: SingleChildElement {
                 MediaPlayer("Viewer", url: self.model.media, kind: .video).padding(40)
             }
             if self.model.shows == .model3d {
-                NativeView(self.model3D).padding(.vertical, 64).padding(.horizontal, 40)
+                VList(spacing: 0, items: self.model3D) { row in Model3DPane(id: row.id) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.vertical, 64).padding(.horizontal, 40)
             }
             if self.model.shows == .audio {
                 MediaPlayer("Viewer", url: self.model.media, kind: .audio).padding(40)

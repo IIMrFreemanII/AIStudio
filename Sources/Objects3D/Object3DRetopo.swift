@@ -342,7 +342,7 @@ extension Object3DDocument {
     private func retopoVisible(_ p: SIMD3<Float>, tolerance: Float? = nil) -> Bool {
         guard let r = retopo else { return false }
         if r.xray { return true }
-        guard let cam = viewHandle.cameraPosition, let picking = viewHandle.view?.picking else { return true }
+        guard let cam = viewHandle.cameraPosition, let picking = viewHandle.picking else { return true }
         let d = p - cam
         let dist = simd_length(d)
         if dist < 1e-9 { return true }

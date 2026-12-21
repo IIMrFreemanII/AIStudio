@@ -147,6 +147,45 @@ private final class Harness {
         #expect(clicks.count == 2 && clicks[1].hit == nil)
     }
 
+    /// The retopology's gestures: with `editing` on, a press, its drags and its release go to main (y up) and the
+    /// camera stays; a press main refuses becomes an orbit through `orbit(by:)`; with `editing` off a drag orbits.
+    @Test(.enabled(if: gpu)) func editGesturesGoToMainAndARefusedPressOrbits() throws {
+        let h = try Harness()
+        h.app.settle(maxFrames: 120)
+        var events = [Render3DViewportHost.EditEvent]()
+        h.host.editing = true
+        h.host.onEdit = { events.append($0) }
+        let before = h.host.camera
+        h.window.drag(from: h.center, to: h.center + [30, -10])
+        h.app.step()
+        h.app.step()
+        #expect(h.host.camera == before, "an edit's drag doesn't move the camera")
+        guard case .press(let p, _)? = events.first else { Issue.record("no press: \(events)"); return }
+        #expect(abs(p.x - h.viewport.hitSize.x / 2) < 1 && abs(p.y - h.viewport.hitSize.y / 2) < 1)
+        #expect(events.contains { if case .drag = $0 { return true }; return false })
+        guard case .release(let end, let dragged)? = events.last else { Issue.record("no release: \(events)"); return }
+        #expect(dragged)
+        #expect(abs(end.x - (p.x + 30)) < 1 && abs(end.y - (p.y + 10)) < 1, "y up: a drag up is +y")
+        // A click: a press and a release that didn't drag (main turns it into the tool's click).
+        events = []
+        h.window.click(at: h.center)
+        h.app.step()
+        #expect(events.count == 2)
+        if case .release(_, let dragged)? = events.last { #expect(!dragged) } else { Issue.record("no release") }
+        // Main refused the press: its drags orbit.
+        h.host.orbit(by: [30, 0])
+        h.app.step()
+        #expect(h.host.camera.yaw != before.yaw)
+        // Editing off: a drag orbits again and nothing goes to main.
+        h.host.editing = false
+        events = []
+        let orbited = h.host.camera
+        h.window.drag(from: h.center, to: h.center + [30, 0])
+        h.app.step()
+        #expect(events.isEmpty && h.host.camera.yaw != orbited.yaw)
+        #expect(h.app.settle(maxFrames: 120) != nil)
+    }
+
     @Test(.enabled(if: gpu && RenderDevice.shared!.supportsRayTracing))
     func accumulationRunsToItsTargetThenTheWindowGoesIdle() throws {
         let h = try Harness(settings: {
