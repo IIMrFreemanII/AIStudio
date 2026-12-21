@@ -2281,6 +2281,35 @@ commands (29 call sites) waited for every window to go idle, up to 2 s each: a p
 back to back under the same load: `--smoke-metalgraphics` 139 s through `inProcess`, 139 s with its own backend, and
 `media.play plays it` passes.
 
+**Status (2026-12-21), the app graph:** done.
+- Library first (MetalGraphics #225): `AgentCommandHost` takes an app's graph providers (`AgentCommandApp.serve(…,
+  graph:)`, `installGraph(_:session:)`) and adds the session's chats, app events and the windows; the `graph_*` tools
+  and the per-turn `<graph>` block then answer, over the link too.
+- `AIStudioGraph` (a new target, Foundation and `AppGraph` only): `AIStudioGraphContent` makes the nodes and links
+  from plain snapshots: the open workflows (`mg://workflow/<tab>`, each node with its type and run status, the wires
+  as `feeds`, the outputs on screen), the history's newest 200 results (`made` by the open workflow of the same name),
+  AIStudio's own chats (`mg://conversation/<id>`, `talks_as` their characters, `shapes` their 3D object), the saved
+  characters, the open movies with their scenes and cast, the open 3D objects (`has_chat`).
+- Three providers in the app (`AIStudioGraph.swift`: workflows, chats, studios) read the models into snapshots; a
+  provider's stamp is its snapshot, so an unchanged model is not built again. Pull-only, nothing per frame.
+- The link's host has the graph (the Agent app's `graph_*` tools answer for AIStudio; its prompt names them), and the
+  `appgraph.query`, `appgraph.explain`, `appgraph.path`, `appgraph.report`, `appgraph.inspect` commands read it with
+  the windows' controls (the library's `graph.*` app-graph commands renamed: `graph.*` are the canvas's).
+- Checks:
+  - `AIStudioGraphTests` (4: every document a node with its links; query, explain, path and report; an unchanged
+    model not read again and a change seen; the history cut at its limit): pass.
+  - `--smoke-metalgraphics` gains `checkAppGraph` (every `appgraph.*` command on the open workflow, a rename seen, a
+    new chat, movie and 3D object read, the link's `graph_query` and per-turn block): passes, 98 s.
+  - Coverage: 359 commands, 0 gaps.
+  - Live through MCP (an isolated session): `appgraph.inspect` 23 ms for 184 nodes (6 workflow nodes, 100 results,
+    68 window elements), again 21 ms (the windows are read every time; AIStudio's providers were not), `appgraph.query
+    Sampler` 22 ms, `appgraph.report` 14 ms; after `tabs.new` 42 ms. `audit` clean, `perf duration:1` idle (0.9 %
+    CPU), `logs errors` empty.
+  - Not run: a Claude turn in the Agent app using the graph (a paid model call); the link's graph is checked in
+    process (`agent.host.graphTool`, `agent.host.graphSummary`), as `checkAgentLink` does.
+  - Found: an isolated session's output folder is still the user's real one (`~/Pictures/AIStudio`; the library is a
+    temporary one), so the history, and so the graph's results, list the user's real result files (read only).
+
 **6.9 What is left**
 - **Docs:**
   - README, CLAUDE.md, AGENTS.md, `docs/Automation.md` and the app-control skill: no SwiftUI shell; the menu bar
