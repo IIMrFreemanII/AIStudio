@@ -6,7 +6,7 @@ import CodeEditing
 import Foundation
 import LLMClient
 import MGDesign
-import SwiftUI
+import MGChat
 import ChatKit
 
 extension SmokeTest {
@@ -78,7 +78,8 @@ extension SmokeTest {
 
         // The side panel is open by default, on Files; the rail at the right edge switches panes, and its toggle hides
         // the panel and shows it again on its pane.
-        check(doc.sidePanel == .files && MGTestAnchors.frame("side-panel") != nil, "a new coding chat shows the side panel on Files")
+        let firstShown = await waitAnchors(["side-panel", "side-rail", "side-tab:changes", "side-panel-toggle"])
+        check(doc.sidePanel == .files && firstShown, "a new coding chat shows the side panel on Files")
         check(MGTestAnchors.frame("side-tab:changes") != nil && MGTestAnchors.frame("side-panel-toggle") != nil
               && MGTestAnchors.frame("side-tab:flow") == nil,
               "the rail has the panes and the toggle (no Flow item without a run)")
@@ -90,11 +91,13 @@ extension SmokeTest {
         await settle()
         check(doc.sidePanel == nil && doc.transcript.sidePanelClosed == true && !model.chatsModel.sidePanelShown(doc),
               "the toggle hides the panel")
-        check(MGTestAnchors.frame("side-panel") == nil && MGTestAnchors.frame("side-rail") != nil
-              && MGTestAnchors.frame("side-tab:terminal") != nil, "with the panel hidden, the rail stays")
+        let panelGone = await wait(3) { MGTestAnchors.frame("side-panel") == nil }
+        let railStays = await waitAnchors(["side-rail", "side-tab:terminal"])
+        check(panelGone && railStays, "with the panel hidden, the rail stays")
         model.chatsModel.toggleSidePanel(doc)
         await settle()
-        check(doc.sidePanel == .plans && model.chatsModel.sidePanelShown(doc) && MGTestAnchors.frame("side-tab:plans") != nil,
+        let plansBack = await waitAnchors(["side-tab:plans", "side-panel"])
+        check(doc.sidePanel == .plans && model.chatsModel.sidePanelShown(doc) && plansBack,
               "showing it again keeps its pane")
         model.chatsModel.toggleSidePanel(doc, .plans)
         check(doc.sidePanel == nil, "clicking the shown pane's item hides the panel")
@@ -103,14 +106,13 @@ extension SmokeTest {
 
         // A width each: resizing Changes leaves Plans' width alone.
         let widths = AppDefaults.shared.string(forKey: "sidePanelWidths")
-        var json = ""
-        let changesWidth = SidePanelWidths.binding(Binding(get: { json }, set: { json = $0 }), .changes)
-        changesWidth.wrappedValue = 610
+        let json = SidePanelWidths.setting("", .changes, 610)
         check(SidePanelWidths.width(json, .changes) == 610 && SidePanelWidths.width(json, .plans) == SidePanelWidths.defaultWidth(.plans)
               && SidePanelWidths.width(json, .web) == 560, "each pane keeps its own width")
         AppDefaults.shared.set("{\"terminal\":700}", forKey: "sidePanelWidths")
         model.chatsModel.showSidePanel(doc, .terminal)
         await settle()
+        _ = await wait(3) { abs((MGTestAnchors.frame("side-panel")?.width ?? 0) - 700) < 2 }
         let shownWidth = MGTestAnchors.frame("side-panel")?.width ?? 0
         check(abs(shownWidth - 700) < 2, "the panel shows at the pane's width (\(shownWidth))")
         AppDefaults.shared.set(widths, forKey: "sidePanelWidths")
@@ -123,16 +125,19 @@ extension SmokeTest {
         model.chatsModel.showSidePanel(doc, .changes)
         model.chatsModel.openFlowPanel("smokeflw", in: doc)
         await settle()
-        check(doc.sidePanel == .flow && MGTestAnchors.frame("side-tab:flow") != nil && MGTestAnchors.frame("flow-close") != nil,
+        let flowShown = await waitAnchors(["side-tab:flow", "flow-close"])
+        check(doc.sidePanel == .flow && flowShown,
               "opening a run shows it in the panel, with a Flow item on the rail")
         model.chatsModel.showSidePanel(doc, .terminal)
         await settle()
-        check(doc.sidePanel == .terminal && doc.flowPanelRunID == "smokeflw" && MGTestAnchors.frame("side-tab:flow") != nil,
+        let flowKept = await waitAnchors(["side-tab:flow"])
+        check(doc.sidePanel == .terminal && doc.flowPanelRunID == "smokeflw" && flowKept,
               "another pane keeps the run on the rail")
         model.chatsModel.toggleSidePanel(doc, .flow)
         model.chatsModel.closeFlowPanel(doc)
         await settle()
-        check(doc.flowPanelRunID == nil && doc.sidePanel == .terminal && MGTestAnchors.frame("side-tab:flow") == nil,
+        let flowGone = await wait(3) { MGTestAnchors.frame("side-tab:flow") == nil }
+        check(doc.flowPanelRunID == nil && doc.sidePanel == .terminal && flowGone,
               "Close Run takes the item off and goes back to the pane before the run")
         doc.transcript.sidePanel = SidePanel.flow.rawValue
         check(doc.sideTab == .files, "a chat saved on a run's pane opens on Files (the run isn't saved)")
@@ -147,11 +152,11 @@ extension SmokeTest {
               "the tree has the project's files: \(files.sorted())")
         check(!files.contains("build/out/x.txt"), "git-ignored files are left out")
         await settle()
-        check(MGTestAnchors.frame("side-panel") != nil, "the side panel is shown")
-        check(MGTestAnchors.frame("file-row:Sources") != nil, "a top-level folder row is shown")
+        check(await waitAnchors(["side-panel"]), "the side panel is shown")
+        check(await waitAnchors(["file-row:Sources"]), "a top-level folder row is shown")
         doc.expandedFolders = ["Sources"]
         await settle()
-        check(MGTestAnchors.frame("file-row:Sources/App") != nil, "an opened folder shows its contents")
+        check(await waitAnchors(["file-row:Sources/App"]), "an opened folder shows its contents")
         let rows = doc.fileTree?.rows(expanded: [], filter: "main") ?? []
         check(rows.map(\.path) == ["Sources", "Sources/App", "Sources/App/main.swift"], "the filter finds a file in its folders")
 
@@ -289,9 +294,8 @@ extension SmokeTest {
                   "the model gets the path, the lines and their text (\(turn.textForModel.prefix(80)))")
             doc.replyTo = nil
         }
-        check(MGTestAnchors.frame("file-row:Sources/App/main.swift") != nil, "the opened file's folders open")
-        check(MGTestAnchors.frame("file-tab:\(mainRel)") != nil && MGTestAnchors.frame("files-expand") != nil
-              && MGTestAnchors.frame("files-widen") != nil, "the tab strip shows the tab, Widen and Expand")
+        check(await waitAnchors(["file-row:Sources/App/main.swift"]), "the opened file's folders open")
+        check(await waitAnchors(["file-tab:\(mainRel)", "files-expand", "files-widen"]), "the tab strip shows the tab, Widen and Expand")
 
         // Tabs: a click replaces the transient tab; typing pins; closing activates the neighbour.
         model.chatsModel.openFile(doc, readmeRel)
@@ -464,15 +468,8 @@ extension SmokeTest {
         big.close()
         try? fm.removeItem(at: bigURL)  // (keeps the Changes pane's later checks about the small files)
 
-        // The Changes pane's diff of a huge untracked file (200 000 added lines) lays out quickly, without crashing.
-        let hugeDiff = "--- /dev/null\n+++ b/Notes/big.txt\n@@ -0,0 +1,200000 @@\n"
-            + String(repeating: "+line of text\n", count: 200_000)
-        let diffHost = NSHostingView(rootView: DiffView(diff: hugeDiff, maxHeight: nil).frame(width: 400, height: 600))
-        diffHost.frame = NSRect(x: 0, y: 0, width: 400, height: 600)
-        let layoutStart = Date()
-        diffHost.layoutSubtreeIfNeeded()
-        let layoutMs = Int(Date().timeIntervalSince(layoutStart) * 1000)
-        check(layoutMs < 2000, "a 200 000-line diff lays out quickly (\(layoutMs) ms)")
+        // The Changes pane's diff of a huge untracked file (200 000 added lines, further down) shows its first lines
+        // quickly.
         let binURL = repo.appendingPathComponent("Notes/blob.dat")
         try? Data([0x61, 0, 0x62]).write(to: binURL)
         let bin = FileBuffer(url: binURL, relPath: nil, editable: true, watch: true)
@@ -515,7 +512,7 @@ extension SmokeTest {
         // Plans: the tab lists the plan and saves it as a file.
         model.chatsModel.showSidePanel(doc, .plans)
         await settle()
-        check(MGTestAnchors.frame("plan-row:smoke-plan") != nil, "the Plans tab lists the plan")
+        check(await waitAnchors(["side-plan:smoke-plan"]), "the Plans tab lists the plan")
         let saved = (try? fm.contentsOfDirectory(atPath: model.chatsModel.plansFolder(doc).path)) ?? []
         check(saved.count == 1 && saved[0].hasSuffix(" Add a greeting.md"), "the plan is saved as a file: \(saved)")
         if let f = saved.first {
@@ -525,6 +522,22 @@ extension SmokeTest {
         model.chatsModel.showSidePanel(doc, .changes)
         await settle()
         check(doc.sidePanel == .changes && doc.transcript.sidePanel == "changes", "the Changes tab is remembered with the chat")
+        // A huge untracked file's diff (200 000 added lines): the pane shows its first lines, quickly.
+        do {
+            let bigURL = repo.appendingPathComponent("Notes/big.txt")
+            try? String(repeating: "line of text\n", count: 200_000).write(to: bigURL, atomically: true, encoding: .utf8)
+            await model.chatsModel.refreshGit(doc)
+            doc.selectedChange = "Notes/big.txt"
+            let side = ChatSurfaceStore.shared.existing(doc.id.uuidString)?.side
+            let start = Date()
+            let shown = await wait(5) { side?.diff.path == "Notes/big.txt" && side?.diff.state == "lines" }
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let row = await waitAnchors(["change-row:Notes/big.txt"])
+            check(shown && row && (side?.diff.more ?? 0) > 190_000 && (side?.diff.lines.count ?? 0) <= 4001 && ms < 3000,
+                  "a 200 000-line diff shows its first lines quickly (\(ms) ms, \(side?.diff.lines.count ?? 0) lines, \(side?.diff.more ?? 0) more)")
+            try? fm.removeItem(at: bigURL)
+            await model.chatsModel.refreshGit(doc)
+        }
 
         // The Browser tab: a page in the project, then a web link from the chat (to a closed port: the error shows).
         let html = repo.appendingPathComponent("index.html")
@@ -533,7 +546,8 @@ extension SmokeTest {
         model.chatsModel.openWebPage(doc, html)
         check(await wait(10) { doc.webPage?.title == "Smoke page" }, "an HTML file opens in the Browser tab (title “\(doc.webPage?.title ?? "")”)")
         await settle()
-        check(doc.sidePanel == .web && MGTestAnchors.frame("web-pane") != nil && MGTestAnchors.frame("side-tab:web") != nil,
+        let webShown = await waitAnchors(["web-pane", "side-tab:web"])
+        check(doc.sidePanel == .web && webShown,
               "the side panel shows the Browser tab")
         check(doc.transcript.browserURL == html.absoluteString, "the chat remembers the page")
         let dead = URL(string: "http://127.0.0.1:9/")!
@@ -559,7 +573,8 @@ extension SmokeTest {
         do {
             model.chatsModel.showSidePanel(doc, .terminal)
             await settle(0.6)
-            check(MGTestAnchors.frame("terminal-pane") != nil && doc.terminals.count == 1 && MGTestAnchors.frame("side-tab:terminal") != nil,
+            let terminalShown = await waitAnchors(["terminal-pane", "side-tab:terminal"])
+            check(terminalShown && doc.terminals.count == 1,
                   "the Terminal tab opens a terminal")
             if let t = doc.terminals.first {
                 t.send("echo hello-$((40+2)); pwd\r")
@@ -572,7 +587,8 @@ extension SmokeTest {
                       "read_terminal shows the agent the terminal (\(read?.text.prefix(80) ?? "nothing"))")
                 model.chatsModel.newTerminal(doc)
                 await settle(0.4)
-                check(doc.terminals.count == 2 && doc.activeTerminal !== t && MGTestAnchors.frame("terminal-tab:2") != nil,
+                let secondTab = await waitAnchors(["terminal-tab:2"])
+                check(doc.terminals.count == 2 && doc.activeTerminal !== t && secondTab,
                       "+ opens a second terminal")
                 doc.activeTerminalID = t.id
                 await settle(0.4)

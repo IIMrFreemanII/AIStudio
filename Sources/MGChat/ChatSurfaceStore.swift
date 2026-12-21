@@ -18,9 +18,8 @@ public final class ChatSurfaceModel {
     public var empty: ChatEmptyData = ChatEmptyData()
     public var composer: ChatComposerData = ChatComposerData()
     public var request: ChatTranscriptRequest = ChatTranscriptRequest()
-    /// A coding chat: its side panel (still SwiftUI, in a native view) beside the conversation.
+    /// A coding chat: its side panel (`CodingSideColumn`, its rail and its panes) beside the conversation.
     public var sideShown: Bool = false
-    public var sideWidth: Float = 360
     /// A coding chat's editor takes the conversation's column (Expand).
     public var editorExpanded: Bool = false
     /// The app's bar under the header (a prompt chat's run card) and its card above the composer (a cost gate).
@@ -90,6 +89,9 @@ public enum ChatAction: Equatable, Sendable {
     case resend(String, String, String)
     /// Files dropped on the chat.
     case drop(String, [URL])
+    /// A field's text as typed (a coding chat's side panel: the file filter, the commit message, the address; the
+    /// chat's sheets): the chat, the field's name, the text.
+    case field(String, String, String)
     /// The viewer's arrows, and its close.
     case viewerStep(Int)
     case viewerClose
@@ -99,6 +101,8 @@ public enum ChatAction: Equatable, Sendable {
 public final class ChatSurfaceChat: @unchecked Sendable {
     public let id: String
     public let model: ChatSurfaceModel
+    /// A coding chat's side panel.
+    public let side = CodingSideModel()
     private let lock = NSLock()
     private var ids: [String] = []
     private var items: [String: ChatRowItem] = [:]

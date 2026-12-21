@@ -219,7 +219,7 @@ proposed session's cards' buttons, the context ring (`.help` "Context: …", a c
 opens its popover with `Compact`), the "/" and "@" suggestions (a `MentionPopup`), the quote's `Don't Reply to It`, the
 queued message's `Edit` and `Don't Send It`, the MCP bar's `Trust` and `Not Now`, the rewind card's buttons, a
 character's media bar's `Skip`, `Take It`/`Make It`, `Quality`. A coding chat's side panel and its expanded editor are
-still SwiftUI, in `NativeView`s (`Side panel`, `Editor`) beside or instead of the transcript (phase 5.5). The media
+the tree's too (▸ Side panel below). The media
 viewer covers the window (`Chat Viewer`: an `ImageViewer` or a `MediaPlayer`, a 3D model or a document in the
 `Preview` native view; `Previous`, `Next`, `Make 3D`, `Open as 3D Object`, `Upscale to 4K, Fast`/`Quality`,
 `Go to Source`, `Close`, Esc). The 3D object's workspace hosts its chat as a surface of its own (scene `chat-<id>`).
@@ -250,6 +250,56 @@ The Studio agent's and the smoke checks' anchors come from the tree's frames: `t
 
 The library's `transcript.list`, `transcript.inspect` and `transcript.scroll {transcript: "Transcript <id>"}` reach the
 same transcripts.
+
+### Side panel (MetalGraphics, scene `main`, a coding chat's right edge)
+
+A coding chat's side panel is MGChat's `CodingSideColumn` beside its chat: the rail (one button per pane, labelled with
+its title and count, `Changes, 3`; `Hide the Side Panel`/`Show the Side Panel`), and the pane shown, at its own width
+(a handle on its left edge). Panes: Files (`Refresh`, `Collapse All Folders`, the filter's prompt `Filter files`, the
+tree's rows, a `ListRow` per file or folder with its menu: `Mention in Message`, `Open in Browser Tab`, `Open in Default
+App`, `Reveal in Finder`, `Copy Relative Path`, `Copy Full Path`; ↑↓ move, →← open and close folders, ↩ opens), and the
+open files under it: their tabs (a `DockTab` each; a double click keeps a transient one), `Widen`/`Restore Width`,
+`Expand`/`Back to Chat`, the file's header (`Preview`/`Source` for Markdown, `Reply` while lines are selected, `Mention
+in Message`, `Open in Default App`, `Reveal in Finder`, `Copy Path`), a bar's buttons (`Keep Mine`, `Use Disk Version`,
+`Save Again`), and the file: the code editor's `NSTextView` (`NativeView` `Editor`), a Markdown rendering, an
+`ImageViewer`, a `MediaPlayer`, a PDF or Quick Look view (`PDF`, `Quick Look`), a 3D model (`3D model`). Changes (the
+`Changes` segmented control, `Refresh`, `Include <name> in the commit`, each change's row and menu, the selected file's
+`DiffView`, the commit message (`Commit message`), `Draft`, `Commit`/`Commit 1 of 2`, `More` ▸ `Commit and Push`, the
+pull request's pill and `Open`, `Create Pull Request…`). Plans (each plan's row and menu, `Copy Plan`, `More`, the plan
+rendered, `Approve`, `Approve, Ask Each Time`, the note's prompt `What to change (optional)`, `Keep Planning`, `Switch to
+Plan Mode`). A flow run (`Stop`, `Close Run`, each agent's row). Browser (`Back`, `Forward`, `Reload`/`Stop`, the
+address's prompt `Enter a web address`, `Open in Safari`, `More` ▸ `Copy Link`, `Actual Size`, `Close Page`; the page in
+the `Web page` native view). Terminal (a tab per terminal, `New Terminal`, `Add to Chat`, `Clear`, `Restart`; the
+SwiftTerm view in the `Terminal` native view, which no command types into). Each native view is the model object's own
+view (the buffer's, the page's, the terminal's), kept while the object lives, so switching chats or panes makes none
+again. The chat's sheets over the window (MGChat's `ChatSheets`): `Create Pull Request` (`Title`, `Description`,
+`Base`, `Create as a draft`, `Cancel`, `Push and Create`), `Memory` (`/memory`: the entries, `One line`, the memory's
+text, `Delete Memory`, `Delete Memory Now`, `Save`, `Show in Finder`, `Done`) and `Scheduled Prompts` (`/schedule`: each
+schedule's switch and `Delete Schedule`, `What to send`, `Repeat`, the minutes or the time, `Add Schedule`, `Done`).
+Anchors: `side-panel`, `side-rail`, `side-tab:<pane>`, `side-panel-toggle`, `file-row:<path>`, `file-tab:<path>`,
+`file-editor`, `file-editor-expanded`, `files-widen`, `files-expand`, `editor-reply`, `editor-conflict`,
+`editor-deleted`, `editor-mode`, `editor-note`, `change-row:<path>`, `commit-button`, `create-pr`, `side-plan:<call>`,
+`plans-empty-plan-mode`, `flow-close`, `flow-agent:<id>`, `web-pane`, `web-address`, `terminal-pane`,
+`terminal-tab:<n>`, `terminal-new`, `terminal-add`, `terminal-restart`, `terminal-empty-new`.
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| `side.inspect` | `id` | the panel: `pane` (files, changes, plans, web, terminal, flow, or "" while hidden), `shown`, `width`, `rail` (`pane`, `label`, `selected`, `badge`), `detail` (the pane's rows or state), `editor` (`expanded`, `tabs`, `preview`) |
+| `side.show` | `pane` (a pane, or `none`), `toggle` | a rail button (shows the pane); with `toggle`, View ▸ Side Panel (⌥⌘S), Files (⇧⌘E), Changes (⇧⌘D), Plans (⇧⌘P), Browser (⇧⌘B), Terminal (⌃\`): the pane, or the panel hidden when it shows it. Refuses Flow with no run |
+| `side.width` | `width` (300–1000) | the handle dragged: the pane shown keeps that width |
+| `files.reveal` | `path`, `filter`, `collapse` | the tree: its folders opened and the row selected and brought into view; the filter typed; Collapse All Folders |
+| `files.open` | `path`, `line`, `pin` | a link to the file in a reply (a transient tab, at its line); with `pin`, a double click in the tree (kept) |
+| `files.preview` | `markdown` (`rendered`, `source`), `expanded`, `close` (a tab's path) | the file's header and the tabs: Preview/Source, Expand/Back to Chat, a tab's close; returns the editor area |
+| `changes.inspect` | `id` | the Changes pane: `repo`, `scope`, `gitError`, `rows` (`path`, `letter`, `included`, `added`, `removed`), `diff` (`state`, `lines`, `more`, its first lines as `text`), `commit`, `footer`, `pr` |
+| `changes.diff` | `path`, `scope` (`uncommitted`, `base`) | a change's row clicked (and the scope picked): waits for its diff |
+| `plans.inspect` | `select` (a plan's call id) | the Plans pane: `count`, `plans`, the `selected` one's `status`, `waiting` and `markdown` |
+| `web.open` | `url`, `wait` | the address typed and Return: the page in the Browser tab (waits for it to load); returns `url`, `title`, `loading`, `canBack`, `canForward`, `pageError`, `address`, `addressError`. Checked only on local files |
+| `web.back`, `web.forward`, `web.reload` | none | Back, Forward, Reload: refuse with nowhere to go |
+| `terminal.inspect` | `lines` (default 20) | the terminals (`title`, `running`, `exitCode`, `active`) and the shown one's last lines. Nothing types into a terminal |
+| `code.open` | `path`, `line`, `pin` (default true) | a text file in the code editor, kept, at its line: returns `code.inspect` |
+| `code.inspect` | `text` (all of it) | the file in front: `path`, `loaded`, `editable`, `state` (clean, dirty, conflict, deleted), `mode`, `language`, `note`, `selection` (with its lines), `lines`, `text` (2,000 characters unless `text`), `canUndo` |
+| `code.edit` | `text` (all of it), or `find` and `replace`, or `insert` (at `line` and `column`, from 1, else the selection) | typing: one undo step, the tab kept, saved a second later (or when the editor gives up focus) |
+| `code.save` | none | the file written now |
 
 ### Characters (MetalGraphics, sheets over scene `main`)
 

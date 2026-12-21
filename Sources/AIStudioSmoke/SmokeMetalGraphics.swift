@@ -179,6 +179,7 @@ extension SmokeTest {
         await checkPromptBuilder(model, check: check, run: run, commands: commands)
         await checkMoviesSurface(model, check: check, run: run, commands: commands)
         await checkChatSurface(model, check: check, run: run)
+        await checkSidePanel(model, check: check, run: run)
         say(ok ? "PASS" : "FAILED")
         return ok
     }

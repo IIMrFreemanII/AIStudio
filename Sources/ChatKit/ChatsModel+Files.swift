@@ -145,7 +145,7 @@ extension ChatsModel {
     }
 
     /// Adds `path` (in backticks) to the message being written.
-    func mentionInDraft(_ doc: ChatDocument, _ path: String) {
+    package func mentionInDraft(_ doc: ChatDocument, _ path: String) {
         let sep = doc.draft.isEmpty || doc.draft.hasSuffix(" ") || doc.draft.hasSuffix("\n") ? "" : " "
         doc.draft += sep + "`\(path)` "
     }

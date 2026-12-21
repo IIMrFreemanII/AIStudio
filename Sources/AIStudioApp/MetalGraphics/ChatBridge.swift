@@ -36,9 +36,6 @@ package final class ChatBridge {
     private var extras: [UUID: ChatDocument] = [:]
     private var extraViews: [String: WeakView] = [:]
     final class WeakView { weak var view: NSView?; init(_ v: NSView) { self.view = v } }
-    /// Makes a coding chat's side panel and expanded editor: SwiftUI, in `MainWindowSwiftUI`.
-    package static var makeSide: (@MainActor (AppModel, ChatDocument) -> NSView)?
-    package static var makeEditor: (@MainActor (AppModel, ChatDocument) -> NSView)?
 
     @discardableResult package static func ensure(model: AppModel) -> ChatBridge {
         if let current { return current }
@@ -301,6 +298,11 @@ package final class ChatBridge {
         switch action {
         case .invoke(let chat, let name):
             if chat.isEmpty { return self.slotAction(name, app) }
+            // The chat's sheets: for whichever chat they show (the Studio agent's too, which no mirror here keeps).
+            if name.hasPrefix("sheet/") {
+                guard let sheets = ChatSheetsBridge.current, let doc = sheets.doc, doc.id.uuidString == chat else { return false }
+                return sheets.invoke(name, doc)
+            }
             if chat == "viewer" {
                 guard let run = self.viewerActions[name] else { return false }
                 run()
@@ -309,6 +311,9 @@ package final class ChatBridge {
             return self.mirror(chat)?.invoke(name) ?? false
         case .draft(let chat, let text):
             return self.mirror(chat)?.typed(text) ?? false
+        case .field(let chat, let name, let text):
+            if ["pr.", "memory.", "schedule."].contains(where: name.hasPrefix) { return ChatSheetsBridge.current?.field(name, text) ?? false }
+            return self.mirror(chat)?.side?.field(name, text) ?? false
         case .send(let chat):
             guard let m = self.mirror(chat) else { return false }
             return m.send()
