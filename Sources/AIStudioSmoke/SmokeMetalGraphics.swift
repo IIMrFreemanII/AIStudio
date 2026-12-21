@@ -4,6 +4,7 @@ import AppKit
 import Foundation
 import GraphRuntime
 import MetalGraphicsAutomation
+import MGChat
 import MGSurfaces
 import MLXDiffusionCore
 import NodesRemote
@@ -110,11 +111,13 @@ extension SmokeTest {
             check(r["outputDirectory"].string == model.outputDirectory && r["styles"].array?.count == model.styles.count,
                   "settings.inspect reports the settings")
         }
-        if await run("settings.open") != nil {
+        if let r = await run("settings.open", ["tab": "general"]) {
             await settle()
-            // Titled with its tab, General.
-            let window = NSApp.windows.first { $0.isVisible && ($0.title == "General" || $0.title.contains("Settings")) }
+            check(r["tab"].string == "general", "settings.open {tab: general} selects the General tab")
+            let window = NSApp.windows.first { $0.isVisible && $0.title.contains("Settings") }
             check(window != nil, "settings.open shows the Settings window")
+            // One tree, both tabs: the window's scene is `settings`, its tab bar the tree's.
+            check(SettingsWindowStore.shared.model.tab == "general", "the window's tab bar shows General")
             window?.close()
         }
         let savedSnap = settings.snapToGrid, savedWires = settings.wireStyle, savedOutput = model.outputDirectory

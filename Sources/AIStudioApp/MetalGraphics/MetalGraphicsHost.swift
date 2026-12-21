@@ -16,7 +16,8 @@ struct MetalGraphicsHost: NSViewRepresentable {
     var chrome: WindowChrome = .standard
     /// Told the AppKit view the tree draws into, once it is made.
     var onView: ((NSView) -> Void)? = nil
-    let root: @Sendable () -> UIElement
+    /// Builds the tree on the window's thread, given the window's scene (its storage, its handle).
+    let root: @Sendable (WindowScene) -> UIElement
 
     final class Coordinator {
         var content: RetainedWindowContent?
@@ -26,7 +27,7 @@ struct MetalGraphicsHost: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let root = self.root
-        let content = RetainedWindowContent(sceneID: self.sceneID, chrome: self.chrome) { _ in root() }
+        let content = RetainedWindowContent(sceneID: self.sceneID, chrome: self.chrome) { scene in root(scene) }
         context.coordinator.content = content
         self.onView?(content.view)
         return content.view
@@ -40,23 +41,15 @@ struct MetalGraphicsHost: NSViewRepresentable {
     }
 }
 
-/// The Settings window's General tab, drawn by MetalGraphics (`SettingsPanel`, kept in step by `SettingsBridge`).
-struct SettingsGeneralTab: View {
+/// The Settings window: one MetalGraphics tree (`SettingsWindow`: the General and Coding Agent tabs under a segmented
+/// tab bar, kept in step by `SettingsBridge` and `AgentSettingsBridge`).
+struct SettingsWindowHost: View {
     var body: some View {
-        MetalGraphicsHost(sceneID: "settings") { SettingsPanel(store: .shared) }
-    }
-}
-
-/// The Settings window's Coding Agent tab, drawn by MetalGraphics (`AgentSettingsPanel`, kept in step by
-/// `AgentSettingsBridge`), with its Tool Use and Studio memory sheets.
-struct CodingAgentSettingsTab: View {
-    @SwiftUI.Environment(AppModel.self) private var model
-
-    var body: some View {
-        let _ = AgentSettingsBridge.ensure(model: model)
-        MetalGraphicsHost(sceneID: "settings-agent") { AgentSettingsPanel(store: .shared) }
-            .onAppear { AgentSettingsBridge.current?.windowOpened() }
-            .onDisappear { AgentSettingsBridge.current?.windowClosed() }
+        MetalGraphicsHost(sceneID: "settings") { SettingsWindow(scene: $0, store: .shared) }
+            .frame(width: 600, height: 720)
+            // SwiftUI may keep the view when the window closes: the tree's mount and unmount say so too.
+            .onAppear { SettingsWindowStore.shared.request(.opened) }
+            .onDisappear { SettingsWindowStore.shared.request(.closed) }
     }
 }
 
@@ -67,7 +60,7 @@ struct ModelsWindow: View {
 
     var body: some View {
         if let bridge = ModelsBridge.current {
-            MetalGraphicsHost(sceneID: "models") { ModelsPanel(store: .shared) }
+            MetalGraphicsHost(sceneID: "models") { _ in ModelsPanel(store: .shared) }
                 .frame(minWidth: 620, minHeight: 560)
                 .onAppear { bridge.windowOpened() }
         }
@@ -82,7 +75,7 @@ struct PromptBuilderWindow: View {
 
     var body: some View {
         let _ = PromptBuilderBridge.ensure(model: model)
-        MetalGraphicsHost(sceneID: "prompt-builder", onView: { PromptBuilderBridge.window?.hostView = $0 }) {
+        MetalGraphicsHost(sceneID: "prompt-builder", onView: { PromptBuilderBridge.window?.hostView = $0 }) { _ in
             PromptBuilderPanel(store: .window)
         }
         .frame(minWidth: 880, minHeight: 600)
@@ -99,7 +92,7 @@ struct MainWindowHost: View {
 
     var body: some View {
         let _ = MainWindowBridge.ensure(model: model, modelStore: store)
-        MetalGraphicsHost(sceneID: "main", chrome: .translucent, onView: { EditorBridge.canvasView = $0 }) { MainWindow(store: .shared) }
+        MetalGraphicsHost(sceneID: "main", chrome: .translucent, onView: { EditorBridge.canvasView = $0 }) { _ in MainWindow(store: .shared) }
             // Under the title bar too: the tree draws its row, with the traffic lights on it.
             .ignoresSafeArea()
             .onAppear {

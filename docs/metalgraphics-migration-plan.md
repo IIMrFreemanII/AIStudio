@@ -2047,6 +2047,25 @@ Renderer. AIStudio's shell needs more:
 - **`settings.open {tab}`** keeps working; the tab is kept in the scene's storage, not `@AppStorage`.
 - **Goes:** `SettingsView`, `SettingsGeneralTab`, `CodingAgentSettingsTab`.
 - **Check:** a golden of each tab, light and dark (`settings-window-general`, `settings-window-agent`).
+- **Status (2026-12-21): done.**
+  - `SettingsWindow` (MGChat, beside `AgentSettingsPanel`; it holds MGSurfaces' `SettingsPanel` too): the library's
+    segmented `Picker` (`Settings tab`: General, Coding Agent; Components ▸ Controls ▸ Picker) over the two panels, each
+    built when its tab comes to the front. The tab is `SettingsWindowModel.tab`, kept in the window's scene storage
+    (`Settings.tab`); `settings.open {tab}` sets it through `SettingsWindowStore.select` (the open window switches, a
+    closed one opens on it over what its storage holds). `settings.inspect` reports `tab`.
+  - Host-agnostic: `SettingsWindow(scene:store:)` takes the window's `WindowScene`, as `AppScene`'s content closure
+    hands it; today one `MetalGraphicsHost` (scene `settings`, was `settings` and `settings-agent`) in SwiftUI's
+    `Settings` scene (`SettingsWindowHost`). `MetalGraphicsHost`'s root closure now gets the scene.
+  - The Coding Agent tab is "on screen" (its once-a-second MCP and hooks reads) while the window is open on it:
+    the tree's mount and unmount and the SwiftUI host's appear and disappear say `.opened`/`.closed`, and
+    `AgentSettingsBridge` follows the model's tab.
+  - Gone: `SettingsView` (its `TabView`), `SettingsGeneralTab`, `CodingAgentSettingsTab`, the `settingsTab` default.
+    `SettingsView.swift` is `Thumbnail.swift` (what was left in it).
+  - Checks: `SettingsWindowTests` (5: the tab bar clicked, storage restored, a tab chosen from main, opened, goldens
+    `settings-window-general`/`-agent` light and dark); `MGChatTests` and `MGSurfacesTests` (154) pass;
+    `--smoke-metalgraphics` (`settings.open {tab}` both ways, the agent tab on and off); coverage 354 commands, 0 gaps;
+    live: `settings.open` agent, general, agent, then the tab bar clicked by label both ways, `audit` clean on each,
+    `perf duration:1` idle, no log errors.
 
 **6.3 The menu bar** (the app: `AppMenuBar.swift`, AppKit only)
 - **Every item of `AppCommands`, in AppKit on 6.1's menus,** calling what the SwiftUI button calls today:

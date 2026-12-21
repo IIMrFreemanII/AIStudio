@@ -265,7 +265,7 @@ package struct AIStudioApp: App {
         .windowStyle(.hiddenTitleBar)
 
         Settings {
-            SettingsView()
+            SettingsWindowHost()
                 .mgWindow("Settings")
                 .environment(model)
                 .environment(store)

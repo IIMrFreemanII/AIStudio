@@ -5,7 +5,8 @@ through MetalGraphics' MCP server: the `metalgraphics` Claude plugin (`.claude/s
 from this package (`swift build --product MetalGraphicsMCP`). Tools and their arguments:
 `../MetalGraphics/docs/Automation.md`. What is still SwiftUI is the app's shell until phase 6: the menu bar
 (`AppCommands`; `native` with `action: "menus"` lists it and `action: "menu"` runs an item, and each maps to a command
-in `Tools/coverage.json`), the scenes that hold the trees, and the Settings window's tab bar (`settings.open {tab}`).
+in `Tools/coverage.json`) and the scenes that hold the trees. The Settings window is one tree (scene `settings`) with
+its own tab bar (`settings.open {tab}`).
 The `--smoke-…` launch arguments (README ▸ App) and the agents' `ui_*` tools in `UIControl` still work as before.
 
 ## Launching
@@ -33,15 +34,15 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
 | `tabs.select` | `id` | that tab in front, as a click on its row; `not_found` for an id that is not open |
 | `state.save` | none | the open tabs (`name`, `graph` as JSON) and `active` (an index) |
 | `state.restore` | what `state.save` returned | those tabs, replacing the open ones, with the same one in front |
-| `settings.open` | `tab` (`general`, `agent`; optional) | opens the Settings window (⌘,) on that tab (else the last shown); returns `settings.inspect` |
-| `settings.inspect` | none | the General tab's values as the bridge keeps them: `appearance`, `wireStyle`, `showModelWires`, `snapToGrid`, `showMinimap`, `memoryBudget`, `memoryTotalGB`, `libraryPath`, `libraryNext` (the folder for the next launch), `modelPath`, `outputDirectory`, `claude` (`installed`, `version`, `outdated`, `tokenSaved`), `server` (`state`, `status`, `available`, `uv`, `llamaCommit`), `assistant` (which prompts are customized), `styles` (`name`, `template`) |
+| `settings.open` | `tab` (`general`, `agent`; optional) | opens the Settings window (⌘,) on that tab (else the one its scene storage keeps), as a click on its tab bar chooses it; returns `settings.inspect` |
+| `settings.inspect` | none | `tab` (the tab the window shows, or opens on: `general`, `agent`), and the General tab's values as the bridge keeps them: `appearance`, `wireStyle`, `showModelWires`, `snapToGrid`, `showMinimap`, `memoryBudget`, `memoryTotalGB`, `libraryPath`, `libraryNext` (the folder for the next launch), `modelPath`, `outputDirectory`, `claude` (`installed`, `version`, `outdated`, `tokenSaved`), `server` (`state`, `status`, `available`, `uv`, `llamaCommit`), `assistant` (which prompts are customized), `styles` (`name`, `template`) |
 | `settings.set` | `key`, `value` | as the tab's control writes it, applied by the bridge: `appearance` (`system`, `light`, `dark`), `wireStyle` (`rightAngle`, `curved`, `straight`), `showModelWires`, `snapToGrid`, `showMinimap` (booleans), `memoryBudget` (0.5 to 0.95), `enhancePrompt`, `editPrompt`, `describePrompt` (`""` is the built-in prompt); `invalid_argument` otherwise |
 | `settings.chooseFolder` | `folder` (`library`, `model`, `output`), `path` | what the folder panel does with the folder picked: the library from the next launch, the Qwen-Image folder (one undo step), the output folder |
 | `settings.addStyle` | none | Add Style: "New Style", "New Style 2"…; `added` names it |
 | `settings.editStyle` | `index`, `name` and/or `template` | as the style's row fields write it; `not_found` for an index out of range |
 | `settings.removeStyle` | `index` | as the row's Remove |
 | `settings.restoreStyles` | none | Restore Built-in Styles |
-| `settings.agent.inspect` | none | Settings ▸ Coding Agent (scene `settings-agent`) as the bridge keeps it: `open` (the tab on screen), `searchKeySaved` (never the key), `autoModeRules`, `branchPrefix`, `gitCoAuthor`, `sandboxCommands`, `codeGraph`, `graphifyInstalled`, `flowConcurrency`, `flowMaxAgents`, `notifySessions`, `memoryOn`, `toolCallCount`, `mcp` (`enabled`, `servers`, `project`, `projectServers`, `projectTrusted`, `errors`), `hooks` (`enabled`, `app`, `project`, `projectHooks`, `projectTrusted`, `errors`, `recent`), `schedules`, `skills` (rows: `id`, `title`, `detail`, `on`, `disabled`), `toolUse` (`shown`, `agent`, `model`, `agents`, `models`, `selected`, `confirmClear`, `rows`), `studioMemory` (`shown`, `scope`, `entries`, `selected`) |
+| `settings.agent.inspect` | none | Settings ▸ Coding Agent (scene `settings`, its second tab) as the bridge keeps it: `open` (the tab on screen), `searchKeySaved` (never the key), `autoModeRules`, `branchPrefix`, `gitCoAuthor`, `sandboxCommands`, `codeGraph`, `graphifyInstalled`, `flowConcurrency`, `flowMaxAgents`, `notifySessions`, `memoryOn`, `toolCallCount`, `mcp` (`enabled`, `servers`, `project`, `projectServers`, `projectTrusted`, `errors`), `hooks` (`enabled`, `app`, `project`, `projectHooks`, `projectTrusted`, `errors`, `recent`), `schedules`, `skills` (rows: `id`, `title`, `detail`, `on`, `disabled`), `toolUse` (`shown`, `agent`, `model`, `agents`, `models`, `selected`, `confirmClear`, `rows`), `studioMemory` (`shown`, `scope`, `entries`, `selected`) |
 | `settings.agent.set` | `key`, `value`; `id` for `skill`, `mcpServer`, `schedule` | as the tab's control writes it, applied by the bridge: `autoModeRules`, `branchPrefix` (strings), `gitCoAuthor`, `sandboxCommands`, `codeGraph`, `notifySessions`, `memoryOn`, `mcpEnabled`, `hooksEnabled` (booleans), `flowConcurrency` (0 for Auto, 2, 3, 4, 6, 8, 12, 16), `flowMaxAgents` (5 to 100 by 5), and a row's switch (`skill`, `mcpServer`, `schedule` by `id`; `refused` for an untrusted server or a schedule whose chat is gone). `searchKey` is `refused`: no command saves a key |
 | `settings.agent.press` | `action`, and `tool`, `value` or `id` | the tab's buttons: `toolUse`, `toolUseClose`, `toolUseSelect` (`tool`), `toolUseAgent`/`toolUseModel` (`value`, `""` for all), `toolUseClear` (asks), `toolUseClearCancel`, `studioMemory` (MGChat's memory sheet on the Studio memory), `studioMemoryDone`, `deleteSchedule` (`id`). `refused`: `toolUseClearConfirm` (this Mac's log), `installGraphify`, `reconnectMCP`, `trustMCPProject`, `trustHooksProject` (they run programs), `saveSearchKey`, `removeSearchKey`, `openMCPFile`, `openHooksFile`, `showSkillsFolder`, `newSkill`, `toolUseReveal` (outside the session) |
 | `models.open` | none | opens the Models window (Generate ▸ Models…, ⇧⌘M); returns `models.inspect` |
@@ -711,6 +712,7 @@ Before the window has opened, every command returns `not_ready`.
 | MetalGraphics Preview (scene `main`) | New Tab button | `New Tab` |
 | | a tab's row (`ListRow`) | the tab's name |
 | | the tab count | `1 tab`, `2 tabs`… |
+| Settings window (scene `settings`) | the tab bar | `Settings tab` (segments `General`, `Coding Agent`) |
 | Settings ▸ General (scene `settings`) | the controls | their labels: `Appearance`, `Wires` (segments `System`/`Light`/`Dark`, `Right-angle`/`Curved`/`Straight`), `Show model wires`, `Snap nodes to the grid`, `Show minimap`, `Models may use` (slider), `Token` (secure field) |
 | | the buttons | their titles: `Show Library`, `Change Library…`, `Choose Qwen-Image Folder…`, `Choose Output Folder…`, `Get Claude Code`, `Update Claude Code…`, `Check Version Again`, `Save Token`, `Remove Token`, `Get a Token…`, `Start Server`, `Restart Server`, `Stop Server`, `Show Log`, `Get uv`, `Build llama.cpp…`, `Check Again`, `Show Models Folder`, `Add Style`, `Restore Built-in Styles`, `Open Wildcards Folder`, `Customize Enhance` / `Use Default Enhance` (and `… Reference Enhance`, `… Describe`) |
 | | a prompt style's row | its fields `Name` and `Template`, and `Remove` (use `within` the style's name) |
@@ -739,7 +741,7 @@ Before the window has opened, every command returns `not_ready`.
 | The gallery (a sheet on the main window, scene `presentation`) | | the search field by its prompt `Search presets`; a card by its name (click opens it), `Get Model…`, `Add GPU Server…`; `Blank Text to Image (⌘T)`, `Open Workflow…`, `Cancel` |
 | Save as Preset (a sheet on the main window, scene `presentation`) | | `Name`, `Category` (a menu picker), `Description` (prompt `What it makes`), `Cancel`, `Save Preset` |
 
-### Settings ▸ Coding Agent (MetalGraphics, scene `settings-agent`, the Settings window's second tab)
+### Settings ▸ Coding Agent (MetalGraphics, scene `settings`, the Settings window's second tab)
 
 | Control | Label |
 | --- | --- |

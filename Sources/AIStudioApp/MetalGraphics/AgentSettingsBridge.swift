@@ -23,6 +23,9 @@ package final class AgentSettingsBridge {
     let store: AgentSettingsStore
     private var settings: AgentSettingsModel { self.store.model }
     private var watcher: ModelWatcher?
+    private var tabWatcher: ModelWatcher?
+    /// The Settings window is open (its tree, or SwiftUI's host, says so), on whichever tab.
+    private var settingsOpen = false
     private var memoryWatcher: ModelWatcher?
     private var defaultsObserver: (any NSObjectProtocol)?
     private var mirroring = false
@@ -60,6 +63,21 @@ package final class AgentSettingsBridge {
         self.mirrorChats()
         self.mirrorDefaults()
         self.mirrorChatSettings()
+        // The tab is on screen while the Settings window is open on it.
+        let window = SettingsWindowStore.shared
+        window.setActions { [weak self] action in
+            self?.settingsOpen = action == .opened
+            self?.followTab()
+        }
+        let tabWatcher = ModelWatcher { [weak self] in self?.followTab() }
+        window.model.__observers(named: "*").add(tabWatcher, token: 0)
+        self.tabWatcher = tabWatcher
+    }
+
+    /// Opens or closes the tab as the Settings window and its tab bar show it.
+    private func followTab() {
+        let shown = self.settingsOpen && SettingsWindowStore.shared.model.tab == SettingsTab.agent.rawValue
+        if shown && !self.open { self.windowOpened() } else if !shown && self.open { self.windowClosed() }
     }
 
     private var chats: ChatsModel? { self.app?.chatsModel }
