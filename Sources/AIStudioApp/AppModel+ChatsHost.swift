@@ -194,16 +194,6 @@ extension AppModel {
 }
 
 extension AppModel {
-    package func featureHeaderItems(_ doc: ChatDocument) -> AnyView {
-        AnyView(Group {
-            if doc.isCharacter { CharacterHeaderItems(doc: doc) }
-        })
-    }
-    package func featureComposerBar(_ doc: ChatDocument) -> AnyView {
-        AnyView(Group {
-            if doc.isCharacter { CharacterMediaBar(doc: doc) }
-        })
-    }
     package func featureHeaderEntries(_ doc: ChatDocument) -> [ChatHeaderEntry] { chatsModel.characterHeaderEntries(doc) }
     package func featureBarEntries(_ doc: ChatDocument) -> [ChatBarEntry] { chatsModel.characterBarEntries(doc) }
     package func chatShown(_ doc: ChatDocument) { chatsModel.characterChatShown(doc) }

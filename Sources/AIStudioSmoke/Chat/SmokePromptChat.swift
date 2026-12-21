@@ -304,7 +304,7 @@ extension SmokeTest {
         }
 
         // 5b. The prompt chat drawn by the window's tree: its header's pins and its rows.
-        await useTreeChats()
+        await settleTreeChats()
         model.chatsModel.openChat(doc.id)
         try? await Task.sleep(for: .milliseconds(300))
         if let r = try? await chatCommand("chat.inspect", ["id": .string(doc.id.uuidString)]) {
@@ -327,7 +327,6 @@ extension SmokeTest {
         } else {
             check(false, "tree: chat.inspect reads the prompt chat")
         }
-        await useTreeChats(false)
 
         // 6. Engine Chat… on a Cloud SDXL node: docked beside the graph, its model fixed; Use in Node writes a try in
         // one undo step; the same node reuses the dock; the graph helper takes its place.
@@ -339,10 +338,9 @@ extension SmokeTest {
               && model.activeChatID == nil && model.helperChats.contains { $0 === dock }, "Engine Chat… docks a prompt chat beside the graph with the node's model")
         check(model.openPromptDock(target, in: wf) === dock, "the same node's dock is reused")
         check(model.canUseEngineTry(in: dock), "Use in Node is offered while its workflow is in front")
-        await useTreeChats()
+        await settleTreeChats()
         check(ChatSurfaceStore.shared.helper.front == dock.id.uuidString && ChatSurfaceStore.shared.helper.title == dock.title,
               "tree: the dock is the helper's column, drawn by the window's tree")
-        await useTreeChats(false)
         let t1 = state.tries[0]
         model.useEngineTry(EngineTry(n: 1, model: .sdxl, prompt: "a fox, dusk", negative: "blurry", seed: 4242, file: t1.file), in: target)
         let node = wf.graph["cloud"]

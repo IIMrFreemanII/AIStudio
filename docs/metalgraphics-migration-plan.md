@@ -877,9 +877,9 @@ The library already has the generic chat parts, in `MetalGraphicsLib/RetainedMod
     the chat surface draws: header items, a media bar's items, a step's row.
   - `StudioAgentPort` stops importing SwiftUI.
 - **A flag for the chat only.**
-  - The chat surface ships behind `AppDefaults` `metalGraphicsChat` (Settings ▸ General, off at first) while 5.4
-    brings it level, because it is used in four places and carries the perf baselines. 5.4 then turns it on and
-    deletes the SwiftUI chat.
+  - The chat surface shipped behind `AppDefaults` `metalGraphicsChat` (Settings ▸ General, off at first) while 5.4
+    brought it level, because it is used in four places and carries the perf baselines. 5.4's third part turned it on
+    and deleted the flag and the SwiftUI chat (status below).
   - The other steps replace in place, as phases 3 and 4 did.
 - **`MGTestAnchors` stays the Studio agent's map until phase 6.** Every surface that moves feeds its anchors from the
   tree's frames, as `MainWindowBridge` does. The agent's tools aim at about 45 `movie-*` names, the 3D object's, the
@@ -1410,6 +1410,28 @@ the library's docs)
   - Stays SwiftUI until 5.10: the Studio panel's pieces of the chat (`ChatHeader(compact:)`, `ChatTranscriptView`,
     `ChatComposer`, `PermissionCard`, `AttachmentStrip`) and `StudioAgentPort.stepRow`: the panel is a floating
     window of its own, rebuilt in 5.10 with its overlay.
+- Done: 5.4, third part: the switch-over. The flag, its setting and `not_enabled` are gone; the chats are MGChat's.
+  - Live check before it (a live session, its own library and preferences): the fake GPU server and its fake model,
+    real typing in `Message` and Return, a streamed reply, the wheel scrolling up (unpinned) and `Jump to latest`
+    (pinned), `audit` clean, `perf duration:1` idle at rest (not while streaming: the text and the dots), no log errors.
+  - Deleted: `ChatView` (`ChatShell.swift`), the Centre's, the helper's and the prompt dock's SwiftUI hosts
+    (`MainCentre`'s chats, `MainHelper`, `HelperPanel`, `PromptDockPanel`, the main window's helper `NativeView`),
+    `ChatMediaViewer`, `PromptChatViews` (`PromptHeaderItems`, `PromptChatBar`, `CostGateCard`), `SessionCards`,
+    `FlowEventCard`, `UIAccessCard`, `HelperUndoBar`, `ChatEmptyState`, `CodingHeaderItems`, `GitBranchMenu`,
+    `CharacterHeaderItems`, `CharacterMediaBar`, and the `featureHeaderItems`/`featureComposerBar` seams (data now:
+    `featureHeaderEntries`, `featureBarEntries`). The snapshot tool's chat shots (50–53, 57, 59, 61, 81–83) went with
+    them: MGChatTests' `chat-*` and MGStudiosTests' `prompt-chat-bar` goldens replace the chat's; the side panel (59,
+    61) has no shot until it moves in 5.5.
+  - What `ChatView` did on its own moved to the bridge: a chat coming to the front looks at its repository again and
+    tells the host (`chatShown`: a character chat marks itself read); the app becoming active reads edited files again;
+    a pull request's checks are polled every 30 s; the Create Pull Request sheet is SwiftUI's, on the window
+    (`ContentView`).
+  - Still SwiftUI, used by the Studio panel's chat until 5.10: `ChatHeader` (its compact rows only), `ChatTranscriptView`
+    and `ChatTurnView` (a studio chat's branches only: no flow or session events, widgets or proposals; its calls are
+    `StudioAgentPort.stepRow`), `ChatComposer`, `ToolCards` (the look group's opened calls, `PermissionCard`,
+    `AttachmentStrip`), `StepViews`, `MarkdownView`, `CollapsedText`, `FlowRunCard` (a `flow` call's card), and the
+    inline media (`ChatMediaBlock`, `ChatVideoCard`). The coding chat's side panel (`CodingSidePanel`, its panes) and
+    expanded editor stay SwiftUI in native views until 5.5.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

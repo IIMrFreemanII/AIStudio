@@ -24,8 +24,6 @@ public final class SettingsModel {
     public var showModelWires: Bool = false
     public var snapToGrid: Bool = true
     public var showMinimap: Bool = true
-    /// The chats are drawn by MetalGraphics (docs/metalgraphics-migration-plan.md, phase 5.4), not SwiftUI.
-    public var metalGraphicsChat: Bool = false
 
     // Memory: the share of RAM models may use, and the RAM, in GB.
     public var memoryBudget: Double = 0.8

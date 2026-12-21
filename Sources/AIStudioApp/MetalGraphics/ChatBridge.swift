@@ -11,28 +11,24 @@ import Observation
 // This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
 
 /// Keeps the MetalGraphics chats (MGChat's `ChatSurface`s) in step with the chats, on main
-/// (docs/metalgraphics-migration-plan.md, phase 5.4), while the chat flag (`metalGraphicsChat`) is on: which chats the
+/// (docs/metalgraphics-migration-plan.md, phase 5.4): which chats the
 /// Centre keeps and which one is in front, the Graph Helper's column (or the prompt dock), and the media viewer. Each
 /// chat on a surface has a `ChatMirror` that writes what it shows; what the surfaces ask comes back here.
 @MainActor
 package final class ChatBridge {
     package static var current: ChatBridge?
-    /// The flag's `AppDefaults` key: Settings ▸ General ▸ Chat.
-    package static let flagKey = "metalGraphicsChat"
-
-    package static var isOn: Bool { AppDefaults.shared.bool(forKey: Self.flagKey) }
-
     private weak var app: AppModel?
     package let store: ChatSurfaceStore
     private var window: MainWindowModel { MainWindowStore.shared.model }
     private(set) var mirrors: [UUID: ChatMirror] = [:]
     private var placesPending = false
-    private var defaultsObserver: NSObjectProtocol?
     private var anchorNames: Set<String> = []
     /// A streaming reply's clocks (the status line, a running step) move on once a second.
     private var ticker: Timer?
-    private var flag = false
     private var viewerActions: [String: @MainActor () -> Void] = [:]
+    /// The chat last in front, for `ChatMirror.cameToFront`.
+    private var shownFront: UUID?
+    private var activeObserver: NSObjectProtocol?
     private var previewURL: URL?
     /// Makes the viewer's preview of a file (SwiftUI's `FilePreview`).
     package static var makePreview: (@MainActor (AppModel, URL, String) -> NSView)?
@@ -63,9 +59,16 @@ package final class ChatBridge {
         store.setAnchorObserver { [weak self] name in
             DispatchQueue.main.async { self?.register(name) }
         }
-        self.defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: AppDefaults.shared, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.schedulePlaces() } }
+        // Back in the app: the chats on screen look at their repository again (edits made in other apps).
+        self.activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let helper = UUID(uuidString: self.store.helper.front)
+                for case let id? in [self.shownFront, helper] { self.mirrors[id]?.appBecameActive(front: id == self.shownFront) }
+            }
+        }
         self.places()
     }
 
@@ -82,10 +85,9 @@ package final class ChatBridge {
         }
     }
 
-    /// The Centre's chats and the helper's, the flag, and the viewer: again on any change to them.
+    /// The Centre's chats and the helper's, and the viewer: again on any change to them.
     package func places() {
         guard let app else { return }
-        let on = Self.isOn
         struct Places {
             var front: UUID?
             var kept: [UUID] = []
@@ -95,7 +97,6 @@ package final class ChatBridge {
         }
         let p = withObservationTracking { () -> Places in
             var p = Places()
-            guard on else { return p }
             p.front = app.activeChatID
             p.kept = app.keptChats.map(\.id)
             let helperShown = app.workflowInFront
@@ -114,19 +115,18 @@ package final class ChatBridge {
         } onChange: { [weak self] in
             Task { @MainActor in self?.schedulePlaces() }
         }
-        if on, p.helper == nil, app.workflowInFront, app.showHelper, app.promptDock?.workflowID != app.activeTabID {
+        if p.helper == nil, app.workflowInFront, app.showHelper, app.promptDock?.workflowID != app.activeTabID {
             // The column shows the tab's helper: made on first use, as the SwiftUI panel did.
             DispatchQueue.main.async { [weak app] in
-                guard let app, Self.isOn else { return }
+                guard let app else { return }
                 app.ensureHelper(app.active)
             }
         }
-        self.flag = on
         let keptIDs = p.front.map { f in [f] + p.kept.filter { $0 != f } } ?? []
         var wanted: [UUID: ChatDocument] = [:]
         for id in keptIDs { if let doc = app.chats.first(where: { $0.id == id }) { wanted[id] = doc } }
         if let helper = p.helper { wanted[helper.id] = helper }
-        if on { for (id, doc) in self.extras { wanted[id] = doc } }
+        for (id, doc) in self.extras { wanted[id] = doc }
         // Mirrors for the chats on a surface; the others go.
         for (id, mirror) in self.mirrors where wanted[id] == nil || wanted[id] !== mirror.doc {
             mirror.detach()
@@ -160,10 +160,16 @@ package final class ChatBridge {
                 put(helper, \.buttons, buttons)
             }
         }
+        // Back in front (or in front for the first time): look at the repository again, and tell the host (a
+        // character chat marks itself read), as SwiftUI's chat did when it came to the front.
+        if p.front != self.shownFront {
+            self.shownFront = p.front
+            if let id = p.front, let mirror = self.mirrors[id] { mirror.cameToFront() }
+        }
         let windowModel = self.window
-        put(windowModel, \.chatInFront, on && p.front != nil)
-        put(windowModel, \.helperChat, on && p.helper != nil)
-        self.mirrorViewer(on ? p.viewer : nil)
+        put(windowModel, \.chatInFront, p.front != nil)
+        put(windowModel, \.helperChat, p.helper != nil)
+        self.mirrorViewer(p.viewer)
         self.updateTicker()
     }
 
@@ -263,7 +269,6 @@ package final class ChatBridge {
         let store = self.store
         EditorAnchors.set(name, frame: { [weak self] in
             MainActor.assumeIsolated {
-                guard Self.isOn else { return nil }
                 let extras = self.map { Array($0.extraViews.keys) } ?? []
                 let shown = ["viewer", store.centre.front, store.helper.front].filter { !$0.isEmpty } + extras
                 guard let (chat, f) = store.anchor(name, in: shown) else { return nil }

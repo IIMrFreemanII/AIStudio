@@ -743,31 +743,6 @@ struct GraphChangeLabelStyle: LabelStyle {
     }
 }
 
-/// After a helper reply that changed the workflow: what changed, and Undo (the reply's one undo step).
-package struct HelperUndoBar: View {
-    @Environment(ChatsModel.self) private var model
-    let doc: ChatDocument
-    package init(doc: ChatDocument) { self.doc = doc }
-
-    package var body: some View {
-        if !doc.isStreaming, let edit = doc.lastHelperEdit, let wf = model.host.helperWorkflowInfo(doc), wf.graph == edit.after {
-            HStack(spacing: 8) {
-                Image(systemName: "wand.and.sparkles").foregroundStyle(MG.accent)
-                Text(edit.changes.count == 1 ? "1 change to \(wf.name)" : "\(edit.changes.count) changes to \(wf.name)")
-                    .font(.mgFootnote).lineLimit(1)
-                    .mgHelp(edit.changes.joined(separator: "\n"))
-                Spacer(minLength: 4)
-                Button("Undo") { model.host.undoHelperEdit(doc) }
-                    .buttonStyle(.mg(.bordered))
-                    .controlSize(.small)
-                    .mgHelp("Put the workflow back as it was before this reply (also Edit › Undo Graph Helper)")
-            }
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(MG.accent.opacity(0.08))
-        }
-    }
-}
-
 /// An `ask_user` call: while it waits, the questions with their options (radio buttons or checkboxes) and an
 /// "Other" field; once answered, one line per question ("Database: SQLite"), which opens to the questions.
 struct QuestionCard: View {

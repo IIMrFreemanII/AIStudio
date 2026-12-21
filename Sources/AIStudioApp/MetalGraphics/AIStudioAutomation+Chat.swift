@@ -225,9 +225,6 @@ extension AIStudioAutomation {
         guard let model = AppDelegate.model, let bridge = ChatBridge.current else {
             throw AutomationError("not_ready", "The main window has not opened yet.")
         }
-        guard ChatBridge.isOn else {
-            throw AutomationError("not_enabled", "The chats are SwiftUI: turn Settings ▸ General ▸ Draw chats with MetalGraphics on (settings.set key metalGraphicsChat).")
-        }
         return (model, bridge)
     }
 

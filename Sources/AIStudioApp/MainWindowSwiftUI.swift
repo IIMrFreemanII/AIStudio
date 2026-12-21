@@ -14,50 +14,18 @@ import SwiftUI
 /// the last few used stay built, hidden: going back to one shows it at once).
 struct MainCentre: View {
     @Environment(AppModel.self) private var model
-    /// The chats are the window tree's (MGChat) while the chat flag is on.
-    @AppStorage(ChatBridge.flagKey, store: AppDefaults.shared) private var treeChats = false
 
     var body: some View {
         Group {
             if let object = model.activeObject {
                 Object3DView(doc: object).id(object.id)
-            } else if model.activeChat != nil, !treeChats {
-                ZStack {
-                    ForEach(model.keptChats) { chat in
-                        let on = chat.id == model.activeChatID
-                        ChatView(doc: chat, inFront: on)
-                            .opacity(on ? 1 : 0)
-                            .allowsHitTesting(on)
-                            .disabled(!on)
-                            .accessibilityHidden(!on)
-                            .zIndex(on ? 1 : 0)
-                    }
-                }
             } else {
+                // The chats are the window tree's (MGChat's `ChatSlotView`).
                 Color.clear
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MG.windowBackground)
-    }
-}
-
-/// The column beside the canvas: the prompt dock of this workflow, else the Graph Helper.
-struct MainHelper: View {
-    @Environment(AppModel.self) private var model
-    @AppStorage(ChatBridge.flagKey, store: AppDefaults.shared) private var treeChats = false
-
-    var body: some View {
-        Group {
-            if treeChats {
-                Color.clear
-            } else if let dock = model.promptDock, dock.workflowID == model.activeTabID {
-                PromptDockPanel(doc: dock)
-            } else {
-                HelperPanel(doc: model.active).id(model.activeTabID)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -180,7 +148,7 @@ final class ChatSizedHostingView<Content: View>: NSHostingView<Content> {
 enum MainWindowHosting {
     /// The three hosting views, with the app's environment. Their sheets and alerts go to the window's presenter,
     /// which ContentView draws over the whole window.
-    static func views(model: AppModel, store: ModelStore) -> (centre: NSView, helper: NSView, sidebar: NSView, result3D: NSView, viewer3D: NSView) {
+    static func views(model: AppModel, store: ModelStore) -> (centre: NSView, sidebar: NSView, result3D: NSView, viewer3D: NSView) {
         func host<V: View>(_ view: V) -> NSView {
             NSHostingView(rootView: view
                 .environment(model).environment(store).environment(model.presenter)
@@ -190,7 +158,7 @@ enum MainWindowHosting {
         // A coding chat's side panel and its expanded editor, in the MetalGraphics chat (still SwiftUI until 5.5).
         ChatBridge.makeSide = { model, doc in host(ChatSideColumn(doc: doc)) }
         ChatBridge.makeEditor = { model, doc in host(FileEditorArea(doc: doc, expanded: true).environment(model.chatsModel)) }
-        ChatSurfaceHosting.make = { doc in ChatBridge.isOn ? AnyView(ChatSurfaceHostView(doc: doc).environment(model)) : nil }
+        ChatSurfaceHosting.make = { doc in AnyView(ChatSurfaceHostView(doc: doc).environment(model)) }
         ChatBridge.makePreview = { model, url, title in
             host(FilePreview(url: url, title: title, onClose: { model.chatViewer = nil }, dark: true).environment(model.chatsModel))
         }
@@ -201,7 +169,7 @@ enum MainWindowHosting {
             view.onHeight = { [weak nativeHost] h in nativeHost?.setContentSize(CGSize(width: 600, height: h)) }
             return view
         }
-        return (host(MainCentre()), host(MainHelper()), host(MainSidebarPanel()), host(MainResult3D()), host(MainViewer3D()))
+        return (host(MainCentre()), host(MainSidebarPanel()), host(MainResult3D()), host(MainViewer3D()))
     }
 }
 

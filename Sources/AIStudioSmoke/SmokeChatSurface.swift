@@ -10,21 +10,18 @@ import MGDesign
 import MGSurfaces
 
 extension SmokeTest {
-    /// `--smoke-metalgraphics`' chat checks (docs/metalgraphics-migration-plan.md, phase 5.4), with no server: the chat
-    /// flag on, a chat of its own drawn by the window's tree, its rows, anchors and every `chat.*` command but a real
-    /// send (which `--smoke-chat` checks on the fake GPU server). The chat is deleted at the end and the flag put back.
+    /// `--smoke-metalgraphics`' chat checks (docs/metalgraphics-migration-plan.md, phase 5.4), with no server: a chat of
+    /// its own drawn by the window's tree, its rows, anchors and every `chat.*` command but a real
+    /// send (which `--smoke-chat` checks on the fake GPU server). The chat is deleted at the end.
     static func checkChatSurface(
         _ model: AppModel, check: (Bool, String) -> Void,
         run: (String, AutomationValue) async -> AutomationValue?
     ) async {
         guard ChatBridge.current != nil else { return check(false, "the window has a chat bridge") }
-        let d = AppDefaults.shared
-        let savedFlag = d.object(forKey: ChatBridge.flagKey)
         let front = model.activeChatID
         var made: [UUID] = []
         defer {
             for id in made { model.chatsModel.deleteChat(id) }
-            d.set(savedFlag, forKey: ChatBridge.flagKey)
             ChatBridge.current?.places()
             model.activeChatID = front
         }
@@ -33,14 +30,6 @@ extension SmokeTest {
                 return (error as? AutomationError)?.code == code
             }
         }
-        if !ChatBridge.isOn {
-            check(await refuses("chat.inspect", .object([:]), "not_enabled"), "the chat commands say the chats are SwiftUI while the flag is off")
-        } else {
-            check(true, "(the chat flag is on in this suite: its off check is skipped)")
-        }
-        _ = await run("settings.set", ["key": .string(ChatBridge.flagKey), "value": true])
-        try? await Task.sleep(for: .milliseconds(200))
-        check(d.bool(forKey: ChatBridge.flagKey), "settings.set turns the chat flag on, as Settings ▸ General's toggle does")
 
         let before = Set(model.chatsModel.chats.map(\.id))
         guard let opened = await run("chat.new", ["kind": "chat"]),

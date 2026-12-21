@@ -400,7 +400,7 @@ package final class AppModel {
     /// The results pane under the graph, and the full-window viewer.
     package var showResultsPane = true
     package var viewerResult: NodeResult?
-    /// A chat's attachment or media shown full-window (`ChatMediaViewer`).
+    /// A chat's attachment or media shown full-window (MGChat's `ChatViewerView`).
     package var chatViewer: ChatViewerItem? {
         get { chatsModel.chatViewer }
         set { chatsModel.chatViewer = newValue }
