@@ -65,8 +65,31 @@ public final class MainWindowModel {
     /// models' Add a Model and settings sheets.
     public var appSheet: String = ""
     public var appSheetShown: Bool = false
+    /// The alert model code asked (`AlertPresenting`, through the app's `WindowAlerts`): up as an alert or as a
+    /// confirmation (always stacked, Cancel added), its title, message and buttons by place. `alertID` names the one
+    /// up, so an answer to one gone is dropped; the next in the app's queue shows once it has closed.
+    public var alertShown: Bool = false
+    public var confirmShown: Bool = false
+    public var alertID: Int = 0
+    public var alertTitle: String = ""
+    public var alertMessage: String = ""
+    public var alertButtons: [WindowAlertButton] = []
 
     public init() {}
+}
+
+/// One button of the window's alert: its place in the alert's actions, its label and role.
+public struct WindowAlertButton: Equatable, Sendable, Identifiable {
+    public enum Role: String, Sendable { case plain = "", cancel, destructive }
+    public var id: Int
+    public var label: String
+    public var role: Role
+
+    public init(id: Int, label: String, role: Role = .plain) {
+        self.id = id
+        self.label = label
+        self.role = role
+    }
 }
 
 /// The rail's panels, in its order (Home first, apart).
@@ -183,6 +206,8 @@ public enum MainWindowAction: Sendable, Equatable {
     case runOn(String)
     case manageServers
     case unload(String)
+    /// A button of the window's alert (`MainWindowModel.alertID`, the button's place).
+    case answerAlert(id: Int, button: Int)
 }
 
 /// The window's model, its rail, the SwiftUI it hosts and the way back to main. Thread-safe.
@@ -293,6 +318,8 @@ public final class MainWindow: SingleChildElement {
     @Bindable let viewer: ViewerModel
     /// Add from Link and Add LoRA File, from the inspector's LoRA and cloud model rows.
     @Bindable let libraryAdd: LibraryAddModel
+    /// Open, Save As and the asset pickers: the in-app file picker.
+    @Bindable let picker: FilePickerModel
     /// A one-row list: where a component of the app's goes in a body.
     @State var slot: [ModelsRowID] = [ModelsRowID("slot")]
     /// The sheets of the modules above this one (`MainWindowStore.addSheetHost`).
@@ -306,6 +333,7 @@ public final class MainWindow: SingleChildElement {
         self.gate = SheetsStore.shared.gate
         self.viewer = ResultsStore.shared.viewer
         self.libraryAdd = LibraryAddStore.shared.model
+        self.picker = FilePickerStore.shared.model
         self.sheetHosts = store.sheetHosts
         super.init()
     }
@@ -584,7 +612,34 @@ public final class MainWindow: SingleChildElement {
         .sheet(isPresented: $gate.shown) { CostGatePanel(store: .shared) }
         .sheet(isPresented: $libraryAdd.mainShown) { LibraryAddPanel(store: .shared) }
         .sheet(isPresented: $model.appSheetShown) { self.store.makeSheet(self.model.appSheet) }
+        .sheet(isPresented: $picker.shown) { FilePickerPanel(store: .shared) }
+        // Model code's alerts (the app's `WindowAlerts`): a sheet of their own, queued by AppKit behind a sheet that
+        // is up.
+        .alert(self.model.alertTitle, isPresented: $model.alertShown) {
+            MainWindow.alertButtons(self.store, self.model)
+        } message: {
+            MainWindow.alertMessage(self.model)
+        }
+        .confirmationDialog(self.model.alertTitle, isPresented: $model.confirmShown) {
+            MainWindow.alertButtons(self.store, self.model)
+        } message: {
+            MainWindow.alertMessage(self.model)
+        }
         .presentationWindow(.attached)
+    }
+
+    /// The window's alert's buttons, by their place in the alert's actions; each asks main to run its action.
+    static func alertButtons(_ store: MainWindowStore, _ model: MainWindowModel) -> [UIElement] {
+        let id = model.alertID
+        return model.alertButtons.map { b in
+            Button(b.label, role: b.role == .destructive ? .destructive : b.role == .cancel ? .cancel : nil) {
+                store.request(.answerAlert(id: id, button: b.id))
+            }
+        }
+    }
+
+    static func alertMessage(_ model: MainWindowModel) -> [UIElement] {
+        model.alertMessage.isEmpty ? [] : [Text(model.alertMessage)]
     }
 
     private func drag(_ value: DragGesture.Value, _ current: Float, _ delta: Float) -> Float {

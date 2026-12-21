@@ -48,7 +48,7 @@ extension SmokeTest {
         await refuses("promptBuilder.use", .object([:]), "invalid_state", "promptBuilder.use refuses with no builder open")
         var r = await run("promptBuilder.open", ["node": .string(nodeID)])
         let sheet = r?["sheet"]
-        check(sheet?["shown"].bool == true && sheet?["node"].string == nodeID && !model.presenter.isPresenting,
+        check(sheet?["shown"].bool == true && sheet?["node"].string == nodeID && model.windowAlerts.pending == nil,
               "the node's Prompt Builder… opens the sheet in the window's tree, not a SwiftUI sheet")
         check(sheet?["model"].string == "sdxl" && sheet?["locked"].bool == true, "the sheet writes for the node's model")
         check(MGTestAnchors.anchors["prompt-builder-engine-chat"] != nil, "Engine Chat… is the prompt-builder-engine-chat anchor")

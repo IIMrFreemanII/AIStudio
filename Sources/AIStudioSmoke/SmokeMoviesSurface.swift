@@ -136,7 +136,9 @@ extension SmokeTest {
 
         // Move to Trash asks first; Cancel keeps it, Move to Trash deletes it.
         r = await run("movie.trash", ["id": .string(id)])
-        check(r?["trash"].string == "Smoke Harbour", "Move to Trash… asks about the movie")
+        // Titled as the movies' list has it now (the title typed above may still be on its way there).
+        let listed = movies.movieSummaries.first { $0.id == doc.id }?.title
+        check(r?["trash"].string != nil && r?["trash"].string == listed, "Move to Trash… asks about the movie (\(r?["trash"].string ?? "nothing"))")
         _ = await run("movie.trash", ["cancel": true])
         check(movies.movieSummaries.contains { $0.id == doc.id }, "Cancel keeps it")
         _ = await run("movie.trash", ["id": .string(id)])

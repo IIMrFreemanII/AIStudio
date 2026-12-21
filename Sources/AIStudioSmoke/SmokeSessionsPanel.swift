@@ -85,11 +85,11 @@ extension SmokeTest {
         check(session(r, id)?["status"].string == "idle", "Stop on an idle session leaves it idle")
 
         _ = await run("sessions.delete", ["id": .string(id.uuidString)])
-        check(model.presenter.isPresenting && model.chatsModel.chats.contains { $0.id == id },
-              "Delete… asks first; nothing is deleted yet")
-        if let top = model.presenter.top, let cancel = top.actions.first(where: { $0.role == .cancel }) {
-            model.presenter.choose(cancel, in: top.id)
-        }
+        r = await run("alert.inspect", .object([:]))
+        check(r?["alert"]["title"].string?.hasPrefix("Delete") == true && model.chatsModel.chats.contains { $0.id == id },
+              "Delete… asks first, in the window's alert; nothing is deleted yet")
+        r = await run("alert.choose", ["button": "Cancel"])
+        check(r?["alert"] == .null && model.chatsModel.chats.contains { $0.id == id }, "the alert's Cancel keeps it")
 
         for (name, args, code) in [("sessions.select", AutomationValue.object(["id": "nope"]), "invalid_argument"),
                                    ("sessions.toggle", ["group": "no-such-group"], "not_found"),

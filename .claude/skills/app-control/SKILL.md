@@ -78,6 +78,10 @@ here. Commands, labels and limits: `docs/Automation.md`.
   title}`, `sessions.pin`/`sessions.archive {id, on}`, `sessions.fork {id}`, `sessions.stop {id}`, `sessions.delete
   {id}` (asks first); its controls by label (`New session`, `More`, `Search sessions`, a session's title as a
   `ListRow`, `Pin`, `Archive`).
+- **Alerts and the file picker** (MetalGraphics, sheets on scene `main`): model code's alerts are the window's
+  (`alert.inspect`, `alert.choose {button}`); File ▸ Open… and Save As… and the inspector's Choose… open the in-app
+  picker (`file.open`, `file.saveAs {id}`, `filePicker.inspect|root|folder|select|name|newFolder|choose|cancel`). Save
+  As writes only into the session's library; Browse in Finder… is the system's panel (`native`).
 - **Chat** (MetalGraphics, scene `main`; the Studio panel's chat too, in its panel):
   `chat.inspect {id}`, `chat.new {kind, project}`, `chat.open {id}`, `chat.close {id}`, `chat.compose {text, append,
   attachments, mode, effort}`, `chat.send` (only on a fake backend), `chat.stop`, `chat.answer {permission | answers |
@@ -178,7 +182,7 @@ here. Commands, labels and limits: `docs/Automation.md`.
   workflows by tab id (`workflows.activate`, `workflows.close`, `workflows.closeOthers`, `workflows.save`,
   `workflows.duplicateTab`), the library by path (`workflows.newFolder {in}`, `workflows.rename {path, name}`,
   `workflows.duplicate`, `workflows.move {path, to}`, `workflows.trash`, `workflows.import {paths}`),
-  `workflows.dismiss`. Closing a workflow with changes asks in a SwiftUI alert. Never trash or move the user's
+  `workflows.dismiss`. Closing a workflow with changes asks in the window's alert (`alert.choose`). Never trash or move the user's
   workflows unasked.
 - **Assets panel** (MetalGraphics, scene `main`, in the rail): `assets.open {tab}`, `assets.inspect`, `assets.set
   {tab, inputQuery, inputFilter, outputQuery, favoritesOnly, grid, workflow}`, `assets.import {paths}`,

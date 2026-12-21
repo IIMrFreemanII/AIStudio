@@ -175,19 +175,29 @@ enum SmokeChrome {
         let dirty = model.active
         TabCommands.close(dirty, model: model)
         await settle()
-        let alert = model.presenter.top
-        check(alert?.kind == .alert && alert?.actions.map(\.label) == ["Save", "Don't Save", "Cancel"],
-              "closing a dirty tab asks Save / Don't Save / Cancel")
+        let alert = model.windowAlerts.pending
+        check(alert?.confirm == false && alert?.buttons.map(\.label) == ["Save", "Don't Save", "Cancel"],
+              "closing a dirty tab asks Save / Don't Save / Cancel, in the window's tree")
+        check(window.attachedSheet != nil, "the alert is a sheet on the window")
         await rightClick(empty)
         check(!MGFloating.shared.isMenuOpen, "context menus stay shut under an alert")
-        await key(53, "\u{1B}")
-        await settle()
-        check(model.presenter.top == nil && model.tabs.contains { $0.id == dirty.id }, "Esc cancels the alert and keeps the tab")
+        // Escape, to the alert's sheet: its Cancel.
+        if let sheet = window.attachedSheet {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+                                            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
+                                            isARepeat: false, keyCode: 53) {
+                    NSApp.postEvent(e, atStart: false)
+                }
+            }
+        }
+        await settle(0.5)
+        check(model.windowAlerts.pending == nil && model.tabs.contains { $0.id == dirty.id }, "Esc cancels the alert and keeps the tab")
+        await settle(0.5)
         TabCommands.close(dirty, model: model)
         await settle()
-        if let top = model.presenter.top, let dont = top.actions.first(where: { $0.label == "Don't Save" }) {
-            model.presenter.choose(dont, in: top.id)
-        }
+        check(model.windowAlerts.press("Don't Save"), "the alert asks again, with Don't Save")
         await settle()
         check(!model.tabs.contains { $0.id == dirty.id }, "Don't Save closes the tab")
         // That left only the blank workflow, so the welcome page is in front (since #165). The steps below click the
@@ -203,16 +213,17 @@ enum SmokeChrome {
         let sub = model.library.workflows.appendingPathComponent("Sub", isDirectory: true)
         try? FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
         var saved: URL?
-        model.presenter.chooseFile(title: "Save Workflow", roots: [MGFileRoot(title: "Workflows", url: model.library.workflows)],
-                                   mode: .save(name: "Picked Name", type: .json), startIn: sub, finder: { nil },
-                                   onChoose: { saved = $0.first })
+        model.chooseFile(title: "Save Workflow", roots: [FilePickerRoot(title: "Workflows", url: model.library.workflows)],
+                         mode: .save(name: "Picked Name", type: .json), startIn: sub, finder: { nil },
+                         onChoose: { saved = $0.first })
         await settle(0.6)
-        check(model.presenter.top?.id == "file-picker", "Save As shows the in-app picker")
-        await key(36, "\r")
+        check(FilePickerBridge.shared.isShown && window.attachedSheet != nil, "Save As shows the in-app picker, a sheet on the window")
+        // Return in its name field: Save.
+        FilePickerBridge.shared.pressCommit()
         await settle()
         check(saved?.standardizedFileURL.path == sub.appendingPathComponent("Picked Name.json").standardizedFileURL.path,
-              "Return saves into the folder it opened in (\(saved?.path ?? "nothing"))")
-        check(model.presenter.top == nil, "the picker closes")
+              "Save saves into the folder it opened in (\(saved?.path ?? "nothing"))")
+        check(!FilePickerBridge.shared.isShown, "the picker closes")
 
         // MARK: tooltips
 

@@ -48,7 +48,7 @@ extension SmokeTest {
 
         // The gallery, from the menu.
         var r = await run("characters.gallery", ["open": true])
-        check(r?["gallery"]["shown"].bool == true && chars.showCharacterGallery && !model.presenter.isPresenting,
+        check(r?["gallery"]["shown"].bool == true && chars.showCharacterGallery && model.windowAlerts.pending == nil,
               "File ▸ New Character Chat… opens the gallery in the window's tree, not a SwiftUI sheet")
         r = await run("characters.inspect", .object([:]))
         check((r?["gallery"]["templates"].array?.count ?? 0) == CharacterTemplates.all.count && r?["form"] == .null,
@@ -150,7 +150,7 @@ extension SmokeTest {
 
         // Delete asks in the sheet; Cancel keeps it, Delete deletes it.
         r = await run("characters.delete", ["id": .string(id.uuidString)])
-        check(r?["alert"]["title"].string == "Delete “Smoke Character”?" && chars.characters.contains { $0.id == id } && !model.presenter.isPresenting,
+        check(r?["alert"]["title"].string == "Delete “Smoke Character”?" && chars.characters.contains { $0.id == id } && model.windowAlerts.pending == nil,
               "Delete asks first, in the editor; nothing is deleted yet")
         r = await run("characters.alert", ["button": "Cancel"])
         check(r?["alert"] == .null && chars.characters.contains { $0.id == id }, "Cancel keeps it")

@@ -177,10 +177,11 @@ extension SmokeTest {
 
         // Remove… asks first; Start, Mac copy and the failure's × refuse where they can't.
         _ = await run("llm.remove", ["server": server, "model": id])
-        check(model.presenter.isPresenting && model.llm.model(key) != nil, "Remove… asks first; nothing is removed yet")
-        if let top = model.presenter.top, let cancel = top.actions.first(where: { $0.role == .cancel }) {
-            model.presenter.choose(cancel, in: top.id)
-        }
+        let asked = await run("alert.inspect", .object([:]))
+        check(asked?["alert"]["title"].string?.hasPrefix("Remove") == true && model.llm.model(key) != nil,
+              "Remove… asks first, in the window's alert; nothing is removed yet")
+        let cancelled = await run("alert.choose", ["button": "Cancel"])
+        check(cancelled?["alert"] == .null && model.llm.model(key) != nil, "the alert's Cancel keeps it")
         await refuses("llm.start", ["server": server, "model": id], "invalid_state", "llm.start refuses a model that runs")
         await refuses("llm.dismissError", ["server": server, "model": id], "invalid_state", "llm.dismissError refuses with no failure")
         await refuses("llm.macCopy", ["server": server, "model": id, "action": "cancel"], "not_found",

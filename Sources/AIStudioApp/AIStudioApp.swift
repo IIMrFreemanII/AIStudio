@@ -520,10 +520,10 @@ struct AppCommands: Commands {
     /// File › Open: the workflow library in the app's picker (Finder for anywhere else).
     @MainActor static func openPanel(model: AppModel) {
         let message = "Open a workflow, or a PNG, video or sound made by AIStudio to restore its graph."
-        model.presenter.chooseFile(
+        model.chooseFile(
             title: "Open", message: message,
-            roots: [MGFileRoot(title: "Workflows", url: model.library.workflows),
-                    MGFileRoot(title: "Output", url: URL(fileURLWithPath: model.outputDirectory))],
+            roots: [FilePickerRoot(title: "Workflows", url: model.library.workflows),
+                    FilePickerRoot(title: "Output", url: URL(fileURLWithPath: model.outputDirectory))],
             mode: .open(types: openableTypes, multiple: true),
             finder: {
                 let panel = NSOpenPanel()

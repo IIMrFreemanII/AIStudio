@@ -1765,6 +1765,38 @@ the library's docs)
     `uiControl.show`, the pill's window (328 × 38) `audit` clean and idle, a real click on Stop hides it, no log errors.
   - `--smoke-metalgraphics` has checks that fail now and then under load, on this branch with or without these
     changes: "Move to Trash… asks about the movie", "chat.send refuses an empty draft" (about one run in four).
+- 5.11, third part: the main window's alerts and file picker in its tree; `ContentView`'s presentation host goes.
+  - Alerts: what model code asks (`AlertPresenting`: `AppModel.alerts` is `WindowAlerts` now, not MGDesign's
+    presenter; `TabCommands.close`'s Save / Don't Save / Cancel too) goes into `MainWindowModel`'s alert slot (title,
+    message, buttons by place and role) and is drawn by `MainWindow` with the library's `.alert` (a confirmation with
+    `.confirmationDialog`, Cancel added) as a sheet on the window. A button's answer comes back as
+    `MainWindowAction.answerAlert` and runs its action on main; closed by the tree with no answer (Escape, a click
+    outside), its Cancel runs. A second alert asked while one is up waits in a queue.
+  - The in-app file picker (File ▸ Open…, Save As…, the inspector's Choose… for an image, mask, video or sound):
+    MGSurfaces' `FilePickerPanel`, a sheet of the tree, with the SwiftUI picker's parts (the location as segments, the
+    breadcrumbs, folders first then the files of the types, pictures as a grid with thumbnails made off main, a click
+    selects and a double click opens, New Folder, the Save As name, Browse in Finder… handing over to the system's
+    panel, Cancel, Open/Save, Replace? over a file that is there). `FilePickerBridge` lists folders off main and
+    matches the types (UTType) on main; `AppModel.chooseFile` presents it.
+  - Commands `alert.inspect`, `alert.choose`; `file.open`, `file.saveAs`; `filePicker.inspect`, `.root`, `.folder`,
+    `.select`, `.name`, `.newFolder`, `.choose`, `.cancel`. File ▸ Open…, Save, Save As… and Close Workflow map to
+    `file.open`, `workflows.save`, `file.saveAs`, `workflows.close` in `Tools/coverage.json`.
+  - Fixed on the way: File ▸ Save and Save As… saved nothing when nothing waited on them: `then?(model.save(…))`
+    skips its argument when `then` is nil (Swift's optional chaining), so the menus' Save As closed the picker and
+    wrote no file. The save runs first now.
+  - Deleted: `ContentView`'s `.mgPresentationHost(model.presenter)`; the snapshot tool's shots 44–47 (alert, rename,
+    both pickers), replaced by `WindowAlertsTests`' goldens `window-alert`, `file-picker-open`, `file-picker-save`.
+    `AppModel.presenter` stays only for the snapshot tool's renders (it goes with them). The Models, Prompt Builder and
+    Settings windows keep MGDesign's presentation host (scenes of the SwiftUI shell, phase 6).
+  - Checks: `WindowAlertsTests` (4: the alert's buttons answer by place, the picker's rows and buttons, Save's name
+    field and New Folder, goldens light and dark), `MGSurfacesTests`, `MGChatTests`, `MGStudiosTests`,
+    `AIStudioLibraryTests`; `--smoke-metalgraphics` (`SmokeWindowAlerts`: closing a dirty workflow asks in the
+    window's alert, a second alert waits, a confirmation closed by the tree runs its Cancel; Save As into a new folder
+    of the session's library, again over the file (Replace?), Open of the saved file, the location picker, Escape; and
+    the sessions', language models' and characters' alerts through the window's), `--smoke-chrome` (Esc cancels the
+    window's alert; Save As shows the in-app picker), `--smoke-explorer` pass; coverage 348 commands, no gaps; live:
+    Save As's picker (a sheet window, `audit` clean) with `Name` and `Cancel` clicked, a session's Delete… alert with
+    `Cancel` clicked, idle, no log errors.
 
 **Risks:**
 - **Transcript scale.** Long chats are thousands of rows of Markdown and tool cards. Text shaping is the expensive

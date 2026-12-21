@@ -1,5 +1,4 @@
 import AIStudioLibrary
-import MGDesign
 import MovieStudio
 import SwiftUI
 import UniformTypeIdentifiers
@@ -17,13 +16,12 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var model = model
-        // The whole window, its title bar row included: one MetalGraphics tree (phase 4.7), with the window's
-        // SwiftUI sheets and alerts drawn over it. The character sheets and the Prompt Builder's are the tree's
-        // (MGStudios, phases 5.6 and 5.9), and so are a chat's (MGChat's `ChatSheets`, phase 5.5).
+        // The whole window, its title bar row included: one MetalGraphics tree (phase 4.7). Its sheets, alerts and
+        // file picker are the tree's: the character sheets and the Prompt Builder's (MGStudios, phases 5.6 and 5.9),
+        // a chat's (MGChat's `ChatSheets`, phase 5.5), model code's alerts and the in-app file picker (phase 5.11).
         Group { if snapshot { SnapshotWindow() } else { MainWindowHost() } }
         .navigationTitle(model.active.name + (model.active.isDirty ? " — Edited" : ""))
         .task { if model.autoloadModel { model.preloadModel(atLaunch: true) } }
         .task { model.llm.start() }
-        .mgPresentationHost(model.presenter)
     }
 }

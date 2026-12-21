@@ -189,27 +189,6 @@ enum Snapshot {
                                                         height: MGTooltipController.size(of: long).height)
         }), to: dir.appendingPathComponent("43-tooltips.png"), size: CGSize(width: 480, height: 160))
 
-        // The alert, the rename prompt and both file pickers, on the window.
-        AppDefaults.shared.set(SidebarPanel.workflows.rawValue, forKey: "sidebarPanel")
-        _ = model.newTab()
-        if let te = model.firstNode(ofType: "TextEncode") {
-            model.setLiteral(.string("A lighthouse at dusk"), node: te.id, input: "prompt", undoManager: model.activeUndoManager)
-        }
-        TabCommands.close(model.active, model: model)
-        await render(model, to: dir.appendingPathComponent("44-alert.png"))
-        if let top = model.presenter.top { model.presenter.dismiss(top.id) }
-        model.presenter.present(id: "rename") {
-            MGPromptSheet(title: "Rename “Fox at Sunrise”", actionTitle: "Rename", text: "Fox at Sunrise") { _ in }
-        }
-        await render(model, to: dir.appendingPathComponent("45-rename.png"))
-        model.presenter.dismiss("rename")
-        model.chooseAsset([.image], title: "Image", message: "Images from elsewhere are copied into Assets › Input.") { _ in }
-        await render(model, to: dir.appendingPathComponent("46-file-open.png"))
-        model.presenter.dismiss("file-picker")
-        TabCommands.saveAs(model.active, model: model)
-        await render(model, to: dir.appendingPathComponent("47-file-save.png"))
-        model.presenter.dismiss("file-picker")
-
         // Controls, and a list with its scroll thumb showing.
         MGScrollDebug.alwaysVisible = true
         await render(onCanvas(ControlGallery()), to: dir.appendingPathComponent("48-controls.png"), size: CGSize(width: 560, height: 360))
