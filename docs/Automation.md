@@ -19,8 +19,8 @@ Build the app (`scripts/build-app.sh Debug`), then launch it **live** with the M
   build it (SwiftPM cannot compile MLX's Metal shaders; the app builds with `xcodebuild`). `relaunch` rebuilds the
   same way, so rebuild with the script and `launch` again.
 - **Isolated.** A session automation launched uses a throwaway library (no restored tabs, nothing saved to your
-  workflows), throwaway chats and server settings, as the `--smoke-…` runs do, and every setting it reads or
-  writes, its windows' `@AppStorage` included, is in the session's own preferences suite (`AppDefaults.shared`,
+  workflows, no restored windows), throwaway chats and server settings, as the `--smoke-…` runs do, and every setting
+  it reads or writes, its windows' `@AppStorage` included, is in the session's own preferences suite (`AppDefaults.shared`,
   `METALGRAPHICS_DEFAULTS_SUITE`, removed when the session closes): your preferences stay as they were.
 - **The preview is on** in such a session, and its window opens with the MetalGraphics Preview panel shown:
   `launch` waits until the app shows a MetalGraphics window, and `windows` lists the MetalGraphics views (each a
@@ -883,6 +883,12 @@ accessibility: the `--ui-fixture` window), and `AgentTests` (`UIToolsRoutingTest
 - `build/AIStudio.app/Contents/MacOS/AIStudio --smoke-metalgraphics` (no model needed): the preview panel in the rail,
   the store mirroring the tabs, the panel's requests, and every command above; the agent link (`checkAgentLink`:
   when it serves, and its host answered in process: describe, `app_commands` listing every command, `app_command`).
+  First, the window's chrome through automation's input (`SmokeTreeChrome`: `act` on a `LiveAutomation` of the app's
+  windows, the backend of a live session, so it passes with the app in the background and the screen locked): right-click on the canvas,
+  ↓ Return (Add Node…), Esc and a click outside closing the menu, the viewer covering the canvas, the title bar's
+  `Results`, a card's (Collapse Node) and a wire's (Insert Reroute) menus, F framing the graph, the window's alert
+  (refusing a right click under its sheet with `window_blocked`, Esc to Cancel, Don't Save) and the save picker.
+- `--smoke-chrome` keeps `MGDesign`'s own chrome with posted events (tooltips, a menu in a popover) until 6.5 removes it.
 - `python3 Tools/test.py MGSurfacesTests`: the panel and its store headless (`UIHarness`).
 - `python3 Tools/coverage.py` (about 10 s, the built app, live): every command in this page or the app-control skill
   and in a smoke check or test, every menu item mapped to its command or ignored with its reason in
