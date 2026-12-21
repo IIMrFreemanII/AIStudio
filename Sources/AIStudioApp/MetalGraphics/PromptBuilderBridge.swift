@@ -38,7 +38,7 @@ package final class PromptBuilderBridge {
     // What is open
     /// The window is up, or the sheet.
     private(set) var isOpen = false
-    /// The window's draft came from `AppDefaults` once, as the SwiftUI window's `onAppear` read it.
+    /// The window's draft came from `AppDefaults` once, when the window first opened.
     private var loaded = false
     /// The node the sheet writes into.
     private(set) var target: PromptBuilderTarget?
@@ -151,7 +151,7 @@ package final class PromptBuilderBridge {
         self.mirroring = was
     }
 
-    /// The window opened (its host appeared): the draft as it was left, the previews kept.
+    /// The window opened (its tree is up): the draft as it was left, the previews kept.
     package func windowOpened() {
         guard !self.inSheet else { return }
         if !self.loaded {

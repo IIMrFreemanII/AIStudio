@@ -222,7 +222,7 @@ extension AIStudioAutomation {
     }
 
     private static func chatReady() throws -> (AppModel, ChatBridge) {
-        guard let model = AppDelegate.model, let bridge = ChatBridge.current else {
+        guard let model = AIStudioShell.model, let bridge = ChatBridge.current else {
             throw AutomationError("not_ready", "The main window has not opened yet.")
         }
         return (model, bridge)

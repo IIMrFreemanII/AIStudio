@@ -13,7 +13,7 @@ import Observation
 /// the panel's, kept here for the session, as the SwiftUI panel kept it.
 @MainActor
 package final class WorkflowsBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: WorkflowsBridge?
 
     private weak var model: AppModel?

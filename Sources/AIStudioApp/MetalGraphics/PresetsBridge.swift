@@ -14,7 +14,7 @@ import Observation
 /// the sheets close themselves, and the bridge clears the flags.
 @MainActor
 package final class PresetsBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: PresetsBridge?
 
     private weak var model: AppModel?
@@ -212,7 +212,7 @@ package final class PresetsBridge {
             self.closeGallery()
         case .openWorkflow:
             self.closeGallery()
-            AppCommands.openPanel(model: model)
+            AIStudioMenuBar.openPanel(model: model)
         case .save:
             let m = self.presets
             let name = m.saveName.trimmingCharacters(in: .whitespaces)

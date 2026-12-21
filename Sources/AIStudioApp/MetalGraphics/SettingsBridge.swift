@@ -18,7 +18,7 @@ import Observation
 /// styles, `LocalServer` and Claude Code's install for what they report.
 @MainActor
 package final class SettingsBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: SettingsBridge?
 
     private weak var model: AppModel?

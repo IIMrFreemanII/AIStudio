@@ -18,7 +18,7 @@ package enum ServersTab: String, Sendable {
 /// follows). The truth stays in `ConnectionStore`. The tab switch is the tree's (`ServersModel.tab`).
 @MainActor
 package final class ServersBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: ServersBridge?
 
     /// The tab the panel shows; Language Models only while a GPU server is saved.

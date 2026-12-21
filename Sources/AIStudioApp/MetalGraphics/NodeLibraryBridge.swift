@@ -10,7 +10,7 @@ import Observation
 /// filters it by the search, and adds what the library asks for (the pattern `ServersBridge` follows).
 @MainActor
 package final class NodeLibraryBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: NodeLibraryBridge?
 
     private weak var model: AppModel?

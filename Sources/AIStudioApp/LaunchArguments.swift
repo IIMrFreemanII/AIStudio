@@ -16,8 +16,7 @@ package enum SmokeTest {
 
     /// `--headless` (on by itself for the builder's and the training GPU checks, `--smoke-characters-real …
     /// --smoke-real-builder` or `--smoke-real-train`): no
-    /// window, no Dock icon, never takes focus, so the run works from a background shell. The model is the App's,
-    /// handed to the launch hooks without waiting for a window.
+    /// window, no Dock icon, never takes focus, so the run works from a background shell (`AppLaunch.headless`).
     package nonisolated static var headless: Bool {
         let a = CommandLine.arguments
         return a.contains("--headless") || (a.contains("--smoke-characters-real")
@@ -29,13 +28,13 @@ package enum SmokeTest {
         CommandLine.arguments.contains { $0.hasPrefix("--smoke") || $0.hasPrefix("--check") || $0.hasPrefix("--perf") }
     }
 
-    /// Waits for the window to hand its model to the launch hooks (and its store, with `store`). Gives up after
-    /// 60 s with a message and exit code 3, so a run whose window never appears fails instead of hanging.
+    /// Waits for the app's model (and its store, with `store`). The shell makes both in `setup`, before the launch hooks
+    /// start, so this returns at once; it gives up after 60 s with a message and exit code 3 rather than hang.
     @MainActor package static func waitForModel(store: Bool = false) async {
         let deadline = Date().addingTimeInterval(60)
-        while AppDelegate.model == nil || (store && AppDelegate.model?.store == nil) {
+        while AIStudioShell.model == nil || (store && AIStudioShell.model?.store == nil) {
             if Date() > deadline {
-                print("[smoke] FAIL no window or model after 60 s (window restore? try -ApplePersistenceIgnoreState YES)")
+                print("[smoke] FAIL no model after 60 s")
                 fflush(stdout)
                 exit(3)
             }

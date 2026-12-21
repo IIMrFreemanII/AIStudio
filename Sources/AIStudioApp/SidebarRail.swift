@@ -14,14 +14,10 @@ import NodesRemote
 /// The panels the icon rail switches between.
 package enum SidebarPanel: String, CaseIterable, Identifiable {
     case workflows, movies, objects, chats, presets, assets, queue, nodes, servers
-    /// Drawn by MetalGraphics; only while `MetalGraphicsPreview.isEnabled`.
-    case metalGraphics = "metalgraphics"
     package var id: String { rawValue }
 
-    /// The panels the rail shows: the MetalGraphics preview only when it is on.
-    package static var visible: [SidebarPanel] {
-        allCases.filter { $0 != .metalGraphics || MetalGraphicsPreview.isEnabled }
-    }
+    /// The panels the rail shows, in its order.
+    package static var visible: [SidebarPanel] { allCases }
 
     package var title: String {
         switch self {
@@ -34,12 +30,11 @@ package enum SidebarPanel: String, CaseIterable, Identifiable {
         case .queue: return "Queue"
         case .nodes: return "Node Library"
         case .servers: return "Servers"
-        case .metalGraphics: return "MetalGraphics Preview"
         }
     }
 
     /// The rail's caption under the icon (short enough for its width).
-    var caption: String { self == .nodes ? "Nodes" : self == .objects ? "3D" : self == .metalGraphics ? "MG" : title }
+    var caption: String { self == .nodes ? "Nodes" : self == .objects ? "3D" : title }
 
     var symbol: String {
         switch self {
@@ -52,7 +47,6 @@ package enum SidebarPanel: String, CaseIterable, Identifiable {
         case .queue: return "list.bullet.rectangle"
         case .nodes: return "point.3.connected.trianglepath.dotted"
         case .servers: return "server.rack"
-        case .metalGraphics: return "sparkles.rectangle.stack"
         }
     }
 }

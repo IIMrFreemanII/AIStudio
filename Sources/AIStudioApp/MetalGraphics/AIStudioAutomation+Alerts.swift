@@ -29,7 +29,7 @@ extension AIStudioAutomation {
             "file.open": { _ in
                 let model = try ready()
                 try did(!FilePickerBridge.shared.isShown, "The file picker is already up (filePicker.cancel closes it).")
-                AppCommands.openPanel(model: model)
+                AIStudioMenuBar.openPanel(model: model)
                 return try await filePickerSettled()
             },
             "file.saveAs": { a in

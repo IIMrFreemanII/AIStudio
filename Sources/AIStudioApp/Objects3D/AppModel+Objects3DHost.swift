@@ -1,11 +1,11 @@
 import AIStudioLibrary
+import Foundation
 import GraphRuntime
 import MovieCore
 import MovieStudio
 import NodesRemote
 import Objects3D
 import PromptStudio
-import SwiftUI
 import ChatKit
 import Object3DChats
 
@@ -63,16 +63,5 @@ extension AppModel: Objects3DHost {
 
     package func askAgent(_ doc: Object3DDocument, _ text: String) {
         if let chat = doc.chat { chatsModel.sendText(chat, text) }
-    }
-}
-
-extension View {
-    /// Puts the app model in the environment along with the feature models it owns, so views from the feature
-    /// libraries (3D objects, characters, movies, prompt tools) find theirs. Preferred over SwiftUI's generic `environment(_:)` for an AppModel, so
-    /// every `.environment(model)` gets both, in the app and in the libraries above it (the Studio agent, smokes).
-    package func environment(_ model: AppModel) -> some View {
-        environment(Optional(model)).environment(Optional(model.objects3D)).environment(Optional(model.charactersModel))
-            .environment(Optional(model.moviesModel)).environment(Optional(model.promptsModel))
-            .environment(Optional(model.chatsModel))
     }
 }

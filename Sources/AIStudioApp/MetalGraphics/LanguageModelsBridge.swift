@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 /// as it ran in their SwiftUI views; the views hold only the model.
 @MainActor
 package final class LanguageModelsBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: LanguageModelsBridge?
 
     package static let addSheet = "llm-add"

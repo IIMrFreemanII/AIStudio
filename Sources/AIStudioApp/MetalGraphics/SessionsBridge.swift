@@ -15,7 +15,7 @@ import Observation
 /// groups are folded is kept between launches, as the SwiftUI panel kept it.
 @MainActor
 package final class SessionsBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: SessionsBridge?
 
     private weak var app: AppModel?

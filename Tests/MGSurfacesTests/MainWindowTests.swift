@@ -14,7 +14,7 @@ final class MainWindowTests: XCTestCase {
         store.model.title = "Untitled"
         store.model.memoryText = "6.2 of 48 GB"
         store.model.memoryFraction = 0.13
-        store.setRail((["home"] + MainPanel.allCases.filter { $0 != .metalGraphics }.map(\.rawValue)).map { id in
+        store.setRail((["home"] + MainPanel.allCases.map(\.rawValue)).map { id in
             let item = RailItem(id: id)
             let panel = MainPanel(rawValue: id)
             item.title = panel?.title ?? "Welcome (⌘0)"

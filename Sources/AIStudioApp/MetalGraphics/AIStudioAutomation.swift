@@ -788,7 +788,6 @@ package enum AIStudioAutomation {
             "tabs": .array(tabs),
             "activeTab": .string(model.activeTabID.uuidString),
             "revision": .number(Double(TabsStore.shared.revision)),
-            "metalGraphicsPreview": .bool(MetalGraphicsPreview.isEnabled),
         ]
         result.merge(extra) { _, new in new }
         return .object(result)
@@ -1136,7 +1135,7 @@ package enum AIStudioAutomation {
 
     /// The window's model; automation can call before the window has handed it over.
     package static func ready() throws -> AppModel {
-        guard let model = AppDelegate.model else { throw AutomationError("not_ready", "The main window has not opened yet.") }
+        guard let model = AIStudioShell.model else { throw AutomationError("not_ready", "The main window has not opened yet.") }
         return model
     }
 }

@@ -12,14 +12,14 @@ import Observation
 
 /// Keeps the Models window's `ModelsModel` and lists in step with `ModelStore`, its link library and the GPU servers,
 /// on main, and does what the window's buttons ask (the migration plan's state bridge, §1; the pattern
-/// `SettingsBridge` set). The truth stays where it was. Observable for one thing: `addRequest`, the SwiftUI Add sheet
-/// the window's host shows.
+/// `SettingsBridge` set). The truth stays where it was. Observable for one thing: `addRequest`, which
+/// `LibraryAddBridge` watches to present the Add sheet in the Models window's tree.
 @MainActor @Observable
 package final class ModelsBridge {
-    /// The bridge of the window's model, made when the window hands its model over.
+    /// The app model's bridge, made by `Bridges.install` at launch.
     package static var current: ModelsBridge?
 
-    /// The Add from Link or Add File sheet to show (SwiftUI, shared with the main window's LoRA picker).
+    /// The Add from Link or Add File sheet to show (`LibraryAddPanel`, shared with the main window's LoRA picker).
     var addRequest: LibraryAddRequest?
 
     @ObservationIgnored private weak var model: AppModel?

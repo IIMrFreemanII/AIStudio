@@ -27,7 +27,7 @@ package final class MainWindowBridge {
     private var shownPanel: String?
     private var anchorNames: Set<String> = []
 
-    /// The window's bridge, made the first time its host is: before its tree, which takes the hosting views.
+    /// The window's bridge, made by `Bridges.install` at launch, before its tree.
     @discardableResult package static func ensure(model: AppModel, modelStore: ModelStore) -> MainWindowBridge {
         if let current { return current }
         let bridge = MainWindowBridge(model: model, modelStore: modelStore)
@@ -88,6 +88,7 @@ package final class MainWindowBridge {
             var running = "", error = "", queued = 0, servers = false
             var title = "", subtitle = "", studio = false, memory = 0, isRunning = false, generate = "Generate"
             var loaded: [MainLoadedModel] = [], budget = "", target = "", targets: [MainRunTarget] = []
+            var windowTitle = "", edited = false
         }
         let state = withObservationTracking { () -> State in
             var s = State()
@@ -108,6 +109,9 @@ package final class MainWindowBridge {
             if let m = model.activeMovie { s.subtitle = m.stage.title }
             else if let o = model.activeObject { s.subtitle = o.job?.title ?? o.project.currentVersion.map { "v\($0.number)" } ?? "" }
             else { s.subtitle = model.workflowInFront && model.active.isDirty ? "Edited" : "" }
+            // The window's own title (the Window menu, Mission Control): the workflow and its unsaved state.
+            s.windowTitle = model.active.name + (model.active.isDirty ? " — Edited" : "")
+            s.edited = model.active.isDirty
             s.studio = model.studio.isWorking
             s.memory = model.activeMemory
             s.isRunning = model.isRunning
@@ -133,6 +137,9 @@ package final class MainWindowBridge {
         }
         let panel = MainPanel(rawValue: d.string(forKey: "sidebarPanel") ?? "") ?? .workflows
         let open = d.object(forKey: "sidebarOpen") as? Bool ?? true
+        if Windows.title(for: AIStudioShell.mainSceneID) != WindowTitle(title: state.windowTitle, edited: state.edited) {
+            Windows.setTitle(state.windowTitle, edited: state.edited, for: AIStudioShell.mainSceneID)
+        }
         self.mirroring = true
         defer { self.mirroring = false }
         put(self.window, \.workflowInFront, state.workflow)
@@ -181,10 +188,10 @@ package final class MainWindowBridge {
         if !open { self.shownPanel = nil }
     }
 
-    /// Home, then the panels the rail shows (the MetalGraphics preview only while it is on).
+    /// Home, then the panels the rail shows.
     private func updateRail(panel: MainPanel, open: Bool, welcome: Bool, queued: Int) {
         var ids = ["home"]
-        ids += MainPanel.allCases.filter { $0 != .metalGraphics || MetalGraphicsPreview.isEnabled }.map(\.rawValue)
+        ids += MainPanel.allCases.map(\.rawValue)
         var items: [RailItem] = []
         for id in ids {
             let item = self.store.railItem(id) ?? RailItem(id: id)

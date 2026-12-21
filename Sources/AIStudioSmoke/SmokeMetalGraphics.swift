@@ -11,10 +11,9 @@ import NodesRemote
 import NodesStandard
 
 extension SmokeTest {
-    /// `--smoke-metalgraphics` (no model needed): the MetalGraphics preview (docs/metalgraphics-migration-plan.md,
-    /// phase 1). The rail shows its panel; `TabsStore` mirrors the open tabs; the panel's New Tab and row clicks (its
-    /// store requests) reach the model; and the automation commands `aistudio.inspect`, `tabs.new`, `tabs.select`,
-    /// `state.save` and `state.restore` work on the same model.
+    /// `--smoke-metalgraphics` (no model needed): the MetalGraphics surfaces and their bridges. `TabsStore` mirrors
+    /// the open tabs and its requests reach the model; the automation commands `aistudio.inspect`, `tabs.new`,
+    /// `tabs.select`, `state.save` and `state.restore` work on the same model; then every surface's checks.
     static func runMetalGraphics(_ model: AppModel) async -> Bool {
         func say(_ s: String) { print("[smoke-metalgraphics] \(s)"); fflush(stdout) }
         var ok = true
@@ -39,38 +38,31 @@ extension SmokeTest {
         // First, on the fresh launch's workflow: the tree's chrome through automation's input (moved from --smoke-chrome).
         await checkTreeChrome(model, check: check)
 
-        // The rail's panel: shown (and opened here) because the preview is on in this run.
-        let defaults = AppDefaults.shared
-        let savedPanel = defaults.object(forKey: "sidebarPanel"), savedOpen = defaults.object(forKey: "sidebarOpen")
-        defer {
-            defaults.set(savedPanel, forKey: "sidebarPanel")
-            defaults.set(savedOpen, forKey: "sidebarOpen")
-        }
-        check(MetalGraphicsPreview.isEnabled, "the preview is on")
-        check(SidebarPanel.visible.contains(.metalGraphics), "the rail lists the MetalGraphics Preview panel")
-        defaults.set(SidebarPanel.metalGraphics.rawValue, forKey: "sidebarPanel")
-        defaults.set(true, forKey: "sidebarOpen")
-        await settle()
-        check(ScreenAnchors.frame("sidebar-tab:metalgraphics") != nil, "its rail item is on screen")
-
         // The bridge: the store mirrors the tabs, and follows a rename.
-        check(TabsBridge.current != nil, "the window's model has a tabs bridge")
+        check(TabsBridge.current != nil, "the model has a tabs bridge (Bridges.install)")
         check(mirrored(), "the store mirrors the open tabs")
         let revision = TabsStore.shared.revision
         model.active.name = "Smoke Renamed"
         await settle()
         check(mirrored() && TabsStore.shared.revision > revision, "a renamed tab reaches the store")
+        // The shell: the main window is the `main` scene's, titled after the workflow in front (`Windows.setTitle`).
+        let mainWindow = NSApp.windows.first { $0.identifier?.rawValue == AIStudioShell.mainSceneID }
+        check(mainWindow != nil, "the main window is the main scene's")
+        check(mainWindow?.title.hasPrefix("Smoke Renamed") == true && mainWindow?.isDocumentEdited == model.active.isDirty,
+              "its title follows the workflow in front (\(mainWindow?.title ?? "none"))")
+        check(mainWindow.map { $0.contentMinSize.width >= 1000 && $0.contentMinSize.height >= 640 } == true,
+              "it is at least 1000×640")
 
-        // The panel's requests, as its New Tab button and rows send them.
+        // The store's requests, as a tree sends them.
         let before = model.tabs.count
         TabsStore.shared.requestNewTab()
         await settle()
-        check(model.tabs.count == before + 1, "New Tab from the panel opens a tab")
+        check(model.tabs.count == before + 1, "a new-tab request opens a tab")
         check(mirrored(), "the store shows the new tab, in front")
         let first = model.tabs[0].id
         TabsStore.shared.requestSelect(first)
         await settle()
-        check(model.activeTabID == first, "a row click brings its tab in front")
+        check(model.activeTabID == first, "a select request brings its tab in front")
         TabsStore.shared.requestSelect(UUID())
         await settle()
         check(model.activeTabID == first, "a request for a closed tab changes nothing")

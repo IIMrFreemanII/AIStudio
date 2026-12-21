@@ -42,7 +42,7 @@ package struct StudioTool: AgentTool {
         do {
             var out = try await StudioActorScope.$context.withValue(ctx) { try await body(args, id) }
             if await MainActor.run(body: { () -> Bool in
-                guard let s = AppDelegate.model?.studioAgent, s.reread else { return false }
+                guard let s = AIStudioShell.model?.studioAgent, s.reread else { return false }
                 s.reread = false
                 return true
             }) {
