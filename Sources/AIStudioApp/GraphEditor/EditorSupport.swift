@@ -1,5 +1,5 @@
+import AIStudioLibrary
 import AppKit
-import MGDesign
 
 // The SwiftUI side of the MetalGraphics canvas's bridge (`EditorBridge` imports MetalGraphics and names nothing
 // SwiftUI shares): the menus' items it reads, and the Studio agent's anchors it registers.
@@ -29,10 +29,10 @@ extension AppModel {
 @MainActor
 enum EditorAnchors {
     static func set(_ name: String, frame: @escaping () -> CGRect?, window: @escaping () -> NSWindow?) {
-        MGTestAnchors.anchors[name] = MGScreenAnchor(frame: frame, window: window)
+        ScreenAnchors.set(name, frame: frame, window: window)
     }
 
     static func remove(_ name: String) {
-        MGTestAnchors.anchors[name] = nil
+        ScreenAnchors.remove(name)
     }
 }

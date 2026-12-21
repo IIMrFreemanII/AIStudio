@@ -232,8 +232,8 @@ final class ChatMirror {
         return name
     }
 
-    /// `MGMenuItem`s as the surface's menu entries, their actions named by where they sit.
-    func entries(_ items: [MGMenuItem], _ prefix: String) -> [ChatMenuEntry] {
+    /// `MenuEntry`s as the surface's menu entries, their actions named by where they sit.
+    func entries(_ items: [MenuEntry], _ prefix: String) -> [ChatMenuEntry] {
         items.enumerated().map { i, item -> ChatMenuEntry in
             let name = "\(prefix)/\(i):\(item.title)"
             switch item.kind {

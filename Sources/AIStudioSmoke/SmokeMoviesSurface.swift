@@ -3,7 +3,6 @@ import AIStudioLibrary
 import AppKit
 import Foundation
 import MetalGraphicsAutomation
-import MGDesign
 import MovieCore
 import MovieStudio
 import StudioAgent
@@ -38,7 +37,7 @@ extension SmokeTest {
         }
         func anchored(_ names: [String]) async -> Bool {
             for _ in 0..<60 {
-                if names.allSatisfy({ MGTestAnchors.frame($0) != nil }) { return true }
+                if names.allSatisfy({ ScreenAnchors.frame($0) != nil }) { return true }
                 try? await Task.sleep(for: .milliseconds(50))
             }
             return false
@@ -100,15 +99,15 @@ extension SmokeTest {
             r = await run("movie.stage", ["stage": .string(stage)])
             check(r?["movie"]["stage"].string == stage && !(r?["movie"]["page"]["title"].string ?? "").isEmpty,
                   "the \(stage) page is in front: \(r?["movie"]["page"]["title"].string ?? "")")
-            check(await anchored(names), "and its anchors: \(names.filter { MGTestAnchors.frame($0) == nil })")
+            check(await anchored(names), "and its anchors: \(names.filter { ScreenAnchors.frame($0) == nil })")
         }
 
         // The Studio agent's pointer goes to a card below the fold: its page scrolls it into view.
         _ = await run("movie.stage", ["stage": "shots"])
         _ = await anchored(["movie-shot:" + first])
-        let main = MGTestAnchors.frame("movie-view")
+        let main = ScreenAnchors.frame("movie-view")
         func shown(_ name: String) -> Bool {
-            guard let f = MGTestAnchors.frame(name), let main else { return false }
+            guard let f = ScreenAnchors.frame(name), let main else { return false }
             return f.midY > main.minY && f.midY < main.maxY
         }
         let wasShown = shown("movie-shot:" + last)

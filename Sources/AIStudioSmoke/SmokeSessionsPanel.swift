@@ -3,7 +3,6 @@ import AIStudioLibrary
 import ChatKit
 import Foundation
 import MetalGraphicsAutomation
-import MGDesign
 import MGSurfaces
 
 extension SmokeTest {

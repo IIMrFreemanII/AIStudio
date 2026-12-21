@@ -2,7 +2,6 @@ import AppKit
 import GraphRuntime
 import ImageIO
 import AIStudioLibrary
-import MGDesign
 import MLXDiffusionCore
 import MovieStudio
 import Foundation

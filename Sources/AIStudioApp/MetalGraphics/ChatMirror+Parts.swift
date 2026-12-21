@@ -6,7 +6,6 @@ import Foundation
 import LLMClient
 import MetalGraphicsLib
 import MGChat
-import MGDesign
 import MGSurfaces
 
 // This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.

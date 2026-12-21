@@ -3,7 +3,7 @@ import Characters
 import ChatKit
 import Foundation
 import LLMClient
-import MGDesign
+import AIStudioLibrary
 import MovieCore
 
 // A character chat's header items and media bar as data (`ChatHeaderEntry`, `ChatBarEntry`), for the MetalGraphics
@@ -17,7 +17,7 @@ extension ChatsModel {
         let people = self.characters(of: doc)
         let characters = self.host.charactersModel
         let store = characters.characterStore
-        var who: [MGMenuItem] = []
+        var who: [MenuEntry] = []
         if people.count == 1, let first = people.first {
             who.append(.button("Edit Character…", icon: "pencil") { characters.editingCharacter = CharacterEdit(character: first, isNew: false) })
             who.append(.button("Memory…", icon: "brain") { characters.memoryCharacter = CharacterRef(id: first.id) })
@@ -33,7 +33,7 @@ extension ChatsModel {
         var out = [ChatHeaderEntry(id: "characters", title: people.isEmpty ? "Deleted character" : ListFormatter.localizedString(byJoining: people.map(\.name)),
                                    symbol: "person.crop.circle", help: "Who you're talking to: edit them, or see what they remember", menu: who)]
         let scene = self.scene(of: doc)
-        var scenes: [MGMenuItem] = []
+        var scenes: [MenuEntry] = []
         for s in store.scenarios() {
             scenes.append(.button(s.title, checked: s.id == doc.transcript.sceneID) { [weak self] in self?.setScene(s.id, for: doc) })
         }

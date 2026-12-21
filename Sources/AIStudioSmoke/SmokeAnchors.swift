@@ -1,7 +1,7 @@
 import AIStudioAppCore
 import AppKit
 import Foundation
-import MGDesign
+import AIStudioLibrary
 
 extension SmokeTest {
     /// Checks that the Studio agent's anchors `names` resolve, waiting up to 2 s for the tree to report its frames. A
@@ -11,7 +11,7 @@ extension SmokeTest {
     static func checkAnchors(_ names: [String], _ what: String, check: (Bool, String) -> Void) async {
         var missing = names
         for _ in 0..<20 {
-            missing = names.filter { MGTestAnchors.frame($0) == nil }
+            missing = names.filter { ScreenAnchors.frame($0) == nil }
             if missing.isEmpty { return check(true, what) }
             try? await Task.sleep(for: .milliseconds(100))
         }

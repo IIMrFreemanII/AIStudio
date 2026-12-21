@@ -5,7 +5,6 @@ import Agent
 import CodeEditing
 import Foundation
 import LLMClient
-import MGDesign
 import MGChat
 import MetalGraphicsAutomation
 import ChatKit
@@ -25,8 +24,8 @@ extension SmokeTest {
         /// Waits for test anchors: the MetalGraphics chat's come once its window thread has laid the change out.
         func waitAnchors(_ names: [String], timeout: Double = 3) async -> Bool {
             let end = Date().addingTimeInterval(timeout)
-            while names.contains(where: { MGTestAnchors.frame($0) == nil }), Date() < end { await settle(0.1) }
-            return !names.contains { MGTestAnchors.frame($0) == nil }
+            while names.contains(where: { ScreenAnchors.frame($0) == nil }), Date() < end { await settle(0.1) }
+            return !names.contains { ScreenAnchors.frame($0) == nil }
         }
         /// The buffer's editor sync, once the side panel's editor has made its document.
         func waitSync(_ buffer: FileBuffer?) async -> SideCodeSync? {
@@ -101,10 +100,10 @@ extension SmokeTest {
         // the panel and shows it again on its pane.
         let firstShown = await waitAnchors(["side-panel", "side-rail", "side-tab:changes", "side-panel-toggle"])
         check(doc.sidePanel == .files && firstShown, "a new coding chat shows the side panel on Files")
-        check(MGTestAnchors.frame("side-tab:changes") != nil && MGTestAnchors.frame("side-panel-toggle") != nil
-              && MGTestAnchors.frame("side-tab:flow") == nil,
+        check(ScreenAnchors.frame("side-tab:changes") != nil && ScreenAnchors.frame("side-panel-toggle") != nil
+              && ScreenAnchors.frame("side-tab:flow") == nil,
               "the rail has the panes and the toggle (no Flow item without a run)")
-        if let rail = MGTestAnchors.frame("side-rail"), let panel = MGTestAnchors.frame("side-panel") {
+        if let rail = ScreenAnchors.frame("side-rail"), let panel = ScreenAnchors.frame("side-panel") {
             check(rail.minX >= panel.maxX - 1 && rail.width <= 41, "the rail is a slim column right of the panel (\(rail))")
         }
         model.chatsModel.showSidePanel(doc, .plans)
@@ -112,7 +111,7 @@ extension SmokeTest {
         await settle()
         check(doc.sidePanel == nil && doc.transcript.sidePanelClosed == true && !model.chatsModel.sidePanelShown(doc),
               "the toggle hides the panel")
-        let panelGone = await wait(3) { MGTestAnchors.frame("side-panel") == nil }
+        let panelGone = await wait(3) { ScreenAnchors.frame("side-panel") == nil }
         let railStays = await waitAnchors(["side-rail", "side-tab:terminal"])
         check(panelGone && railStays, "with the panel hidden, the rail stays")
         model.chatsModel.toggleSidePanel(doc)
@@ -133,8 +132,8 @@ extension SmokeTest {
         AppDefaults.shared.set("{\"terminal\":700}", forKey: "sidePanelWidths")
         model.chatsModel.showSidePanel(doc, .terminal)
         await settle()
-        _ = await wait(3) { abs((MGTestAnchors.frame("side-panel")?.width ?? 0) - 700) < 2 }
-        let shownWidth = MGTestAnchors.frame("side-panel")?.width ?? 0
+        _ = await wait(3) { abs((ScreenAnchors.frame("side-panel")?.width ?? 0) - 700) < 2 }
+        let shownWidth = ScreenAnchors.frame("side-panel")?.width ?? 0
         check(abs(shownWidth - 700) < 2, "the panel shows at the pane's width (\(shownWidth))")
         AppDefaults.shared.set(widths, forKey: "sidePanelWidths")
 
@@ -157,7 +156,7 @@ extension SmokeTest {
         model.chatsModel.toggleSidePanel(doc, .flow)
         model.chatsModel.closeFlowPanel(doc)
         await settle()
-        let flowGone = await wait(3) { MGTestAnchors.frame("side-tab:flow") == nil }
+        let flowGone = await wait(3) { ScreenAnchors.frame("side-tab:flow") == nil }
         check(doc.flowPanelRunID == nil && doc.sidePanel == .terminal && flowGone,
               "Close Run takes the item off and goes back to the pane before the run")
         doc.transcript.sidePanel = SidePanel.flow.rawValue
@@ -281,10 +280,10 @@ extension SmokeTest {
         doc.draft = "look at @mai"
         await settle()
         check(await waitAnchors(["composer-suggestions"]), "typing @mai shows the suggestion list")
-        check(MGTestAnchors.frame("permission-mode") != nil, "the mode menu is under the composer")
+        check(ScreenAnchors.frame("permission-mode") != nil, "the mode menu is under the composer")
         doc.draft = ""
         await settle()
-        check(MGTestAnchors.frame("composer-suggestions") == nil, "the list goes with the @word")
+        check(ScreenAnchors.frame("composer-suggestions") == nil, "the list goes with the @word")
         if let link { _ = model.chatsModel.openChatLink(link, in: doc) }
         await settle()
         let mainRel = "Sources/App/main.swift", readmeRel = "README.md"
@@ -672,10 +671,10 @@ extension SmokeTest {
                 echo half-writ
                 """))
             await settle(0.8)
-            let anchors = MGTestAnchors.anchors
+            let anchors = ScreenAnchors.names()
             check(await waitAnchors(["code-run:echo run-me-$((40+2))"]), "a suggested ```bash command has Run")
-            check(!anchors.keys.contains { $0.hasPrefix("code-run:print") }, "a Python block has no Run")
-            check(anchors["code-run:echo half-writ"] == nil, "a block still being written has no Run")
+            check(!anchors.contains { $0.hasPrefix("code-run:print") }, "a Python block has no Run")
+            check(!anchors.contains("code-run:echo half-writ"), "a block still being written has no Run")
             model.chatsModel.runInTerminal(doc, "echo run-me-$((40+2))")
             let first = doc.activeTerminal
             let ran = await wait(10) { first?.text(lastLines: 20).contains("\nrun-me-42") == true }
@@ -727,13 +726,13 @@ extension SmokeTest {
         await settle(0.6)
         _ = await waitAnchors(["app-sidebar", "sidebar-rail", "sidebar-tab:queue", "new-session",
                            "session-group:project:\(repo.path)", "session-row:\(doc.id.uuidString)"])
-        let sidebarParts = ["app-sidebar", "sidebar-rail", "sidebar-tab:queue", "new-session"].filter { MGTestAnchors.frame($0) == nil }
+        let sidebarParts = ["app-sidebar", "sidebar-rail", "sidebar-tab:queue", "new-session"].filter { ScreenAnchors.frame($0) == nil }
         check(sidebarParts.isEmpty, "the sidebar shows the rail of panel icons and New session (missing: \(sidebarParts))")
-        if let rail = MGTestAnchors.frame("sidebar-rail"), let panel = MGTestAnchors.frame("app-sidebar") {
+        if let rail = ScreenAnchors.frame("sidebar-rail"), let panel = ScreenAnchors.frame("app-sidebar") {
             check(rail.maxX <= panel.minX + 1 && rail.width <= 45, "the rail is a slim column left of the panel (\(rail), \(panel))")
         }
-        check(MGTestAnchors.frame("session-group:project:\(repo.path)") != nil, "the session's project is a group")
-        check(MGTestAnchors.frame("session-row:\(doc.id.uuidString)") != nil, "the session has its row")
+        check(ScreenAnchors.frame("session-group:project:\(repo.path)") != nil, "the session's project is a group")
+        check(ScreenAnchors.frame("session-row:\(doc.id.uuidString)") != nil, "the session has its row")
         let now = Date()
         check(SessionItem.ago(now.addingTimeInterval(-20), now: now) == "now" && SessionItem.ago(now.addingTimeInterval(-300), now: now) == "5m"
               && SessionItem.ago(now.addingTimeInterval(-7200), now: now) == "2h" && SessionItem.ago(now.addingTimeInterval(-3 * 86_400), now: now) == "3d",
@@ -752,16 +751,16 @@ extension SmokeTest {
             doc.toolOutputs["smoke-task"] = "• Read Sources/App/main.swift\n"
             doc.liveTurnID = a.id  // a reply is running (without one, a call with no result reads as stopped)
             await settle()
-            check(MGTestAnchors.frame("task-steps:smoke-task") != nil, "a running subagent's line shows its newest step")
-            check(MGTestAnchors.frame("status-line") != nil, "a working run shows the status line")
-            check(MGTestAnchors.frame("status-activity") != nil, "the status line says what the agent is doing")
+            check(ScreenAnchors.frame("task-steps:smoke-task") != nil, "a running subagent's line shows its newest step")
+            check(ScreenAnchors.frame("status-line") != nil, "a working run shows the status line")
+            check(ScreenAnchors.frame("status-activity") != nil, "the status line says what the agent is doing")
             // A long message: its preview and buttons; the run before it is no longer live, so the status line goes.
             doc.liveTurnID = nil
             let long = ChatTurn(role: .user, text: String(repeating: "alpha bravo charlie delta\n", count: 400))
             doc.transcript.append(long)
             await settle()
             check(await waitAnchors(["message-more:\(long.id.uuidString)", "message-open:\(long.id.uuidString)"]), "a long message shows Show more and Open")
-            check(MGTestAnchors.frame("status-line") == nil && MGTestAnchors.frame("tool-step:smoke-task") != nil,
+            check(ScreenAnchors.frame("status-line") == nil && ScreenAnchors.frame("tool-step:smoke-task") != nil,
                   "a finished run keeps its steps inline, without the status line")
         }
         // A session forked from its parent doesn't show the parent's to-do list, only its own.

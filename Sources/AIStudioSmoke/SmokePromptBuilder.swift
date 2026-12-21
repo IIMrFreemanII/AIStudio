@@ -4,7 +4,6 @@ import AppKit
 import Foundation
 import GraphRuntime
 import MetalGraphicsAutomation
-import MGDesign
 import PromptStudio
 
 extension SmokeTest {
@@ -51,7 +50,7 @@ extension SmokeTest {
         check(sheet?["shown"].bool == true && sheet?["node"].string == nodeID && model.windowAlerts.pending == nil,
               "the node's Prompt Builder… opens the sheet in the window's tree, not a SwiftUI sheet")
         check(sheet?["model"].string == "sdxl" && sheet?["locked"].bool == true, "the sheet writes for the node's model")
-        check(MGTestAnchors.anchors["prompt-builder-engine-chat"] != nil, "Engine Chat… is the prompt-builder-engine-chat anchor")
+        check(ScreenAnchors.contains("prompt-builder-engine-chat"), "Engine Chat… is the prompt-builder-engine-chat anchor")
         await refuses("promptBuilder.choose", ["model": "flux"], "invalid_state", "the sheet's model can't change")
 
         // The fields, chips and look write the prompt.

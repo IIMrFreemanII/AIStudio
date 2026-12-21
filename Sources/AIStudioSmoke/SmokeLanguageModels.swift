@@ -4,7 +4,6 @@ import ChatKit
 import Foundation
 import LLMClient
 import MetalGraphicsAutomation
-import MGDesign
 import MGSurfaces
 import NodesRemote
 

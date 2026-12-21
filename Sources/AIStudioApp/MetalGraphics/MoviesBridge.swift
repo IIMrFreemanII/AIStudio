@@ -604,7 +604,7 @@ package final class MoviesBridge {
 
     // MARK: The Studio agent's anchors and scrolling
 
-    /// Every name the surfaces placed a frame for (`MoviesStore.place`), as `MGTestAnchors` names: read when asked,
+    /// Every name the surfaces placed a frame for (`MoviesStore.place`), as `ScreenAnchors` names: read when asked,
     /// from the tree's frames. A card's specific name (`movie-keyframe:<shot>`) is also its scroll id.
     func syncAnchors() {
         let names = Set(self.store.frameNames.filter { self.store.frame($0) != nil })

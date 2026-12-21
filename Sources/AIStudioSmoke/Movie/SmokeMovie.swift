@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import LLMClient
-import MGDesign
+import AIStudioLibrary
 import MovieCore
 import MovieStudio
 import NodesRemote
@@ -83,7 +83,7 @@ extension SmokeTest {
         /// The Studio agent's anchors, from the window tree's frames (MGStudios' workspace), within 3 s.
         func anchored(_ names: [String]) async -> Bool {
             for _ in 0..<60 {
-                if names.allSatisfy({ MGTestAnchors.frame($0) != nil }) { return true }
+                if names.allSatisfy({ ScreenAnchors.frame($0) != nil }) { return true }
                 try? await Task.sleep(for: .milliseconds(50))
             }
             return false

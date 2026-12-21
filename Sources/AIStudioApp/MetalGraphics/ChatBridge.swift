@@ -312,7 +312,7 @@ package final class ChatBridge {
 
     // MARK: Anchors
 
-    /// A named control appeared in a chat: `MGTestAnchors` reads its frame from the tree, while its chat is in front.
+    /// A named control appeared in a chat: `ScreenAnchors` reads its frame from the tree, while its chat is in front.
     private func register(_ name: String) {
         guard !self.anchorNames.contains(name) else { return }
         self.anchorNames.insert(name)

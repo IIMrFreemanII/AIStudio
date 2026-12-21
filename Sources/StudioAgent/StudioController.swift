@@ -2,7 +2,6 @@ import AIStudioAppCore
 import Agent
 import AIStudioLibrary
 import AppKit
-import MGDesign
 import MovieCore
 import MovieStudio
 import ChatKit
@@ -221,7 +220,7 @@ package final class StudioController {
 
     /// AIStudio's main window (the one with the sidebar rail), not the panel or a sheet.
     package var mainWindow: NSWindow? {
-        if let w = MGTestAnchors.window("sidebar-rail") { return w }
+        if let w = ScreenAnchors.window("sidebar-rail") { return w }
         return NSApp.windows.first { !($0 is NSPanel) && $0.isVisible && $0.contentView != nil && $0.title == "AIStudio" }
     }
 
@@ -237,7 +236,7 @@ package final class StudioController {
 
     /// Where a control in the Studio panel is on screen (a dock spot).
     package func panelFrame(_ target: String?) -> CGRect? {
-        guard let target, let f = MGTestAnchors.frame(target), MGTestAnchors.window(target) === panel else { return nil }
+        guard let target, let f = ScreenAnchors.frame(target), ScreenAnchors.window(target) === panel else { return nil }
         return f
     }
 
@@ -249,8 +248,8 @@ package final class StudioController {
 
     /// Where a named control is on screen, if it's in the main window now.
     package func frame(_ target: String?) -> CGRect? {
-        guard let target, let f = MGTestAnchors.frame(target), let main = mainWindow,
-              let w = MGTestAnchors.window(target), w === main || w.parent === main else { return nil }
+        guard let target, let f = ScreenAnchors.frame(target), let main = mainWindow,
+              let w = ScreenAnchors.window(target), w === main || w.parent === main else { return nil }
         return f
     }
 

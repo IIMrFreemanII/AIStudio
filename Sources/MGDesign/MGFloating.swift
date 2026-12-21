@@ -355,33 +355,26 @@ extension View {
     }
 }
 
-/// Named anchors on controls: where the Studio agent's pointer goes (`StudioFocusOverlay`) and what the chrome smoke
-/// test clicks. A name is registered while its view is on screen; several views with one name: the latest to appear.
-@MainActor
-package enum MGTestAnchors {
-    package static var anchors: [String: MGScreenAnchor] = [:]
-    package static func frame(_ name: String) -> CGRect? {
-        guard let a = anchors[name], let f = a.screenFrame, f.width > 0, f.height > 0 else { return nil }
-        return f
-    }
-    /// The anchor's window (to tell the main window's controls from a sheet's or the panel's).
-    package static func window(_ name: String) -> NSWindow? { anchors[name]?.window }
-    /// Names registered now that start with `prefix`.
-    package static func names(prefix: String) -> [String] { anchors.keys.filter { $0.hasPrefix(prefix) }.sorted() }
-}
-
+/// Names a SwiftUI control in `ScreenAnchors` (AIStudioLibrary), the map the Studio agent's pointer and the smoke
+/// checks read, while its view is on screen; several views with one name: the latest to appear.
 private struct MGTargetModifier: ViewModifier {
     let name: String
     @State private var anchor = MGScreenAnchor()
 
     func body(content: Content) -> some View {
         content.mgAnchor(anchor)
-            .onAppear { MGTestAnchors.anchors[name] = anchor }
+            .onAppear { register(name) }
             .onChange(of: name) { old, new in
-                if MGTestAnchors.anchors[old] === anchor { MGTestAnchors.anchors[old] = nil }
-                MGTestAnchors.anchors[new] = anchor
+                ScreenAnchors.remove(old, owner: anchor)
+                register(new)
             }
-            .onDisappear { if MGTestAnchors.anchors[name] === anchor { MGTestAnchors.anchors[name] = nil } }
+            .onDisappear { ScreenAnchors.remove(name, owner: anchor) }
+    }
+
+    private func register(_ name: String) {
+        let anchor = self.anchor
+        ScreenAnchors.set(name, owner: anchor, frame: { [weak anchor] in anchor?.screenFrame },
+                          window: { [weak anchor] in anchor?.window })
     }
 }
 

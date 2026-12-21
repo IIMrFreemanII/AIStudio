@@ -3,7 +3,6 @@ import AIStudioLibrary
 import AppKit
 import Foundation
 import MetalGraphicsAutomation
-import MGDesign
 import Objects3D
 import Render3D
 
@@ -37,7 +36,7 @@ extension SmokeTest {
         }
         func anchored(_ names: [String]) async -> Bool {
             for _ in 0..<80 {
-                if names.allSatisfy({ MGTestAnchors.frame($0) != nil }) { return true }
+                if names.allSatisfy({ ScreenAnchors.frame($0) != nil }) { return true }
                 try? await Task.sleep(for: .milliseconds(50))
             }
             return false
@@ -66,7 +65,7 @@ extension SmokeTest {
             if let w = await run("window.inspect", .object([:])) { check(w["front"].string == "movie", "a movie in front instead") }
             check(await anchored(["movie-view"]), "the movie's workspace is built in the centre")
             _ = await run("object3d.open", ["id": .string(id)])
-            check(await anchored(["object3d-view"]) && MGTestAnchors.frame("movie-view") == nil, "back to the object: its workspace is built again")
+            check(await anchored(["object3d-view"]) && ScreenAnchors.frame("movie-view") == nil, "back to the object: its workspace is built again")
             _ = await run("movie.trash", ["id": .string(movieID)])
             _ = await run("movie.trash", ["confirm": true])
         }

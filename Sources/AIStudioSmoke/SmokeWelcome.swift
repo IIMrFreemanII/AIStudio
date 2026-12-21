@@ -4,7 +4,6 @@ import AppKit
 import Foundation
 import GraphRuntime
 import LLMClient
-import MGDesign
 import MLXDiffusionCore
 import MovieCore
 import NodesStandard
@@ -23,7 +22,7 @@ extension SmokeTest {
             if !cond { ok = false }
         }
         func settle() async { try? await Task.sleep(for: .milliseconds(500)) }
-        func onScreen(_ anchor: String) -> Bool { MGTestAnchors.frame(anchor) != nil }
+        func onScreen(_ anchor: String) -> Bool { ScreenAnchors.frame(anchor) != nil }
 
         let fm = FileManager.default
         let scratch = fm.temporaryDirectory.appendingPathComponent("smoke-welcome-\(UUID().uuidString)")

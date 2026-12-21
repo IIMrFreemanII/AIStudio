@@ -69,7 +69,7 @@ enum SmokeChrome {
 
         // MARK: the canvas's menus and their keyboard (MetalGraphics; the sidebar's panels are too)
 
-        guard let canvasFrame = MGTestAnchors.frame("graph-canvas") else { say("no graph canvas"); return false }
+        guard let canvasFrame = ScreenAnchors.frame("graph-canvas") else { say("no graph canvas"); return false }
         let empty = CGPoint(x: canvasFrame.maxX - 30, y: canvasFrame.maxY - 90)
         /// ↓ Return: the menu's first item. On the canvas that is Add Node…, which shows the node search.
         func chooseFirst() async {
@@ -114,7 +114,7 @@ enum SmokeChrome {
 
         // MARK: the title bar
 
-        if let results = MGTestAnchors.frame("results-button") {
+        if let results = ScreenAnchors.frame("results-button") {
             let before = model.showResultsPane
             await click(center(results))
             await settle(0.4)
@@ -126,7 +126,7 @@ enum SmokeChrome {
 
         // MARK: the graph: a card's and a wire's menus, and F
 
-        if let canvas = MGTestAnchors.frame("graph-canvas"), let card = MGTestAnchors.frame("graph-node:sampler"),
+        if let canvas = ScreenAnchors.frame("graph-canvas"), let card = ScreenAnchors.frame("graph-node:sampler"),
            let bridge = EditorBridge.current {
             let before = model.editorGraph
             // The card's header: its menu's first item is Collapse Node.

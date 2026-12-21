@@ -2,7 +2,7 @@ import AIStudioAppCore
 import AppKit
 import Foundation
 import MetalGraphicsAutomation
-import MGDesign
+import AIStudioLibrary
 import StudioAgent
 
 // This file imports MetalGraphics' automation, so it names nothing SwiftUI shares; it imports no SwiftUI
@@ -30,7 +30,7 @@ extension SmokeTest {
     /// with a note, as `checkAnchors` does for the main window. Nil: skipped.
     static func panelAnchors(_ names: [String], _ what: String) async -> Bool? {
         for _ in 0..<20 {
-            if names.allSatisfy({ MGTestAnchors.frame($0) != nil }) { return true }
+            if names.allSatisfy({ ScreenAnchors.frame($0) != nil }) { return true }
             try? await Task.sleep(for: .milliseconds(100))
         }
         guard let panel = AppDelegate.model?.studioAgent.panel, panel.occlusionState.contains(.visible) else {
@@ -43,7 +43,7 @@ extension SmokeTest {
 
     static func checkPanelAnchors(_ names: [String], _ what: String, check: (Bool, String) -> Void) async {
         if let ok = await panelAnchors(names, what) {
-            check(ok, ok ? what : "\(what) (no frame for \(names.filter { MGTestAnchors.frame($0) == nil }.joined(separator: ", ")))")
+            check(ok, ok ? what : "\(what) (no frame for \(names.filter { ScreenAnchors.frame($0) == nil }.joined(separator: ", ")))")
         }
     }
 
@@ -58,7 +58,7 @@ extension SmokeTest {
         _ = anchors
         await checkPanelAnchors(["studio-header-icon", "studio-pace", "studio-fold"], "the header's anchors come from the panel's tree",
                                 check: check)
-        if MGTestAnchors.frame("studio-header-icon") != nil {
+        if ScreenAnchors.frame("studio-header-icon") != nil {
             check(model.studioAgent.panelFrame("studio-header-icon") != nil, "the architect's dock is read through the panel's view")
         }
         (r, _) = await studioCommand("studio.pace", #"{"pace": "step"}"#)

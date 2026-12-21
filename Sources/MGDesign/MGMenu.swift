@@ -82,6 +82,21 @@ package struct MGMenuItem {
     }
 }
 
+extension MGMenuItem {
+    /// The design system's item for a UI-free `MenuEntry` (AIStudioLibrary), its submenus too.
+    package init(_ entry: MenuEntry) {
+        let kind: Kind
+        switch entry.kind {
+        case .action(let run): kind = .action(run)
+        case .submenu(let children): kind = .submenu(children.map(MGMenuItem.init))
+        case .separator: kind = .separator
+        case .header: kind = .header
+        }
+        self.init(kind: kind, title: entry.title, icon: entry.icon, checked: entry.checked, enabled: entry.enabled,
+                  destructive: entry.destructive)
+    }
+}
+
 @resultBuilder
 package enum MGMenuBuilder {
     package static func buildExpression(_ item: MGMenuItem) -> [MGMenuItem] { [item] }
@@ -98,6 +113,7 @@ package struct MGNativeMenuItems: View {
     package let items: [MGMenuItem]
 
     package init(_ items: [MGMenuItem]) { self.items = items }
+    package init(_ entries: [MenuEntry]) { self.items = entries.map(MGMenuItem.init) }
     package init(@MGMenuBuilder _ items: () -> [MGMenuItem]) { self.items = items() }
 
     package var body: some View {

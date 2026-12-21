@@ -1,6 +1,6 @@
 import Agent
 import AppKit
-import MGDesign
+import MetalGraphicsCore
 import SwiftTerm
 
 /// One terminal of a coding chat: your login shell on a pseudo-terminal, in the chat's project folder (its worktree
@@ -251,18 +251,19 @@ package final class AppTerminalView: LocalProcessTerminalView {
     }
 }
 
-/// The terminal's colours: the design system's background and text, and an ANSI palette tuned for each appearance.
+/// The terminal's colours: MetalGraphics' theme's background and text, and an ANSI palette tuned for each appearance.
 enum TerminalTheme {
     @MainActor package static func apply(to view: TerminalView) {
         let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        var background = NSColor.black, foreground = NSColor.white, caret = NSColor.white, selection = NSColor.gray
-        view.effectiveAppearance.performAsCurrentDrawingAppearance {
-            // Opaque versions of the tokens: the terminal draws its own cells.
-            background = (MGColor.windowBackground.usingColorSpace(.sRGB) ?? .black).withAlphaComponent(1)
-            foreground = (MGColor.label.usingColorSpace(.sRGB) ?? .white)
-            caret = MGColor.accent.usingColorSpace(.sRGB) ?? .systemBlue
-            selection = MGColor.selection.usingColorSpace(.sRGB) ?? .selectedTextBackgroundColor
+        let theme = ThemeStore.shared.theme(for: dark ? .dark : .light)
+        func ns(_ c: SIMD4<Float>) -> NSColor {
+            NSColor(srgbRed: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: CGFloat(c.w))
         }
+        // Opaque versions of the roles: the terminal draws its own cells.
+        let background = ns(theme[.windowBackground]).withAlphaComponent(1)
+        let foreground = ns(theme[.label])
+        let caret = ns(theme[.accent])
+        let selection = ns(theme[.selection])
         view.nativeBackgroundColor = background
         view.nativeForegroundColor = foreground
         view.caretColor = caret

@@ -4,7 +4,6 @@ import AIStudioLibrary
 import AppKit
 import CharacterCore
 import Foundation
-import MGDesign
 import MGStudios
 import PromptStudio
 import StudioAgent
@@ -273,14 +272,14 @@ extension SmokeTest {
 
         // Graph nodes have targets of their own: the ring goes to the node, not the whole canvas.
         func ringIs(_ target: String) -> Bool {
-            guard let f = MGTestAnchors.frame(target), let main = studio.mainWindow, let ring = studio.ring else { return false }
+            guard let f = ScreenAnchors.frame(target), let main = studio.mainWindow, let ring = studio.ring else { return false }
             let want = studio.local(f, in: main).insetBy(dx: -4, dy: -4)
             return abs(ring.minX - want.minX) < 2 && abs(ring.minY - want.minY) < 2 && abs(ring.width - want.width) < 2
         }
         if let pid = model.active.graph.nodes.first(where: { AppModel.promptFields[$0.type] != nil })?.id {
             let target = "graph-node:\(pid)"
-            let canvas = MGTestAnchors.frame("graph-canvas") ?? .zero
-            let f = MGTestAnchors.frame(target) ?? .zero
+            let canvas = ScreenAnchors.frame("graph-canvas") ?? .zero
+            let f = ScreenAnchors.frame(target) ?? .zero
             check(f.width > 0 && f.width < canvas.width && canvas.contains(CGPoint(x: f.midX, y: f.midY)),
                   "the prompt node has its own target on the canvas (\(Int(f.width))×\(Int(f.height)))")
             check(ringIs(target), "set_prompt's ring is on the prompt node")
@@ -288,9 +287,9 @@ extension SmokeTest {
             let home = model.active.graph[pid]?.position
             model.active.graph[pid]?.position = GraphPoint(x: 9000, y: 9000)
             await settle(0.3)
-            check(MGTestAnchors.frame(target) == nil, "a node off the canvas has no target")
+            check(ScreenAnchors.frame(target) == nil, "a node off the canvas has no target")
             out = await call("set_prompt", ["text": "A lighthouse at dawn"])
-            check(MGTestAnchors.frame(target) != nil && ringIs(target), "the canvas panned to it and ringed it")
+            check(ScreenAnchors.frame(target) != nil && ringIs(target), "the canvas panned to it and ringed it")
             model.active.graph[pid]?.position = home
             await settle(0.2)
         } else {
