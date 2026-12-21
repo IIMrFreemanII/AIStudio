@@ -124,6 +124,13 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
+        if CommandLine.arguments.contains("--smoke-ui-self") {
+            Task { @MainActor in
+                await SmokeTest.waitForModel()
+                let ok = await SmokeTest.runUISelf(AppDelegate.model!)
+                exit(ok ? 0 : 1)
+            }
+        }
         if CommandLine.arguments.contains("--smoke-explorer") {
             Task { @MainActor in
                 await SmokeTest.waitForModel()

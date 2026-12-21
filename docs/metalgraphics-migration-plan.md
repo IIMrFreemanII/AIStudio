@@ -2201,6 +2201,46 @@ front (the tab's selection), and Help has SwiftUI's hidden Toggle Sidebar (`syst
 - **Checks:** `--smoke-ui` (other apps, accessibility), `--smoke-studio-agent`, and a new `--smoke-ui-self` (the
   chat's agent on AIStudio's own window: a refusal inside the chat, an `act` on the canvas).
 
+**Status (2026-12-21):** 6.7 done.
+- Library first (MetalGraphics #219): automation's `act` takes `count` with a click (a double or triple click, live and
+  headless; the MCP server's `act` and `ui_act` pass it). Every click carried click count 1 before, so nothing that
+  needs a double click was reachable through automation.
+- **AIStudio's own windows.** The `ui_*` tools keep their names and arguments; a driver is picked per app by
+  `UIAutomationRouting` (`ToolContext.automation`, set from `ChatsModel.uiAutomation`, which the app fills with
+  `UIAutomationRouter`, `Sources/AIStudioApp/MetalGraphics`):
+  - AIStudio itself (its name or pid; a running copy still wins the name) through `AutomationUIDriver` (`Sources/Agent`,
+    Foundation only, on automation's `windows`, `inspect`, `act`, `capture` as JSON) over `AutomationHost.inProcess`.
+    `ui_elements` lists each window and its labelled controls with short ids, a control's hit area and text folded;
+    `ui_screenshot` is `capture`; clicks (`count`, `button`, modifiers), typing, keys, scrolls and drags are `act`s, and
+    each answer ends with the act's `changes` in a sentence. `ui_record` stays ScreenCaptureKit's.
+  - The refusals, on every act: `ChatSurface` (every chat's surface, so the asking chat's transcript, composer, Send
+    and Stop, its cards and what they present) and `UIControlPillView`, and the Quit, Close, Hide and Minimize menu
+    keys. Automation refuses by element type, so every chat is refused, not only the asking one: the stricter guard.
+  - The permission is asked once per chat for AIStudio, as for another app (`ToolPreview.app`, its bundle id);
+    `UIPolicy.refusal` still refuses this process when no router drives it.
+- **Another MetalGraphics app** serving an automation session (found by pid in automation's discovery folder) goes
+  through the same driver over the session's socket; any other app through accessibility, as before. `ui_apps` says
+  which.
+- **The Studio agent's fallback** (`app_look`, `app_click`, `app_type`, `app_key`, `app_scroll`: same names and
+  arguments) acts on the main window's tree (`act` at the anchor's point, or by a control's label; the picture from
+  `capture`), after the overlay's pointer flies there. Nothing is posted to the event queue. Before the pointer goes to
+  a card below the fold, `StudioController.settle` asks the window for frames until the card is in view and still: a
+  covered window or a locked screen draws none of its own, which is what failed "shot 4's card was scrolled into view".
+- **Checks:**
+  - `python3 Tools/test.py AgentTests UIControlTests`: 400 tests pass, the new `UIToolsRoutingTests` (routing, the
+    copy winning the name, refused without a router, asked once per chat) and `AutomationUIDriverTests` (ids and
+    folding, the act requests with their refusals, screenshot pixels to points, a refusal's message, the changes
+    sentence) among them. `LoopFeatureTests.parallelSubagents` (a 0.6 s wall-clock bound) failed once at 0.62 s
+    under load and passed on the rerun.
+  - The new `--smoke-ui-self` (no server, about 6 s) passes: `ui_apps`, `ui_elements`, `ui_screenshot`, a click on the
+    canvas selecting the Sampler's card, a click on the chat's Attach button, typing into its focused composer and
+    ⌘H refused, then a second, isolated AIStudio serving a live session listed, read and clicked through its socket.
+  - `--smoke-studio-agent` passes (three runs of the last build). In the same session, with AIStudio in the
+    background, `origin/main`'s build failed "app_click clicked the Assets tab" twice; this build's `app_click`
+    passed every time.
+  - `--smoke-ui` (another app through accessibility), `--smoke-metalgraphics`, `--smoke-agent`, `--smoke-chat` pass;
+    coverage 354 commands, 0 gaps; live through MCP: `audit` clean, `perf` idle, `logs errors` empty.
+
 **6.8 Headless sessions and the app graph**
 - **Headless:**
   - `AutomationHost.runHeadlessIfRequested` with an `AutomationApp` of the four scenes, so MCP can `launch`

@@ -553,6 +553,7 @@ public enum ProjectContext {
             - Read the window with ui_elements first and act by element id (ui_click element: "e12", ui_type with element). After each step, check the result (ui_elements again, or the screenshot that comes back) before the next one.
             - Use ui_screenshot when layout or looks matter; ui_click x/y are pixels of the last screenshot.
             - Record with ui_record (start, do the steps, stop) when the user wants to see a flow.
+            - AIStudio itself, where you run, and other MetalGraphics apps are read and driven through their own automation, with no permission needed and with the app in the background: ui_apps says which. In AIStudio you can't act inside a chat (this one included) or choose Quit, Close or Hide.
             - The user approves each app once. Never type passwords, tokens or other secrets, and don't touch apps the task doesn't need. If a tool says a permission is missing, tell the user which one and stop.
             """
         }

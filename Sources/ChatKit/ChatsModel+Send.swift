@@ -590,6 +590,7 @@ extension ChatsModel {
         if setup.uiTools {
             if doc.uiDriver == nil { doc.uiDriver = UIDriver(filesFolder: chatStore.filesFolder(doc.id)) }
             ctx.ui = doc.uiDriver
+            ctx.automation = uiAutomation
         }
         if setup.coding {
             ctx.instructions = doc.instructionTracker

@@ -33,6 +33,9 @@ package final class ChatsModel {
     /// A scripted model for 3D objects' agent chats (the fake-server smoke test).
     @ObservationIgnored package var object3DChatClient: (any ChatStreaming)?
 
+    /// Drives AIStudio's own windows, and other MetalGraphics apps, for coding chats' `ui_*` tools (the app sets it).
+    @ObservationIgnored package var uiAutomation: (any UIAutomationRouting)?
+
     /// Set by the app right after it makes this model (the app owns it, so the reference is weak).
     @ObservationIgnored package weak var host: (any ChatsHost)!
 

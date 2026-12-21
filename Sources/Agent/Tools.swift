@@ -138,6 +138,9 @@ public final class ToolContext: @unchecked Sendable {
     public var readRoots: [URL] = []
     /// Sees and drives other apps for the `ui_*` tools (nil: not on this Mac, or not in this chat).
     public var ui: (any UIDriving)?
+    /// Drives MetalGraphics apps through their automation instead of `ui`: this app itself (where `ownPID` is then
+    /// allowed) and another that serves an automation session (nil: accessibility only, and this app refused).
+    public var automation: (any UIAutomationRouting)?
     /// This process, which the `ui_*` tools refuse to drive (tests set another).
     /// Commands run inside this sandbox (nil: unrestricted).
     public var sandbox: CommandSandbox?

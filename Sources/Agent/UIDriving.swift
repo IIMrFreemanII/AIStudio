@@ -148,6 +148,15 @@ public protocol UIDriving: Sendable {
     func stopRecording() async throws -> UIRecording?
     /// The title of the app's frontmost window now (for the summary after an action).
     func frontWindowTitle(of app: UIApp) async -> String?
+    /// What the last action changed, in a sentence for the model, once (automation reports it; nil: not known).
+    func takeChanges() async -> String?
+    /// How long an action's summary waits for the app to react (automation answers once its window has drawn: 0).
+    var settleNanoseconds: UInt64 { get }
+}
+
+extension UIDriving {
+    public func takeChanges() async -> String? { nil }
+    public var settleNanoseconds: UInt64 { 300_000_000 }
 }
 
 /// Which apps the tools may touch, and how a name from the model finds one. Pure, so it's tested without a screen.
@@ -159,10 +168,11 @@ public enum UIPolicy {
         "com.apple.LocalAuthentication.UIAgent", "com.apple.CoreAuthUI",
     ]
 
-    /// Why the agent may not use this app, nil when it may. `ownPID`: this app's process (AIStudio itself is refused:
-    /// the agent would type into its own chat; a separately started copy has another pid and is fine).
-    public static func refusal(_ app: UIApp, ownPID: Int32) -> String? {
-        if app.pid == ownPID {
+    /// Why the agent may not use this app, nil when it may. `ownPID`: this app's process, refused unless `selfDriven`
+    /// (its own automation drives it, refusing the chats themselves); without it the agent would type into its own
+    /// chat. A separately started copy has another pid and is fine.
+    public static func refusal(_ app: UIApp, ownPID: Int32, selfDriven: Bool = false) -> String? {
+        if app.pid == ownPID, !selfDriven {
             return "\(app.name) is AIStudio itself, where this chat runs. To test AIStudio, start a separate copy (its built binary) and use that."
         }
         if let b = app.bundleID, refusedBundleIDs.contains(where: { $0.caseInsensitiveCompare(b) == .orderedSame }) {
@@ -192,8 +202,9 @@ public enum UIPolicy {
         return nil
     }
 
-    /// The app for a tool call, or a `ToolError` saying why not (not running, or refused).
-    public static func resolve(_ query: String, driver: any UIDriving, ownPID: Int32) throws -> UIApp {
+    /// The app for a tool call, or a `ToolError` saying why not (not running, or refused). `selfDriven`: this app may
+    /// be named too (its automation drives it).
+    public static func resolve(_ query: String, driver: any UIDriving, ownPID: Int32, selfDriven: Bool = false) throws -> UIApp {
         let apps = driver.runningApps()
         // A second copy of AIStudio (a dev build, the fixture) has the same name as this one, which is in front while
         // the user chats: look among the other processes first, so the name finds the copy and not this app.
@@ -201,10 +212,10 @@ public enum UIPolicy {
             let names = apps.prefix(15).map(\.name).joined(separator: ", ")
             throw ToolError("no running app matches \"\(query)\". Running: \(names). Start it first (run_command with background: true), then try again.")
         }
-        if let why = refusal(app, ownPID: ownPID) { throw ToolError(why) }
+        if let why = refusal(app, ownPID: ownPID, selfDriven: selfDriven) { throw ToolError(why) }
         // A copy of this app is named by its window too, so a card doesn't ask to "look at AIStudio" about another
         // window than the one the user is chatting in.
-        if apps.contains(where: { $0.pid == ownPID && $0.name == app.name }), let title = app.windows.first?.title,
+        if app.pid != ownPID, apps.contains(where: { $0.pid == ownPID && $0.name == app.name }), let title = app.windows.first?.title,
            !title.isEmpty {
             app.name += " – \(title)"
         }

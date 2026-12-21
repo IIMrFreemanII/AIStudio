@@ -7,7 +7,8 @@ from this package (`swift build --product MetalGraphicsMCP`). Tools and their ar
 (`AppCommands`; `native` with `action: "menus"` lists it and `action: "menu"` runs an item, and each maps to a command
 in `Tools/coverage.json`) and the scenes that hold the trees. The Settings window is one tree (scene `settings`) with
 its own tab bar (`settings.open {tab}`).
-The `--smoke-…` launch arguments (README ▸ App) and the agents' `ui_*` tools in `UIControl` still work as before.
+The `--smoke-…` launch arguments (README ▸ App) still work as before. The agents' tools that drive the UI (coding chats'
+`ui_*`, the Studio agent's `app_*`) reach AIStudio's own windows through automation too: see The agents' UI tools.
 
 ## Launching
 
@@ -833,6 +834,44 @@ MetalGraphics windows (`ui_inspect`, `ui_act`, `ui_wait`, `ui_capture`, `ui_audi
   (`/tmp/metalgraphics-automation-<uid>/*.json`, mode `agent-link`): `agent.host.describe`, then `agent.host.call`
   with `tool`, `arguments` and a `turn` (`turnID`, `chatID`). The app graph comes in 6.8: until then the agent's
   prompt says the app has none.
+
+## The agents' UI tools
+
+Two of AIStudio's own agents drive a UI, and both act through automation's `act` (input into a window's tree, nothing
+posted to the event queue: they need no macOS permission and work with AIStudio in the background and the screen
+locked).
+
+- **A coding chat's `ui_*` tools** (`Sources/Agent/UITools.swift`; `ui_apps`, `ui_elements`, `ui_screenshot`,
+  `ui_click`, `ui_type`, `ui_key`, `ui_scroll`, `ui_drag`, `ui_record`, the same names and arguments for every app)
+  pick a driver per app (`UIAutomationRouter`, `Sources/AIStudioApp/MetalGraphics`):
+  - **AIStudio itself** (its name or pid; a separately started copy still wins the name): `AutomationHost.inProcess`
+    through `AutomationUIDriver` (`Sources/Agent`). `ui_elements` lists each visible window (`e1 window "…"`) and its
+    labelled controls (automation's `inspect` with `labelled: true`, a control's hit area and text folded into one),
+    with short ids that last until the next call; `ui_screenshot` is automation's `capture` (the window's own pixels,
+    at most 1280 px), and its pixels are window points over its scale; `ui_click` (with `count: 2`, a double click;
+    `button: right`), `ui_type`, `ui_key` (`cmd+s`, `esc`…), `ui_scroll` (12 points a line) and `ui_drag` are `act`s,
+    and each answer ends with the act's `changes` in a sentence. Every act carries `refuse`: inside any chat's surface
+    (`ChatSurface`: the asking chat's transcript, composer, Send and Stop, its cards and what they present) and the
+    UI-control pill (`UIControlPillView`), and the Quit, Close, Hide and Minimize menu keys; a refused act is an error
+    the model reads (`… is inside the agent's own ChatSurface`). `ui_record` records with ScreenCaptureKit, as for any
+    app. The user approves AIStudio once per chat, as any other app (`ToolPreview.app`: its bundle id).
+  - **Another MetalGraphics app serving an automation session** (one MCP launched: a second AIStudio, the Renderer,
+    the Demo), found by its pid in automation's discovery folder (`/tmp/metalgraphics-automation-<uid>`): the same
+    driver over the session's socket, with no refusals.
+  - **Any other app**: the accessibility API (`UIControl`'s `UIDriver`), as before; it needs Accessibility and Screen
+    Recording.
+  `ui_apps` marks AIStudio and such apps as driven through automation.
+- **The Studio agent's fallback** (`app_look`, `app_click`, `app_type`, `app_key`, `app_scroll`,
+  `Sources/StudioAgent/StudioFallbackTools.swift`) acts on the main window's tree (scene `main`) at a named control's
+  frame (`ScreenAnchors`), a control's label, or a point of `app_look`'s picture (automation's `capture`); the overlay's
+  pointer flies there first. A key refuses the Quit, Close, Hide and Minimize menus (and ⌘Q, ⌘W). Before the pointer
+  goes to a card below the fold, the page scrolls to it and the window draws frames until the card is in view and
+  still (a covered window or a locked screen draws none of its own).
+
+Checks: `--smoke-ui-self` (no server: `ui_apps`, `ui_elements`, `ui_screenshot`, a click on the canvas selecting a
+node's card, and refusals of a click on a chat's Attach button, typing into its focused composer and ⌘H),
+`--smoke-studio-agent <url>` (the fallback's `app_look` and `app_click`), `--smoke-ui` (another app through
+accessibility: the `--ui-fixture` window), and `AgentTests` (`UIToolsRoutingTests`, `AutomationUIDriverTests`).
 
 ## Limits
 
