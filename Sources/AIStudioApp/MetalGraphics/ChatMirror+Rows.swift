@@ -7,7 +7,6 @@ import Foundation
 import LLMClient
 import MetalGraphicsLib
 import MGChat
-import MGDesign
 import MGSurfaces
 
 // This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
@@ -246,7 +245,7 @@ extension ChatMirror {
                                                 symbol: "clock.arrow.circlepath", help: "Rewind files and chat to before this message", style: .icon))
             }
         }
-        var menu: [MGMenuItem] = [
+        var menu: [MenuEntry] = [
             .button("Copy") { [weak self] in self?.copy(t.text) },
             .button("Reply") { [weak chats] in chats?.quote(doc, t.text, from: t) },
             .button("Edit…", enabled: !doc.isStreaming) { doc.editingTurnID = t.id },
@@ -324,7 +323,7 @@ extension ChatMirror {
 
     private func replyMenu(_ t: ChatTurn, live: Bool, _ chats: ChatsModel) -> [ChatMenuEntry] {
         let doc = self.doc
-        let menu: [MGMenuItem] = [
+        let menu: [MenuEntry] = [
             .button("Copy") { [weak self] in self?.copy(t.text) },
             .button("Reply") { [weak chats] in chats?.quote(doc, t.text, from: t) },
             .button("Regenerate", enabled: !doc.isStreaming) { [weak chats] in chats?.regenerate(doc, t.id) },

@@ -7,7 +7,6 @@ import Foundation
 import LLMClient
 import MetalGraphicsAutomation
 import MGChat
-import MGDesign
 import MGSurfaces
 
 extension SmokeTest {
@@ -48,7 +47,7 @@ extension SmokeTest {
         }
         func waitAnchors(_ names: [String]) async -> Bool {
             for _ in 0..<40 {
-                if names.allSatisfy({ MGTestAnchors.frame($0) != nil }) { return true }
+                if names.allSatisfy({ ScreenAnchors.frame($0) != nil }) { return true }
                 try? await Task.sleep(for: .milliseconds(100))
             }
             return false
@@ -69,7 +68,7 @@ extension SmokeTest {
         _ = await run("side.show", ["id": id, "pane": "plans", "toggle": true])
         check(doc.sidePanel == nil, "side.show with toggle on the shown pane hides the panel (View ▸ Hide Plans)")
         let hidden = await run("side.inspect", ["id": id])
-        check(hidden?["pane"].string == "" && MGTestAnchors.frame("side-panel") == nil, "hidden: no pane, the rail stays")
+        check(hidden?["pane"].string == "" && ScreenAnchors.frame("side-panel") == nil, "hidden: no pane, the rail stays")
         _ = await run("side.show", ["id": id, "pane": "files"])
         let widths = AppDefaults.shared.string(forKey: SidePanelWidths.key)
         let wide = await run("side.width", ["id": id, "width": 520])

@@ -6,7 +6,6 @@ import Foundation
 import LLMClient
 import MetalGraphicsAutomation
 import MGChat
-import MGDesign
 import MGSurfaces
 
 extension SmokeTest {

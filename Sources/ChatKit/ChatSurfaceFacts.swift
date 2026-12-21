@@ -5,14 +5,13 @@ import Characters
 import ClaudeEngine
 import Foundation
 import LLMClient
-import MGDesign
 import MovieCore
 import PromptStudio
 import UIControl
 
 // What the chat's views show, worked out without a UI (docs/metalgraphics-migration-plan.md, phase 5.4): the
 // MetalGraphics chat's bridge reads it, and the SwiftUI chat's views did the same work inline until they go. This file
-// imports no SwiftUI; menus are `MGMenuItem`s, plain values with their actions.
+// imports no SwiftUI; menus are `MenuEntry`s (AIStudioLibrary), plain values with their actions.
 
 /// An item of the chat header after the model (a character, a scene, the branch, a prompt chat's pins), as data:
 /// the feature's seam (`ChatsHost.featureHeaderEntries`) and the chat's own items.
@@ -22,12 +21,12 @@ package struct ChatHeaderEntry {
     package var symbol: String
     package var help: String
     /// Not empty: a menu.
-    package var menu: [MGMenuItem]
+    package var menu: [MenuEntry]
     /// With no menu: a button; nil: text.
     package var action: (@MainActor () -> Void)?
     package var anchor: String
 
-    package init(id: String, title: String, symbol: String = "", help: String = "", menu: [MGMenuItem] = [],
+    package init(id: String, title: String, symbol: String = "", help: String = "", menu: [MenuEntry] = [],
                  action: (@MainActor () -> Void)? = nil, anchor: String = "") {
         self.id = id
         self.title = title
@@ -89,8 +88,8 @@ package enum ChatFacts {
         return l.isEmpty ? nil : l
     }
 
-    @MainActor package static func effortMenu(_ levels: [String], doc: ChatDocument) -> [MGMenuItem] {
-        var out: [MGMenuItem] = [.header("Thinking effort")]
+    @MainActor package static func effortMenu(_ levels: [String], doc: ChatDocument) -> [MenuEntry] {
+        var out: [MenuEntry] = [.header("Thinking effort")]
         for value in [nil] + levels.map({ Optional($0) }) {
             out.append(.button(effortLabel(value), checked: doc.transcript.reasoningEffort == value) { doc.reasoningEffort = value })
         }
@@ -122,11 +121,11 @@ package enum ChatFacts {
     }
 
     /// The model menu: the models by server, Claude's limits, the GPU's start and stop, Add a Model.
-    @MainActor package static func modelMenu(_ model: ChatsModel, _ doc: ChatDocument) -> [MGMenuItem] {
+    @MainActor package static func modelMenu(_ model: ChatsModel, _ doc: ChatDocument) -> [MenuEntry] {
         let llm = model.llm
         let key = doc.modelKey
         let claude = key?.isClaude == true
-        var out: [MGMenuItem] = []
+        var out: [MenuEntry] = []
         if llm.models.isEmpty { out.append(.header("No models yet")) }
         for s in llm.servers {
             let models = (llm.listings[s.id]?.models ?? []).filter { $0.installed != false }
@@ -199,8 +198,8 @@ package enum ChatFacts {
         return detail + " (⇧⇥ to switch)"
     }
 
-    @MainActor package static func modeMenu(_ doc: ChatDocument) -> [MGMenuItem] {
-        var out: [MGMenuItem] = []
+    @MainActor package static func modeMenu(_ doc: ChatDocument) -> [MenuEntry] {
+        var out: [MenuEntry] = []
         for m in PermissionMode.allCases where m != .auto || doc.isCoding {
             out.append(.button(m.title, checked: doc.mode == m) { doc.mode = m })
         }
@@ -383,7 +382,7 @@ package enum ChatFacts {
             if ahead > 0 { title += " ↑\(ahead)" }
             if s.behind > 0 { title += " ↓\(s.behind)" }
             if !s.files.isEmpty { title += " •\(s.files.count)" }
-            var menu: [MGMenuItem] = [
+            var menu: [MenuEntry] = [
                 .button(doc.changesOpen ? "Hide Changes" : "Show Changes", icon: "doc.badge.ellipsis") { model.toggleChanges(doc) },
                 .button("Commit…", icon: "checkmark.circle", enabled: !s.files.isEmpty) {
                     doc.changesScope = .uncommitted
@@ -421,7 +420,7 @@ package enum ChatFacts {
             }
         }
         if !doc.runningJobs.isEmpty {
-            var menu: [MGMenuItem] = [.header("Running in the background")]
+            var menu: [MenuEntry] = [.header("Running in the background")]
             for id in doc.runningJobs {
                 let command = doc.jobs.job(id)?.command ?? ""
                 menu.append(.button("\(id) — \(command.prefix(40))", icon: "stop.circle") { doc.jobs.job(id)?.stop() })
@@ -432,14 +431,14 @@ package enum ChatFacts {
                                        help: "Commands the agent left running (click one to stop it)", menu: menu))
         }
         let task = doc.transcript.turns.contains { $0.role == .user && $0.sessionEvent == nil && $0.flowEvent == nil && $0.summary != true }
-        var more: [MGMenuItem] = [
+        var more: [MenuEntry] = [
             .button(doc.isStreaming ? "Move Task to New Session" : "Continue Task in New Session", icon: "arrow.up.forward.square",
                     enabled: task) { model.moveTaskToNewSession(doc) },
         ]
         let saved = FlowStore.list(root: doc.projectURL)
         more.append(.menu("Run Flow", icon: "square.stack.3d.up") {
-            if saved.isEmpty { MGMenuItem.header("No saved flows (.aistudio/flows)") }
-            for f in saved { MGMenuItem.button(f.name) { model.runSavedFlow(f, in: doc) } }
+            if saved.isEmpty { MenuEntry.header("No saved flows (.aistudio/flows)") }
+            for f in saved { MenuEntry.button(f.name) { model.runSavedFlow(f, in: doc) } }
         })
         if let url = doc.projectURL {
             more.append(.button("Show Project in Finder", icon: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) })
@@ -455,7 +454,7 @@ package enum ChatFacts {
         var out: [ChatHeaderEntry] = []
         let characters = model.host.promptsModel.savedCharacters()
         let character = doc.transcript.promptCharacterID.flatMap { id in characters.first { $0.id == id } }
-        var people: [MGMenuItem] = [.button("No Character", checked: character == nil) { doc.transcript.promptCharacterID = nil; model.saveChat(doc) }]
+        var people: [MenuEntry] = [.button("No Character", checked: character == nil) { doc.transcript.promptCharacterID = nil; model.saveChat(doc) }]
         if !characters.isEmpty { people.append(.divider) }
         for c in characters {
             people.append(.button(c.name, checked: c.id == character?.id) { doc.transcript.promptCharacterID = c.id; model.saveChat(doc) })
@@ -464,7 +463,7 @@ package enum ChatFacts {
                                    help: "A saved character every draft draws, with their face reference and LoRAs", menu: people,
                                    anchor: "prompt-chat-character"))
         let fixed = doc.promptFixedModel
-        var models: [MGMenuItem] = [.button("Agent Picks", checked: fixed == nil) { doc.transcript.promptModel = nil; model.saveChat(doc) },
+        var models: [MenuEntry] = [.button("Agent Picks", checked: fixed == nil) { doc.transcript.promptModel = nil; model.saveChat(doc) },
                                     .header("Pictures")]
         for m in PromptModel.allCases where !m.isVideo && PromptPreview.nodeType(m) != nil {
             models.append(.button(m.title, checked: m == fixed) { doc.transcript.promptModel = m.rawValue; model.saveChat(doc) })
@@ -477,7 +476,7 @@ package enum ChatFacts {
                                    help: "The model every draft uses (a video model's first frame may still be drafted on a picture model)",
                                    menu: models, anchor: "prompt-chat-model"))
         let aspect = doc.promptAspect
-        var shapes: [MGMenuItem] = [.button("Agent Picks", checked: aspect == nil) { doc.transcript.promptAspect = nil; model.saveChat(doc) }]
+        var shapes: [MenuEntry] = [.button("Agent Picks", checked: aspect == nil) { doc.transcript.promptAspect = nil; model.saveChat(doc) }]
         for a in PromptPreview.Aspect.allCases {
             shapes.append(.button(a.title, checked: a == aspect) { doc.transcript.promptAspect = a.rawValue; model.saveChat(doc) })
         }
@@ -485,7 +484,7 @@ package enum ChatFacts {
                                    menu: shapes))
         if fixed == nil || (fixed.map { PromptPreview.fastVideoModels.contains($0) } ?? false) {
             let speed = doc.promptVideoSpeed
-            var speeds: [MGMenuItem] = [.button("Agent Picks", checked: speed == nil) { doc.transcript.promptVideoSpeed = nil; model.saveChat(doc) }]
+            var speeds: [MenuEntry] = [.button("Agent Picks", checked: speed == nil) { doc.transcript.promptVideoSpeed = nil; model.saveChat(doc) }]
             for s in ClipSpeed.allCases where s != .fastest || fixed == nil || fixed == .minimaxVideo {
                 speeds.append(.button(s == .fastest && fixed == nil ? "Fastest (MiniMax H3)" : s.title, checked: s == speed) {
                     doc.transcript.promptVideoSpeed = s.rawValue
@@ -496,7 +495,7 @@ package enum ChatFacts {
                                        help: "The speed of every video draft", menu: speeds, anchor: "prompt-chat-speed"))
         }
         let askOver = (AppDefaults.shared.object(forKey: ChatsModel.promptAskOverKey) as? Double) ?? ChatsModel.promptAskOverDefault
-        var asks: [MGMenuItem] = []
+        var asks: [MenuEntry] = []
         for usd in ChatsModel.promptAskOverChoices {
             asks.append(.button(askTitle(usd), checked: usd == askOver) {
                 AppDefaults.shared.set(usd, forKey: ChatsModel.promptAskOverKey)

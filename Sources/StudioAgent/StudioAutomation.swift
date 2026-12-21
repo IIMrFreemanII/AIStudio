@@ -5,7 +5,7 @@ import ChatKit
 import Foundation
 import MetalGraphicsAutomation
 import MetalGraphicsLib
-import MGDesign
+import AIStudioLibrary
 import MGStudios
 
 // This file imports MetalGraphics, so it names nothing SwiftUI shares; it imports no SwiftUI.
@@ -151,7 +151,7 @@ package enum StudioAutomation {
             }
         }
         out["steps"] = .array(steps)
-        out["anchors"] = .array(MGTestAnchors.names(prefix: "studio-").sorted().map { .string($0) })
+        out["anchors"] = .array(ScreenAnchors.names(prefix: "studio-").map { .string($0) })
         let overlay = studio.overlay
         out["overlay"] = [
             "visible": .bool(overlay.isVisible),

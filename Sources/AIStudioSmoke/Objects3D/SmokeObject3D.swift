@@ -2,7 +2,6 @@ import AIStudioAppCore
 import AIStudioLibrary
 import AppKit
 import Foundation
-import MGDesign
 import ChatKit
 import MLXDiffusionCore
 import NodesRemote
@@ -273,7 +272,7 @@ extension SmokeTest {
             say((cond ? "ok   " : "FAIL ") + what)
             if !cond { ok = false }
         }
-        func onScreen(_ anchor: String) -> Bool { MGTestAnchors.frame(anchor) != nil }
+        func onScreen(_ anchor: String) -> Bool { ScreenAnchors.frame(anchor) != nil }
         func settle(_ ms: Int = 600) async { try? await Task.sleep(for: .milliseconds(ms)) }
         func waitForJob(_ doc: Object3DDocument, seconds: Int = 60) async {
             try? await Task.sleep(for: .milliseconds(200))

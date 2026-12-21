@@ -386,7 +386,7 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
             Menu("Align") {
-                MGNativeMenuItems(MGMenuItem.alignItems(count: model.selection.count) { model.alignSelection($0, undoManager: undo) })
+                MGNativeMenuItems(MenuEntry.alignItems(count: model.selection.count) { model.alignSelection($0, undoManager: undo) })
             }
             Button(model.selectionAllCollapsed ? "Expand Node" : "Collapse Node") {
                 model.toggleCollapsed(model.selection, undoManager: undo)

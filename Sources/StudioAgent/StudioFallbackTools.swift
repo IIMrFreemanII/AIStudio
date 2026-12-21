@@ -3,7 +3,7 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
-import MGDesign
+import AIStudioLibrary
 
 /// The Studio agent's fallback: clicking and typing in AIStudio's main window like a person, for steps no other tool
 /// covers. It works inside the app (its own accessibility tree, a picture of its own window, events posted to itself),
@@ -69,8 +69,8 @@ package enum StudioFallback {
         let q = query?.lowercased()
         var found: [String: CGRect] = [:]
         var rows: [(CGRect, String)] = []
-        for name in MGTestAnchors.anchors.keys where q == nil || name.lowercased().contains(q!) {
-            guard let f = MGTestAnchors.frame(name), let aw = MGTestAnchors.window(name), aw === w,
+        for name in ScreenAnchors.names() where q == nil || name.lowercased().contains(q!) {
+            guard let f = ScreenAnchors.frame(name), let aw = ScreenAnchors.window(name), aw === w,
                   w.frame.intersects(f) else { continue }
             found[name] = f
             let local = w.convertFromScreen(f)
@@ -103,7 +103,7 @@ package enum StudioFallback {
     package static func target(_ s: StudioSession, _ a: ToolArgs) throws -> CGRect {
         let w = try window(s)
         if let id = a.string("element"), !id.isEmpty {
-            guard let f = elements[id] ?? MGTestAnchors.frame(id) else { throw ToolError("no control named \(id) on screen: app_look lists them") }
+            guard let f = elements[id] ?? ScreenAnchors.frame(id) else { throw ToolError("no control named \(id) on screen: app_look lists them") }
             return f
         }
         guard let x = num(a, "x"), let y = num(a, "y") else { throw ToolError("say where: element, or x and y") }

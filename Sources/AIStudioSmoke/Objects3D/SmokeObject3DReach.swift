@@ -4,7 +4,6 @@ import Agent
 import AppKit
 import Foundation
 import LLMClient
-import MGDesign
 import NodesRemote
 import Objects3D
 import StudioAgent
@@ -22,7 +21,7 @@ extension SmokeTest {
             say((cond ? "ok   " : "FAIL ") + what)
             if !cond { ok = false }
         }
-        func onScreen(_ anchor: String) -> Bool { MGTestAnchors.frame(anchor) != nil }
+        func onScreen(_ anchor: String) -> Bool { ScreenAnchors.frame(anchor) != nil }
         func settle(_ ms: Int = 600) async { try? await Task.sleep(for: .milliseconds(ms)) }
         func waitFor(_ anchor: String, seconds: Int = 6) async -> Bool {
             for _ in 0..<(seconds * 10) {

@@ -570,8 +570,8 @@ are the Workflows panel's (phase 3).
   MetalGraphics sheet that the main window and the Models window each present when they ask for it.
 - **Not moved yet:** the chats, Movies, 3D Objects, Sessions and Servers' Language Models tab sit in
   `NativeView(NSHostingView)`. `MainSheetsHost` goes, since the sheets belong to the tree.
-- **Anchors:** the tree's frames feed `MGTestAnchors` for the Studio agent, `results-button` and `generate-button`
-  included.
+- **Anchors:** the tree's frames feed `ScreenAnchors` (`MGTestAnchors` until 5.11) for the Studio agent,
+  `results-button` and `generate-button` included.
 - **Commands:** `window.inspect`, `window.sidebar`, `window.panel`, `window.toggle` (results, helper, inspector).
 - **Snapshots:** the snapshot tool draws only SwiftUI, so its remaining shots of the window go. `MGSurfacesTests`
   takes `main-window-*.png` from fixture state.
@@ -805,7 +805,7 @@ import SwiftUI for a few types. The large views are `ChatView.swift` (2,082 line
 composer), `ToolCards.swift` (1,098, with one `ToolCard` of about 410), `MovieVideoPages` (816), `LLMModelsSection`
 (796, both language-model sheets included), `Object3DViewer` (727) and `GitChangesPane` (555).
 
-None of these views has a unit test. Their checks are smoke checks that drive the models and read `MGTestAnchors`
+None of these views has a unit test. Their checks are smoke checks that drive the models and read `ScreenAnchors`
 (`--smoke-chat`, `--smoke-explorer`, `--smoke-movie`, `--smoke-characters`, `--smoke-object3d`,
 `--smoke-prompt-engine`, `--smoke-studio-agent` and others), the `--perf-chats` and `--perf-stream` timings, and the
 snapshot tool's SwiftUI shots. No automation command reaches them yet. `Tools/coverage.json` ignores their menu items
@@ -881,9 +881,10 @@ The library already has the generic chat parts, in `MetalGraphicsLib/RetainedMod
     brought it level, because it is used in four places and carries the perf baselines. 5.4's third part turned it on
     and deleted the flag and the SwiftUI chat (status below).
   - The other steps replace in place, as phases 3 and 4 did.
-- **`MGTestAnchors` stays the Studio agent's map until phase 6.** Every surface that moves feeds its anchors from the
-  tree's frames, as `MainWindowBridge` does. The agent's tools aim at about 45 `movie-*` names, the 3D object's, the
-  sidebar's and the chat's, so a name that disappears breaks the agent, not a test.
+- **`ScreenAnchors` (AIStudioLibrary; MGDesign's `MGTestAnchors` until 5.11) is the Studio agent's map.** Every
+  surface that moves feeds its anchors from the tree's frames, as `MainWindowBridge` does. The agent's tools aim at
+  about 45 `movie-*` names, the 3D object's, the sidebar's and the chat's, so a name that disappears breaks the agent,
+  not a test.
 
 **Steps.** Each step is a PR or more, and a step that needs the library lands its library PR first.
 
@@ -1229,7 +1230,7 @@ the library's docs)
     and its window idles otherwise, where today's `TimelineView` runs at 30 fps.
   - Departure, as in 4.7: the orb's SwiftUI shader (`StudioOrb.metal`) becomes the library's glass and an animated
     ring, unless the design canvas asks for the shader, which would need a library custom-shader element.
-- **`StudioController`** keeps placing the pointer by `MGTestAnchors`, now all from tree frames.
+- **`StudioController`** keeps placing the pointer by `ScreenAnchors`, now all from tree frames.
 - **Commands:**
   - `studio.inspect`, `studio.open`, `studio.close`, `studio.fold`, `studio.pace`, `studio.new`;
   - `studio.plan` (approve, reject), `studio.next`, `studio.resume`;
@@ -1849,14 +1850,35 @@ the library's docs)
     `AppModel+Objects3DHost`, `UIFixture`'s test window), `AIStudioSmoke`'s `SmokeChrome` (it checks the menus and
     MGDesign's text menu) and MGDesign itself. `ModelManager`, `SidebarRail`, `NodeLayout`, `AppModel+ChatsHost` and
     `AddToWorkflow` imported SwiftUI for nothing and no longer do.
-  - `MGDesign` imported only by the shell: not yet. Besides `AIStudioApp`'s shell files, it is imported by ChatKit
-    (`ChatSurfaceFacts`: `MGMenuItem`, the menus' data; `SyntaxTheme`: `MGSyntaxColor`; `TerminalSession` and
-    `WidgetView`: `MGColor` for the terminal's and the widgets' AppKit colours and CSS), `CharacterChats`
-    (`CharacterChatEntries`: `MGMenuItem`), `StudioAgent` (`StudioAutomation`, `StudioController`,
-    `StudioFallbackTools`: `MGTestAnchors`, the agent's map until phase 6), the app's bridges (`ChatMirror*`,
-    `SideMirror`, `EditorSupport`: `MGMenuItem`, `MGTestAnchors`, editor colours) and the smoke checks. All of it is
-    AppKit tokens, menu data and the anchors map, no view; phase 6 moves them (the theme's AppKit colours, a UI-free
-    menu entry, the tree's anchors) and deletes MGDesign.
+  - `MGDesign` imported only by the shell: done (2026-12-21). No module but `AIStudioApp`, `AIStudioSmoke` and
+    MGDesign imports it, and `Package.swift` no longer lists it for `Characters`, `PromptStudio`, `ChatKit`,
+    `CharacterChats` or `StudioAgent`. What the features took from it moved where it stays once MGDesign goes:
+    - The anchors map: MGDesign's `MGTestAnchors` is `ScreenAnchors` (`AIStudioLibrary/UIGeometry`, AppKit, no
+      view): names to a frame and a window, read when asked. `EditorAnchors.set`/`remove` write it, the Studio agent
+      (`StudioController`, `StudioFallbackTools`, `studio.inspect`'s `anchors`) and the smoke checks read it; every
+      name is the same. MGDesign's own `mgTarget` modifier (its tab strip and empty state) writes it too.
+    - Menu data: `MGMenuItem` in the features is `MenuEntry` (`AIStudioLibrary`, with its `MenuEntryBuilder`): an
+      action, a submenu, a header or a separator, with title, SF Symbol, checked, enabled, destructive. ChatKit's
+      `ChatSurfaceFacts` and CharacterChats' `CharacterChatEntries` build them, `ChatMirror.entries` turns them into
+      MGChat's `ChatMenuEntry`s as before, and Add to Workflow and Align (`AddToWorkflow`) are `MenuEntry`s too, which
+      the menu bar shows through `MGNativeMenuItems(_ entries:)`. `MGMenuItem` stays for MGDesign's own menus (the
+      text menu's shortcuts are SwiftUI's `KeyboardShortcut`).
+    - Colours and radii: the widgets' CSS (`WidgetTheme`) and the terminal's colours (`TerminalTheme`) read
+      MetalGraphics' theme through `MetalGraphicsCore` (`ThemeStore.shared.theme(for: .light/.dark)`: roles, the
+      palette, `radii.md`), which ChatKit now depends on; it imports no SwiftUI. Compared before and after: every
+      value is the same within 1/255 a channel and 0.002 of alpha (MGDesign's tokens were the theme's rounded to 8
+      bits and cut to four decimals, so `#007AFF` came out `rgb(0, 121, 255)`), but one: the widgets' `--mg-text-2`
+      in light is `rgba(0, 0, 0, 0.520)`, the theme's `secondaryLabel`, where MGDesign's copy had 0.549; the
+      MetalGraphics chat around the widget draws its secondary text at 0.52 already. `SyntaxTheme` (`MGSyntaxColor`)
+      had no caller and is gone (MGDesign's syntax colours are the theme's `EditorTheme` values, which the code
+      editor on the library's `TextEditor` draws with).
+    - The shell's and the smoke checks' imports: 11 files of `AIStudioApp` imported MGDesign and 4 still do; 21 of
+      `AIStudioSmoke` did and 1 does. What is left of MGDesign and who uses it: the shell's scenes and `AppCommands`
+      (`AIStudioApp.swift`: `mgRoot`, `mgWindow`, `MGAppearance`, `MGFonts`, `MGTextMenu`, `MGNativeMenuItems`,
+      `ChatQuoting`); `ChatQuoting` (Reply with Selection's notice and count of chats on screen) in `ChatMirror` and
+      `SideMirror`; `MGMappings`' SwiftUI hue colours, which nothing calls any more; and `SmokeChrome`, which checks
+      MGDesign's floating menus, tooltips and popovers (`MGFloating`). Phase 6 moves `ChatQuoting` and deletes the
+      rest with MGDesign.
   - The coverage check ignores no menu item: every item of the app's own menus maps to a command, but six, ignored
     with their reasons above; and every surface's commands have a smoke check or a test (coverage 349 commands, no
     gaps).

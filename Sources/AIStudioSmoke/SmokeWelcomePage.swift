@@ -2,7 +2,6 @@ import AIStudioAppCore
 import AIStudioLibrary
 import Foundation
 import MetalGraphicsAutomation
-import MGDesign
 import MGSurfaces
 
 extension SmokeTest {

@@ -5,7 +5,6 @@ import CharacterCore
 import Characters
 import Foundation
 import MetalGraphicsAutomation
-import MGDesign
 
 extension SmokeTest {
     /// The character sheets in the window's tree (docs/metalgraphics-migration-plan.md, phase 5.6): File ▸ New

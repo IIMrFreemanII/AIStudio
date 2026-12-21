@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import CharacterCore
 import ChatKit
-import MGDesign
 import MovieCore
 import MovieStudio
 import GraphRuntime

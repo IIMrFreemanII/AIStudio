@@ -1,7 +1,6 @@
 import AppKit
 import GraphRuntime
 import AIStudioLibrary
-import MGDesign
 import Foundation
 import UniformTypeIdentifiers
 
@@ -185,7 +184,7 @@ extension AppModel {
 
 extension AppModel {
     /// The Add to Workflow items, for the Graph menu, the canvas menu and the inspector.
-    func addToWorkflowItems() -> [MGMenuItem] {
+    func addToWorkflowItems() -> [MenuEntry] {
         AddOn.allCases.map { a in
             if isActive(a) && [.outpaint, .hires].contains(a) {
                 return .button("Remove \(a.groupTitle ?? a.title)") { self.remove(a) }
@@ -195,11 +194,11 @@ extension AppModel {
     }
 }
 
-extension MGMenuItem {
+extension MenuEntry {
     /// Align and Distribute, enabled for how many nodes are selected.
-    static func alignItems(count: Int, _ align: @escaping @MainActor (AlignMode) -> Void) -> [MGMenuItem] {
-        AlignMode.allCases.flatMap { mode -> [MGMenuItem] in
-            let item = MGMenuItem.button(mode.title, enabled: count >= mode.minimumCount) { align(mode) }
+    static func alignItems(count: Int, _ align: @escaping @MainActor (AlignMode) -> Void) -> [MenuEntry] {
+        AlignMode.allCases.flatMap { mode -> [MenuEntry] in
+            let item = MenuEntry.button(mode.title, enabled: count >= mode.minimumCount) { align(mode) }
             return mode == .right || mode == .bottom ? [item, .divider] : [item]
         }
     }

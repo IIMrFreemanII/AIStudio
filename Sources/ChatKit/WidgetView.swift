@@ -1,7 +1,7 @@
 import Agent
 import AppKit
 import LLMClient
-import MGDesign
+import MetalGraphicsCore
 import UniformTypeIdentifiers
 import WebKit
 
@@ -13,36 +13,32 @@ import WebKit
 // - navigation: only the first load; links open in the browser after a question; no new windows.
 // The bridge (`aistudio.sendPrompt`, `aistudio.reportState`, the height) is one message handler.
 
-/// The app's look for widgets: CSS variables for light and dark (the web view follows the app's appearance), and
-/// base styles for text and controls.
+/// The app's look for widgets: CSS variables for light and dark from MetalGraphics' theme (the web view follows the
+/// app's appearance), and base styles for text and controls.
 @MainActor
 enum WidgetTheme {
     static var css: String {
-        func rgba(_ c: NSColor, _ name: NSAppearance.Name) -> String {
-            var out = "transparent"
-            NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
-                guard let s = c.usingColorSpace(.sRGB) else { return }
-                out = String(format: "rgba(%d, %d, %d, %.3f)", Int(s.redComponent * 255), Int(s.greenComponent * 255),
-                             Int(s.blueComponent * 255), s.alphaComponent)
-            }
-            return out
+        func rgba(_ c: SIMD4<Float>) -> String {
+            String(format: "rgba(%d, %d, %d, %.3f)", Int((c.x * 255).rounded()), Int((c.y * 255).rounded()),
+                   Int((c.z * 255).rounded()), c.w)
         }
-        let vars: [(String, NSColor)] = [
-            ("bg", MGColor.contentBackground), ("surface", MGColor.controlBackground), ("text", MGColor.label),
-            ("text-2", MGColor.secondaryLabel), ("text-3", MGColor.tertiaryLabel), ("accent", MGColor.accent),
-            ("border", MGColor.border), ("fill", MGColor.fill), ("success", MGColor.success),
-            ("warning", MGColor.warning), ("danger", MGColor.destructive),
-            ("series-1", MGColor.hueBlue), ("series-2", MGColor.hueOrange), ("series-3", MGColor.hueGreen),
-            ("series-4", MGColor.huePurple), ("series-5", MGColor.huePink), ("series-6", MGColor.hueTeal),
+        let vars: [(String, (Theme) -> SIMD4<Float>)] = [
+            ("bg", { $0[.contentBackground] }), ("surface", { $0[.controlBackground] }), ("text", { $0[.label] }),
+            ("text-2", { $0[.secondaryLabel] }), ("text-3", { $0[.tertiaryLabel] }), ("accent", { $0[.accent] }),
+            ("border", { $0[.border] }), ("fill", { $0[.fill] }), ("success", { $0[.success] }),
+            ("warning", { $0[.warning] }), ("danger", { $0[.destructive] }),
+            ("series-1", { $0.palette.blue }), ("series-2", { $0.palette.orange }), ("series-3", { $0.palette.green }),
+            ("series-4", { $0.palette.purple }), ("series-5", { $0.palette.pink }), ("series-6", { $0.palette.teal }),
         ]
-        func block(_ name: NSAppearance.Name) -> String {
-            vars.map { "--mg-\($0.0): \(rgba($0.1, name));" }.joined(separator: " ")
+        func block(_ appearance: Appearance) -> String {
+            let theme = ThemeStore.shared.theme(for: appearance)
+            return vars.map { "--mg-\($0.0): \(rgba($0.1(theme)));" }.joined(separator: " ")
         }
         return """
-            :root { color-scheme: light dark; \(block(.aqua)) --mg-radius: \(Int(MGRadius.md))px; \
+            :root { color-scheme: light dark; \(block(.light)) --mg-radius: \(Int(ThemeStore.shared.theme.radii.md))px; \
             --mg-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; \
             --mg-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
-            @media (prefers-color-scheme: dark) { :root { \(block(.darkAqua)) } }
+            @media (prefers-color-scheme: dark) { :root { \(block(.dark)) } }
             html, body { margin: 0; padding: 0; background: transparent; color: var(--mg-text);
               font: 13px/1.45 var(--mg-font); -webkit-font-smoothing: antialiased; }
             body { padding: 10px 12px; overflow-wrap: anywhere; }

@@ -496,7 +496,7 @@ let package = Package(
         // CharactersHost, which the app implements. Character chats stay in the app.
         .target(
             name: "Characters",
-            dependencies: ["MGDesign", "CharacterCore", "MovieCore", "AIStudioLibrary", "LLMClient",
+            dependencies: ["CharacterCore", "MovieCore", "AIStudioLibrary", "LLMClient",
                            "NodesRemote", "NodesStandard"],
             // The creator's option example photos (made with OptionImageMaker).
             resources: [.copy("Resources/OptionImages")]
@@ -512,7 +512,7 @@ let package = Package(
         // prompt chats and the Studio agent share. PromptsModel is owned by the app through PromptsHost.
         .target(
             name: "PromptStudio",
-            dependencies: ["Characters", "CharacterCore", "MGDesign", "MovieCore", "MovieStudio", "AIStudioLibrary", "Agent",
+            dependencies: ["Characters", "CharacterCore", "MovieCore", "MovieStudio", "AIStudioLibrary", "Agent",
                            "LLMClient", "GraphRuntime", "NodesRemote", "NodesStandard"]
         ),
         // Chats: the chat documents, the send loop and agent runs, the chat models (LLMCatalog), the chat UI (transcript,
@@ -520,9 +520,9 @@ let package = Package(
         // feature answers gets its reply from a handler the app registers.
         .target(
             name: "ChatKit",
-            dependencies: ["MGDesign", "Viewer3D", "Characters", "CharacterCore", "PromptStudio", "MovieCore", "Agent",
+            dependencies: ["Viewer3D", "Characters", "CharacterCore", "PromptStudio", "MovieCore", "Agent",
                            "LLMClient", "ClaudeEngine", "AIStudioLibrary", "AIStudioProtocol", "GraphRuntime", "NodesRemote", "NodesStandard",
-                           "UIControl", "CodeEditing",
+                           "UIControl", "CodeEditing", mg("MetalGraphicsCore"),
                            .product(name: "SwiftTerm", package: "SwiftTerm")],
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
                              .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI")]
@@ -531,7 +531,7 @@ let package = Package(
         // video messages replies ask for. Above ChatKit and Characters (both sit under the prompt tools and chats).
         .target(
             name: "CharacterChats",
-            dependencies: ["ChatKit", "Characters", "CharacterCore", "MGDesign", "MovieCore", "Agent", "LLMClient", "NodesRemote"]
+            dependencies: ["ChatKit", "Characters", "CharacterCore", "AIStudioLibrary", "MovieCore", "Agent", "LLMClient", "NodesRemote"]
         ),
         // A 3D object's agent chat: its tools and its reply (the workspace is MGStudios'). Above
         // Objects3D and ChatKit, so Objects3D doesn't rebuild when ChatKit's interface changes.
@@ -586,7 +586,7 @@ let package = Package(
         // by the factory `main.swift` sets.
         .target(
             name: "StudioAgent",
-            dependencies: ["ClaudeEngine", "AIStudioAppCore", "ChatKit", "MGDesign", "Agent", "LLMClient", "MovieCore", "MovieStudio",
+            dependencies: ["ClaudeEngine", "AIStudioAppCore", "ChatKit", "Agent", "LLMClient", "MovieCore", "MovieStudio",
                            "Objects3D", "Object3DChats", "CharacterCore", "AIStudioLibrary", "GraphRuntime", "NodesRemote", "PromptStudio",
                            "MGChat", "MGStudios", "MGSurfaces", mg("MetalGraphicsLib"), mg("MetalGraphicsAutomation"), mg("ReactiveUI")]
         ),

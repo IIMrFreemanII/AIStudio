@@ -6,7 +6,7 @@ import MetalGraphicsAutomation
 import Render3D
 import Retopo
 import ChatKit
-import MGDesign
+import AIStudioLibrary
 import MLXDiffusionCore
 import Viewer3D
 
@@ -90,7 +90,7 @@ extension SmokeTest {
         let live = await waitLive(Viewer3DBridge.result)
         check(live?["live"].bool == true && live?["faces"].number == 48 * 24 * 2,
               "the results pane shows a GLB in the tree's viewport (\(live?["faces"] ?? .null) faces, \(live?["framesDrawn"] ?? .null) frames)")
-        check(MGTestAnchors.frame("model3d-lighting") != nil, "the viewer's Lighting menu is on screen (model3d-lighting)")
+        check(ScreenAnchors.frame("model3d-lighting") != nil, "the viewer's Lighting menu is on screen (model3d-lighting)")
         if let r = await run("viewer3d.orbit", ["viewer": "result", "azimuth": 90, "elevation": 20, "zoom": 1.5]) {
             let az = r["camera"]["azimuth"].number ?? 0, el = r["camera"]["elevation"].number ?? 0, z = r["camera"]["zoom"].number ?? 0
             check(abs(az - 90) < 0.5 && abs(el - 20) < 0.5 && abs(z - 1.5) < 0.01, "viewer3d.orbit moves the camera to a shot (\(az)°, \(el)°, ×\(z))")

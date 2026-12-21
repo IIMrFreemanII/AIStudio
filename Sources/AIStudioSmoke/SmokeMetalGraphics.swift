@@ -4,7 +4,6 @@ import AppKit
 import Foundation
 import GraphRuntime
 import MetalGraphicsAutomation
-import MGDesign
 import MGSurfaces
 import MLXDiffusionCore
 import NodesRemote
@@ -48,7 +47,7 @@ extension SmokeTest {
         defaults.set(SidebarPanel.metalGraphics.rawValue, forKey: "sidebarPanel")
         defaults.set(true, forKey: "sidebarOpen")
         await settle()
-        check(MGTestAnchors.frame("sidebar-tab:metalgraphics") != nil, "its rail item is on screen")
+        check(ScreenAnchors.frame("sidebar-tab:metalgraphics") != nil, "its rail item is on screen")
 
         // The bridge: the store mirrors the tabs, and follows a rename.
         check(TabsBridge.current != nil, "the window's model has a tabs bridge")

@@ -6,7 +6,6 @@ import Foundation
 import LLMClient
 import MetalGraphicsAutomation
 import MGChat
-import MGDesign
 
 // The MetalGraphics chat in the smoke runs (docs/metalgraphics-migration-plan.md, phase 5.4): the chat flag on, the
 // window's tree draws the chats, and the checks read it through the `chat.*` commands and its anchors.
