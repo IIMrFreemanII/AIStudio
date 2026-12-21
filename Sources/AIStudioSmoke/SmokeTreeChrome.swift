@@ -7,8 +7,9 @@ import MetalGraphicsAutomation
 import MGSurfaces
 
 extension SmokeTest {
-    /// The main window's tree chrome, driven through the library's automation input (`act` on a `LiveAutomation` of
-    /// this process's windows, the backend a live MCP session's `act` runs on), not events posted to the app's queue:
+    /// The main window's tree chrome, driven through the library's automation input (`act` through
+    /// `AutomationHost.inProcess`, a `LiveAutomation` of this process's windows, the backend a live MCP session's `act`
+    /// runs on), not events posted to the app's queue:
     /// so it runs with the app in the background and the screen locked. The canvas's menus and their keys, the title bar, a card's and a wire's menus, F, the window's
     /// alert and the save picker; and that no system menu ever opens. Moved from `--smoke-chrome` (phase 6.5), which
     /// keeps `MGDesign`'s own floating menus, tooltips and popovers. Runs first, on the fresh launch's workflow, as
@@ -47,17 +48,14 @@ extension SmokeTest {
 
         // MARK: automation's input
 
-        // A backend of its own, not `AutomationHost.inProcess`'s: once that one exists, every command's
-        // `AutomationHost.settle` waits for the windows to go idle, as in a live session, which the checks after this
-        // one don't expect.
-        let automation = LiveAutomation()
-        /// A request as the socket would answer it: the result, or `{"error": …}`.
+        // Through `AutomationHost.inProcess`, as the `ui_*` tools and the Studio agent act: its backend serves only its
+        // own requests, so the commands of the checks after these settle as they did before it existed (MetalGraphics
+        // #224; before it, every later command waited for the windows to go idle, three times slower in all).
+        /// A request as the socket would answer it, its `changes` left out: the result, or `{"error": …}`.
         func automate(_ request: AutomationValue) async -> AutomationValue {
-            do { return try await automation.execute(request) } catch let error as AutomationError {
-                return ["error": error.value]
-            } catch {
-                return ["error": ["code": "failed", "message": .string("\(error)")]]
-            }
+            var fields = request.object ?? [:]
+            fields["changes"] = false
+            return await AutomationHost.inProcess(.object(fields))
         }
         let listed = await automate(["op": "windows"])
         guard let main = listed["windows"].array?.first(where: { $0["scene"].string == "main" })?["id"].string,
