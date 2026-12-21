@@ -7,8 +7,21 @@ import SwiftUI
 @MainActor
 package enum MGTextMenu {
     private static var monitor: Any?
+    /// Replying to a chat with a selection (ChatKit's `ChatQuoting`, which this module doesn't see): whether a chat
+    /// is on screen to take it, and how to send it there.
+    package struct Quoting {
+        package let active: @MainActor () -> Bool
+        package let post: @MainActor (String) -> Void
 
-    package static func install() {
+        package init(active: @escaping @MainActor () -> Bool, post: @escaping @MainActor (String) -> Void) {
+            self.active = active
+            self.post = post
+        }
+    }
+    private static var quoting: Quoting?
+
+    package static func install(quoting: Quoting? = nil) {
+        self.quoting = quoting
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { e in
             MainActor.assumeIsolated { handle(e) ? nil : e }
@@ -81,43 +94,11 @@ package enum MGTextMenu {
             .button("Delete", enabled: editable && sel) { tv.delete(nil) },
             .divider,
             .button("Select All", shortcut: KeyboardShortcut("a"), enabled: !tv.string.isEmpty) { tv.selectAll(nil) },
-        ] + ((tv as? MGTextReplying)?.mgExtraItems ?? []) + (sel && !editable && ChatQuoting.active && (tv as? MGTextReplying)?.canReply != true ? [
+        ] + (sel && !editable && quoting?.active() == true ? [
             .divider,
             .button("Reply with Selection") {
-                ChatQuoting.post((tv.string as NSString).substring(with: tv.selectedRange()))
+                quoting?.post((tv.string as NSString).substring(with: tv.selectedRange()))
             },
         ] : [])
-    }
-}
-
-/// A text view that replies with its selection itself (a project file's editor: the quote names the file and lines),
-/// and adds its own items to the edit menu.
-@MainActor package protocol MGTextReplying: AnyObject {
-    var canReply: Bool { get }
-    var mgExtraItems: [MGMenuItem] { get }
-    func mgReplyWithSelection(_ sender: Any?)
-}
-
-/// Replies to a passage of a chat: text views and code blocks post it, the chat on screen puts it in its quote bar.
-package enum ChatQuoting {
-    package static let notification = Notification.Name("AIStudio.chatQuote")
-    /// A chat is on screen (its view counts itself in and out), so "Reply with Selection" is offered.
-    @MainActor package static var visibleChats = 0
-    @MainActor package static var active: Bool { visibleChats > 0 }
-
-    @MainActor package static func post(_ text: String) {
-        NotificationCenter.default.post(name: notification, object: text)
-    }
-
-    /// ⌘L: replies with the selection of the focused text: a file's lines from the editor, or a passage of the chat.
-    @MainActor package static func replyToFocusedSelection() {
-        guard let tv = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
-        if let r = tv as? MGTextReplying, r.canReply {
-            r.mgReplyWithSelection(nil)
-            return
-        }
-        let sel = tv.selectedRange()
-        guard active, sel.length > 0, !tv.isEditable else { return }
-        post((tv.string as NSString).substring(with: sel))
     }
 }

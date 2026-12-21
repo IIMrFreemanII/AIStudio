@@ -41,7 +41,7 @@ package final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
         // Text fields' edit menu, drawn by the design system (event monitors need the running app).
-        MainActor.assumeIsolated { MGTextMenu.install() }
+        MainActor.assumeIsolated { MGTextMenu.install(quoting: .init(active: { ChatQuoting.active }, post: ChatQuoting.post)) }
         // MetalGraphics' MCP automation, when its server launched the app (docs/Automation.md).
         MainActor.assumeIsolated { AIStudioAutomation.enableIfRequested() }
         // The agent link, for MetalGraphics' Agent app: debug builds, not in automated runs (AIStudioAgentLink).

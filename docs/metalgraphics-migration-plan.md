@@ -2116,6 +2116,16 @@ Renderer. AIStudio's shell needs more:
 - **Remove the code:** `MGMappings.swift`, the `MGDesign` target, and its entries in `Package.swift`,
   `Tools/test.json`, CLAUDE.md and AGENTS.md.
 - **`DesignLint`** then covers every UI folder of the app with no `MGDesign` exception.
+- **Status (2026-12-21), first part:** two pieces that need nothing else.
+  - `ChatQuoting` is in `ChatKit` (`ChatQuoting.swift`, AppKit and Foundation only), unchanged: the count of chats on
+    screen, `post`, and ⌘L's `replyToFocusedSelection`. `ChatMirror` and `SideMirror` no longer import `MGDesign`.
+    `MGTextMenu`'s Reply with Selection reaches it through a `Quoting` the app passes to `install(quoting:)`;
+    `MGTextReplying`, which nothing adopted since the code editor moved (phase 5), went with it, so ⌘L's branch for it
+    went too.
+  - `MGMappings.swift` (`SocketType.color`, `NodeSchema.tint`, `GraphGroup.tint`, `Preset.Category.hue`, SwiftUI
+    colours nothing called) is deleted.
+  - No test covered `ChatQuoting` (there is no ChatKit test target): `code.reply`'s checks in `--smoke-metalgraphics`
+    (a chat on screen, the editor's selected line quoted) cover it.
 
 **6.6 The agent link** (the app; MetalGraphics' Agent app if needed)
 - **Serve it:** `AgentCommandApp.serve(app: "AIStudio", toolServer: …, about: …, commands:
