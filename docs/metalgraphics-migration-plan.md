@@ -2240,6 +2240,10 @@ front (the tab's selection), and Help has SwiftUI's hidden Toggle Sidebar (`syst
     passed every time.
   - `--smoke-ui` (another app through accessibility), `--smoke-metalgraphics`, `--smoke-agent`, `--smoke-chat` pass;
     coverage 354 commands, 0 gaps; live through MCP: `audit` clean, `perf` idle, `logs errors` empty.
+  - Found on the way: an automation session restored the app's saved window state, shared by every run of the
+    bundle id, so after a run that quit with no window MCP's `launch` found none ("App did not publish an automation
+    session"; `origin/main`'s build too). Automation sessions now ignore saved window state as smoke runs do (one line
+    in `AIStudioApp.swift`).
 
 **6.8 Headless sessions and the app graph**
 - **Headless:**
