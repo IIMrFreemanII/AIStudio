@@ -35,7 +35,7 @@ extension SmokeTest {
             }
         }
 
-        // First, on the fresh launch's workflow: the tree's chrome through automation's input (moved from --smoke-chrome).
+        // First, on the fresh launch's workflow: the tree's chrome through automation's input (once --smoke-chrome's).
         await checkTreeChrome(model, check: check)
 
         // The bridge: the store mirrors the tabs, and follows a rename.

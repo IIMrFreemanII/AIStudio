@@ -199,9 +199,9 @@ on the library's menus). The library's own `app-control` skill (from the
   `assets.refresh`, `assets.show {id, viewer, compare}`, `assets.addToWorkflow {id}`, `assets.useAsReference {id}`,
   `assets.useAsFirstFrame {id}`, `assets.rename {id, name}`, `assets.trash {id}`, `assets.restore {id}`,
   `assets.copyToInput {id}`, `assets.favorite {id}`, `assets.dismiss`. A file's id is its path. A file drags onto
-  the graph editor as an AppKit drag (it leaves the panel's view): drive that with real input. Output lists
-  the user's real output folder even in an isolated session: never `assets.trash` or `assets.favorite` a result
-  unasked. Import, Reveal and the Finder buttons open nothing in an automated run.
+  the graph editor as an AppKit drag (it leaves the panel's view): drive that with real input. In an automated
+  session (live or headless) Output lists the session's own folder (`<library>/outputs`), never the user's; still
+  never `assets.trash` or `assets.favorite` a result unasked. Import, Reveal and the Finder buttons open nothing in an automated run.
 - **Presets** (MetalGraphics; the panel is scene `main`, in the rail; the gallery and Save as Preset are sheets on
   the main window, scene `presentation`, presented by the window's tree): `presets.open`,
   `presets.inspect`, `presets.gallery` (⌘N), `presets.search {query}`, `presets.use {id}`, `presets.getModel {id}`,

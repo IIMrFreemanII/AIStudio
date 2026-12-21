@@ -459,12 +459,6 @@ let package = Package(
                 .product(name: "TreeSitterMarkdown", package: "tree-sitter-markdown"),
             ]
         ),
-        // The app's design system (MG): tokens, theme and typeface, controls, menus, floating surfaces, sheets.
-        .target(
-            name: "MGDesign",
-            dependencies: ["AIStudioLibrary"],
-            resources: [.copy("Resources/Fonts")]   // JetBrains Mono (OFL)
-        ),
         // The app's surfaces drawn by MetalGraphics instead of SwiftUI, and the thread-safe stores they read
         // (docs/metalgraphics-migration-plan.md). It never imports SwiftUI: the two UIs share names (Text, Button…).
         .target(
@@ -556,7 +550,6 @@ let package = Package(
         .target(
             name: "AIStudioAppCore",
             dependencies: [
-                "MGDesign",
                 "ClaudeEngine",
                 "ChatKit",
                 "CharacterChats",
@@ -592,7 +585,7 @@ let package = Package(
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
             path: "Sources/AIStudioApp",
-            // AVKit's SwiftUI VideoPlayer (and the chat's PDF and Quick Look previews) need their frameworks linked
+            // AVKit's player (and the chat's PDF and Quick Look previews) need their frameworks linked
             // explicitly in a SwiftPM build.
             linkerSettings: [.linkedFramework("AVKit"), .linkedFramework("AVFoundation"), .linkedFramework("WebKit"),
                              .linkedFramework("PDFKit"), .linkedFramework("QuickLookUI")]
@@ -611,7 +604,7 @@ let package = Package(
         .target(
             name: "AIStudioSmoke",
             dependencies: [
-                "AIStudioAppCore", "AIStudioGraph", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "PromptStudio", "MGDesign", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
+                "AIStudioAppCore", "AIStudioGraph", "ChatKit", "CharacterChats", "Object3DChats", "StudioAgent", "PromptStudio", "Viewer3D", "Objects3D", "Characters", "MovieStudio", "LLMClient", "ClaudeEngine", "Agent", "MovieCore", "AIStudioLibrary", "NodesRemote",
                 "GraphRuntime", "CharacterCore", "MLXDiffusionCore", "NodesStandard", "Render3D", "UIControl",
                 "Retopo", "RetopoIO", "CodeEditing", "MGSurfaces", "MGChat", "MGStudios", mg("MetalGraphicsAutomation"),
                 .product(name: "MLX", package: "mlx-swift"),

@@ -22,7 +22,7 @@ public enum AIStudioSmoke {
             let settings = try await s.command("settings.inspect")
             let library = settings["libraryPath"].string ?? "", output = settings["outputDirectory"].string ?? ""
             try expect(library.contains("AIStudio-library-"), "the library is \(library)")
-            try expect(output.contains("AIStudio-output-"), "the output folder is \(output)")
+            try expect(!library.isEmpty && output.hasPrefix(library + "/"), "the output folder is \(output), in the library")
         }
 
         Check("tabs: a new one, then back to the first") { s in

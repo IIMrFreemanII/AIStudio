@@ -33,6 +33,23 @@ extension AppModel {
         return LibraryPaths()
     }
 
+    /// Where results are saved at launch: the user's output folder (`~/Pictures/AIStudio` by default). Every automated
+    /// run (a `--smoke-…` run, a live or headless MCP session, the in-memory smoke suite) uses its throwaway library's
+    /// `outputs` folder instead, unless its own preferences suite names one; never the user's preferences, so a run
+    /// never writes into (or clears) the user's results. The one place this is decided; an automated run doesn't save
+    /// the folder either (`outputDirectory`'s `didSet`).
+    nonisolated static func launchOutputDirectory(library: LibraryPaths, defaults: UserDefaults,
+                                                  automated: Bool = isAutomatedRun) -> String {
+        if automated {
+            if AppDefaults.isIsolated, let own = defaults.string(forKey: "outputDirectory") { return own }
+            let outputs = library.root.appendingPathComponent("outputs", isDirectory: true)
+            try? FileManager.default.createDirectory(at: outputs, withIntermediateDirectories: true)
+            return outputs.path
+        }
+        return defaults.string(forKey: "outputDirectory")
+            ?? (NSHomeDirectory() as NSString).appendingPathComponent("Pictures/AIStudio")
+    }
+
     /// Automated runs delete outright instead of filling the user's Trash.
     var workflowStore: WorkflowStore { WorkflowStore(root: library.workflows, useTrash: !Self.isAutomatedRun) }
 

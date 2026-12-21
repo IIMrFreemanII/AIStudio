@@ -314,7 +314,7 @@ public final class AssetThumbCell: SingleChildElement {
                 }
                 if self.item.kind == "video" {
                     Image(icon: .play)
-                        .foregroundColor(.white)
+                        .foregroundColor(.white)  // design: the play glyph on the dark badge over a video frame
                         .frame(width: 8, height: 8)
                         .padding(3)
                         .background(AssetThumbCell.badge, in: .circle)
@@ -481,7 +481,7 @@ public final class OutputRow: SingleChildElement {
                 }
                 if self.item.kind == "video" {
                     Image(icon: .play)
-                        .foregroundColor(.white)
+                        .foregroundColor(.white)  // design: the play glyph on the dark badge over a video frame
                         .frame(width: 8, height: 8)
                         .padding(3)
                         .background(AssetThumbCell.badge, in: .circle)

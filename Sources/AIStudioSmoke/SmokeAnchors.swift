@@ -6,7 +6,7 @@ import AIStudioLibrary
 extension SmokeTest {
     /// Checks that the Studio agent's anchors `names` resolve, waiting up to 2 s for the tree to report its frames. A
     /// window that is covered or hidden draws nothing and reports no frame, so then the check is skipped with a note
-    /// rather than failed (as SmokeChrome skips what needs the app in front).
+    /// rather than failed.
     @MainActor
     static func checkAnchors(_ names: [String], _ what: String, check: (Bool, String) -> Void) async {
         var missing = names

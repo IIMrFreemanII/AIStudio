@@ -75,19 +75,11 @@ package enum AIStudioShell {
     /// run (`METALGRAPHICS_AUTOMATION_MODE`, which the model, the chats and the servers read): a throwaway library,
     /// chats and server settings, no tokens kept. And it starts nothing a launch starts beside the app: no local
     /// server, no model loaded at launch, no language models' client, no agent link, no launch hooks; MCP servers and
-    /// Claude Code start only when a chat asks. The output folder, unless the session's preferences name one, is a
-    /// temporary one, so no result lands in the user's.
+    /// Claude Code start only when a chat asks. Its output folder is the throwaway library's, as every automated run's
+    /// (`AppModel.launchOutputDirectory`), so no result lands in the user's.
     static func configureHeadless() {
         isHeadlessSession = true
         setenv("METALGRAPHICS_AUTOMATION_MODE", "headless", 0)
-        let defaults = AppDefaults.shared
-        let testing = NSClassFromString("XCTestCase") != nil
-        if AppDefaults.isIsolated || testing, defaults.string(forKey: "outputDirectory") == nil {
-            let output = FileManager.default.temporaryDirectory
-                .appendingPathComponent("AIStudio-output-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
-            try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-            defaults.set(output.path, forKey: "outputDirectory")
-        }
         willFinishLaunching()
         setup(migrating: false)
     }
@@ -196,7 +188,6 @@ package enum AIStudioShell {
         guard let model else { return }
         // Started from a shell, the app still comes to the front (the library's activation is the polite one).
         if !SmokeTest.headless { NSApp.activate(ignoringOtherApps: true) }
-        TextEditMenu.install()
         // MetalGraphics' MCP automation, when its server launched the app (docs/Automation.md).
         AIStudioAutomation.enableIfRequested()
         // The agent link, for MetalGraphics' Agent app: debug builds, not in automated runs (AIStudioAgentLink).

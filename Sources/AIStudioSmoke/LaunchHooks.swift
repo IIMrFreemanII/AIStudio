@@ -363,12 +363,5 @@ extension SmokeTest {
                 exit(ok ? 0 : 1)
             }
         }
-        if CommandLine.arguments.contains("--smoke-chrome") {
-            Task { @MainActor in
-                await SmokeTest.waitForModel()
-                let ok = await SmokeChrome.run(AIStudioShell.model!)
-                exit(ok ? 0 : 1)
-            }
-        }
     }
 }

@@ -877,8 +877,11 @@ package final class StudioSession {
         let app = try appModel()
         let doc = try movie(a.string("movie"))
         guard !doc.isBusy else { throw ToolError("the movie is busy: wait for it to finish") }
-        let folder = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies")
+        // ~/Movies; an automated run (a smoke check, an MCP session) exports into its own library instead.
+        let folder = AppModel.isAutomatedRun ? app.library.root.appendingPathComponent("exports", isDirectory: true)
+            : FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let raw = a.string("sequence")?.trimmingCharacters(in: .whitespaces) ?? ""
         let sequence = raw.isEmpty ? nil : try namedSequence(doc, raw)
         if let sequence, !doc.movie.shots(inSequence: sequence).contains(where: { $0.selectedVideoTake != nil }) {

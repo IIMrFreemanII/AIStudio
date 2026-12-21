@@ -2228,6 +2228,55 @@ of `--smoke-metalgraphics` three times slower and failed `media.play plays it`. 
 `--smoke-metalgraphics` (97 s, against 75 s without them); `--smoke-chrome` is down to 9 s. `SmokeChrome` keeps
 `MGDesign`'s tooltips and the menu in a popover, which go with it.
 
+**Status (2026-12-21), `MGDesign` gone:** done, on 6.3–6.4's shell and 6.8's headless sessions.
+- **No file imports SwiftUI or `MGDesign`.** The `MGDesign` target (19 files, its tokens, its copy of JetBrains Mono)
+  is gone from `Package.swift` (`AIStudioAppCore`'s and `AIStudioSmoke`'s dependencies too); with it
+  `scripts/sync-design-tokens.swift` and `design/metalgraphics/tokens.json`, which only made its tokens. The font the
+  app bundles is the library's (`TextFont.registerBundledFonts`; `THIRD_PARTY_NOTICES.md` and the README point at its
+  OFL text). It had no test target.
+- **`MGTextMenu`** went with its install (`TextEditMenu`, called from the did-finish hook): the AppKit text views left
+  (the terminal, a widget's page, `NSTextView`s) show AppKit's own context menu; the library's fields have theirs.
+  Reply with Selection stays in Edit (⌘L, ChatKit's `ChatQuoting.replyToFocusedSelection`); AppKit's context menu
+  has no such item.
+- **`--smoke-chrome` is gone.** Everything it had left was `MGDesign`'s own (tooltips, a menu in a popover); its
+  "no system menu opens" check already runs in `--smoke-metalgraphics` (`SmokeTreeChrome`). The flag, `SmokeChrome`,
+  its hook and its lines in docs/Automation.md and the README went; nothing in `Tools/coverage.json` named it.
+- **`DesignLintTests`** (`MGStudiosTests`, the library's `DesignLint`, replacing `CharacterSheetsTests`' MGStudios-only
+  check) covers every UI folder with no exception: `MGSurfaces`, `MGChat`, `MGStudios`, `AIStudioApp`, `StudioAgent`,
+  `ChatKit`, `Render3DViewport`. It found two lines, the Assets panel's play glyph (`.white` on the dark badge over a
+  video frame), now kept with `// design:`.
+- **Automated runs never write into the user's results** (a bug from before phase 6: `--smoke-media` and
+  `--smoke-workflows` saved into, and cleared folders of, `~/Pictures/AIStudio`, and a live MCP session listed it).
+  `AppModel.launchOutputDirectory`, the one place: every automated run (`--smoke-…`/`--perf-…`, `--export-presets`,
+  a live or headless MCP session, the in-memory smoke suite) saves into its throwaway library's `outputs` folder, or
+  the folder its own preferences suite names, never the user's preferences; and it doesn't save the folder. 6.8's
+  headless-only temporary folder in `configureHeadless` went into it. The Studio agent's movie export (`~/Movies`)
+  goes to the library's `exports` in an automated run. Checks: `--smoke-media` (refuses to run otherwise),
+  `--smoke-workflows` and the in-memory suite's "the session is isolated" check that the folder is in the library;
+  `~/Pictures/AIStudio` was listed (paths, sizes, dates) before and after every run here: unchanged.
+- **Checks:**
+  - `scripts/build-app.sh Debug`; `python3 Tools/test.py AIStudioAppTests MGStudiosTests MGSurfacesTests`: 184 XCTest +
+    1 swift-testing (the in-memory smoke suite) pass, 63 s.
+  - `python3 Tools/coverage.py`: 359 commands, 110 menu items, 0 gaps; `python3 Tools/menubar.py --check`: 0
+    differences.
+  - Smokes, each once: `metalgraphics` (95 s), `workflows`, `tokens`, `explorer`, `ui-self`, `ui`, `chat`,
+    `prompt-chat`, `graph-helper`, `sessions`, `flow`, `git`, `agent`, `code-graph`, `characters`, `movie`,
+    `object3d`, `object3d-agent`, `object3d-reach`, `prompt-engine-fake`, `welcome` pass. Run together with other
+    sessions' builds (load 11–14), `metalgraphics` failed its Studio agent anchors (no frames from the movie
+    pages), `explorer` its `open_page` screenshot and `sessions` its merge; each passed alone, and the last two
+    pass on an origin/main build. `ui` passes one run in two: the others fail "AIStudio didn't come to the front"
+    (an origin/main build passed the one run it had). `studio-agent` fails only "shot 4's card was scrolled into
+    view" (screen locked, as before). `media` stops at its model-eviction check as an origin/main build does (no
+    model installed), after its files landed in the library.
+  - Live through MCP (`Tools/mcp_client.py`, live and headless): the output folder is `<library>/outputs` (an
+    origin/main build's headless session: `AIStudio-output-<pid>`; live: the user's); live `audit` clean, `perf
+    duration:1` idle (1.1 % CPU), `logs errors:true` empty. Headless at its default size, `audit` reports the
+    main window's "None yet · ⌘↩ runs this workflow" cut at an ellipsis, as an origin/main build does.
+  - Build times (Release, the machine shared with other sessions, load average 7–13): clean 398 s wall / 1,575 s
+    CPU (`.build/xcode` emptied but `SourcePackages`; 372 s / 1,568 s after 6.4, 358 s / 1,453 s before 6.1);
+    incremental 63 and 66 s after touching `AIStudioShell.swift` (56 s after 6.4), 35 and 31 s after one MGSurfaces
+    file (29 s). A little slower, at about twice 6.4's load; not separated from it.
+
 **6.6 The agent link** (the app; MetalGraphics' Agent app if needed)
 - **Serve it:** `AgentCommandApp.serve(app: "AIStudio", toolServer: …, about: …, commands:
   { AIStudioAutomation.commands }, sourceRoot: …)` in `setup`, as the template does. Debug builds serve it at launch;

@@ -11,9 +11,9 @@ extension SmokeTest {
     /// `AutomationHost.inProcess`, a `LiveAutomation` of this process's windows, the backend a live MCP session's `act`
     /// runs on), not events posted to the app's queue:
     /// so it runs with the app in the background and the screen locked. The canvas's menus and their keys, the title bar, a card's and a wire's menus, F, the window's
-    /// alert and the save picker; and that no system menu ever opens. Moved from `--smoke-chrome` (phase 6.5), which
-    /// keeps `MGDesign`'s own floating menus, tooltips and popovers. Runs first, on the fresh launch's workflow, as
-    /// `--smoke-chrome` did; leaves a blank workflow in front and the session's library as it found it.
+    /// alert and the save picker; and that no system menu ever opens. Moved from `--smoke-chrome` (phase 6.5; the
+    /// flag went with `MGDesign`, whose own menus, tooltips and popovers were all it had left). Runs first, on the fresh
+    /// launch's workflow; leaves a blank workflow in front and the session's library as it found it.
     @MainActor
     static func checkTreeChrome(_ model: AppModel, check: (Bool, String) -> Void) async {
         func settle(_ s: Double = 0.35) async { try? await Task.sleep(for: .milliseconds(Int(s * 1000))) }
