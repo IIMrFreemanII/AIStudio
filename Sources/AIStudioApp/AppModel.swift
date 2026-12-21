@@ -428,7 +428,7 @@ package final class AppModel {
     }
     package var outputDirectory: String {
         didSet {
-            if persistSettings { AppDefaults.shared.set(outputDirectory, forKey: "outputDirectory") }
+            if persistSettings && !Self.isAutomatedRun { AppDefaults.shared.set(outputDirectory, forKey: "outputDirectory") }
             reloadHistory()
         }
     }
@@ -447,11 +447,10 @@ package final class AppModel {
                                       registry: RemoteNodes.makeRegistry())
         let defaults = AppDefaults.shared
         let path = defaults.string(forKey: "modelPath") ?? AppModel.guessModelPath()
-        let out = defaults.string(forKey: "outputDirectory")
-            ?? (NSHomeDirectory() as NSString).appendingPathComponent("Pictures/AIStudio")
+        let lib = library ?? Self.launchLibrary()
+        let out = Self.launchOutputDirectory(library: lib, defaults: defaults)
         modelPath = path
         outputDirectory = out
-        let lib = library ?? Self.launchLibrary()
         self.library = lib
         lib.ensure()
         InputFolder.url = lib.input

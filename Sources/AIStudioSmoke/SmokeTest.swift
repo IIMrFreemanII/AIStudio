@@ -208,6 +208,10 @@ extension SmokeTest {
         guard var g = try? Graph.load(cwd.appendingPathComponent("examples/media-test.json")) else {
             say("examples/media-test.json not found (run from the repo)"); return false
         }
+        // An automated run saves into its own library, never the user's output folder (~/Pictures/AIStudio).
+        guard model.outputDirectory.hasPrefix(model.library.root.path + "/") else {
+            say("✗ the output folder \(model.outputDirectory) is outside the session's library"); return false
+        }
         for id in ["save_video", "save_audio"] { try? g.setValue(.string(model.outputDirectory), node: id, input: "directory") }
         model.setGraph(g, actionName: "Media Test", undoManager: nil)
         let historyBefore = model.history.count
@@ -734,6 +738,8 @@ extension SmokeTest {
         let settle = { try? await Task.sleep(nanoseconds: 150_000_000) }  // lets undo groups close
         say("library \(model.library.root.path)")
         check(model.tabs.count == 1 && model.active.name == "Untitled" && !model.active.isDirty, "starts with one clean tab")
+        check(model.outputDirectory.hasPrefix(model.library.root.path + "/"),
+              "results are saved in the session's library (\(model.outputDirectory)), not the user's output folder")
 
         // Tabs and undo.
         let first = model.active

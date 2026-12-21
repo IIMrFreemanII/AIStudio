@@ -442,12 +442,6 @@ final class CharacterSheetsTests: XCTestCase {
         assertSnapshot(h.snapshot(), named: "character-memory-dark", testCase: self)
     }
 
-    // MARK: The design system
-
-    func testTheSheetsTakeTheirColoursFromTheTheme() throws {
-        try DesignLint.assertThemeColours([.init("Sources/MGStudios")])
-    }
-
     // MARK: The avatar
 
     func testTheAvatarIsAnInitialOnTheNamesHue() {

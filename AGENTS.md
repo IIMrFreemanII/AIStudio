@@ -10,14 +10,15 @@ Rules:
 
 ## MetalGraphics
 
-The UI is moving from SwiftUI to MetalGraphics, the retained UI library in `../MetalGraphics` (a path dependency;
+The UI is MetalGraphics, the retained UI library in `../MetalGraphics` (a path dependency;
 `Package.swift` walks up to find it, `METALGRAPHICS_PATH` overrides it). Plan and status:
 `docs/metalgraphics-migration-plan.md`. Xcode names a path package after its folder: after building against a checkout in a folder
 named otherwise (`METALGRAPHICS_PATH=../MetalGraphics-x`), delete `.build/xcode/Build` and
 `.build/xcode/SourcePackages/workspace-state.json`, or the next build looks for `metalgraphics-x_…` products.
 
-- MetalGraphics trees live in `Sources/MGSurfaces` (and `MGChat`, `MGStudios`), which never import SwiftUI: the two
-  UIs share names (`Text`, `Button`, `VStack`…) and a file importing both fails to compile. The app runs on the
+- MetalGraphics trees live in `Sources/MGSurfaces` (and `MGChat`, `MGStudios`). No file imports SwiftUI (the
+  migration removed the last in phase 6.5, with the `MGDesign` copy of the design system); AppKit views that stay
+  (the terminal, a widget's page, `NSTextView`s) keep AppKit's own edit menu. The app runs on the
   library's `RetainedApplication.run` (`Sources/AIStudioApp/AIStudioShell.swift`: the four scenes and the lifecycle
   hooks); its menu bar is AppKit on the library's menus (`AppMenuBar.swift`); `Bridges.install` makes every bridge
   in `setup`, before the first window.
@@ -25,6 +26,9 @@ named otherwise (`METALGRAPHICS_PATH=../MetalGraphics-x`), delete `.build/xcode/
   `AppModel`, and asks main to change the model (the plan's "State bridge").
 - Before writing or changing MetalGraphics UI, load the plugin's `ui-authoring` and `design-system` skills; take every
   colour, size and font from the theme, and use the library's components (a missing one goes into the library).
+  `DesignLintTests` (`MGStudiosTests`, the library's `DesignLint`) fails on a colour written out in any UI folder
+  (`MGSurfaces`, `MGChat`, `MGStudios`, `AIStudioApp`, `StudioAgent`, `ChatKit`, `Render3DViewport`); a deliberate
+  one carries `// design: <reason>`.
 - Settings go through `AppDefaults.shared` (`AIStudioLibrary`), never `UserDefaults.standard`: it is a session's or a
   test shard's own suite when `METALGRAPHICS_DEFAULTS_SUITE` names one. Every `@AppStorage` names it as its store
   (`store: AppDefaults.shared`; `.defaultAppStorage` misses `Commands` and views AppKit hosts). `AppDefaultsTests` fails

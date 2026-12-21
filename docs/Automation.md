@@ -21,7 +21,8 @@ Build the app (`scripts/build-app.sh Debug`), then launch it with the MCP `launc
   offscreen (real Metal, no AppKit window), synthetic input, the fake clock (`step`, `wait` advance it), at
   `width`×`height` (1440×900 is the main window's size). From `launch` to the first `inspect`: about 0.35 s (live:
   0.4 s), 2.3 s for the first launch after a build. It is an automated run and starts nothing beside the app: no local server, no model loaded at launch,
-  no language models' client, no agent link, no launch hooks; its output folder is a temporary one. Use it for
+  no language models' client, no agent link, no launch hooks. Its output folder, as every automated run's (a live
+  session, a `--smoke-…` run), is its throwaway library's `outputs` (`AppModel.launchOutputDirectory`). Use it for
   anything a command or `act` reaches; AppKit's own (a native menu opening, the file panels, real `NSEvent`s, an
   AVKit player) needs `live`.
 - **Live**: the real windows, as the user sees them.
@@ -932,7 +933,6 @@ accessibility: the `--ui-fixture` window), and `AgentTests` (`UIToolsRoutingTest
   ↓ Return (Add Node…), Esc and a click outside closing the menu, the viewer covering the canvas, the title bar's
   `Results`, a card's (Collapse Node) and a wire's (Insert Reroute) menus, F framing the graph, the window's alert
   (refusing a right click under its sheet with `window_blocked`, Esc to Cancel, Don't Save) and the save picker.
-- `--smoke-chrome` keeps `MGDesign`'s own chrome with posted events (tooltips, a menu in a popover) until 6.5 removes it.
 - `python3 Tools/test.py MGSurfacesTests`: the surfaces and their stores headless (`UIHarness`).
 - `python3 Tools/coverage.py` (about 10 s, the built app, live): every command in this page or the app-control skill
   and in a smoke check or test, every menu item mapped to its command or ignored with its reason in
