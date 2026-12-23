@@ -21,6 +21,8 @@ on the library's menus). The library's own `app-control` skill (from the
 3. The session is isolated (throwaway library; every setting in its own preferences suite) and opens the main
    window.
 4. After a code change: rebuild with the script, `session_close`, `launch` again (`relaunch` would try `swift build`).
+5. While iterating, `launch` with `hotReload: true` instead: every saved Swift file and shader is then in the running
+   session in a few seconds, with no rebuild (`CLAUDE.md` ▸ Hot reload).
 
 ## Drive
 

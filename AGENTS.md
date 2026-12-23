@@ -65,6 +65,14 @@ suites with wall-clock bounds `alone`, after the parallel shards.
 
 There is no CI: name what was not run in the summary.
 
+## Hot reload
+
+Iterate on a running app, without relaunching: build with `scripts/build-app.sh Debug`, `launch`
+`build/AIStudio.app/Contents/MacOS/AIStudio` with `hotReload: true` (not `build: true`), and every saved Swift file
+and shader, this package's and the library's, is in the running session in a few seconds (`logs` says so, or gives the
+compile error). A new stored property, a new `@State` or a new override needs the script and a new `launch`. It needs
+InjectionNext in `/Applications` (it need not run). Limits: `../MetalGraphics/docs/HotReload.md`.
+
 ## Automation
 
 Before adding or changing a feature, invoke the `automation-first` skill. MetalGraphics surfaces are driven through
