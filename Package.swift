@@ -614,7 +614,9 @@ let package = Package(
         .executableTarget(
             name: "AIStudioApp",
             dependencies: ["AIStudioAppCore", "StudioAgent", "AIStudioSmoke"],
-            path: "Sources/AIStudioAppMain"
+            path: "Sources/AIStudioAppMain",
+            // Lets InjectionNext swap functions in the running debug app: docs/HotReload.md in ../MetalGraphics.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-interposable"], .when(configuration: .debug))]
         ),
         .testTarget(
             name: "CodeEditingTests",

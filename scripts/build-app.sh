@@ -5,8 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 CONFIG=${1:-Release}
 DERIVED=.build/xcode
-xcodebuild build -scheme AIStudioApp -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
-  -configuration "$CONFIG" -skipPackagePluginValidation -skipMacroValidation -quiet
+if [[ "$CONFIG" == Debug ]]; then
+  # Into the same folder, so that the running app can reload saved files (../MetalGraphics/docs/HotReload.md).
+  python3 ../MetalGraphics/Tools/hot-reload-build.py AIStudioApp
+else
+  xcodebuild build -scheme AIStudioApp -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
+    -configuration "$CONFIG" -skipPackagePluginValidation -skipMacroValidation -quiet
+fi
 PRODUCTS="$DERIVED/Build/Products/$CONFIG"
 APP=${AISTUDIO_APP:-build/AIStudio.app}
 rm -rf "$APP"
